@@ -1,0 +1,26 @@
+{
+  "name": "lucias-legacy-app",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=24",
+    "pnpm": ">=12"
+  },
+  "scripts": {
+    "prepare:publish": "node scripts/src/prepare-publish-source.mjs",
+    "build:api": "pnpm --filter @workspace/api-server run build",
+    "build:web": "pnpm --filter @workspace/run-calculator run build",
+    "finalize:build": "node scripts/src/finalize-build-identity.mjs",
+    "build": "pnpm run prepare:publish && pnpm run build:api && pnpm run build:web && pnpm run finalize:build",
+    "test:build-identity": "node --test scripts/src/build-source-identity.test.mjs",
+    "test:api:unit": "pnpm --filter @workspace/api-server exec vitest run src/lib/auth.test.ts src/lib/aiJsonRetry.test.ts src/lib/dataHealsCatalog.test.ts src/lib/logger.test.ts",
+    "test:web:boundaries": "pnpm --filter @workspace/run-calculator run test:deferred-home-boundary",
+    "test": "pnpm run test:build-identity && pnpm run test:api:unit && pnpm run test:web:boundaries"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.1",
+    "typescript": "~6.0.3"
+  }
+}

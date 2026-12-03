@@ -1,0 +1,24 @@
+{
+  "name": "@workspace/integrations-openai-ai-server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./batch": "./src/batch/index.ts",
+    "./image": "./src/image/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@google/genai": "^3.3.0",
+    "openai": "^7.57.0",
+    "p-limit": "^7.3.3",
+    "p-retry": "^9.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "vitest": "5.1.0"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@workspace/spec-import",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./per-pizza-review": "./src/perPizzaReview.ts",
+    "./import-changes": "./src/importChanges.ts",
+    "./import-preflight": "./src/importPreflight.ts",
+    "./import-applied-values": "./src/importAppliedValues.ts"
+  },
+  "devDependencies": {
+    "vitest": "5.1.0"
+  },
+  "dependencies": {
+    "@workspace/name-match": "workspace:*"
+  }
+}

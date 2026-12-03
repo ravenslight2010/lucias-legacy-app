@@ -1,0 +1,14 @@
+node_modules/
+**/node_modules/
+**/dist/
+artifacts/api-server/publish-source-record.json
+coverage/
+test-results/
+playwright-report/
+playwright/.cache/
+.local/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+pnpm-debug.log*
