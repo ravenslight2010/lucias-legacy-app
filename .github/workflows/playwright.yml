@@ -17,9 +17,39 @@ concurrency:
 
 jobs:
   browser-regressions:
-    name: Full and focused browser regressions
+    name: Browser ${{ matrix.lane }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { lane: chromium-1, config: ci, shard: "1/4" }
+          - { lane: chromium-2, config: ci, shard: "2/4" }
+          - { lane: chromium-3, config: ci, shard: "3/4" }
+          - { lane: chromium-4, config: ci, shard: "4/4" }
+          - { lane: android-phone-emulation, config: phone }
+          - { lane: accessibility, config: a11y }
+          - { lane: sync-recovery, config: sync-convergence }
+          - { lane: webkit, config: webkit }
+          - { lane: pwa, config: pwa }
+          - { lane: calendar, config: calendar }
+          - { lane: reduced-motion, config: reduced-motion }
+          - { lane: recipe-picker, config: recipe-picker-webkit }
+          - { lane: audited-import, config: audited-import-focus }
+          - { lane: live-authority, config: live-authority }
+          - { lane: authority-desktop, config: live-authority-continuation, authority: desktop-scope-end }
+          - { lane: authority-phone, config: live-authority-continuation, authority: chromium-phone-lifecycle-end }
+          - { lane: authority-tablet, config: live-authority-continuation, authority: chromium-tablet-portrait-end }
+          - { lane: authority-landscape, config: live-authority-continuation, authority: chromium-tablet-landscape-recovery-end }
+          - { lane: authority-webkit-desktop, config: live-authority-continuation, authority: webkit-desktop-recovery-lifecycle-end }
+          - { lane: authority-webkit-phone, config: live-authority-continuation, authority: webkit-phone-lifecycle-end }
+          - { lane: authority-webkit-tablet, config: live-authority-continuation, authority: webkit-tablet-portrait-full-remaining }
+          - { lane: authority-webkit-landscape, config: live-authority-continuation, authority: webkit-tablet-landscape-full-remaining }
+          - { lane: csp-security, config: csp-production }
+          - { lane: import-gold, config: import-gold }
+          - { lane: home-opening, config: home-opening-measurement }
     services:
       postgres:
         image: postgres:16
@@ -42,6 +72,12 @@ jobs:
       RELEASE_BROWSER_LOCAL_SERVERS: "1"
       PLAYWRIGHT_BASE_URL: http://127.0.0.1:18084
       PLAYWRIGHT_API_BASE_URL: http://127.0.0.1:18083
+      # Synthetic credentials for disposable CI data, never production access.
+      STAFF_SIGNUP_CODE: ci-disposable-staff-code
+      INITIAL_MANAGER_USERNAME: ci_disposable_manager
+      INITIAL_MANAGER_ACCESS_CODE: ci-disposable-manager-code
+      SESSION_SECRET: ci-only-disposable-session-key-not-for-production
+      RAYON_NUM_THREADS: "1"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,31 +109,29 @@ jobs:
       - name: Validate browser test syntax
         run: pnpm --filter @workspace/run-calculator run check:e2e:syntax
         shell: bash
-      # Keep the release contract serial: its reporter validates the complete
-      # case inventory and its fixtures reset shared live-day state.
-      - name: Run the complete Chromium release suite
-        working-directory: artifacts/run-calculator
-        run: pnpm exec playwright test --config playwright.config.ts
+      - name: Prepare publish build for the measured-opening harness
+        if: matrix.config == 'home-opening-measurement'
+        env:
+          NODE_ENV: production
+        run: pnpm run build
         shell: bash
-      - name: Run phone, smoke, accessibility, and sync recovery suites
+      - name: Run isolated browser lane
         working-directory: artifacts/run-calculator
+        env:
+          LANE_CONFIG: ${{ matrix.config }}
+          LANE_SHARD: ${{ matrix.shard }}
+          LIVE_AUTHORITY_CASE: ${{ matrix.authority }}
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/ci
         run: |
-          pnpm run test:e2e:smoke
-          pnpm run test:e2e:phone
-          pnpm run test:e2e:a11y
-          pnpm run test:e2e:sync-convergence
-        shell: bash
-      - name: Run WebKit and PWA suites
-        working-directory: artifacts/run-calculator
-        run: |
-          pnpm run test:e2e:webkit
-          pnpm run test:pwa-handoff
+          args=(--config "playwright.${LANE_CONFIG}.config.ts" --reporter=list,html)
+          if [[ -n "$LANE_SHARD" ]]; then args+=(--shard "$LANE_SHARD"); fi
+          pnpm exec playwright test "${args[@]}" --trace=retain-on-failure
         shell: bash
       - name: Upload Playwright evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-evidence
+          name: playwright-${{ matrix.lane }}-evidence
           path: |
             artifacts/run-calculator/test-results/
             artifacts/run-calculator/playwright-report/

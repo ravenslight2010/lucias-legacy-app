@@ -246,13 +246,13 @@ export function AppUpdateControl({
 
   return (
     <div
-      className="fixed bottom-3 right-3 z-40 max-w-[calc(100vw-1.5rem)]"
+      className="dark fixed bottom-3 right-3 z-40 max-w-[calc(100vw-1.5rem)]"
       data-testid="app-update-fallback"
     >
       <button
         ref={triggerRef}
         type="button"
-        className="inline-flex min-h-[48px] max-w-full flex-wrap items-center justify-end gap-2 rounded-md border border-border/70 px-3 text-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        className="inline-flex min-h-[48px] max-w-full flex-wrap items-center justify-end gap-2 rounded-md border border-border/70 bg-background px-3 text-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         aria-label={`App updates — ${status}${appUpdateNeedsAttention(state) ? ", needs attention" : ""}`}
         onClick={() => setOpen(true)}
         data-testid="button-app-update-fallback"

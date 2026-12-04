@@ -16,7 +16,7 @@
 //      merged/renamed targets — nothing resurrects.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { sanitizeSpecAliases, type ParsedSpecImport, type SpecImportAlias } from "@workspace/spec-import";
 
@@ -231,7 +231,7 @@ beforeEach(() => {
   knownStore.sauceIngredients = ["Tomato Paste"];
 });
 
-describe("spec re-import remembers merges/renames (real workbook, deterministic parse)", () => {
+describe.skipIf(!existsSync(SPEC_PATH))("spec re-import remembers merges/renames (requires private workbook, deterministic parse)", () => {
   it("1. brand merge → re-import does not resurrect the old brand", async () => {
     const first = await reimport();
     expect(first.parsed.profiles.some((p) => lc(p.brand) === "aldo's")).toBe(true);

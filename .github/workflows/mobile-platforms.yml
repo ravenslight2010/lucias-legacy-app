@@ -36,7 +36,7 @@ jobs:
         shell: bash
       - name: Run PWA handoff in WebKit
         working-directory: artifacts/run-calculator
-        run: pnpm exec playwright test --config playwright.pwa.config.ts --project=webkit
+        run: pnpm exec playwright test --config playwright.pwa.config.ts --project=webkit --project=phone-landscape-webkit --project=phone-webkit --reporter=list,html --trace=retain-on-failure
         shell: bash
       - name: Upload WebKit evidence
         if: always()
@@ -80,15 +80,18 @@ jobs:
         run: |
           if [[ -z "$PLAYWRIGHT_CI_BASE_URL" || -z "$PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT" ]]; then
             echo "::notice::Android physical-device check not run; configure the test URL and Android device endpoint."
+            echo "Android physical device: **NOT RUN** — device endpoint or isolated test URL missing." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           pnpm run test:e2e:android:device
         shell: bash
       - name: Run physical iOS Safari/PWA check when configured
+        if: ${{ !cancelled() }}
         working-directory: artifacts/run-calculator
         run: |
           if [[ -z "$PLAYWRIGHT_CI_BASE_URL" || -z "$PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT" ]]; then
             echo "::notice::iOS physical-device check not run; configure the test URL and iOS device endpoint."
+            echo "iOS physical device: **NOT RUN** — device endpoint or isolated test URL missing." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           PLAYWRIGHT_BASE_URL="$PLAYWRIGHT_CI_BASE_URL" pnpm run test:e2e:ios:pwa:device

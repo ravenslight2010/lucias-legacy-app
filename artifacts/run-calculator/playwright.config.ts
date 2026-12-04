@@ -61,6 +61,7 @@ export default defineConfig({
     "release-webkit-smoke.spec.ts",
     // Physical iOS evidence is collected by its dedicated device lane.
     "ios-safari-pwa-device.spec.ts",
+    "android-chrome-device.spec.ts",
     // Owner-reviewed dedicated harnesses; see docs/full-browser-inventory.md.
     // These require different servers, opt-in capture, engines, or build setup.
     "csp-production.spec.ts",

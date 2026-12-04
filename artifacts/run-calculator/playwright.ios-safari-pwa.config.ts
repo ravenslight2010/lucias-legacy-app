@@ -31,6 +31,7 @@ export default defineConfig({
     ["html", { outputFolder: "playwright-report/ios-safari-pwa", open: "never" }],
   ],
   use: {
+    browserName: "webkit",
     baseURL,
     headless: true,
     trace: "retain-on-failure",

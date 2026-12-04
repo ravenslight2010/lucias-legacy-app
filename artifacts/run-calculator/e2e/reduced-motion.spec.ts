@@ -1,25 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
+import { reducedMotionHarness } from "./reduced-motion-harness.mjs";
 
-const calculatorUrl = `http://127.0.0.1:${process.env.REDUCED_MOTION_CALCULATOR_PORT ?? 4185}`;
-const mockupUrl = `http://127.0.0.1:${process.env.REDUCED_MOTION_MOCKUP_PORT ?? 4186}`;
-
-const surfaces = [
-  {
-    name: "calculator",
-    url: calculatorUrl,
-    preview: false,
-  },
-  {
-    name: "packing preview — current",
-    url: `${mockupUrl}/preview/screen-improvements/PackTabCurrent`,
-    preview: true,
-  },
-  {
-    name: "packing preview — improved",
-    url: `${mockupUrl}/preview/screen-improvements/PackTabImproved`,
-    preview: true,
-  },
-] as const;
+const { surfaces } = reducedMotionHarness({
+  calculatorPort: Number(process.env.REDUCED_MOTION_CALCULATOR_PORT ?? 4185),
+  mockupPort: Number(process.env.REDUCED_MOTION_MOCKUP_PORT ?? 4186),
+});
 
 const animationUtilities = ["animate-pulse", "animate-spin", "animate-ping"];
 const transitionUtilities = ["transition-all", "transition-colors"];

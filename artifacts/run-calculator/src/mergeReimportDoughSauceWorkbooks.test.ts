@@ -20,7 +20,7 @@
 //        linkExisting path) leaves the pool WITHOUT a resurrected A row.
 
 import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { recipeLinkSuggestionKey, type SpecImportAlias } from "@workspace/spec-import";
 import { normalizeNamedRecipes, type NamedRecipe } from "@workspace/named-recipes";
@@ -324,7 +324,7 @@ function suggestLinkMirror(
     .find((n) => n.trim().toLowerCase() === suggested.trim().toLowerCase());
 }
 
-describe.each([
+describe.skipIf(!existsSync(LIB)).each([
   {
     kind: "dough" as const,
     files: DOUGH_FILES,

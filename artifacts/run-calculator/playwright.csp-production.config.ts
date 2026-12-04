@@ -122,7 +122,7 @@ const cleanupTlsAssets = () => {
 };
 process.once("exit", cleanupTlsAssets);
 const cspProductionServer =
-  `cd ../../ && BUILD_IDENTITY_MODE=development ` +
+  `cd ../../ && NODE_ENV=production BUILD_IDENTITY_MODE=development ` +
   "pnpm --filter @workspace/run-calculator run build && " +
   "NODE_ENV=development pnpm --filter @workspace/api-server run build && " +
   `NODE_ENV=production PORT=${apiPort} CSP_TLS_PORT=${tlsPort} DATABASE_POOL_MAX=24 ` +

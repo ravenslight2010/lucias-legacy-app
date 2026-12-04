@@ -13,3 +13,4 @@ playwright/.cache/
 *.tsbuildinfo
 pnpm-debug.log*
 /generated-artifacts/
+**/generated-artifacts/

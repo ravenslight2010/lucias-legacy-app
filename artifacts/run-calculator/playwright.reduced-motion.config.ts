@@ -1,15 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { webkitLaunchOptions } from "./e2e/webkit-runtime";
+import { reducedMotionHarness } from "./e2e/reduced-motion-harness.mjs";
 
 const calculatorPort = Number(process.env.REDUCED_MOTION_CALCULATOR_PORT ?? 4185);
 const mockupPort = Number(process.env.REDUCED_MOTION_MOCKUP_PORT ?? 4186);
-const calculatorUrl = `http://127.0.0.1:${calculatorPort}`;
-const mockupUrl = `http://127.0.0.1:${mockupPort}`;
-const calculatorDir = fileURLToPath(new URL(".", import.meta.url));
-const mockupDir = path.resolve(calculatorDir, "../mockup-sandbox");
 const serveBuiltOutput = process.env.REDUCED_MOTION_BUILT_OUTPUT === "1";
+const harness = reducedMotionHarness({ calculatorPort, mockupPort, serveBuiltOutput });
 
 const chromiumProjects = [
   {
@@ -66,28 +62,7 @@ export default defineConfig({
   workers: 1,
   reporter: "dot",
   outputDir: "test-results/reduced-motion",
-  webServer: [
-    {
-      command: serveBuiltOutput
-        ? "pnpm exec vite preview --config vite.config.ts --host 127.0.0.1"
-        : "pnpm exec vite --config vite.config.ts --host 127.0.0.1",
-      cwd: calculatorDir,
-      url: calculatorUrl,
-      env: { PORT: String(calculatorPort), BASE_PATH: "/" },
-      reuseExistingServer: false,
-      timeout: 120_000,
-    },
-    {
-      command: serveBuiltOutput
-        ? "pnpm exec vite preview --config vite.config.ts --host 127.0.0.1"
-        : "pnpm exec vite dev --config vite.config.ts --host 127.0.0.1",
-      cwd: mockupDir,
-      url: mockupUrl,
-      env: { PORT: String(mockupPort), BASE_PATH: "/" },
-      reuseExistingServer: false,
-      timeout: 120_000,
-    },
-  ],
+  webServer: harness.webServer,
   use: {
     headless: true,
     serviceWorkers: "block",
@@ -120,6 +95,7 @@ export default defineConfig({
     })),
   ],
   metadata: {
+    optionalSandbox: harness.hasSandbox ? "included" : "not present; calculator coverage only",
     browserEvidence:
       "Responsive browser emulation only; not physical Android Chrome or iOS Safari/PWA evidence.",
   },

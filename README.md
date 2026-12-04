@@ -25,11 +25,35 @@ pnpm build
 tests, type checks, build, and a disposable PostgreSQL database on Linux; it
 also builds and runs the portable checks on Windows.
 
-The Playwright workflow runs the complete Chromium release contract plus the
-focused phone, accessibility, sync-recovery, WebKit, and PWA handoff suites.
-Its database is disposable and is initialized only for CI. The release contract
-stays serial because it resets shared test-day state and verifies its complete
-case inventory.
+The Playwright workflow splits ordinary Chromium regressions into four shards,
+each with its own disposable PostgreSQL service, API, web process, and one
+browser worker. Independent matrix jobs run the phone, accessibility,
+sync-recovery, WebKit, PWA handoff, calendar, reduced-motion, recipe-picker,
+audited import, authority recovery, CSP, Import Gold, and measured-opening
+harnesses. Jobs do not cancel the remaining lanes when one fails. HTML reports,
+failure traces, and screenshots are retained for 14 days.
+
+`playwright.ci.config.ts` deliberately does not load the archived release-evidence
+reporter. The legacy release command is still serial and its complete-inventory
+contract is unchanged; GitHub test results are not production-release approval.
+The Docker/Caddy browser harness cannot run in this standalone Replit archive
+because those deployment files were deliberately not imported. Private source
+workbook and physical-device cases retain their existing opt-in gates; no real
+production workbooks or production data are used by CI.
+Importer unit suites that require the omitted private workbook/source library
+are explicitly reported as skipped when those fixtures are absent. Restoring
+the fixtures re-enables those suites; synthetic importer and alias unit tests
+continue to run. Optional Docker/Caddy and mockup-sandbox checks do not apply to
+this archive.
+Reduced-motion checks always exercise the calculator. Its two optional packing
+preview surfaces and their server are included only when the separate mockup
+artifact is present; these preview scenarios are unavailable in this archive.
+
+Workspace declaration outputs are built before type checking. Available web
+unit tests run in CI, but the separate 150-second/four-CPU local performance gate is
+not applied to shared GitHub runners. API integration tests use disposable
+databases on Linux; Windows runs portable API/library/web unit tests, type
+checks, and the production build without requiring PostgreSQL.
 
 Mobile checks are browser/PWA checks, not native app builds. The Linux Playwright
 lane uses mobile-device emulation. The macOS lane checks the PWA in WebKit; it
@@ -41,7 +65,10 @@ to an isolated test deployment, never production.
 
 Security automation audits the complete pnpm dependency graph, reviews changed
 dependencies on pull requests, and runs CodeQL's extended JavaScript/TypeScript
-queries. To scan leaked credentials before they enter Git history, also enable
+queries. A tested, dependency-free credential-pattern check scans tracked text
+files (up to 1 MiB each) without printing matched values. It is deliberately
+limited to high-confidence patterns, not a full history or privacy scan.
+To scan leaked credentials before they enter Git history, also enable
 GitHub secret scanning and push protection in the repository's Security
 settings when available. GitHub branch-protection rules for required checks
 must be enabled separately in repository settings.

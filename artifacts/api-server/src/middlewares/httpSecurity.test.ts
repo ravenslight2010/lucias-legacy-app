@@ -1,4 +1,5 @@
 import { createServer, type Server } from "node:http";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -81,7 +82,10 @@ describe("HTTP security headers", () => {
   });
 });
 
-it("keeps the Caddy policy aligned with the Express policy", async () => {
+// The standalone Replit archive deliberately excludes the Docker/Caddy deployment.
+// Keep this cross-deployment assertion active in checkouts that include it.
+it.skipIf(!existsSync(new URL("../../../../docker/Caddyfile", import.meta.url)))(
+  "keeps the optional Docker/Caddy policy aligned with the Express policy", async () => {
   const caddyfile = await readFile(
     new URL("../../../../docker/Caddyfile", import.meta.url),
     "utf8",

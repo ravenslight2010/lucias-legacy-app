@@ -1,0 +1,19 @@
+import { defineConfig } from "@playwright/test";
+import releaseConfig from "./playwright.config";
+
+// Each GitHub shard has its own PostgreSQL service, API and web process.
+// Do not load the legacy release-evidence reporter: it assumes one complete
+// serial run, and its retention infrastructure is not part of this archive.
+// CI reports are test results, not signed/retained production release evidence.
+export default defineConfig(releaseConfig, {
+  // This read-only archive journey is excluded from the retained legacy
+  // release inventory, but belongs in ordinary GitHub regression coverage.
+  testIgnore: (releaseConfig.testIgnore as string[]).filter(
+    (pattern) => pattern !== "**/completed-history-archive.spec.ts",
+  ),
+  outputDir: "test-results/ci",
+  reporter: [
+    ["list"],
+    ["html", { outputFolder: "playwright-report/ci", open: "never" }],
+  ],
+});

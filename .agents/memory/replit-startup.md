@@ -21,3 +21,13 @@ using the pinned pnpm via dlx with automatic version management disabled worked.
 
 **How to apply:** Use the project wrapper for pnpm commands rather than invoking
 the Nix pnpm directly inside this workspace.
+
+Successful outer package-manager execution does not establish that nested
+test-fixture subprocesses can run in the same environment.
+
+**Why:** The outer pnpm command succeeding did not prove the nested schema-setup
+process would work, and the failure misleadingly appeared as skipped database
+tests rather than a package-manager setup problem.
+
+**How to apply:** Verify nested schema-setup subprocesses independently before
+interpreting a skipped database suite as an application or PostgreSQL failure.

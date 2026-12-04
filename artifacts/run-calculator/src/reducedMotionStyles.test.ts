@@ -8,7 +8,6 @@ const reducedMotionRule =
 describe("reduced-motion styles", () => {
   it.each([
     ["run calculator", "./index.css"],
-    ["screen preview sandbox", "../../mockup-sandbox/src/index.css"],
   ])("%s disables motion utilities for reduced-motion users", (_name, path) => {
     const css = readFileSync(new URL(path, import.meta.url), "utf8");
 

@@ -37,6 +37,9 @@ jobs:
       NODE_ENV: test
       E2E_TEST_DB: "1"
       E2E_APPROVED_DESTRUCTIVE_MODE: "1"
+      RAYON_NUM_THREADS: "1"
+      # Synthetic onboarding value used only by disposable integration fixtures.
+      STAFF_SIGNUP_CODE: ci-disposable-staff-code
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,12 +63,41 @@ jobs:
       - name: Run repository checks
         run: |
           pnpm test
-          pnpm -r --workspace-concurrency=1 --if-present test
+          node --test scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs
+          node --experimental-strip-types --test scripts/src/start-api-development.test.mts
+        shell: bash
+      - name: Run library tests
+        if: ${{ !cancelled() }}
+        run: pnpm --filter "./lib/**" -r --workspace-concurrency=1 --if-present test
+        shell: bash
+      - name: Run API unit and database integration tests
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @workspace/api-server test
+        shell: bash
+      - name: Run web unit tests without machine-specific timing gates
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @workspace/run-calculator exec vitest run
+        shell: bash
+      - name: Run dedicated API sync convergence tests
+        if: ${{ !cancelled() }}
+        env:
+          PGPASSWORD: postgres
+          DATABASE_URL: postgresql://postgres@127.0.0.1:5432/sync_convergence_test_ci
+          SYNC_CONVERGENCE_DISPOSABLE_DB: "1"
+        run: |
+          psql postgresql://postgres@127.0.0.1:5432/run_calc_e2e -c 'CREATE DATABASE sync_convergence_test_ci'
+          pnpm --filter @workspace/api-server exec vitest run src/routes/sync.convergence.integration.test.ts
         shell: bash
       - name: Type-check workspace packages
-        run: pnpm -r --workspace-concurrency=1 --if-present typecheck
+        if: ${{ !cancelled() }}
+        run: |
+          node scripts/src/build-workspace-types.mjs
+          pnpm -r --workspace-concurrency=1 --if-present typecheck
         shell: bash
       - name: Build API and web app
+        if: ${{ !cancelled() }}
+        env:
+          NODE_ENV: production
         run: pnpm run build
         shell: bash
 
@@ -73,6 +105,9 @@ jobs:
     name: Windows build and tests
     runs-on: windows-latest
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,10 +125,23 @@ jobs:
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
       - name: Run portable checks
-        run: pnpm test
-      - name: Run workspace unit and integration suites
-        run: pnpm -r --workspace-concurrency=1 --if-present test
+        run: |
+          pnpm test
+          node --test scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs
+      # PostgreSQL integration coverage lives in Linux's disposable DB lane.
+      - name: Run portable workspace unit suites
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm --filter "./lib/**" -r --if-present test
+          pnpm --filter @workspace/api-server exec vitest run --exclude "**/*.integration.test.ts"
+          pnpm --filter @workspace/run-calculator exec vitest run
       - name: Type-check workspace packages
-        run: pnpm -r --workspace-concurrency=1 --if-present typecheck
+        if: ${{ !cancelled() }}
+        run: |
+          node scripts/src/build-workspace-types.mjs
+          pnpm -r --workspace-concurrency=1 --if-present typecheck
       - name: Build API and web app
+        if: ${{ !cancelled() }}
+        env:
+          NODE_ENV: production
         run: pnpm run build

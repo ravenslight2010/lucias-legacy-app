@@ -8,7 +8,7 @@
 // before any pool write rather than choosing one formula.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Mix } from "@workspace/mixes";
 import type { CheeseRecipe } from "@workspace/cheese-recipes";
@@ -132,7 +132,7 @@ beforeEach(() => {
   writeCounts.cheese = 0;
 });
 
-describe("brand rename → real cheese workbook re-import lands on the renamed group", () => {
+describe.skipIf(!existsSync(LIB))("brand rename → real cheese workbook re-import lands on the renamed group (requires private source-library fixtures)", () => {
   it("remaps the old tab brand, pre-links onto renamed rows, and does not resurrect the old group", async () => {
     // 1. First import of the real workbook, confirm all.
     const first = await prepareCheeseImport([cheeseBuf()]);
@@ -184,7 +184,7 @@ describe("brand rename → real cheese workbook re-import lands on the renamed g
   });
 });
 
-describe("conflicting blocks in the real premix workbook", () => {
+describe.skipIf(!existsSync(LIB))("conflicting blocks in the real premix workbook (requires private source-library fixtures)", () => {
   it("rejects the source before any pool write instead of choosing a same-key formula", async () => {
     knownStore.brands = ["Bobo's"];
     const protectedRows = [{ id: "preserve-me", name: "Existing Mix" }] as unknown as Mix[];

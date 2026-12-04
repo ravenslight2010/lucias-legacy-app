@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { test } from "node:test";
+import { reducedMotionHarness } from "../../artifacts/run-calculator/e2e/reduced-motion-harness.mjs";
+
+const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
+const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
+
+test("workflow actions are pinned and pull requests cannot use trusted-target execution", () => {
+  for (const name of readdirSync(workflowDirectory).filter((name) => name.endsWith(".yml"))) {
+    const source = read(name);
+    assert.doesNotMatch(source, /pull_request_target/);
+    assert.match(source, /permissions:\s*\n\s+contents: read/);
+    for (const match of source.matchAll(/uses:\s+([^\s#]+)/g)) {
+      assert.match(match[1], /@[a-f0-9]{40}$/, `${name}: unpinned action`);
+    }
+    assert.doesNotMatch(source, /continue-on-error:\s*true/);
+  }
+});
+
+test("browser shards retain independent database services and failure artifacts", () => {
+  const source = read("playwright.yml");
+  for (let n = 1; n <= 4; n++) assert.ok(source.includes(`shard: "${n}/4"`));
+  assert.match(source, /fail-fast: false/);
+  assert.match(source, /POSTGRES_DB: run_calc_e2e/);
+  assert.match(source, /E2E_APPROVED_DESTRUCTIVE_MODE: "1"/);
+  assert.match(source, /if: always\(\)/);
+  assert.match(source, /--trace=retain-on-failure/);
+  assert.match(source, /name: playwright-\$\{\{ matrix\.lane \}\}-evidence/);
+});
+
+test("physical-device credentials are gated behind manual execution", () => {
+  const source = read("mobile-platforms.yml");
+  const physical = source.slice(source.indexOf("  physical-devices:"));
+  assert.match(physical, /if: github\.event_name == 'workflow_dispatch'/);
+  assert.match(physical, /secrets\.PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT/);
+  assert.match(physical, /secrets\.PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT/);
+  assert.match(physical, /NOT RUN/);
+});
+
+test("CI reporting does not invoke the incomplete legacy evidence infrastructure", () => {
+  const source = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.ci.config.ts", import.meta.url,
+  ), "utf8");
+  assert.doesNotMatch(source, /release-duration-reporter/);
+  assert.match(source, /reporter:/);
+  assert.match(read("security.yml"), /check-tracked-secrets\.mjs/);
+});
+
+test("the archive reduced-motion lane keeps calculator coverage without optional preview dependencies", () => {
+  const harness = reducedMotionHarness({ exists: () => false });
+  assert.equal(harness.hasSandbox, false);
+  assert.equal(harness.webServer.length, 1);
+  assert.deepEqual(harness.surfaces.map((surface) => surface.name), ["calculator"]);
+  assert.ok(harness.webServer[0].cwd.endsWith("run-calculator"));
+  assert.equal(harness.surfaces[0].url, harness.webServer[0].url);
+});
+
+test("a restored preview artifact enables both its server and its test surfaces", () => {
+  const harness = reducedMotionHarness({ exists: () => true, serveBuiltOutput: true });
+  assert.equal(harness.webServer.length, 2);
+  assert.equal(harness.surfaces.length, 3);
+  const previewServer = harness.webServer.find((server) => server.cwd.endsWith("mockup-sandbox"));
+  assert.ok(previewServer);
+  assert.match(previewServer.command, /vite preview/);
+  for (const surface of harness.surfaces.filter((surface) => surface.preview)) {
+    assert.ok(surface.url.startsWith(`${previewServer.url}/preview/`));
+  }
+});
