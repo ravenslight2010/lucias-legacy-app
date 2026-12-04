@@ -5,6 +5,7 @@ description: Why pool/timeout tuning is off-limits without production evidence, 
 - Do not raise pool size, lengthen the 900 ms acquisition bound, add retries, or purge jobs based on local load tests or historical reports.
   **Why:** the historical production overload (≈57 s outbox acquisition, ≈38 s event-loop stall) has no established root cause; tuning could mask it.
   **How to apply:** require production telemetry from the deployed size before any capacity change; keep local results labelled as synthetic.
-- Pool waiters count checkouts, not HTTP requests: one sync recovery request can hold several checkouts, so 30 wakes produced ~52 waiters on a pool of 10.
-  **How to apply:** assert success + drain-to-zero; cap waiters relative to request ceiling (2x), not equal to it.
+- Pool waiters count checkouts, not HTTP requests; measure wake checkouts by operation class and keep the isolated wake-burst cap at the request ceiling.
+  **Why:** reusing one checkout for `/sync/today` reset/day reads reduced 30 wake requests to 30 foreground-sync checkouts and 22 peak waiters in the synthetic 10-connection run.
+  **How to apply:** retain the operation-class measurement, assert one foreground checkout per wake, require a drained queue, and keep synthetic limits distinct from production capacity evidence.
 - Upstream fixes from the related repos (wake-sequence continuity, job leases, outbox backoff, readiness gates) were checked and are already in V1; see docs/repository-review.md before re-reviewing branches.

@@ -8,10 +8,12 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import { eq } from "drizzle-orm";
 import { signLegacyTokenForTests } from "../src/lib/auth";
 import { collectDatabaseCapacity } from "../src/lib/databaseCapacity";
 
 type DbModule = typeof import("@workspace/db");
+type DataResetRow = DbModule["dataResetTable"]["$inferSelect"];
 type ExpressRouter = typeof import("../src/routes/index");
 
 let db: DbModule["db"];
@@ -21,6 +23,7 @@ let inventoryLotsTable: DbModule["inventoryLotsTable"];
 let inventoryLedgerTable: DbModule["inventoryLedgerTable"];
 let inventoryConsumedRunsTable: DbModule["inventoryConsumedRunsTable"];
 let dailySyncTable: DbModule["dailySyncTable"];
+let dataResetTable: DbModule["dataResetTable"];
 let usersTable: DbModule["usersTable"];
 let userRolesTable: DbModule["userRolesTable"];
 let server: Server;
@@ -37,12 +40,10 @@ const MAX_CLIENTS = 4;
 const ROUNDS = 4;
 const READINESS_PROBES_PER_ROUND = 4;
 const MAX_CONCURRENT_REQUESTS = 32;
-// A single recovery request can briefly hold more than one pool checkout
-// (auth/session lookup, sync transaction, outbox/telemetry reads). With 30
-// devices reconnecting at once against a 10-connection pool, the local run
-// observed about 50 queued checkouts. This ceiling flags runaway fan-out; the
-// safety assertions are that every request succeeds and the queue drains to 0.
-const MAX_POOL_WAITERS = MAX_CONCURRENT_REQUESTS * 2;
+// After grouping the day and reset-state reads into one foreground checkout,
+// the 30-device wake workload peaked at 22 waiters. Keep one request-ceiling's
+// headroom rather than allowing the previous two-checkouts-per-request budget.
+const MAX_POOL_WAITERS = MAX_CONCURRENT_REQUESTS;
 const MAX_SYNC_WRITE_ATTEMPTS_PER_RUN = MAX_CLIENTS;
 const READINESS_INSTANCE_COUNT = 2;
 const READINESS_ROUNDS = 2;
@@ -117,7 +118,39 @@ const metrics = {
     activeRuns: RECOVERY_ACTIVE_RUNS,
     sleepingDevices: RECOVERY_SLEEPING_DEVICES,
     sleepingSnapshots: 0,
+    sleepingSnapshotPoolCheckoutsByOperation: {
+      auto_track: 0,
+      outbox: 0,
+      server_job: 0,
+      health_check: 0,
+      foreground_sync: 0,
+      unknown: 0,
+    },
+    sleepingSnapshotCheckoutsPerRequestByOperation: {
+      auto_track: 0,
+      outbox: 0,
+      server_job: 0,
+      health_check: 0,
+      foreground_sync: 0,
+      unknown: 0,
+    },
     wakeRequests: 0,
+    wakePoolCheckoutsByOperation: {
+      auto_track: 0,
+      outbox: 0,
+      server_job: 0,
+      health_check: 0,
+      foreground_sync: 0,
+      unknown: 0,
+    },
+    wakeCheckoutsPerRequestByOperation: {
+      auto_track: 0,
+      outbox: 0,
+      server_job: 0,
+      health_check: 0,
+      foreground_sync: 0,
+      unknown: 0,
+    },
     staleRecoveryRetries: 0,
     importPreviews: 0,
     importApplications: 0,
@@ -648,6 +681,7 @@ beforeAll(async () => {
 
   const dbMod = await import("@workspace/db");
   const routerModule = await import("../src/routes/index") as ExpressRouter;
+  const observabilityModule = await import("../src/lib/observability");
   const rolesModule = await import("../src/lib/roles");
   const jobsModule = await import("../src/lib/serverJobs");
   const telemetryModule = await import("../src/lib/capacityTelemetry");
@@ -658,6 +692,7 @@ beforeAll(async () => {
   inventoryLedgerTable = dbMod.inventoryLedgerTable;
   inventoryConsumedRunsTable = dbMod.inventoryConsumedRunsTable;
   dailySyncTable = dbMod.dailySyncTable;
+  dataResetTable = dbMod.dataResetTable;
   usersTable = dbMod.usersTable;
   userRolesTable = dbMod.userRolesTable;
   enqueueServerJob = jobsModule.enqueueServerJob;
@@ -690,6 +725,7 @@ beforeAll(async () => {
   });
 
   const app: Express = express();
+  app.use(observabilityModule.observabilityMiddleware);
   app.use(express.json({ limit: "10mb" }));
   app.use((req, _res, next) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1230,6 +1266,8 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
     const workerIds: string[] = [];
     let workerLoop: ReturnType<typeof startServerJobWorkerLoop> | undefined;
     let eventLoopHistogram: ReturnType<typeof monitorEventLoopDelay> | undefined;
+    let priorRecoveryReset: DataResetRow | undefined;
+    let recoveryResetOverridden = false;
     const poolWaitSampler = setInterval(() => {
       metrics.recoveryScenario.maxPoolWaitingCount = Math.max(
         metrics.recoveryScenario.maxPoolWaitingCount,
@@ -1264,6 +1302,21 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         inFlightRequests -= 1;
       }
     };
+    const restoreRecoveryReset = async () => {
+      if (!recoveryResetOverridden) return;
+      if (priorRecoveryReset) {
+        await db.insert(dataResetTable).values(priorRecoveryReset).onConflictDoUpdate({
+          target: dataResetTable.scope,
+          set: {
+            epoch: priorRecoveryReset.epoch,
+            resetAt: priorRecoveryReset.resetAt,
+          },
+        });
+      } else {
+        await db.delete(dataResetTable).where(eq(dataResetTable.scope, "live"));
+      }
+      recoveryResetOverridden = false;
+    };
 
     try {
       await db.insert(dailySyncTable).values({
@@ -1275,7 +1328,7 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         target: [dailySyncTable.date, dailySyncTable.scope],
         set: { data: baselineData, canonicalRevision: 1 },
       });
-
+      const sleepingTelemetryBefore = capacityTelemetrySnapshot();
       const sleepingDevices = await Promise.all(
         Array.from({ length: RECOVERY_SLEEPING_DEVICES }, async (_, index) => {
           const snapshot = await timedRequest(recoveryPath);
@@ -1290,7 +1343,26 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
           };
         }),
       );
+      const sleepingTelemetryAfter = capacityTelemetrySnapshot();
       metrics.recoveryScenario.sleepingSnapshots = sleepingDevices.length;
+      for (const operation of [
+        "auto_track",
+        "outbox",
+        "server_job",
+        "health_check",
+        "foreground_sync",
+        "unknown",
+      ] as const) {
+        const key = `db.pool.acquisition.${operation}.success.count`;
+        const acquired = Math.max(
+          0,
+          (sleepingTelemetryAfter.counters[key] ?? 0) - (sleepingTelemetryBefore.counters[key] ?? 0),
+        );
+        metrics.recoveryScenario.sleepingSnapshotPoolCheckoutsByOperation[operation] = acquired;
+        metrics.recoveryScenario.sleepingSnapshotCheckoutsPerRequestByOperation[operation] =
+          sleepingDevices.length === 0 ? 0 : Number((acquired / sleepingDevices.length).toFixed(3));
+      }
+      expect(metrics.recoveryScenario.sleepingSnapshotPoolCheckoutsByOperation.unknown).toBe(0);
       const sleepingSnapshot = sleepingDevices[0]!.snapshot;
       let correctionBaseRevision = 1;
       for (const run of recoveryRuns) {
@@ -1393,14 +1465,53 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
 
       eventLoopHistogram = monitorEventLoopDelay({ resolution: 10 });
       eventLoopHistogram.enable();
+      [priorRecoveryReset] = await db.select().from(dataResetTable)
+        .where(eq(dataResetTable.scope, "live"));
+      await db.insert(dataResetTable).values({
+        scope: "live",
+        epoch: 1,
+        resetAt: new Date(`${recoveryDate}T12:00:00.000Z`),
+      }).onConflictDoUpdate({
+        target: dataResetTable.scope,
+        set: {
+          epoch: 1,
+          resetAt: new Date(`${recoveryDate}T12:00:00.000Z`),
+        },
+      });
+      recoveryResetOverridden = true;
+      const wakeTelemetryBefore = capacityTelemetrySnapshot();
       const wakes = await Promise.all(sleepingDevices.map((device) =>
         timedRequest(`${recoveryPath}&snapshot=${encodeURIComponent(device.snapshotId)}`),
       ));
+      const wakeTelemetryAfter = capacityTelemetrySnapshot();
       metrics.recoveryScenario.wakeRequests = wakes.length;
+      for (const operation of [
+        "auto_track",
+        "outbox",
+        "server_job",
+        "health_check",
+        "foreground_sync",
+        "unknown",
+      ] as const) {
+        const key = `db.pool.acquisition.${operation}.success.count`;
+        const acquired = Math.max(
+          0,
+          (wakeTelemetryAfter.counters[key] ?? 0) - (wakeTelemetryBefore.counters[key] ?? 0),
+        );
+        metrics.recoveryScenario.wakePoolCheckoutsByOperation[operation] = acquired;
+        metrics.recoveryScenario.wakeCheckoutsPerRequestByOperation[operation] =
+          wakes.length === 0 ? 0 : Number((acquired / wakes.length).toFixed(3));
+      }
+      expect(metrics.recoveryScenario.wakePoolCheckoutsByOperation.foreground_sync)
+        .toBe(wakes.length);
+      expect(metrics.recoveryScenario.wakeCheckoutsPerRequestByOperation.foreground_sync).toBe(1);
+      expect(metrics.recoveryScenario.wakePoolCheckoutsByOperation.unknown).toBe(0);
       for (const wake of wakes) {
         expect(wake.status).toBe(200);
+        expect(wake.body).toMatchObject({ resetEpoch: 1, rollover: false });
         assertPackagingState(wake.body);
       }
+      await restoreRecoveryReset();
 
       const importChanges = (index: number) => ({
         mixes: {
@@ -1658,6 +1769,7 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
       workerLoop?.stop();
       eventLoopHistogram?.disable();
       clearInterval(poolWaitSampler);
+      await restoreRecoveryReset();
       metrics.peakConcurrentRequests = peakConcurrentRequests;
       metrics.totalRequests += requestDurations.length;
       await writeMetrics();

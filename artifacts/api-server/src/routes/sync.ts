@@ -1785,22 +1785,48 @@ router.get("/sync/today", async (req: Request, res: Response): Promise<void> => 
   // so a client behind UTC would otherwise read/write a different calendar row
   // than its scheduled days and rollover use — clobbering a scheduled "tomorrow".
   const scope = currentScope();
-  const [rows, resetState] = await Promise.all([
-    db.select().from(dailySyncTable)
-      .where(and(eq(dailySyncTable.date, clientToday(req)), eq(dailySyncTable.scope, scope))),
-    getResetState(scope),
-  ]);
-  const [row] = rows;
+  const today = clientToday(req);
+  // The day row, reset marker, and (after a reset) rollover evidence are one
+  // logical read. Reuse a single checkout for them instead of opening separate
+  // pool connections for the auth wake/recovery path.
+  const { row, resetState } = await db.transaction(async (tx) => {
+    const [rows, resetRows] = await Promise.all([
+      tx.select().from(dailySyncTable)
+        .where(and(eq(dailySyncTable.date, today), eq(dailySyncTable.scope, scope))),
+      tx.select().from(dataResetTable)
+        .where(eq(dataResetTable.scope, scope)),
+    ]);
+    const [reset] = resetRows;
+    const epoch = reset?.epoch ?? 0;
+    if (!reset || epoch === 0) {
+      return { row: rows[0], resetState: { epoch, rollover: false } };
+    }
+    const boundaryDate = dateInTimeZone(reset.resetAt.getTime(), facilityTimeZone());
+    const [boundaryDay] = boundaryDate === today
+      ? [rows[0]]
+      : await tx.select().from(dailySyncTable).where(and(
+        eq(dailySyncTable.scope, scope),
+        eq(dailySyncTable.date, boundaryDate),
+      ));
+    const data = boundaryDay?.data as { dayState?: { rolloverEpoch?: unknown } } | null | undefined;
+    return {
+      row: rows[0],
+      resetState: {
+        epoch,
+        rollover: epoch > 0 && data?.dayState?.rolloverEpoch === epoch,
+      },
+    };
+  });
   // A missing live row is an empty baseline, not a null payload. Returning the
   // same shape as a populated row keeps reset/wake recovery within the client
   // sync contract and gives it a stable snapshot identity.
-  const data = completeSyncData(row?.data ?? emptySyncData(clientToday(req)));
+  const data = completeSyncData(row?.data ?? emptySyncData(today));
   const canonicalRevision = row?.canonicalRevision ?? 0;
   const serverTime = Date.now();
   res.setHeader("X-Sync-Canonical-Revision", String(canonicalRevision));
   res.setHeader("X-Sync-Server-Time", String(serverTime));
   const liveState = await computeServerLiveStateWithStationActivity(
-    data, serverTime, canonicalRevision, scope, clientToday(req),
+    data, serverTime, canonicalRevision, scope, today,
   );
   if (unchangedResponse(res, data, requestedSnapshot(req), {
     resetEpoch: resetState.epoch,
