@@ -1880,8 +1880,8 @@ async function readResetPushFence(
   const serverEpoch = await getResetEpoch(scope);
   if (serverEpoch === 0) return { expectedEpoch: serverEpoch };
   const raw = req.query.epoch;
-  const clientEpoch = typeof raw === "string" && raw !== "" ? Number(raw) : NaN;
-  if (!Number.isFinite(clientEpoch) || clientEpoch < serverEpoch) {
+  const clientEpoch = typeof raw === "string" && /^\d+$/u.test(raw) ? Number(raw) : NaN;
+  if (!Number.isSafeInteger(clientEpoch) || clientEpoch < serverEpoch) {
     return { expectedEpoch: serverEpoch, staleEpoch: serverEpoch };
   }
   return { expectedEpoch: serverEpoch };

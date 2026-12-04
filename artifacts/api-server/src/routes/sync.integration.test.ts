@@ -5723,6 +5723,61 @@ describe("/sync day breaks — canonical round trips and reset fencing", () => {
       eq(dailySyncTable.date, scheduledDate),
     ))).toHaveLength(0);
   });
+
+  it.each([
+    ["missing", ""],
+    ["malformed", "&epoch=not-an-epoch"],
+    ["fractional", "&epoch=1.5"],
+    ["unsafe integer", "&epoch=9007199254740992"],
+  ])("rejects a post-reset sync write with a %s epoch and keeps packaging empty", async (_label, epochQuery) => {
+    const reset = await fetch(`${baseUrl}/api/sync/reset`, {
+      method: "POST",
+      headers: managerAuthHeaders(),
+    });
+    expect(reset.status).toBe(200);
+    const resetBody = await reset.json() as { epoch: number };
+    expect(resetBody.epoch).toBeGreaterThan(0);
+
+    const stalePayload = {
+      syncVersion: 1,
+      completeness: "complete",
+      dayState: {
+        date: TODAY,
+        resetAt: 0,
+        runs: [{ id: "epochless-run", brand: "Acme", flavor: "Pep", startedAt: 1 }],
+      },
+      runValues: { "epochless-run": { skidsCompleted: 4, casesOnCurrentSkid: 6 } },
+      packagingProgress: {
+        "epochless-run": { skidsCompleted: 4, casesOnCurrentSkid: 6, correctionGeneration: 3 },
+      },
+    };
+    const stale = await fetch(`${baseUrl}/api/sync/today?today=${TODAY}${epochQuery}`, {
+      method: "PUT",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({ senderId: `epochless-${_label}`, payload: stalePayload }),
+    });
+    expect(stale.status).toBe(200);
+    expect(stale.headers.get("X-Sync-Response")).toBe("stale");
+    expect(await stale.json()).toMatchObject({ ok: true, stale: true, epoch: resetBody.epoch });
+
+    const canonicalResponse = await fetch(`${baseUrl}/api/sync/today?today=${TODAY}`, {
+      headers: authHeaders(),
+    });
+    expect(canonicalResponse.status).toBe(200);
+    const canonical = await canonicalResponse.json() as {
+      dayState?: { runs?: unknown[] };
+      runValues?: Record<string, unknown>;
+      packagingProgress?: Record<string, unknown>;
+      resetEpoch?: number;
+    };
+    expect(canonical.resetEpoch).toBe(resetBody.epoch);
+    expect(canonical.dayState?.runs).toEqual([]);
+    expect(canonical.runValues).toEqual({});
+    expect(canonical.packagingProgress ?? {}).toEqual({});
+    const storedRows = await db.select().from(dailySyncTable)
+      .where(and(eq(dailySyncTable.scope, "live"), eq(dailySyncTable.date, TODAY)));
+    expect(storedRows).toHaveLength(0);
+  });
 });
 
 describe("/sync snapshot conditionals", () => {

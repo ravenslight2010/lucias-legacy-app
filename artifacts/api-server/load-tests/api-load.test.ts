@@ -1914,6 +1914,25 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         expect(response.body).not.toHaveProperty("packagingProgress");
       }
 
+      const epochlessResponses = await Promise.all([
+        timedRequest(resetPath, {
+          method: "PUT",
+          body: { senderId: "missing-epoch-device", payload: stalePayload },
+        }),
+        timedRequest(`${resetPath}&epoch=not-an-epoch`, {
+          method: "PUT",
+          body: { senderId: "malformed-epoch-device", payload: stalePayload },
+        }),
+      ]);
+      metrics.resetRaceScenario.staleWrites += epochlessResponses.length;
+      for (const response of epochlessResponses) {
+        expect(response.status).toBe(200);
+        expect(response.headers.get("X-Sync-Response")).toBe("stale");
+        expect(response.body).toMatchObject({ ok: true, stale: true, epoch: resetEpoch });
+        expect(response.body).not.toHaveProperty("data");
+        expect(response.body).not.toHaveProperty("packagingProgress");
+      }
+
       const canonical = await timedRequest(resetPath);
       expect(canonical.status).toBe(200);
       expect(canonical.body.resetEpoch).toBe(resetEpoch);
