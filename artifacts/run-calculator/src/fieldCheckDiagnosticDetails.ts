@@ -78,7 +78,9 @@ export function fieldCheckDiagnosticLabel(checkName: string, metrics: Record<str
       7: "another app request",
     } as Record<number, string>)[metrics.operationCode!];
     const background = metrics.backgroundCode === 1
-      ? "app went into the background while waiting"
+      ? Number.isFinite(metrics.backgroundMs)
+        ? `app was in the background for ${Math.round(metrics.backgroundMs!)} ms of that wait (browser suspension, not network or server time)`
+        : "app went into the background while waiting"
       : Number.isInteger(metrics.backgroundCode)
         ? "no background change observed; operating-system pause is unknown"
         : null;

@@ -251,11 +251,12 @@ const observationSchema = z.object({
     const basicLoadEvidence = keys.length === 2 &&
       Object.hasOwn(metrics, "durationMs") &&
       Number.isInteger(metrics.sourceCode) && [1, 2].includes(metrics.sourceCode!);
-    const extendedRequestEvidence = (keys.length === 5 || keys.length === 6) &&
+    const extendedRequestEvidence = keys.length >= 5 && keys.length <= 7 &&
       ["durationMs", "sourceCode", "outcomeCode", "operationCode", "backgroundCode"]
         .every((key) => Object.hasOwn(metrics, key)) &&
       keys.every((key) => [
         "durationMs", "sourceCode", "outcomeCode", "operationCode", "backgroundCode", "httpStatusCode",
+        "backgroundMs",
       ].includes(key)) &&
       Number.isInteger(metrics.sourceCode) && [3, 4, 5, 6].includes(metrics.sourceCode!) &&
       Number.isInteger(metrics.outcomeCode) && [1, 2, 3, 4, 5, 6, 7].includes(metrics.outcomeCode!) &&
@@ -263,6 +264,13 @@ const observationSchema = z.object({
       Number.isInteger(metrics.backgroundCode) && [0, 1].includes(metrics.backgroundCode!);
     const status = metrics.httpStatusCode;
     const outcomeCode = metrics.outcomeCode;
+    // Hidden page time is a subset of the measured browser wait and only
+    // exists when the background was observed.
+    const backgroundMsValid = metrics.backgroundMs === undefined || (
+      metrics.backgroundCode === 1 &&
+      Number.isInteger(metrics.backgroundMs) && metrics.backgroundMs >= 0 &&
+      typeof metrics.durationMs === "number" && metrics.backgroundMs <= metrics.durationMs
+    );
     const httpStatusValid = status === undefined ||
       (Number.isInteger(status) && status >= 400 && status <= 599);
     const outcomeStatusValid = outcomeCode === 1
@@ -280,7 +288,7 @@ const observationSchema = z.object({
     const outcomeValid = value.outcome === "incomplete"
       ? outcomeCode === 7
       : value.outcome === "failure" && outcomeCode !== 7;
-    if (!basicLoadEvidence && (!extendedRequestEvidence || !httpStatusValid ||
+    if (!basicLoadEvidence && (!extendedRequestEvidence || !httpStatusValid || !backgroundMsValid ||
         !outcomeStatusValid || !sourceOutcomeValid || !outcomeValid)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

@@ -4,7 +4,12 @@ export type OperationalSnapshotReceipt = {
   capturedAt: number;
 };
 
-export type OperationalDisplayState = "confirmed" | "provisional" | "offline";
+/**
+ * `offline`: the browser reports no network. `reconnecting`: the network is
+ * up but the live sync stream is not open yet, so the screen shows the local
+ * projection until the stream (re)opens.
+ */
+export type OperationalDisplayState = "confirmed" | "provisional" | "reconnecting" | "offline";
 
 /**
  * Freshness window for adopting a streamed server calc: two 5s tick
@@ -39,7 +44,8 @@ export function classifyOperationalDisplay(args: {
   selectedRunId: string;
   receipt: OperationalSnapshotReceipt | null;
 }): OperationalDisplayState {
-  if (!args.online || !args.syncConnected) return "offline";
+  if (!args.online) return "offline";
+  if (!args.syncConnected) return "reconnecting";
   if (args.receipt?.runId === args.selectedRunId) return "confirmed";
   return "provisional";
 }

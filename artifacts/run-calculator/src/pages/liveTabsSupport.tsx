@@ -564,6 +564,7 @@ import { calcRef } from "../liveRunCalc";
 import { computeEffectiveLineSpeed } from "../lineSpeed";
 import { createPackagingControlAdapter, createPackagingManager, runUnlockedManualSectionAction } from "../packagingManager";
 import {
+  type OperationalDisplayState,
   type OperationalSnapshotReceipt,
 } from "../operationalState";
 import { HomeStationTabs } from "../components/HomeStationTabs";
@@ -1725,14 +1726,16 @@ function OperationalStateBadge({
   receipt,
 }: {
   overlay?: boolean;
-  displayState: "confirmed" | "provisional" | "offline";
+  displayState: OperationalDisplayState;
   receipt: OperationalSnapshotReceipt | null;
 }) {
   const copy = displayState === "confirmed"
     ? "Confirmed server baseline"
     : displayState === "offline"
       ? "Offline — local projection"
-      : "Provisional — awaiting server confirmation";
+      : displayState === "reconnecting"
+        ? "Reconnecting — local projection"
+        : "Provisional — awaiting server confirmation";
   const tone = displayState === "confirmed"
     ? "border-emerald-400/40 bg-emerald-950/40 text-emerald-200"
     : "border-amber-400/50 bg-amber-950/40 text-amber-100";

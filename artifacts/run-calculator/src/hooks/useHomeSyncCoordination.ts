@@ -21,10 +21,23 @@ import { claimManualSectionLock, clearManualSectionLocks, releaseManualSectionLo
 import { isManualSection } from "@workspace/sync-contract";
 import { syncRetryDelay } from "../syncRetry";
 
-/** `EventSource.CLOSED`; a literal so test doubles need no static constant. */
+/** `EventSource` ready states; literals so test doubles need no static constants. */
+const EVENT_SOURCE_OPEN = 1;
 const EVENT_SOURCE_CLOSED = 2;
 const SSE_REOPEN_BASE_MS = 1_000;
 const SSE_REOPEN_MAX_MS = 30_000;
+/**
+ * Longest a visible page leaves a stream in CONNECTING before replacing it.
+ * A phone that resumes on a changed network can keep the browser's own
+ * reconnect request pending indefinitely; EventSource has no connect timeout.
+ */
+export const SSE_CONNECT_STALL_MS = 15_000;
+/**
+ * On foreground/online/pageshow, a stream still CONNECTING for at least this
+ * long is replaced at once. The floor coalesces the burst of resume events
+ * so they restart the stream once, not once per event.
+ */
+export const SSE_RESUME_RESTART_MIN_AGE_MS = 2_000;
 
 /** Capped exponential delay before restarting a permanently closed stream. */
 export function sseReopenDelay(attempt: number): number {
@@ -55,6 +68,8 @@ type SseConnection = {
   onError: () => void;
   onInitialBaseline: (shouldPush: boolean) => void;
   onClose: () => void;
+  /** A stream that never opened was replaced; diagnostic only. */
+  onStalledRestart?: (reason: "watchdog" | "resume", connectingMs: number) => void;
 };
 
 type TodayWrite = {
@@ -249,14 +264,25 @@ export function useHomeSyncCoordination() {
     // left Home showing Offline until a full page reload. Own that restart.
     let reopenTimer: ReturnType<typeof setTimeout> | null = null;
     let reopenAttempt = 0;
+    // Wall-clock start of the current not-yet-open period. Date.now is used
+    // because timers are suspended while a phone is backgrounded.
+    let connectingSince: number | null = null;
+    let stallTimer: ReturnType<typeof setTimeout> | null = null;
     const clearReopenTimer = () => {
       if (reopenTimer) clearTimeout(reopenTimer);
       reopenTimer = null;
     };
+    const clearStallTimer = () => {
+      if (stallTimer) clearTimeout(stallTimer);
+      stallTimer = null;
+    };
     const isStreamClosed = (candidate: EventSource | null) =>
       !candidate || candidate.readyState === EVENT_SOURCE_CLOSED;
+    const isStreamOpen = (candidate: EventSource | null) =>
+      candidate?.readyState === EVENT_SOURCE_OPEN;
     const reopen = () => {
       clearReopenTimer();
+      clearStallTimer();
       if (closed) return;
       const previousSource = source;
       source = null;
@@ -265,13 +291,41 @@ export function useHomeSyncCoordination() {
     };
     const scheduleReopen = () => {
       if (closed || reopenTimer) return;
+      clearStallTimer();
       reopenTimer = setTimeout(reopen, sseReopenDelay(reopenAttempt));
       reopenAttempt += 1;
     };
-    // Returning to the app or regaining the network is the moment a closed
-    // stream must come back; do not wait for the backoff in that case.
-    const reopenIfClosed = () => {
-      if (closed || document.hidden || !isStreamClosed(source)) return;
+    // Replace a stream that has stayed CONNECTING too long. Only the one
+    // current source is ever live: reopen() closes it before opening the next.
+    const armStallWatchdog = () => {
+      if (closed || stallTimer) return;
+      const delay = Math.max(SSE_CONNECT_STALL_MS, sseReopenDelay(reopenAttempt));
+      stallTimer = setTimeout(() => {
+        stallTimer = null;
+        if (closed || isStreamOpen(source) || reopenTimer) return;
+        // Hidden pages wait for the foreground signal instead of polling.
+        if (document.hidden) return;
+        connection.onStalledRestart?.(
+          "watchdog",
+          connectingSince === null ? delay : Math.max(0, Date.now() - connectingSince),
+        );
+        reopenAttempt += 1;
+        reopen();
+      }, delay);
+    };
+    // Returning to the app or regaining the network is the moment a closed or
+    // stalled stream must come back; do not wait for the backoff in that case.
+    const reopenIfNotLive = () => {
+      if (closed || document.hidden) return;
+      if (isStreamClosed(source)) {
+        reopenAttempt = 0;
+        reopen();
+        return;
+      }
+      if (isStreamOpen(source) || connectingSince === null) return;
+      const connectingMs = Date.now() - connectingSince;
+      if (connectingMs < SSE_RESUME_RESTART_MIN_AGE_MS) return;
+      connection.onStalledRestart?.("resume", connectingMs);
       reopenAttempt = 0;
       reopen();
     };
@@ -286,8 +340,14 @@ export function useHomeSyncCoordination() {
         : `/api/sync/events?clientId=${connection.clientId}&today=${clientDate}`;
       const nextSource = new EventSource(url);
       source = nextSource;
+      connectingSince = Date.now();
+      clearStallTimer();
+      armStallWatchdog();
       nextSource.onopen = () => {
-        if (closed || source !== nextSource || streamDate !== todayStr()) return;
+        if (closed || source !== nextSource) return;
+        connectingSince = null;
+        clearStallTimer();
+        if (streamDate !== todayStr()) return;
         reopenAttempt = 0;
         clearReopenTimer();
         connection.onOpen();
@@ -343,15 +403,21 @@ export function useHomeSyncCoordination() {
         syncBaselineGateRef.current.beginConnection();
         connection.onError();
         if (nextSource.readyState === EVENT_SOURCE_CLOSED) scheduleReopen();
+        else {
+          // The browser keeps retrying a CONNECTING stream itself; keep the
+          // earliest not-open time so repeated errors cannot defer the bound.
+          connectingSince ??= Date.now();
+          armStallWatchdog();
+        }
         const request = foregroundRecoveryRequestRef.current;
         if (request) void request();
         else foregroundRecoveryRequestPendingRef.current = true;
       };
     };
-    const onVisibility = () => { if (!document.hidden) reopenIfClosed(); };
+    const onVisibility = () => { if (!document.hidden) reopenIfNotLive(); };
     document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("online", reopenIfClosed);
-    window.addEventListener("pageshow", reopenIfClosed);
+    window.addEventListener("online", reopenIfNotLive);
+    window.addEventListener("pageshow", reopenIfNotLive);
 
     const reconnectForDateChange = () => {
       const nextDate = todayStr();
@@ -369,9 +435,10 @@ export function useHomeSyncCoordination() {
       closed = true;
       clearInterval(dateCheck);
       clearReopenTimer();
+      clearStallTimer();
       document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("online", reopenIfClosed);
-      window.removeEventListener("pageshow", reopenIfClosed);
+      window.removeEventListener("online", reopenIfNotLive);
+      window.removeEventListener("pageshow", reopenIfNotLive);
       source?.close();
       source = null;
       connection.onClose();

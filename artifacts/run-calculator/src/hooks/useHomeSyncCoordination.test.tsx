@@ -2,6 +2,8 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   initialResetRequiresReload,
+  SSE_CONNECT_STALL_MS,
+  SSE_RESUME_RESTART_MIN_AGE_MS,
   sseReopenDelay,
   useHomeSyncCoordination,
   type ForegroundRecoveryAttemptContext,
@@ -13,6 +15,8 @@ class MockEventSource {
   onopen: (() => void) | null = null;
   onmessage: ((event: MessageEvent) => void) | null = null;
   onerror: (() => void) | null = null;
+  // Most tests model an established stream; reconnect tests set 0 or 2.
+  readyState = 1;
   close = vi.fn();
 
   constructor(readonly url: string) {
@@ -78,26 +82,131 @@ describe("useHomeSyncCoordination", () => {
     }
   });
 
-  it("leaves a stream the browser is still retrying to the browser", () => {
+  function connectPhone(
+    result: { current: ReturnType<typeof useHomeSyncCoordination> },
+    overrides: Partial<Parameters<ReturnType<typeof useHomeSyncCoordination>["connectSse"]>[0]> = {},
+  ) {
+    let disconnect!: () => void;
+    act(() => {
+      disconnect = result.current.connectSse({
+        clientId: "phone",
+        getSnapshot: () => "",
+        onOpen: vi.fn(),
+        onMessage: vi.fn(() => true),
+        onError: vi.fn(),
+        onInitialBaseline: vi.fn(),
+        onClose: vi.fn(),
+        ...overrides,
+      });
+    });
+    return disconnect;
+  }
+  type ReadyStateSource = MockEventSource;
+  const setHidden = (hidden: boolean) => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+  };
+
+  it("leaves a stream the browser is still retrying alone inside the stall window", () => {
     vi.useFakeTimers();
     try {
       const { result } = renderHook(() => useHomeSyncCoordination());
-      let disconnect!: () => void;
-      act(() => {
-        disconnect = result.current.connectSse({
-          clientId: "phone",
-          getSnapshot: () => "",
-          onOpen: vi.fn(),
-          onMessage: vi.fn(() => true),
-          onError: vi.fn(),
-          onInitialBaseline: vi.fn(),
-          onClose: vi.fn(),
-        });
-      });
-      const first = MockEventSource.instances[0]! as MockEventSource & { readyState?: number };
+      const disconnect = connectPhone(result);
+      const first = MockEventSource.instances[0]! as ReadyStateSource;
       first.readyState = 0;
       act(() => first.onerror?.());
+      act(() => { vi.advanceTimersByTime(SSE_CONNECT_STALL_MS - 1); });
+      expect(MockEventSource.instances).toHaveLength(1);
+      expect(first.close).not.toHaveBeenCalled();
+      act(() => disconnect());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("replaces a reconnect the browser never finishes, keeping one live stream", () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useHomeSyncCoordination());
+      const onOpen = vi.fn();
+      const onStalledRestart = vi.fn();
+      const disconnect = connectPhone(result, { onOpen, onStalledRestart });
+      const first = MockEventSource.instances[0]! as ReadyStateSource;
+      first.readyState = 1;
+      act(() => first.onopen?.());
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      // The phone drops the stream; the browser's own retry hangs in CONNECTING.
+      first.readyState = 0;
+      act(() => first.onerror?.());
+      // Repeated browser retry errors must not push the bound further out.
+      act(() => { vi.advanceTimersByTime(5_000); });
+      act(() => first.onerror?.());
+      act(() => { vi.advanceTimersByTime(SSE_CONNECT_STALL_MS - 5_000); });
+      expect(first.close).toHaveBeenCalledTimes(1);
+      expect(MockEventSource.instances).toHaveLength(2);
+      expect(onStalledRestart).toHaveBeenCalledWith("watchdog", expect.any(Number));
+      const second = MockEventSource.instances[1]! as ReadyStateSource;
+      second.readyState = 1;
+      act(() => second.onopen?.());
+      expect(onOpen).toHaveBeenCalledTimes(2);
+      // An open stream is never replaced by the watchdog.
+      act(() => { vi.advanceTimersByTime(5 * SSE_CONNECT_STALL_MS); });
+      expect(MockEventSource.instances).toHaveLength(2);
+      // A late callback from the replaced stream cannot report Open again.
+      act(() => first.onopen?.());
+      expect(onOpen).toHaveBeenCalledTimes(2);
+      act(() => disconnect());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("restarts a stalled reconnect once when the app returns to the foreground", () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useHomeSyncCoordination());
+      const onStalledRestart = vi.fn();
+      const disconnect = connectPhone(result, { onStalledRestart });
+      const first = MockEventSource.instances[0]! as ReadyStateSource;
+      first.readyState = 1;
+      act(() => first.onopen?.());
+      setHidden(true);
+      first.readyState = 0;
+      act(() => first.onerror?.());
+      // Hidden: the watchdog waits for the foreground instead of polling.
+      act(() => { vi.advanceTimersByTime(3 * SSE_CONNECT_STALL_MS); });
+      expect(MockEventSource.instances).toHaveLength(1);
+      setHidden(false);
+      // Resume fires several lifecycle events together; restart only once.
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("pageshow"));
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(first.close).toHaveBeenCalledTimes(1);
+      expect(MockEventSource.instances).toHaveLength(2);
+      expect(onStalledRestart).toHaveBeenCalledTimes(1);
+      expect(onStalledRestart.mock.calls[0]![0]).toBe("resume");
+      act(() => disconnect());
+    } finally {
+      setHidden(false);
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not restart a fresh or open stream on resume", () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useHomeSyncCoordination());
+      const disconnect = connectPhone(result);
+      const first = MockEventSource.instances[0]! as ReadyStateSource;
+      first.readyState = 0;
+      act(() => { vi.advanceTimersByTime(SSE_RESUME_RESTART_MIN_AGE_MS - 1); });
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(MockEventSource.instances).toHaveLength(1);
+      first.readyState = 1;
+      act(() => first.onopen?.());
       act(() => { vi.advanceTimersByTime(60_000); });
+      act(() => { window.dispatchEvent(new Event("online")); });
       expect(MockEventSource.instances).toHaveLength(1);
       act(() => disconnect());
     } finally {

@@ -99,6 +99,22 @@ describe("field-check contract", () => {
     expect(accepts("sync-acknowledgment", { failureCode: 99 }, "failure", "4")).toBe(false);
     expect(accepts("sync-acknowledgment", { failureCode: 4 }, "failure", "3")).toBe(false);
   });
+
+  it("accepts hidden-page time only as a background-observed subset of the browser wait", () => {
+    const accepts = (metrics: Record<string, number>) => validateFieldCheckBatch({
+      observations: [{ ...validObservation, checkName: "performance", checkVersion: "4", outcome: "failure", metrics }],
+    }).ok;
+    const timeout = { durationMs: 30_000, sourceCode: 3, outcomeCode: 6, operationCode: 6 };
+    expect(accepts({ ...timeout, backgroundCode: 1 })).toBe(true);
+    expect(accepts({ ...timeout, backgroundCode: 1, backgroundMs: 24_000 })).toBe(true);
+    expect(accepts({ ...timeout, backgroundCode: 1, backgroundMs: 30_000 })).toBe(true);
+    expect(accepts({ ...timeout, backgroundCode: 1, backgroundMs: 30_001 })).toBe(false);
+    expect(accepts({ ...timeout, backgroundCode: 1, backgroundMs: 1.5 })).toBe(false);
+    expect(accepts({ ...timeout, backgroundCode: 0, backgroundMs: 10 })).toBe(false);
+    const serverError = { durationMs: 900, sourceCode: 5, outcomeCode: 1, operationCode: 6, httpStatusCode: 503 };
+    expect(accepts({ ...serverError, backgroundCode: 1, backgroundMs: 400 })).toBe(true);
+    expect(accepts({ ...serverError, backgroundCode: 1, backgroundMs: 400, url: 1 })).toBe(false);
+  });
   it("accepts bounded browser observations and rejects unknown checks", () => {
     expect(validateFieldCheckBatch({ observations: [validObservation] }).ok).toBe(true);
     expect(validateFieldCheckBatch({

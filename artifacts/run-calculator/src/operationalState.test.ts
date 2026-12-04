@@ -60,6 +60,17 @@ describe("operational snapshot adoption", () => {
       online: false, syncConnected: false, selectedRunId: "run-1", receipt: current,
     })).toBe("offline");
   });
+
+  it("reports an online page whose live stream is not open as reconnecting, not offline", () => {
+    const current = receipt("run-1", "s1", 10);
+    expect(classifyOperationalDisplay({
+      online: true, syncConnected: false, selectedRunId: "run-1", receipt: current,
+    })).toBe("reconnecting");
+    // Browser-reported offline wins even if a stale stream flag lingers.
+    expect(classifyOperationalDisplay({
+      online: false, syncConnected: true, selectedRunId: "run-1", receipt: current,
+    })).toBe("offline");
+  });
 });
 
 describe("shouldUseServerCalc (freshness-window adoption)", () => {

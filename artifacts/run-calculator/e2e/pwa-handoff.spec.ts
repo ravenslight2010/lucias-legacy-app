@@ -3278,6 +3278,7 @@ test.describe("PWA update handoff", () => {
       await expect(page.getByTestId("button-start-run")).toBeVisible();
       await expect(page.getByText(/Couldn't confirm the current production state/i)).toHaveCount(0);
       await expect(page.getByText("Offline — local projection", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("Reconnecting — local projection", { exact: true })).toHaveCount(0);
       await expect(page.getByText(/Operational lists unavailable/i)).toHaveCount(0);
       await expect(page.getByText(/Directory unavailable/i)).toHaveCount(0);
       await expect(page.getByText(/not loaded from the server/i)).toHaveCount(0);
@@ -3339,7 +3340,7 @@ test.describe("PWA update handoff", () => {
             ),
             offlineProjectionVisible: document.body.innerText.includes(
               "Offline — local projection",
-            ),
+            ) || document.body.innerText.includes("Reconnecting — local projection"),
             trackingPausedVisible: document.body.innerText.includes("tracking is paused"),
             openDialogCount: document.querySelectorAll('[role="dialog"]').length,
             events,

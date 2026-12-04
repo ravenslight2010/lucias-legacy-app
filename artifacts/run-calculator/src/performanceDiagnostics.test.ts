@@ -302,6 +302,45 @@ describe("calculator performance diagnostics", () => {
     window.removeEventListener("app:api-failure", listener);
   });
 
+  it("measures how long the page was hidden during a failed request", async () => {
+    vi.useFakeTimers();
+    const listener = vi.fn();
+    const oldVisibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    window.addEventListener("app:api-failure", listener);
+    try {
+      let rejectFetch: ((error: unknown) => void) | undefined;
+      vi.stubGlobal("fetch", ((_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          rejectFetch = reject;
+          init?.signal?.addEventListener("abort", () => reject(init?.signal?.reason));
+        })) as unknown as typeof fetch);
+      // A write is never replayed, so the single attempt's timing is exact.
+      const request = fetchWithDiagnostics("/api/sync/today", { method: "PUT", body: "{}" });
+      const rejection = expect(request).rejects.toThrow("network");
+      await vi.advanceTimersByTimeAsync(1_000);
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(25_000);
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(500);
+      rejectFetch?.(new TypeError("network"));
+      await rejection;
+      expect((listener.mock.calls[0]?.[0] as CustomEvent).detail).toMatchObject({
+        requestRoute: "sync_today_write",
+        requestOutcome: "transport_failure",
+        elapsedMs: 26_500,
+        backgroundObserved: true,
+        backgroundMs: 25_000,
+      });
+    } finally {
+      window.removeEventListener("app:api-failure", listener);
+      if (oldVisibility) Object.defineProperty(document, "visibilityState", oldVisibility);
+      else Reflect.deleteProperty(document, "visibilityState");
+      vi.useRealTimers();
+    }
+  });
+
   it("bounds an unsignalled read and records hidden/resumed involvement without server timing claims", async () => {
     vi.useFakeTimers();
     const listener = vi.fn();

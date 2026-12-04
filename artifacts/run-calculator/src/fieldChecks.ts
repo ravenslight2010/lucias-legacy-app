@@ -188,6 +188,12 @@ function safeMetrics(
     safe.operationCode = metrics.operationCode!;
     safe.backgroundCode = metrics.backgroundCode!;
     if (status !== undefined) safe.httpStatusCode = status!;
+    // Hidden time is only meaningful when the background was observed, and
+    // can never exceed the measured wait.
+    const backgroundMs = metrics.backgroundMs;
+    if (metrics.backgroundCode === 1 && Number.isFinite(backgroundMs) && backgroundMs! >= 0) {
+      safe.backgroundMs = Math.floor(Math.min(backgroundMs!, safe.durationMs!));
+    }
     return safe;
   }
   if (checkName === "stale-deployment-recovery") return {};
@@ -537,6 +543,9 @@ export function createFieldCheckObserver(appBuild: string, originScope: string):
       outcomeCode,
       operationCode,
       backgroundCode: detail.backgroundObserved ? 1 : 0,
+      ...(detail.backgroundObserved && Number.isFinite(detail.backgroundMs)
+        ? { backgroundMs: detail.backgroundMs }
+        : {}),
       ...(detail.httpStatus === undefined ? {} : { httpStatusCode: detail.httpStatus }),
     }, detail.correlationId);
   };

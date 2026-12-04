@@ -52,6 +52,12 @@ export type ApiFailureEvent = {
   elapsedMs: number;
   observedAt: string;
   backgroundObserved: boolean;
+  /**
+   * Portion of elapsedMs during which the page was hidden (backgrounded or
+   * screen off). Browser timers and network can be suspended then, so this
+   * time is neither network nor server time.
+   */
+  backgroundMs?: number;
   connectivity: "online" | "offline" | "unknown";
   httpStatus?: number;
   reasonCode?: ApiRequestReasonCode;
@@ -432,9 +438,21 @@ async function fetchWithFailurePolicy(
     ? { ...epochInit, signal: timeoutController.signal }
     : epochInit;
   let hiddenObserved = typeof document !== "undefined" && document.visibilityState === "hidden";
+  let hiddenSince: number | null = hiddenObserved ? startedWallTime : null;
+  let hiddenTotalMs = 0;
   const onVisibilityChange = () => {
-    if (document.visibilityState === "hidden") hiddenObserved = true;
+    if (document.visibilityState === "hidden") {
+      hiddenObserved = true;
+      hiddenSince ??= Date.now();
+    } else if (hiddenSince !== null) {
+      hiddenTotalMs += Math.max(0, Date.now() - hiddenSince);
+      hiddenSince = null;
+    }
   };
+  const backgroundMs = (elapsed: number) => Math.min(
+    elapsed,
+    hiddenTotalMs + (hiddenSince === null ? 0 : Math.max(0, Date.now() - hiddenSince)),
+  );
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibilityChange);
   const timeoutId = timeoutController
     ? setTimeout(() => timeoutController.abort(new DOMException("Request timed out", "TimeoutError")), DEFAULT_READ_REQUEST_TIMEOUT_MS)
@@ -459,6 +477,7 @@ async function fetchWithFailurePolicy(
       elapsedMs: duration,
       observedAt: new Date().toISOString(),
       backgroundObserved: hiddenObserved,
+      backgroundMs: backgroundMs(duration),
       connectivity: connectivity(),
       ...(fields.cancellationClassification
         ? { cancellationClassification: fields.cancellationClassification }

@@ -68,12 +68,20 @@ function diagnostics(name: string, value: unknown) {
   const httpStatusCode = name === "performance" && typeof metrics.httpStatusCode === "number" &&
     Number.isInteger(metrics.httpStatusCode) && metrics.httpStatusCode >= 400 && metrics.httpStatusCode <= 599
     ? metrics.httpStatusCode : MISSING;
+  const backgroundMs = name === "performance" && backgroundCode === 1 &&
+    typeof metrics.backgroundMs === "number" && Number.isInteger(metrics.backgroundMs) &&
+    metrics.backgroundMs >= 0 && (durationMs === MISSING || metrics.backgroundMs <= durationMs)
+    ? metrics.backgroundMs : undefined;
   const requestDetailsAvailable = name === "performance" && requestOutcomeCode !== MISSING;
   return {
     durationMs, durationAtCeiling: durationMs === 10_000_000,
     failureCode, sourceCode,
     ...(requestDetailsAvailable
-      ? { requestOutcomeCode, operationCode, backgroundCode, httpStatusCode }
+      ? {
+        requestOutcomeCode, operationCode, backgroundCode, httpStatusCode,
+        // Present only for newer evidence; older rows keep their exact shape.
+        ...(backgroundMs === undefined ? {} : { backgroundMs }),
+      }
       : {}),
   };
 }

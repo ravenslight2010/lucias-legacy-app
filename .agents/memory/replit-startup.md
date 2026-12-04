@@ -31,3 +31,8 @@ tests rather than a package-manager setup problem.
 
 **How to apply:** Verify nested schema-setup subprocesses independently before
 interpreting a skipped database suite as an application or PostgreSQL failure.
+Suites and Playwright webServers that spawn bare `pnpm` hit the auto-installer
+recursion; export `npm_config_manage_package_manager_versions=false` and put a
+temporary `pnpm` shim (calling the real pnpm via `dlx pnpm@12.21.0`) first on PATH.
+Per-artifact `build` fails with a stale build identity; use the root `build`
+script (it runs `prepare:publish` first).

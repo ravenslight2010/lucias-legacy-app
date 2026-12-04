@@ -526,6 +526,45 @@ describe("field-check observer", () => {
       .toContain("Browser wait is not server processing time.");
   });
 
+  it("separates hidden-page time from the measured wait without claiming server time", async () => {
+    const stop = createFieldCheckObserver("app-build:abc123", TEST_SCOPE);
+    window.dispatchEvent(new CustomEvent("app:api-failure", {
+      detail: {
+        operationCategory: "sync",
+        requestOutcome: "timeout",
+        elapsedMs: 30_000.4,
+        observedAt: "2026-12-04T22:49:00.000Z",
+        backgroundObserved: true,
+        backgroundMs: 30_000.9,
+        connectivity: "online",
+      },
+    }));
+    window.dispatchEvent(new CustomEvent("app:api-failure", {
+      detail: {
+        operationCategory: "inventory",
+        requestOutcome: "transport_failure",
+        elapsedMs: 80,
+        observedAt: "2026-12-04T22:49:01.000Z",
+        backgroundObserved: false,
+        backgroundMs: 0,
+        connectivity: "online",
+      },
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    stop();
+    const samples = submit.mock.calls.flatMap((call) => call[0])
+      .filter((item: { checkName: string }) => item.checkName === "performance");
+    const timeout = samples.find((item: { metrics: { outcomeCode?: number } }) => item.metrics.outcomeCode === 6);
+    // Capped to the (rounded) measured wait, never above it.
+    expect(timeout.metrics).toMatchObject({ backgroundCode: 1, backgroundMs: 30_000 });
+    expect(timeout.metrics.backgroundMs).toBeLessThanOrEqual(timeout.metrics.durationMs);
+    expect(fieldCheckDiagnosticLabel("performance", timeout.metrics))
+      .toContain("app was in the background for 30000 ms of that wait (browser suspension, not network or server time)");
+    const network = samples.find((item: { metrics: { outcomeCode?: number } }) => item.metrics.outcomeCode === 4);
+    expect(network.metrics.backgroundCode).toBe(0);
+    expect(network.metrics).not.toHaveProperty("backgroundMs");
+  });
+
   it("stores cancelled and uncorrelated transport failures distinctly without inventing references", async () => {
     const stop = createFieldCheckObserver("app-build:abc123", TEST_SCOPE);
     window.dispatchEvent(new CustomEvent("app:api-failure", {
