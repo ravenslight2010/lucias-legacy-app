@@ -2044,7 +2044,7 @@ describe("POST /sync/station-activity — server-confirmed station evidence", ()
     expect(receipts).toHaveLength(0);
   });
 
-  it("keeps canonical state readable with unknown activity when evidence reads fail, then recovers", async () => {
+  it("keeps sync successful with unavailable station activity when evidence reads fail, then recovers", async () => {
     const runId = "station-read-failure-run";
     await db.update(dailySyncTable).set({
       data: {
@@ -2061,7 +2061,10 @@ describe("POST /sync/station-activity — server-confirmed station evidence", ()
       const response = await fetch(`${baseUrl}/api/sync/today?today=${DATE}`, { headers: authHeaders() });
       expect(response.status).toBe(200);
       failedRead = await response.json() as typeof failedRead;
-      expect(failedRead.operationalProjection).not.toBeNull();
+      expect(failedRead.operationalProjection).toMatchObject({
+        runId,
+        facts: { runStatus: "running" },
+      });
       expect(failedRead.operationalProjection.stationActivity).toBeNull();
     } finally {
       await db.execute(sql`ALTER TABLE unavailable_station_evidence RENAME TO operational_intent_ledger`);

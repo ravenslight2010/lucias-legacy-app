@@ -320,6 +320,35 @@ describe("capacity telemetry", () => {
       ].includes(key))).toBe(true);
   });
 
+  it("counts failed station-evidence checkouts under their fixed label, not unknown", async () => {
+    const pool = new Pool({
+      Client: SyntheticPgClient as never,
+      max: 1,
+      connectionTimeoutMillis: 15,
+      idleTimeoutMillis: 0,
+    });
+    installPoolTelemetry(pool);
+
+    let heldClient: PoolClient | undefined;
+    try {
+      heldClient = await pool.connect();
+      await expect(withPoolAcquisitionOperation(
+        "station_activity_evidence",
+        () => pool.connect(),
+      )).rejects.toThrow("timeout exceeded when trying to connect");
+
+      expect(capacityTelemetrySnapshot().counters).toMatchObject({
+        "db.pool.acquisition.station_activity_evidence.error.count": 1,
+        "db.pool.acquisition_error.count": 1,
+      });
+      expect(capacityTelemetrySnapshot().counters)
+        .not.toHaveProperty("db.pool.acquisition.unknown.error.count");
+    } finally {
+      heldClient?.release();
+      await pool.end();
+    }
+  });
+
   it("requires a complete zero-write window before declaring the legacy cutoff ready", () => {
     const start = Date.parse("2030-03-10T00:00:00.000Z");
     clearCapacityTelemetryForTests(start);
