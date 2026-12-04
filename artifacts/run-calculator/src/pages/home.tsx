@@ -854,6 +854,14 @@ function recordHomeCommit(
   if (phase === "mount") recordPerformance("initial-load", actualDuration, "load");
 }
 
+function recordHomeSubtreeCommit(
+  id: string,
+  phase: "mount" | "update" | "nested-update",
+  actualDuration: number,
+): void {
+  recordPerformance(`home-subtree:${id}:${phase}`, actualDuration, "render");
+}
+
 function buildNeedRows(vals: FormValues): {
   dough: NeedRow[];
   sauce: NeedRow[];
@@ -14639,7 +14647,11 @@ export default function Home() {
             )}
             <HomeStationTabs activeTab={activeTab} onTabChange={(tab) => setActiveTab(tab as HomeTab)}>
               {/* ─── RUN ─── */}
-              <ProductionLineDepartment run={<LiveRunTabContent />} />
+              <ProductionLineDepartment run={
+                <Profiler id="active-run-tab" onRender={recordHomeSubtreeCommit}>
+                  <LiveRunTabContent />
+                </Profiler>
+              } />
 
               {/* ─── SETUP ─── */}
               <SetupTabCtx.Provider value={setupTabCtxValue}>
@@ -15721,21 +15733,29 @@ export default function Home() {
         screenSyncStatus={getScreenSyncStatus(screenSyncState)}
       >
         {/* Always-mounted: resets prepPhase once per run at depletion handoff */}
-        <LiveRunHandoffGuard />
-        <main>
-          <BatchDueNoticeDock
-            enabled={screenMode === null}
-            onNavigateToDough={() => setActiveTab("dough")}
-          />
-          {screenMode ? (
-            <DeferredSurface
-              label="screen mode"
-              load={loadScreenModeView}
-              componentProps={{}}
-              presentation="dialog"
-            />
-          ) : mainContent}
-        </main>
+        <Profiler id="live-run-descendants" onRender={recordHomeSubtreeCommit}>
+          <LiveRunHandoffGuard />
+          <main>
+            <Profiler id="batch-due-dock" onRender={recordHomeSubtreeCommit}>
+              <BatchDueNoticeDock
+                enabled={screenMode === null}
+                onNavigateToDough={() => setActiveTab("dough")}
+              />
+            </Profiler>
+            {screenMode ? (
+              <DeferredSurface
+                label="screen mode"
+                load={loadScreenModeView}
+                componentProps={{}}
+                presentation="dialog"
+              />
+            ) : (
+              <Profiler id="main-content" onRender={recordHomeSubtreeCommit}>
+                {mainContent}
+              </Profiler>
+            )}
+          </main>
+        </Profiler>
         </LiveRunProvider>
         </DepartmentProvider>
         </HomeTabCtx.Provider>

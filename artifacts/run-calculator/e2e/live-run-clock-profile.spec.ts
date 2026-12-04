@@ -11,9 +11,11 @@ const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const PASSWORD = "TestPass123!";
 
 type CommitSample = { name: string; durationMs: number; kind: string; atMs: number };
+type IntervalSample = { delayMs: number; calls: number; stack: string };
 declare global {
   interface Window {
     __homeCommitSamples?: CommitSample[];
+    __intervalSamples?: IntervalSample[];
     __oneSecondIntervalCount?: number;
     __clearOneSecondIntervals?: () => number;
   }
@@ -38,6 +40,19 @@ function summarize(samples: CommitSample[]) {
     over16Ms: updates.filter((sample) => sample.durationMs > 16).length,
     over50Ms: updates.filter((sample) => sample.durationMs > 50).length,
   };
+}
+
+function summarizeSubtrees(samples: CommitSample[]) {
+  const ids = ["live-run-descendants", "main-content", "active-run-tab", "batch-due-dock"];
+  return Object.fromEntries(ids.map((id) => {
+    const commits = samples.filter((sample) => sample.name.startsWith(`home-subtree:${id}:`));
+    const durations = commits.map((sample) => sample.durationMs).sort((a, b) => a - b);
+    return [id, {
+      commits: commits.length,
+      medianMs: Number((durations[Math.floor(durations.length / 2)] ?? 0).toFixed(2)),
+      p95Ms: Number((durations[Math.floor(durations.length * 0.95)] ?? 0).toFixed(2)),
+    }];
+  }));
 }
 
 async function captureCommits(page: Page, seconds: number) {
@@ -99,11 +114,24 @@ test("profiles Home commits with the local live clock enabled versus paused", as
       window.__homeCommitSamples = [];
       const nativeSetInterval = window.setInterval.bind(window);
       const oneSecondIntervals: number[] = [];
+      const intervalSamples: IntervalSample[] = [];
       window.setInterval = ((...args: Parameters<typeof window.setInterval>) => {
-        const id = nativeSetInterval(...args);
+        const delayMs = Number(args[1] ?? 0);
+        const sample: IntervalSample = {
+          delayMs,
+          calls: 0,
+          stack: new Error().stack?.split("\n").slice(2, 7).join(" | ") ?? "",
+        };
+        intervalSamples.push(sample);
+        const callback = args[0];
+        const id = nativeSetInterval(() => {
+          sample.calls++;
+          if (typeof callback === "function") callback();
+        }, delayMs);
         if (args[1] === 1_000) oneSecondIntervals.push(id as number);
         return id;
       }) as typeof window.setInterval;
+      window.__intervalSamples = intervalSamples;
       window.__clearOneSecondIntervals = () => {
         for (const id of oneSecondIntervals) window.clearInterval(id);
         const count = oneSecondIntervals.length;
@@ -113,7 +141,7 @@ test("profiles Home commits with the local live clock enabled versus paused", as
       };
       window.addEventListener("calculator-performance", (event) => {
         const detail = (event as CustomEvent<CommitSample>).detail;
-        if (detail?.name?.startsWith("home-commit:")) {
+        if (detail?.name?.startsWith("home-commit:") || detail?.name?.startsWith("home-subtree:")) {
           window.__homeCommitSamples!.push({ ...detail, atMs: performance.now() });
         }
       });
@@ -134,11 +162,17 @@ test("profiles Home commits with the local live clock enabled versus paused", as
     expect(stoppedIntervals).toBeGreaterThan(0);
     const clockPausedSamples = await captureCommits(page, 10);
     const clockPaused = summarize(clockPausedSamples);
+    const intervals = await page.evaluate(() => window.__intervalSamples ?? []);
 
     console.log("LIVE_RUN_CLOCK_PROFILE", JSON.stringify({
       clockEnabled,
       clockPaused,
       stoppedIntervals,
+      subtrees: {
+        clockEnabled: summarizeSubtrees(clockEnabledSamples),
+        clockPaused: summarizeSubtrees(clockPausedSamples),
+      },
+      intervals,
       interpretation: "Same active run and visible Run tab; one-second browser intervals were stopped for the second sample while server sync stayed connected.",
       evidence: "phone-sized Chromium emulation; not a physical device",
     }));
