@@ -329,7 +329,10 @@ async function startVersionedServer(
   let operationalIntentCursor = 0;
   let intentPermissionGranted = true;
   let temporarySessionProbeFailuresRemaining = 0;
+  let sessionProbeFailureBuild: Version | undefined;
   const sessionProbeFailuresByTestTab = new Map<string, number>();
+  const sessionProbeFailureBuildByTestTab = new Map<string, Version>();
+  let reportedBuildIdentity: Version | undefined;
   let sessionProbesToHold = 0;
   let sessionResponsesToPause = 0;
   let releaseSessionResponses: (() => void) | undefined;
@@ -447,10 +450,14 @@ async function startVersionedServer(
         }
         const sessionProbeUrl = new URL(request.url ?? "/", "http://pwa-smoke.test");
         const testTab = sessionProbeUrl.searchParams.get("__pwa_test_tab");
-        const testTabFailures = testTab
+        const documentBuild = sessionProbeUrl.searchParams.get("__pwa_test_build");
+        const tabFailureBuild = testTab ? sessionProbeFailureBuildByTestTab.get(testTab) : undefined;
+        const testTabFailures = testTab && (!tabFailureBuild || documentBuild === tabFailureBuild)
           ? sessionProbeFailuresByTestTab.get(testTab) ?? 0
           : 0;
-        if (testTabFailures > 0 || temporarySessionProbeFailuresRemaining > 0) {
+        const generalFailure = temporarySessionProbeFailuresRemaining > 0
+          && (!sessionProbeFailureBuild || documentBuild === sessionProbeFailureBuild);
+        if (testTabFailures > 0 || generalFailure) {
           if (testTabFailures > 0 && testTab) {
             sessionProbeFailuresByTestTab.set(testTab, testTabFailures - 1);
           } else {
@@ -973,7 +980,9 @@ async function startVersionedServer(
         return;
       }
 
-      const root = versionDirs[currentVersion];
+      const root = versionDirs[
+        requestPath === "app-build.json" && reportedBuildIdentity ? reportedBuildIdentity : currentVersion
+      ];
       const candidate = path.join(root, requestPath);
       const withinRoot =
         candidate === root || candidate.startsWith(`${root}${path.sep}`);
@@ -1081,11 +1090,17 @@ async function startVersionedServer(
     setIntentPermissionGranted(granted: boolean) {
       intentPermissionGranted = granted;
     },
-    failNextSessionProbes(count: number) {
+    failNextSessionProbes(count: number, build?: Version) {
       temporarySessionProbeFailuresRemaining = count;
+      sessionProbeFailureBuild = build;
     },
-    failNextSessionProbesForTestTab(tab: string, count: number) {
+    failNextSessionProbesForTestTab(tab: string, count: number, build?: Version) {
       sessionProbeFailuresByTestTab.set(tab, count);
+      if (build) sessionProbeFailureBuildByTestTab.set(tab, build);
+      else sessionProbeFailureBuildByTestTab.delete(tab);
+    },
+    reportBuildIdentity(version: Version) {
+      reportedBuildIdentity = version;
     },
     holdNextSessionProbes(count: number) {
       sessionProbesToHold = count;
@@ -1241,6 +1256,20 @@ async function waitForBuildIdentity(page: Page) {
   await expect(dialog.getByTestId("running-build")).toHaveText("pwa-new-build");
 }
 
+async function markSessionDocumentBuild(page: Page) {
+  await page.addInitScript(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.origin === location.origin && url.pathname === "/api/me") {
+        url.searchParams.set("__pwa_test_build", document.body?.dataset.pwaSmokeBuild ?? "unknown");
+        return original(url.toString(), init);
+      }
+      return original(input, init);
+    }) as typeof window.fetch;
+  });
+}
+
 test.describe("PWA update handoff", () => {
   let fixture: Awaited<ReturnType<typeof buildTwoVersionFixture>>;
 
@@ -1383,7 +1412,8 @@ test.describe("PWA update handoff", () => {
       }
       await page.getByRole("button", { name: "Check for updates", exact: true }).click();
       await page.getByRole("button", { name: "Update app", exact: true }).first().click();
-      await expect(page.getByRole("status").filter({ hasText: "Update failed" })).toBeVisible({ timeout: 25_000 });
+      await expect(page.getByRole("dialog", { name: "App updates" })
+        .getByText("Update failed", { exact: true })).toBeVisible({ timeout: 25_000 });
       await expect(page.getByTestId("running-build")).toHaveText("pwa-old-build");
       server.failWorkerChecks(false);
       await page.getByRole("button", { name: "Check for updates", exact: true }).click();
@@ -1402,15 +1432,18 @@ test.describe("PWA update handoff", () => {
       await openControlledOld(page, server);
       server.failIdentityChecks(true);
       await page.getByRole("button", { name: "Check for updates", exact: true }).click();
-      await expect(page.getByRole("status").filter({ hasText: "Update failed" })).toBeVisible();
+      await expect(page.getByRole("dialog", { name: "App updates" })
+        .getByText("Update failed", { exact: true })).toBeVisible();
       await page.context().setOffline(true);
       await page.getByRole("button", { name: "Check for updates", exact: true }).click();
-      await expect(page.getByRole("status").filter({ hasText: "Offline" })).toBeVisible();
+      await expect(page.getByRole("dialog", { name: "App updates" })
+        .getByText("Offline", { exact: true })).toBeVisible();
       await expect(page.getByTestId("button-start-run")).toBeVisible();
       await page.context().setOffline(false);
       server.failIdentityChecks(false);
       await page.getByRole("button", { name: "Check for updates", exact: true }).click();
-      await expect(page.getByRole("status").filter({ hasText: "Current." })).toBeVisible();
+      await expect(page.getByRole("dialog", { name: "App updates" })
+        .getByText("Current", { exact: true })).toBeVisible();
     } finally { await page.context().setOffline(false); await server.close(); }
   });
 
@@ -1677,6 +1710,7 @@ test.describe("PWA update handoff", () => {
             brand: "Offline",
             flavor: "Startup",
             startedAt: Date.now(),
+            autoTrackDisabled: true,
           }],
           currentIndex: 0,
           date,
@@ -2168,6 +2202,7 @@ test.describe("PWA update handoff", () => {
             brand: "Offline",
             flavor: "Session",
             startedAt: 1_000,
+            autoTrackDisabled: true,
           }],
           currentIndex: 0,
           date,
@@ -2376,6 +2411,7 @@ test.describe("PWA update handoff", () => {
             brand: "Offline",
             flavor: "Account switch",
             startedAt: 1_000,
+            autoTrackDisabled: true,
           }],
           currentIndex: 0,
           date,
@@ -2757,6 +2793,7 @@ test.describe("PWA update handoff", () => {
             brand: "Offline",
             flavor: "Permission",
             startedAt: 1_000,
+            autoTrackDisabled: true,
           }],
           currentIndex: 0,
           date,
@@ -2960,6 +2997,7 @@ test.describe("PWA update handoff", () => {
             brand: "Offline",
             flavor: "Session",
             startedAt: 1_000,
+            autoTrackDisabled: true,
           }],
           currentIndex: 0,
           date,
@@ -3069,6 +3107,7 @@ test.describe("PWA update handoff", () => {
             brand: "Offline",
             flavor: "Timeout",
             startedAt: 1_000,
+            autoTrackDisabled: true,
           }],
           currentIndex: 0,
           date,
@@ -3175,6 +3214,7 @@ test.describe("PWA update handoff", () => {
             brand: "Offline",
             flavor: "Session",
             startedAt: 1_000,
+            autoTrackDisabled: true,
           }],
           currentIndex: 0,
           date,
@@ -4520,6 +4560,7 @@ test.describe("PWA update handoff", () => {
   test("keeps stale-recovery confirmation local to the tab that attempted recovery", async ({
     page,
   }) => {
+    await markSessionDocumentBuild(page);
     const server = await startVersionedServer(
       { old: fixture.oldDir, new: fixture.newDir },
       fixture.staleHomeChunk,
@@ -4623,7 +4664,9 @@ test.describe("PWA update handoff", () => {
       // Keep the recovery tab before authenticated startup while the second
       // tab reloads against the already-updated worker. If marker storage were
       // shared, that startup could consume the first tab's evidence.
-      server.failNextSessionProbesForTestTab("recovery", 2);
+      // Let old-document handoff safety checks succeed; fail only the new
+      // document's startup probes, which is what this test exercises.
+      server.failNextSessionProbesForTestTab("recovery", 2, "new");
       await page.getByRole("button", { name: "Update and reload" }).click();
       await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "new", {
         timeout: 20_000,
@@ -4722,7 +4765,7 @@ test.describe("PWA update handoff", () => {
     const server = await startVersionedServer(
       { old: fixture.oldDir, new: fixture.newDir },
       fixture.staleHomeChunk,
-      { sessionRecovery: true, fieldCheckObservations: true },
+      { sessionRecovery: true, fieldCheckObservations: true, safeSessionSnapshot: true },
     );
 
     try {
@@ -4741,9 +4784,11 @@ test.describe("PWA update handoff", () => {
       await expect.poll(() => server.sessionRecoveryRequests().acceptedMeResponses)
         .toBeGreaterThan(0);
 
-      // Revert the fixture before the update check: the worker is unavailable
-      // and the fallback reload remains on the same app build.
+      // Return stale assets behind a still-current publication identity.
       server.publish("old");
+      // Simulate a stale document/worker behind an otherwise current release
+      // identity, rather than revoking that identity before the safety check.
+      server.reportBuildIdentity("new");
       const sameBuildReload = page.waitForEvent("domcontentloaded");
       await page.getByRole("button", { name: "Update and reload" }).click();
       await sameBuildReload;
@@ -4774,10 +4819,11 @@ test.describe("PWA update handoff", () => {
   test("keeps recovery unconfirmed when the updated build cannot complete authenticated startup", async ({
     page,
   }) => {
+    await markSessionDocumentBuild(page);
     const server = await startVersionedServer(
       { old: fixture.oldDir, new: fixture.newDir },
       fixture.staleHomeChunk,
-      { sessionRecovery: true, fieldCheckObservations: true },
+      { sessionRecovery: true, fieldCheckObservations: true, safeSessionSnapshot: true },
     );
 
     try {
@@ -4795,7 +4841,7 @@ test.describe("PWA update handoff", () => {
       );
       await expect.poll(() => server.sessionRecoveryRequests().acceptedMeResponses)
         .toBeGreaterThan(0);
-      server.failNextSessionProbes(2);
+      server.failNextSessionProbes(2, "new");
 
       await page.getByRole("button", { name: "Update and reload" }).click();
       await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "new", {

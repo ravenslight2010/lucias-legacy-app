@@ -592,7 +592,7 @@ export function checkHomeDeferredSourceBoundary({
   if (unregisteredDynamicImports.length > 0) {
     throw new Error(
       `Home has local dynamic import(s) missing from the deferred panel inventory:\n${unregisteredDynamicImports
-        .map((importedPath) => `- ${path.relative(sourceRoot, importedPath)}`)
+        .map((importedPath) => `- ${normalize(path.relative(sourceRoot, importedPath))}`)
         .join("\n")}`,
     );
   }
@@ -627,7 +627,7 @@ export function checkHomeDeferredSourceBoundary({
 
       const normalizedImportPath = normalize(path.resolve(importedPath));
       const deferredPanel = deferredPaths.get(normalizedImportPath);
-      const nextChain = [...importChain, path.relative(sourceRoot, normalizedImportPath)];
+      const nextChain = [...importChain, normalize(path.relative(sourceRoot, normalizedImportPath))];
       if (deferredPanel) {
         throw new Error(
           `${sourceName} statically imports deferred Home panel(s):\n- ${deferredPanel}\n` +
