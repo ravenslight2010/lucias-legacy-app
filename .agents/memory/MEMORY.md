@@ -2,3 +2,4 @@
 - [Disposable PostgreSQL tests](isolated-postgres-tests.md) — point temporary clusters at a writable socket directory; `/run/postgresql` may not exist.
 - [Server capacity decisions](server-capacity-decisions.md) — no pool/timeout tuning without prod evidence; pool waiters count checkouts, not requests.
 - [Live sync stream reconnect](sse-reconnect.md) — Run "Offline" tracks the live stream; a browser-CLOSED EventSource never retries, app must restart it.
+- [Phone Home opening measurement](home-opening-measurement.md) — opening time follows early download bytes; how to run the measurement/browser suites locally.

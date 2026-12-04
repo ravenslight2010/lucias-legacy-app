@@ -30,13 +30,15 @@ view, plus limits for Home and the optional QC and HEIC first-use graphs:
 | --- | ---: |
 | App-shell static graph | 750,000 bytes |
 | Authenticated startup static graph | 2,070,000 bytes |
-| Home chunk | 950,000 bytes |
+| Home chunk | 900,000 bytes |
 | QC first-use static graph | 500,000 bytes |
 | HEIC converter chunk | 1,400,000 bytes |
 
-The latest development-identity production build measured 706,527 bytes for the
-app shell, 2,043,714 bytes for authenticated startup, 942,830 bytes for Home,
-133,168 bytes for QC first use, and 1,352,145 bytes for the HEIC converter.
+The latest production build measured 704,842 bytes for the app shell,
+2,010,679 bytes for authenticated startup, 871,738 bytes for Home, 133,271
+bytes for QC first use, and 1,352,145 bytes for the HEIC converter. The Home
+limit was lowered from 950,000 to 900,000 bytes after the phone opening work
+below, so the removed code cannot drift back unnoticed.
 
 Workbook conversion and QC workflow chunks remain on demand and are guarded by
 the deferred-feature boundary checks; they are not part of the startup byte
@@ -98,6 +100,56 @@ reload by the management performance browser check. Both measurements must stay
 at or below the 1,500 ms initial-load budget. The check also requires the
 normal signed-out `GET /api/me` 401 response and verifies that it does not
 produce a console error.
+
+## Phone Home opening (December 2026)
+
+Measured with `playwright.home-opening-measurement.config.ts`, project
+`phone-chromium` (Pixel-class viewport, cold cache, 400 ms latency at
+500 Kbps), five cold authenticated openings per run, production build served
+by `vite preview` (gzip):
+
+| Build | Home first view (ms, 5 samples) | Median | JavaScript transferred |
+| --- | --- | ---: | ---: |
+| Before | 11,666 · 11,679 · 11,661 · 11,692 · 11,626 | 11,666 ms | 834,934 bytes |
+| After | 8,075 · 8,025 · 8,057 · 8,052 · 8,037 | 8,052 ms | 616,629 bytes |
+
+The median improved by about 3.6 s (31%). On this profile opening time follows
+download size, so the work targeted bytes fetched before the first Run view.
+
+What was in the opening download before the change (about 873 KB over 94
+requests):
+
+- The Home chunk: 922,696 bytes raw / 247.9 KB gzip. `home.tsx` itself was
+  about 807 KB of its unminified source; the rest was mostly
+  `react-hook-form`, `@workspace/spec-import`, `storage.ts`,
+  `LiveRunTabContent`, `useAutoTrack`, `operationalIntentOutbox` and
+  `liveTabsSupport`, which the first Run view needs.
+- The workbook import tools (`xlsx` at about 158 KB gzip plus the spec,
+  cheese, premix, recipe-guide, shipping and run-workbook parsers; about
+  200 KB gzip together). Home's sign-in gate warmed them immediately, so they
+  competed with the Home chunk for the link.
+
+Not needed for the first Run view, and now deferred:
+
+1. **Workbook warm-up** (largest saving, about 200 KB gzip): still warmed
+   for cold-start protection, but only after Home commits its first view, a
+   one-second settle delay and a browser idle period (`src/homeOpening.ts`).
+2. **User-initiated Home actions** (about 51 KB raw / 13 KB gzip off Home):
+   the import confirm/file handlers (spec, cheese, premix, shipping, sauce and
+   dough guides, photo and AI fallback), multi-day and Excel import commits,
+   the legacy local merge helpers, merge suggestions, schedule save/move, the
+   setup-profile save and named-pool changes moved to
+   `src/pages/homeDeferredActions.tsx`. Home keeps wrappers with the same
+   names that load the module on first use (67 KB raw / 19 KB gzip) and pass
+   current state in at call time. A failed download shows a "Couldn't load
+   that action" toast and the next click retries. The module is listed in
+   the Home deferred boundary so it cannot be pulled back into the opening
+   graph, and the run-value stamp guard covers it like `home.tsx`.
+
+Sync-critical paths (fetch/push, canonical write handling, rebase and
+propagation) intentionally stayed in Home. Remaining large Home contents
+(the Manage dialog and the schedule editor JSX inside `Home()`) are candidates
+for a later split into deferred surfaces.
 
 ## Authenticated slow-network evidence
 

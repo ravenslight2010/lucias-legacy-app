@@ -29,6 +29,9 @@ import ts from "@workspace/typescript-api-v6";
 import { describe, expect, it } from "vitest";
 
 const HOME_FILE = path.join(__dirname, "pages", "home.tsx");
+// User-initiated Home actions (imports, merges, schedule editor) that load on
+// first use. They are still Home orchestration, so they get the same guard.
+const HOME_DEFERRED_ACTIONS_FILE = path.join(__dirname, "pages", "homeDeferredActions.tsx");
 const FORM_LIFECYCLE_FILE = path.join(__dirname, "hooks", "useHomeFormLifecycle.ts");
 const PACKAGING_MANAGER_FILE = path.join(__dirname, "packagingManager.ts");
 const LIVE_STATIONS_DIR = path.join(__dirname, "components", "live-stations");
@@ -264,7 +267,10 @@ function analyzeSource(source: string, fileName = "home.tsx"): CallSite[] {
 }
 
 const homeSrc = fs.readFileSync(HOME_FILE, "utf8");
-const homeSites = analyzeSource(homeSrc);
+const homeSites = [
+  ...analyzeSource(homeSrc),
+  ...analyzeSource(fs.readFileSync(HOME_DEFERRED_ACTIONS_FILE, "utf8"), "homeDeferredActions.tsx"),
+];
 const formLifecycleSites = analyzeSource(
   fs.readFileSync(FORM_LIFECYCLE_FILE, "utf8"),
   "useHomeFormLifecycle.ts",
@@ -328,6 +334,7 @@ describe("source guard: run-value writes in home.tsx must stamp before they sync
         // next-run dough counters and stamps immediately afterward.
         if (
           rel === path.join("pages", "home.tsx") ||
+          rel === path.join("pages", "homeDeferredActions.tsx") ||
           rel === "storage.ts" ||
           rel === path.join("adapters", "browserRunPersistence.ts") ||
           rel === path.join("contexts", "LiveRunContext.tsx") ||

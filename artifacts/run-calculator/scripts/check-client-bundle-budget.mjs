@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 export const CLIENT_BUNDLE_BUDGETS = {
   appShellBytes: 750_000,
   authenticatedStartupBytes: 2_070_000,
-  homeChunkBytes: 950_000,
+  homeChunkBytes: 900_000,
   qcFirstUseBytes: 500_000,
   heicConverterBytes: 1_400_000,
 };

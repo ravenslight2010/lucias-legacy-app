@@ -43,6 +43,7 @@ export const DEFERRED_HOME_MODULE_SUFFIXES = [
   "/src/components/MixReconcilePanel.tsx",
   "/src/components/MixedImportReviewQueue.tsx",
   "/src/components/GlanceOverlay.tsx",
+  "/src/pages/homeDeferredActions.tsx",
 ];
 
 const DEFERRED_HOME_PANEL_NAMES = DEFERRED_HOME_MODULE_SUFFIXES.map((suffix) =>

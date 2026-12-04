@@ -121,7 +121,10 @@ describe.each(["spec", "premix", "cheese"] as const)("%s review opening", (kind)
     expect(dialog).toMatch(
       /\{!loading && !error && prepared && \(\s*<>\s*<ImportReviewTiming prepared=\{prepared\} \/>/,
     );
-    const home = readFileSync(resolve(process.cwd(), "src/pages/home.tsx"), "utf8");
+    // Import handlers live in Home's deferred actions module (loaded on first use).
+    const home =
+      readFileSync(resolve(process.cwd(), "src/pages/home.tsx"), "utf8") +
+      readFileSync(resolve(process.cwd(), "src/pages/homeDeferredActions.tsx"), "utf8");
     expect(home).toContain(`startImportReviewTiming(prepared, "${kind}")`);
     expect(home).not.toContain(`recordPerformance("import-${kind}-review-open", 0`);
   });
