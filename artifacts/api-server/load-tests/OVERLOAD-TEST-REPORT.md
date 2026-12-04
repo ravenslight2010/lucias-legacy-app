@@ -91,21 +91,60 @@ the queue drained.
 
 | Queued jobs | Worker | Checkouts: foreground / job / other | Wake latency p50 / p95 / p99 | Peak waiters | Completed before / during / after | Unsuccessful after drain | Waiters after drain |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 32 | Stopped | 30 / 0 / 0 | 36.4 / 49.9 / 50.1 ms | 20 | 0 / 0 / 0 | 0 | 0 |
+| 32 | Stopped | 30 / 0 / 0 | 36.4 / 49.9 / 50.1 ms | 20 | 0 / 0 / 32 | 0 | 0 |
 | 32 | Active | 30 / 11 / 0 | 36.5 / 56.7 / 56.7 ms | 22 | 0 / 0 / 32 | 0 | 0 |
-| 64 | Stopped | 30 / 0 / 0 | 33.2 / 44.8 / 45.6 ms | 20 | 0 / 0 / 0 | 0 | 0 |
+| 64 | Stopped | 30 / 0 / 0 | 33.2 / 44.8 / 45.6 ms | 20 | 0 / 0 / 64 | 0 | 0 |
 | 64 | Active | 30 / 11 / 0 | 33.1 / 50.9 / 51.0 ms | 22 | 0 / 0 / 64 | 0 | 0 |
-| 128 | Stopped | 30 / 0 / 0 | 36.1 / 46.7 / 47.6 ms | 20 | 0 / 0 / 0 | 0 | 0 |
+| 128 | Stopped | 30 / 0 / 0 | 36.1 / 46.7 / 47.6 ms | 20 | 0 / 0 / 128 | 0 | 0 |
 | 128 | Active | 30 / 11 / 0 | 38.7 / 59.0 / 59.2 ms | 22 | 0 / 0 / 128 | 0 | 0 |
-| 256 | Stopped | 52 / 0 / 0 | 56.3 / 58.4 / 58.5 ms | 20 | 0 / 0 / 0 | 0 | 0 |
-| 256 | Active | 30 / 10 / 0 | 39.9 / 58.1 / 59.1 ms | 22 | 0 / 0 / 256 | 0 | 0 |
+| 256 | Stopped | See repeated measurements below |
+| 256 | Active | See repeated measurements below |
 
 Checkout totals are operation-class counter deltas during each wake window.
-The 256-job worker-stopped cohort recorded 52 foreground-sync checkouts for
-30 wake requests; the worker-active cohort recorded 30. Every active cohort
-completed its full backlog with no unsuccessful jobs, and the pool had no
-waiters after draining. These single-run local results do not establish a
-latency trend or a production capacity limit.
+For stopped cohorts, the post-drain count refers to a separate cleanup drain
+after the worker-stopped measurement window.
+The earlier one-run 256-job measurement recorded 52 foreground-sync checkouts
+for 30 worker-stopped wakes and 30 for worker-active wakes. The repeated
+measurements below replace that single-pair sample for assessing observed
+variation; they do not establish a latency trend or a production capacity
+limit.
+
+### Repeated matched 30-device wakes with 256 queued jobs
+
+The harness ran three matched pairs. Each cohort used 30 of the same sleeping
+device snapshots, reset epoch 1, and an equivalent queue of 256 jobs with the
+same scheduled-evaluation / mutation-compaction mix. Separate queue IDs let
+the worker-active and worker-stopped cohorts run in either order while keeping
+each cohort's queue state isolated. The first and third pairs ran worker-stopped
+first; the second pair ran worker-active first. Each row reports latency
+p50 / p95 / p99 in milliseconds and operation-class checkout deltas ordered as
+auto-track / outbox / server-job / health-check / foreground-sync / unknown.
+Job outcomes show completed before / during / after the wake window; the last
+column records unsuccessful jobs after drain.
+
+| Pair | Cohort order | Worker | Checkouts by operation class | Wake p50 / p95 / p99 | Peak waiters | Jobs completed before / during / after | Queued after wake | Unsuccessful after drain |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Stopped first | Stopped | 0 / 0 / 0 / 0 / 55 / 0 | 45.1 / 46.9 / 47.0 ms | 20 | 0 / 0 / 256 | 256 | 0 |
+| 1 | Stopped first | Active | 0 / 0 / 11 / 0 / 30 / 0 | 43.1 / 57.6 / 57.7 ms | 22 | 0 / 0 / 256 | 0 | 0 |
+| 2 | Active first | Active | 0 / 0 / 10 / 0 / 54 / 0 | 42.1 / 45.8 / 46.0 ms | 22 | 0 / 0 / 256 | 0 | 0 |
+| 2 | Active first | Stopped | 0 / 0 / 0 / 0 / 57 / 0 | 50.2 / 51.6 / 51.8 ms | 20 | 0 / 0 / 256 | 256 | 0 |
+| 3 | Stopped first | Stopped | 0 / 0 / 0 / 0 / 55 / 0 | 38.0 / 41.3 / 41.3 ms | 20 | 0 / 0 / 256 | 256 | 0 |
+| 3 | Stopped first | Active | 0 / 0 / 10 / 0 / 30 / 0 | 29.8 / 45.2 / 45.3 ms | 22 | 0 / 0 / 256 | 0 | 0 |
+
+Across these three local pairs, worker-stopped wake p50 ranged from 38.0 to
+50.2 ms, p95 from 41.3 to 51.6 ms, and p99 from 41.3 to 51.8 ms. Its
+foreground-sync checkout count ranged from 55 to 57, with 20 peak waiters.
+Worker-active wake p50 ranged from 29.8 to 43.1 ms, p95 from 45.2 to
+57.6 ms, and p99 from 45.3 to 57.7 ms. Its foreground-sync checkouts ranged
+from 30 to 54, server-job checkouts from 10 to 11, and peak waiters were 22.
+All 256 jobs succeeded after drain in every cohort; no jobs completed during
+the 30-request wake windows, and the pool returned to zero waiters.
+
+The sample is small and order is not fully balanced: only one of the three
+pairs ran worker-active first. The queue IDs were separate, though queue size,
+job mix, snapshots, and reset epoch were matched. These measurements describe
+variation in this isolated local test, not an inferred order effect, service
+level, production capacity, or production behavior.
 
 Pool waiter counts measure database checkouts, not HTTP requests. A request
 can briefly hold more than one checkout, so waiter totals need not match the

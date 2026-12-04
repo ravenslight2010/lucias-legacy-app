@@ -184,6 +184,8 @@ const metrics = {
     }>,
     wakeBacklogComparison: [] as Array<{
       jobsRequested: number;
+      repetition: number;
+      cohortOrder: "worker-stopped-first" | "worker-active-first";
       backgroundJobsRunning: boolean;
       wakeRequests: number;
       backgroundJobCheckouts: number;
@@ -196,6 +198,7 @@ const metrics = {
       completedJobsDuringWake: number;
       completedJobsAfterDrain: number;
       unsuccessfulJobsAfterDrain: number;
+      queuedJobsAfterWake: number;
       poolWaitingAfterDrain: number;
       poolCheckoutsByOperation: {
         auto_track: number;
@@ -1740,33 +1743,44 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         const cohortSnapshots = sleepingDevices.map((device) => ({
           snapshotId: device.snapshotId,
         }));
-        const backlogJobIds: string[] = [];
-        const scheduledAt = Date.now();
-        for (let index = 0; index < jobsRequested; index += 1) {
-          const scheduledFor = scheduledAt + index * 60_000;
-          const job = index % 2 === 0
-            ? await enqueueServerJob({
-              scope: "live",
-              actorId: MANAGER_ID,
-              type: "scheduled-evaluation",
-              idempotencyKey: `api-load-wake-backlog-${jobsRequested}-scheduled-${scheduledFor}`,
-              input: { scheduledFor },
-            })
-            : await enqueueServerJob({
-              scope: "live",
-              actorId: MANAGER_ID,
-              type: "mutation-compaction",
-              idempotencyKey: `api-load-wake-backlog-${jobsRequested}-compaction-${index}`,
-              input: {},
-            });
-          backlogJobIds.push(job.job.id);
-        }
-        const initialBacklog = await queueState(backlogJobIds);
-        expect(initialBacklog.active + initialBacklog.succeeded).toBe(jobsRequested);
-        expect(initialBacklog.unsuccessful).toBe(0);
+        const repetitionCount = jobsRequested === 256 ? 3 : 1;
+        const cohortOrder = (repetition: number) =>
+          repetition % 2 === 0 ? "worker-stopped-first" as const : "worker-active-first" as const;
+        const enqueueBacklog = async (repetition: number, cohort: "stopped" | "active") => {
+          const backlogJobIds: string[] = [];
+          const scheduledAt = Date.now();
+          for (let index = 0; index < jobsRequested; index += 1) {
+            const scheduledFor = scheduledAt + index * 60_000;
+            const job = index % 2 === 0
+              ? await enqueueServerJob({
+                scope: "live",
+                actorId: MANAGER_ID,
+                type: "scheduled-evaluation",
+                idempotencyKey:
+                  `api-load-wake-backlog-${jobsRequested}-r${repetition}-${cohort}-scheduled-${scheduledFor}`,
+                input: { scheduledFor },
+              })
+              : await enqueueServerJob({
+                scope: "live",
+                actorId: MANAGER_ID,
+                type: "mutation-compaction",
+                idempotencyKey:
+                  `api-load-wake-backlog-${jobsRequested}-r${repetition}-${cohort}-compaction-${index}`,
+                input: {},
+              });
+            backlogJobIds.push(job.job.id);
+          }
+          const initialBacklog = await queueState(backlogJobIds);
+          expect(initialBacklog.active + initialBacklog.succeeded).toBe(jobsRequested);
+          expect(initialBacklog.unsuccessful).toBe(0);
+          return backlogJobIds;
+        };
 
         const runBacklogWakeCohort = async (
+          backlogJobIds: string[],
           backgroundJobsRunning: boolean,
+          repetition: number,
+          order: "worker-stopped-first" | "worker-active-first",
         ) => {
           const queueAtStart = await queueState(backlogJobIds);
           const telemetryBefore = capacityTelemetrySnapshot();
@@ -1802,6 +1816,8 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
           const queueAtWakeEnd = await queueState(backlogJobIds);
           const result = {
             jobsRequested,
+            repetition,
+            cohortOrder: order,
             backgroundJobsRunning,
             wakeRequests: wakes.length,
             backgroundJobCheckouts: poolCheckoutsByOperation.server_job,
@@ -1815,6 +1831,7 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
             completedJobsDuringWake: queueAtWakeEnd.succeeded - queueAtStart.succeeded,
             completedJobsAfterDrain: 0,
             unsuccessfulJobsAfterDrain: 0,
+            queuedJobsAfterWake: queueAtWakeEnd.active,
             poolWaitingAfterDrain: 0,
           };
           metrics.recoveryScenario.wakeBacklogComparison.push(result);
@@ -1831,26 +1848,71 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
           return result;
         };
 
-        const control = await runBacklogWakeCohort(false);
-        expect(control.completedJobsAfterDrain).toBe(0);
-        const backlogWorkerRun = runJobsToCompletion(
-          metrics.recoveryScenario.workerConcurrency,
-          `api-load-wake-backlog-${jobsRequested}`,
-        );
-        const active = await runBacklogWakeCohort(true);
-        await backlogWorkerRun;
-        const backlogState = await queueState(backlogJobIds);
-        expect(backlogState.active).toBe(0);
-        expect(backlogState.succeeded).toBe(jobsRequested);
-        expect(backlogState.unsuccessful).toBe(0);
-        active.completedJobsAfterDrain = backlogState.succeeded;
-        active.unsuccessfulJobsAfterDrain = backlogState.unsuccessful;
-        active.poolWaitingAfterDrain = pool.waitingCount;
-        expect(active.completedJobsAfterDrain).toBe(jobsRequested);
-        expect(active.poolWaitingAfterDrain).toBe(0);
+        for (let repetition = 1; repetition <= repetitionCount; repetition += 1) {
+          const order = cohortOrder(repetition - 1);
+          const cohorts = order === "worker-stopped-first"
+            ? ["stopped", "active"] as const
+            : ["active", "stopped"] as const;
+          const queues: Partial<Record<(typeof cohorts)[number], string[]>> = {};
+          const results: Partial<Record<(typeof cohorts)[number], (typeof metrics.recoveryScenario.wakeBacklogComparison)[number]>> = {};
+
+          for (const cohort of cohorts) {
+            const backlogJobIds = await enqueueBacklog(repetition, cohort);
+            queues[cohort] = backlogJobIds;
+            if (cohort === "active") {
+              const backlogWorkerRun = runJobsToCompletion(
+                metrics.recoveryScenario.workerConcurrency,
+                `api-load-wake-backlog-${jobsRequested}-r${repetition}`,
+              );
+              results[cohort] = await runBacklogWakeCohort(
+                backlogJobIds,
+                true,
+                repetition,
+                order,
+              );
+              await backlogWorkerRun;
+            } else {
+              results[cohort] = await runBacklogWakeCohort(
+                backlogJobIds,
+                false,
+                repetition,
+                order,
+              );
+            }
+          }
+
+          const stopped = results.stopped!;
+          const active = results.active!;
+          expect(stopped.completedJobsAfterDrain).toBe(0);
+          expect(stopped.queuedJobsAfterWake).toBe(jobsRequested);
+          const stoppedWorkerRun = runJobsToCompletion(
+            metrics.recoveryScenario.workerConcurrency,
+            `api-load-wake-backlog-${jobsRequested}-r${repetition}-cleanup`,
+          );
+          await stoppedWorkerRun;
+          const stoppedState = await queueState(queues.stopped!);
+          expect(stoppedState.active).toBe(0);
+          expect(stoppedState.succeeded).toBe(jobsRequested);
+          expect(stoppedState.unsuccessful).toBe(0);
+          stopped.completedJobsAfterDrain = stoppedState.succeeded;
+          stopped.unsuccessfulJobsAfterDrain = stoppedState.unsuccessful;
+          stopped.poolWaitingAfterDrain = pool.waitingCount;
+
+          const activeState = await queueState(queues.active!);
+          expect(activeState.active).toBe(0);
+          expect(activeState.succeeded).toBe(jobsRequested);
+          expect(activeState.unsuccessful).toBe(0);
+          active.completedJobsAfterDrain = activeState.succeeded;
+          active.unsuccessfulJobsAfterDrain = activeState.unsuccessful;
+          active.queuedJobsAfterWake = 0;
+          active.poolWaitingAfterDrain = pool.waitingCount;
+          expect(active.completedJobsAfterDrain).toBe(jobsRequested);
+          expect(active.poolWaitingAfterDrain).toBe(0);
+          expect(stopped.poolWaitingAfterDrain).toBe(0);
+        }
         expect(metrics.recoveryScenario.wakeBacklogComparison
           .filter((result) => result.jobsRequested === jobsRequested))
-          .toHaveLength(2);
+          .toHaveLength(repetitionCount * 2);
       }
       await restoreRecoveryReset();
 
