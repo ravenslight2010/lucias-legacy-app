@@ -18,6 +18,7 @@ import {
   setOperationalIntentIdentity,
   setOperationalIntentCanonicalAdopter,
   submitManualSection,
+  reportRejectedManualSectionErrors,
 } from "./operationalIntentOutbox";
 
 const canonicalData = (data: Record<string, unknown> = {}) => ({
@@ -29,6 +30,25 @@ const confirmed = (outcome = "accepted", data: Record<string, unknown> = canonic
 
 describe("operational intent outbox", () => {
   beforeEach(() => setOperationalIntentIdentity({ scope: "live", userId: "operator-1" }));
+  it.each(["length", "key"] as const)("retains usable startup when storage %s access is blocked", (member) => {
+    const unavailableBefore = operationalIntentStorageHealth().unavailableReads;
+    const spy = member === "length"
+      ? vi.spyOn(Storage.prototype, "length", "get").mockImplementation(() => {
+          throw new DOMException("Storage blocked", "SecurityError");
+        })
+      : vi.spyOn(Storage.prototype, "key").mockImplementation(() => {
+          throw new DOMException("Storage blocked", "SecurityError");
+        });
+    // Make the enumeration enter its key lookup in the second case.
+    if (member === "key") localStorage.setItem("storage-block-fixture", "retained");
+    try {
+      expect(() => reportRejectedManualSectionErrors()).not.toThrow();
+      expect(operationalIntentStorageHealth().unavailableReads).toBeGreaterThan(unavailableBefore);
+    } finally {
+      spy.mockRestore();
+      localStorage.removeItem("storage-block-fixture");
+    }
+  });
   it("retains older snapshot evidence in scoped, immutable, non-replayable review history", async () => {
     const source = {
       version: 1 as const, id: "legacy-snapshot", scope: "live:operator-1",

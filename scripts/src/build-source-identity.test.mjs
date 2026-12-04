@@ -97,12 +97,23 @@ test("Git binding is verified only for clean tracked build inputs; backup is nev
     cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000,
   });
   git(["init"]);
+  // Exact captured bytes must match committed blobs on Windows too.
+  git(["config", "core.autocrlf", "false"]);
   // The fixture's complete source set must be tracked before checking its Git binding.
   git(["add", "--force", "."]);
   git(["-c", "user.name=Identity Fixture", "-c", "user.email=identity@invalid.example",
     "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-m", "Fixture"]);
   const initialRevision = git(["rev-parse", "HEAD"]).trim();
-  assert.equal(createSourceRecord(root).gitRevision, initialRevision);
+  assert.equal(createSourceRecord(root).gitRevision, initialRevision, JSON.stringify({
+    rootMatches: path.resolve(git(["rev-parse", "--show-toplevel"])) === path.resolve(root),
+    files: [...fingerprintSource(root).gitFilesSha256].map(([file, captured]) => ({
+      file, capturedMode: captured.mode,
+      committedMode: git(["ls-tree", "HEAD", "--", file]).split(" ")[0],
+      committedBytesMatch: createHash("sha256").update(
+        execFileSync("git", ["show", `HEAD:${file}`], { cwd: root }),
+      ).digest("hex") === captured.sha256,
+    })),
+  }));
   const captured = fingerprintSource(root);
   const capturedFile = captured.gitFilesSha256.get("lib/math/src/index.ts");
   assert.equal(capturedFile.sha256,

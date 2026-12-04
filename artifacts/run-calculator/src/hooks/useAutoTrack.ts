@@ -813,7 +813,13 @@ useEffect(() => {
         const value = values[field];
         if (typeof value === "number") form.setValue(field, value, { shouldDirty: true });
       }
-      if (channel === "sauce-stock") {
+      if (typeof values.sauceStockInitialized === "boolean") {
+        // Server results carry the canonical flag. A rejected first claim
+        // returns `false`; forcing `true` here left this device permanently
+        // disagreeing with the server, which re-sent the run on every sync.
+        form.setValue("sauceStockInitialized", values.sauceStockInitialized, { shouldDirty: true });
+      } else if (channel === "sauce-stock") {
+        // Local-only application of our own sauce-stock mutation.
         form.setValue("sauceStockInitialized", true, { shouldDirty: true });
       }
       (["app1", "app2", "app3", "app4"] as const).forEach((slot) => {

@@ -48,7 +48,7 @@ export type ApiFailureEvent = {
   requestRoute: ApiRequestRoute;
   requestOutcome: ApiRequestOutcome;
   retryCount?: number;
-  cancellationClassification?: "expected_auth_lifecycle";
+  cancellationClassification?: "expected_auth_lifecycle" | "expected_read_lifecycle";
   elapsedMs: number;
   observedAt: string;
   backgroundObserved: boolean;
@@ -96,6 +96,29 @@ type FetchTransport = (input: RequestInfo | URL, init?: RequestInit) => Promise<
 let apiFetchTransport: FetchTransport | null = null;
 let installedApiFetchWrapper: typeof fetch | null = null;
 const expectedAuthLifecycleAbortSignals = new WeakSet<AbortSignal>();
+const expectedReadLifecycleAbortSignals = new WeakSet<AbortSignal>();
+
+/** Use only at cleanup/supersession sites, never for deadlines or failed writes. */
+export function abortExpectedReadLifecycle(controller: AbortController): void {
+  if (controller.signal.aborted) return;
+  expectedReadLifecycleAbortSignals.add(controller.signal);
+  controller.abort();
+}
+
+export function isExpectedLifecycleCancellation(detail: ApiFailureEvent): boolean {
+  return detail.requestOutcome === "cancelled" && (
+    detail.cancellationClassification === "expected_auth_lifecycle"
+    || detail.cancellationClassification === "expected_read_lifecycle"
+  );
+}
+
+function isLifecycleRead(url: string, method: string): boolean {
+  if (method !== "GET") return false;
+  return [
+    "/api/sync/operational-intents/cursor",
+    "/api/reports/operational-view",
+  ].includes(safePath(url));
+}
 
 /** Mark only the signal created for a known React Query auth-probe lifecycle abort. */
 export function markExpectedAuthLifecycleCancellation(signal: AbortSignal): void {
@@ -551,6 +574,10 @@ async function fetchWithFailurePolicy(
       const requestOutcome = requestFailureOutcome(err, activeSignal);
       reportFailure(requestOutcome, {
         retryCount,
+        ...(requestOutcome === "cancelled" && activeSignal &&
+            expectedReadLifecycleAbortSignals.has(activeSignal) && isLifecycleRead(url, method)
+          ? { cancellationClassification: "expected_read_lifecycle" as const }
+          : {}),
         ...(requestOutcome === "cancelled" && operation === "authentication" &&
             route === "authentication" && activeSignal &&
             expectedAuthLifecycleAbortSignals.has(activeSignal)

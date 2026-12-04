@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import {
   checkHomeDeferredSourceBoundary,
   checkHomeDeferredBoundary,
@@ -13,13 +14,61 @@ import {
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 
+test("Windows workspace discovery invokes the current pnpm script without a command shell", () => {
+  const root = "D:\\workspace with spaces & symbols";
+  const result = runPnpmWorkspaceList(root, (command, args, options) => {
+    assert.equal(command, "C:\\node\\node.exe");
+    assert.deepEqual(args, [
+      "C:\\tools\\pnpm.cjs", "--dir", root, "--recursive", "list", "--json", "--depth", "-1",
+    ]);
+    assert.equal(options.shell, undefined);
+    return { status: 0, stdout: "[]" };
+  }, { platform: "win32", execPath: "C:\\node\\node.exe", pnpmScript: "C:\\tools\\pnpm.cjs" });
+  assert.equal(result.status, 0);
+});
+
+test("extracted Home dialogs return JSX and have no undeclared runtime names", () => {
+  const targets = ["ManageSettingsDialog", "ScheduledDaysDialog"].map((name) =>
+    path.resolve(scriptDir, `../src/components/${name}.tsx`));
+  // These legacy panels receive an intentionally broad context. Check their
+  // own scope even while that context's property types remain permissive.
+  const options = {
+    noEmit: true, noResolve: true, target: ts.ScriptTarget.ESNext,
+    module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX,
+  };
+  const host = ts.createCompilerHost(options);
+  const read = host.readFile;
+  host.readFile = (file) => {
+    const text = read(file);
+    return targets.includes(file) ? text?.replace("// @ts-nocheck", "") : text;
+  };
+  const program = ts.createProgram(targets, options, host);
+  const failures = ts.getPreEmitDiagnostics(program).filter((diagnostic) =>
+    targets.includes(diagnostic.file?.fileName)
+    && [2304, 2552, 2355].includes(diagnostic.code));
+  assert.deepEqual(failures.map((diagnostic) =>
+    ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")), []);
+});
+
+function moduleSpecifier(from, to, paths = path) {
+  const relative = paths.relative(from, to).replaceAll("\\", "/");
+  return relative.startsWith(".") ? relative : `./${relative}`;
+}
+
+test("generated fixture imports use module separators on Windows", () => {
+  assert.equal(moduleSpecifier(
+    "D:\\workspace\\src\\pages",
+    "D:\\workspace\\src\\components\\ExcelImportDialog.tsx",
+    path.win32,
+  ), "../components/ExcelImportDialog.tsx");
+});
+
 function sourceHome(sourceRoot = path.resolve(scriptDir, "../src")) {
   const homeDirectory = path.join(sourceRoot, "pages");
   return DEFERRED_HOME_MODULE_SUFFIXES.map((suffix) => {
     const name = path.basename(suffix, ".tsx");
     const panelPath = path.resolve(sourceRoot, suffix.replace(/^\/src\//, ""));
-    let specifier = path.relative(homeDirectory, panelPath).replaceAll("\\", "/");
-    if (!specifier.startsWith(".")) specifier = `./${specifier}`;
+    const specifier = moduleSpecifier(homeDirectory, panelPath);
     return `const load${name} = () => import("${specifier}");`;
   }).join("\n");
 }
@@ -64,7 +113,10 @@ function createSourceFixture({
   browserPackageSource,
   runWorkspaceList,
 }) {
-  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "home-deferred-boundary-"));
+  // Windows TEMP may use an 8.3 alias while pnpm reports the long path.
+  const fixtureRoot = fs.realpathSync.native(
+    fs.mkdtempSync(path.join(os.tmpdir(), "home-deferred-boundary-")),
+  );
   const sourceRoot = path.join(fixtureRoot, "src");
   const homeFilePath = path.join(sourceRoot, "pages/home.tsx");
   const liveRunFilePath = path.join(
@@ -159,10 +211,7 @@ for (const suffix of DEFERRED_HOME_MODULE_SUFFIXES) {
       scriptDir,
       `../src${suffix.replace("/src", "")}`,
     );
-    const relativeSpecifier = path.relative(path.dirname(rootPath), panelPath);
-    const specifier = relativeSpecifier.startsWith(".")
-      ? relativeSpecifier
-      : `./${relativeSpecifier}`;
+    const specifier = moduleSpecifier(path.dirname(rootPath), panelPath);
     test(`source boundary rejects ${name} statically imported by ${sourceName}`, () => {
       assert.throws(
         () =>
@@ -530,7 +579,7 @@ test("source boundary identifies a workspace package manifest with invalid JSON"
       (error) => {
         assert.equal(
           error.message,
-          `Invalid workspace package manifest at "${manifestPath}": invalid JSON.`,
+          `Invalid workspace package manifest at "${manifestPath.replaceAll("\\", "/")}": invalid JSON.`,
         );
         return true;
       },
@@ -568,7 +617,7 @@ for (const [label, manifest] of [
         (error) => {
           assert.equal(
             error.message,
-            `Invalid workspace package manifest at "${manifestPath}": expected "name" to be a string.`,
+            `Invalid workspace package manifest at "${manifestPath.replaceAll("\\", "/")}": expected "name" to be a string.`,
           );
           return true;
         },
@@ -603,7 +652,7 @@ test("workspace listing process failures include command context and bounded det
         assert.match(error.message, /Workspace package discovery failed\./);
         assert.match(error.message, /Command: pnpm --dir "/);
         assert.match(error.message, /--recursive list --json --depth -1/);
-        assert.match(error.message, new RegExp(`Workspace root: ${fixture.workspaceRoot}`));
+        assert.ok(error.message.includes(`Workspace root: ${fixture.workspaceRoot}`));
         const details = error.message.match(/Details: (.*)$/)?.[1];
         assert.ok(details);
         assert.equal(details.length, 400);
@@ -678,7 +727,7 @@ test("workspace listing timeouts include command context and bounded safe detail
           status: null,
           stderr: timeoutStderr,
         };
-      }),
+      }, { platform: "linux" }),
   });
 
   try {
@@ -688,7 +737,7 @@ test("workspace listing timeouts include command context and bounded safe detail
         assert.match(error.message, /Workspace package discovery failed\./);
         assert.match(error.message, /Command: pnpm --dir "/);
         assert.match(error.message, /--recursive list --json --depth -1/);
-        assert.match(error.message, new RegExp(`Workspace root: ${fixture.workspaceRoot}`));
+        assert.ok(error.message.includes(`Workspace root: ${fixture.workspaceRoot}`));
         assert.match(error.message, /Failure: pnpm workspace listing timed out after 30000ms\./);
         const details = error.message.match(/Details: (.*)$/)?.[1];
         assert.ok(details);
@@ -725,7 +774,7 @@ test("malformed workspace listing output includes command context and root", () 
         assert.match(error.message, /Workspace package discovery failed\./);
         assert.match(error.message, /Command: pnpm --dir "/);
         assert.match(error.message, /--recursive list --json --depth -1/);
-        assert.match(error.message, new RegExp(`Workspace root: ${fixture.workspaceRoot}`));
+        assert.ok(error.message.includes(`Workspace root: ${fixture.workspaceRoot}`));
         assert.match(error.message, /Details: Invalid pnpm workspace package listing:/);
         return true;
       },
@@ -749,7 +798,7 @@ test("workspace listing rejects valid JSON with an invalid package-list shape", 
       () => checkHomeDeferredSourceBoundary(fixture),
       (error) => {
         assert.match(error.message, /Workspace package discovery failed\./);
-        assert.match(error.message, new RegExp(`Workspace root: ${fixture.workspaceRoot}`));
+        assert.ok(error.message.includes(`Workspace root: ${fixture.workspaceRoot}`));
         assert.match(
           error.message,
           /Details: Invalid pnpm workspace package listing: pnpm workspace package listing contains an entry without a path\./,
@@ -799,7 +848,7 @@ test("workspace listing rejects package folders outside the root before reading 
         assert.match(error.message, /Workspace package discovery failed\./);
         assert.match(error.message, /Command: pnpm --dir "/);
         assert.match(error.message, /--recursive list --json --depth -1/);
-        assert.match(error.message, new RegExp(`Workspace root: ${fixture.workspaceRoot}`));
+        assert.ok(error.message.includes(`Workspace root: ${fixture.workspaceRoot}`));
         const details = error.message.match(/Details: (.*)$/)?.[1];
         assert.ok(details);
         assert.ok(details.length <= 400);
