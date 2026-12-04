@@ -115,6 +115,16 @@ by `vite preview` (gzip):
 
 The median improved by about 3.6 s (31%). On this profile opening time follows
 download size, so the work targeted bytes fetched before the first Run view.
+The phone profile has a **650,000-byte JavaScript transfer ceiling before the
+first Run view** (616,629 bytes measured, leaving about 5% headroom). The
+`home-opening-measurement.spec.ts` browser check enforces this ceiling and
+verifies that `xlsx`, all workbook parser chunks, and `homeDeferredActions`
+are not requested before the first view. It uses the cold-cache
+`phone-chromium` profile configured in
+`playwright.home-opening-measurement.config.ts`. Run it with
+`pnpm --filter @workspace/run-calculator run test:e2e:home-opening-measurement`
+in an environment configured with a disposable local test database and the
+staff signup code.
 
 What was in the opening download before the change (about 873 KB over 94
 requests):

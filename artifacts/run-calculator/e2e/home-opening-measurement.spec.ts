@@ -14,8 +14,26 @@ const MANIFEST_PATH = fileURLToPath(
   new URL("../dist/public/.vite/workbook-boundary-manifest.json", import.meta.url),
 );
 const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as {
-  chunks: Record<string, { name?: string }>;
+  chunks: Record<string, { name?: string; modules?: string[] }>;
 };
+const MAX_PHONE_FIRST_VIEW_JAVASCRIPT_BYTES = 650_000;
+const deferredOpeningModules = [
+  {
+    name: "xlsx",
+    source: /\/node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?(?:@e965\/)?xlsx\/xlsx\.mjs$/,
+  },
+  { name: "runExcel", source: /\/src\/utils\/runExcel\.tsx?$/ },
+  { name: "specImport", source: /\/src\/specImport\.tsx?$/ },
+  { name: "specExport", source: /\/src\/specExport\.tsx?$/ },
+  { name: "premixImport", source: /\/src\/premixImport\.tsx?$/ },
+  { name: "shippingImport", source: /\/src\/shippingImport\.tsx?$/ },
+  { name: "recipeGuideImport", source: /\/src\/recipeGuideImport\.tsx?$/ },
+  { name: "cheeseImport", source: /\/src\/cheeseImport\.tsx?$/ },
+  {
+    name: "homeDeferredActions",
+    source: /\/src\/pages\/homeDeferredActions\.tsx?$/,
+  },
+] as const;
 const deferredPanels = [
   {
     name: "SetupContent",
@@ -58,6 +76,18 @@ function chunkFor(name: string): string {
   const match = Object.entries(manifest.chunks).find(([, chunk]) => chunk.name === name);
   if (!match) throw new Error(`Production build is missing deferred panel ${name}.`);
   return match[0];
+}
+
+function chunksForDeferredOpeningModules(): Array<{ name: string; file: string }> {
+  return deferredOpeningModules.map(({ name, source }) => {
+    const match = Object.entries(manifest.chunks).find(([, chunk]) =>
+      chunk.modules?.some((module) => source.test(module.replaceAll("\\", "/"))),
+    );
+    if (!match) {
+      throw new Error(`Production build is missing deferred opening module ${name}.`);
+    }
+    return { name, file: match[0] };
+  });
 }
 
 async function openMore(page: Page): Promise<void> {
@@ -114,6 +144,12 @@ test("measures five cold authenticated Home openings and deferred-panel first us
     const cdp = await context.newCDPSession(await context.newPage());
     const page = context.pages()[0]!;
     const pageErrors: string[] = [];
+    const networkRequests: Array<{ url: string; wallTimeMs: number }> = [];
+    cdp.on("Network.requestWillBeSent", ({ request, wallTime }) => {
+      if (typeof wallTime === "number") {
+        networkRequests.push({ url: request.url, wallTimeMs: wallTime * 1_000 });
+      }
+    });
     page.on("pageerror", (error) => pageErrors.push(error.message.slice(0, 240)));
 
     try {
@@ -177,6 +213,7 @@ test("measures five cold authenticated Home openings and deferred-panel first us
           }));
         return {
           firstViewMs: firstView.startTime - submit.startTime,
+          firstViewEpochMs: performance.timeOrigin + firstView.startTime,
           resources,
         };
       });
@@ -193,6 +230,28 @@ test("measures five cold authenticated Home openings and deferred-panel first us
       const javascriptBytes = opening.resources
         .filter(({ path }) => /\.(?:m?js)$/.test(path))
         .reduce((total, entry) => total + entry.transferSize, 0);
+      if (project === "phone-chromium") {
+        const deferredFiles = chunksForDeferredOpeningModules();
+        const requestsBeforeFirstView = networkRequests
+          .filter(({ url, wallTimeMs }) => {
+            const requestUrl = new URL(url);
+            return (
+              requestUrl.origin === new URL(API_BASE).origin ||
+              requestUrl.origin === new URL(page.url()).origin
+            ) && wallTimeMs <= opening.firstViewEpochMs;
+          })
+          .map(({ url }) => new URL(url).pathname);
+        expect(
+          requestsBeforeFirstView.filter((path) =>
+            deferredFiles.some(({ file }) => path.endsWith(file)),
+          ),
+          "workbook tools and Home deferred actions must not be requested before the first Run view",
+        ).toEqual([]);
+        expect(
+          javascriptBytes,
+          "JavaScript transferred before the first Run view must stay within the phone opening budget",
+        ).toBeLessThanOrEqual(MAX_PHONE_FIRST_VIEW_JAVASCRIPT_BYTES);
+      }
       const cssBytes = opening.resources
         .filter(({ path }) => path.endsWith(".css"))
         .reduce((total, entry) => total + entry.transferSize, 0);
