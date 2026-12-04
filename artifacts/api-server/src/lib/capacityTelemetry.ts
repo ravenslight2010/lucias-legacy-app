@@ -21,6 +21,7 @@ const POOL_ACQUISITION_OPERATIONS = [
   "server_job",
   "health_check",
   "foreground_sync",
+  "station_activity_evidence",
   "unknown",
 ] as const;
 export type PoolAcquisitionOperation = typeof POOL_ACQUISITION_OPERATIONS[number];

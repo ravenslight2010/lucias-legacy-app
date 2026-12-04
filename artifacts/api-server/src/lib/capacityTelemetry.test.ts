@@ -230,6 +230,11 @@ describe("capacity telemetry", () => {
       jobClient.release();
       const syncClient = await withPoolAcquisitionOperation("foreground_sync", () => pool.connect());
       syncClient.release();
+      const evidenceClient = await withPoolAcquisitionOperation(
+        "station_activity_evidence",
+        () => pool.connect(),
+      );
+      evidenceClient.release();
       const unknownClient = await pool.connect();
       unknownClient.release();
 
@@ -250,18 +255,19 @@ describe("capacity telemetry", () => {
         "db.pool.acquisition.health_check.error.count": 1,
         "db.pool.acquisition.server_job.success.count": 1,
         "db.pool.acquisition.foreground_sync.success.count": 1,
+        "db.pool.acquisition.station_activity_evidence.success.count": 1,
         "db.pool.acquisition.unknown.success.count": 1,
         "db.pool.acquisition.auto_track.success.count": 1,
         "db.pool.acquisition_error.count": 2,
       });
       for (const operation of [
         "outbox", "auto_track", "health_check", "server_job",
-        "foreground_sync", "unknown",
+        "foreground_sync", "station_activity_evidence", "unknown",
       ]) {
         expect(snapshot.distributions[`db.pool.acquisition.${operation}.duration_ms`]?.count)
           .toBeGreaterThan(0);
       }
-      expect(snapshot.distributions["db.pool.acquisition_ms"]?.count).toBe(8);
+      expect(snapshot.distributions["db.pool.acquisition_ms"]?.count).toBe(9);
       expect(JSON.stringify(snapshot)).not.toMatch(/payload|runId|recipe|user|facility|errorText|SQL|token/i);
     } finally {
       heldClient?.release();
@@ -309,6 +315,7 @@ describe("capacity telemetry", () => {
         "db.pool.acquisition.server_job.duration_ms",
         "db.pool.acquisition.health_check.duration_ms",
         "db.pool.acquisition.foreground_sync.duration_ms",
+        "db.pool.acquisition.station_activity_evidence.duration_ms",
         "db.pool.acquisition.unknown.duration_ms",
       ].includes(key))).toBe(true);
   });

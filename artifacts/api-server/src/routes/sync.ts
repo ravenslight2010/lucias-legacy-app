@@ -104,6 +104,7 @@ import {
   legacySyncReadinessSnapshot,
   syncPeerFrameTelemetrySnapshot,
   syncRunCountBucket,
+  withPoolAcquisitionOperation,
   type SyncPutMode,
 } from "../lib/capacityTelemetry";
 import {
@@ -664,7 +665,10 @@ async function computeServerLiveStateWithStationActivity(
   const projection = liveState.operationalProjection;
   if (!projection) return liveState;
   try {
-    const rows = await stationActivityRowsCache.read(scope, date, projection.runId);
+    const rows = await withPoolAcquisitionOperation(
+      "station_activity_evidence",
+      () => stationActivityRowsCache.read(scope, date, projection.runId),
+    );
     const stationActivity = deriveStationActivity({
       runId: projection.runId,
       rows,

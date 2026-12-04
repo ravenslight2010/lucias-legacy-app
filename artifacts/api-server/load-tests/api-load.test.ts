@@ -127,6 +127,7 @@ const metrics = {
       server_job: 0,
       health_check: 0,
       foreground_sync: 0,
+      station_activity_evidence: 0,
       unknown: 0,
     },
     sleepingSnapshotCheckoutsPerRequestByOperation: {
@@ -135,6 +136,7 @@ const metrics = {
       server_job: 0,
       health_check: 0,
       foreground_sync: 0,
+      station_activity_evidence: 0,
       unknown: 0,
     },
     wakeRequests: 0,
@@ -144,6 +146,7 @@ const metrics = {
       server_job: 0,
       health_check: 0,
       foreground_sync: 0,
+      station_activity_evidence: 0,
       unknown: 0,
     },
     wakeCheckoutsPerRequestByOperation: {
@@ -152,6 +155,7 @@ const metrics = {
       server_job: 0,
       health_check: 0,
       foreground_sync: 0,
+      station_activity_evidence: 0,
       unknown: 0,
     },
     validEpochStaleSnapshotPuts: 0,
@@ -161,6 +165,7 @@ const metrics = {
       server_job: 0,
       health_check: 0,
       foreground_sync: 0,
+      station_activity_evidence: 0,
       unknown: 0,
     },
     validEpochStaleSnapshotCheckoutsPerRequestByOperation: {
@@ -169,6 +174,7 @@ const metrics = {
       server_job: 0,
       health_check: 0,
       foreground_sync: 0,
+      station_activity_evidence: 0,
       unknown: 0,
     },
     wakeLoadComparison: [] as Array<{
@@ -176,6 +182,8 @@ const metrics = {
       wakeRequests: number;
       backgroundJobCheckouts: number;
       foregroundSyncCheckouts: number;
+      stationActivityEvidenceCheckouts: number;
+      unknownCheckouts: number;
       latencyMs: { count: number; p50: number; p95: number; p99: number; max: number };
       maxPoolWaitingCount: number;
       poolWaitingAtDrain: number;
@@ -191,6 +199,7 @@ const metrics = {
       backgroundJobCheckouts: number;
       foregroundSyncCheckouts: number;
       foregroundSyncCheckoutsBeyondRequestBaseline: number;
+      stationActivityEvidenceCheckouts: number;
       latencyMs: { count: number; p50: number; p95: number; p99: number; max: number };
       maxPoolWaitingCount: number;
       poolWaitingAtWakeEnd: number;
@@ -207,6 +216,7 @@ const metrics = {
         server_job: number;
         health_check: number;
         foreground_sync: number;
+        station_activity_evidence: number;
         unknown: number;
       };
     }>,
@@ -1427,6 +1437,7 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         "server_job",
         "health_check",
         "foreground_sync",
+        "station_activity_evidence",
         "unknown",
       ] as const) {
         const key = `db.pool.acquisition.${operation}.success.count`;
@@ -1563,6 +1574,7 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         "server_job",
         "health_check",
         "foreground_sync",
+        "station_activity_evidence",
         "unknown",
       ] as const;
       const runWakeComparison = async (
@@ -1603,6 +1615,8 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
           wakeRequests: wakes.length,
           backgroundJobCheckouts: checkouts.server_job,
           foregroundSyncCheckouts: checkouts.foreground_sync,
+          stationActivityEvidenceCheckouts: checkouts.station_activity_evidence,
+          unknownCheckouts: checkouts.unknown,
           latencyMs: summarizeLatencies(wakes.map((wake) => wake.latencyMs)),
           maxPoolWaitingCount,
           poolWaitingAtDrain: pool.waitingCount,
@@ -1640,6 +1654,12 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
       expect(metrics.recoveryScenario.wakeLoadComparison[0]?.backgroundJobCheckouts).toBe(0);
       expect(metrics.recoveryScenario.wakeLoadComparison[1]?.backgroundJobCheckouts).toBeGreaterThan(0);
       expect(metrics.recoveryScenario.wakePoolCheckoutsByOperation.unknown).toBe(0);
+      expect(metrics.recoveryScenario.wakeLoadComparison.map((run) => run.unknownCheckouts))
+        .toEqual([0, 0]);
+      expect(metrics.recoveryScenario.wakeLoadComparison.reduce(
+        (total, run) => total + run.stationActivityEvidenceCheckouts,
+        0,
+      )).toBe(metrics.recoveryScenario.wakePoolCheckoutsByOperation.station_activity_evidence);
       expect(metrics.recoveryScenario.wakeLoadComparison.map((run) => run.latencyMs.count))
         .toEqual([RECOVERY_SLEEPING_DEVICES, RECOVERY_SLEEPING_DEVICES]);
       expect(metrics.recoveryScenario.wakeLoadComparison.map((run) => run.foregroundSyncCheckouts))
@@ -1676,6 +1696,7 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         "server_job",
         "health_check",
         "foreground_sync",
+        "station_activity_evidence",
         "unknown",
       ] as const) {
         const key = `db.pool.acquisition.${operation}.success.count`;
@@ -1823,6 +1844,7 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
             wakeRequests: wakes.length,
             backgroundJobCheckouts: poolCheckoutsByOperation.server_job,
             foregroundSyncCheckouts: poolCheckoutsByOperation.foreground_sync,
+            stationActivityEvidenceCheckouts: poolCheckoutsByOperation.station_activity_evidence,
             foregroundSyncCheckoutsBeyondRequestBaseline: Math.max(
               0,
               poolCheckoutsByOperation.foreground_sync - wakes.length,
