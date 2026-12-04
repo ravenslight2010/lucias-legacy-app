@@ -344,6 +344,114 @@ describe("calculator performance diagnostics", () => {
     vi.useRealTimers();
   });
 
+  it("retries an unsignalled read once after a background transport failure, without creating a crash report", async () => {
+    let visibility: DocumentVisibilityState = "visible";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+    let rejectFirst!: (error: unknown) => void;
+    const send = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((_, reject) => { rejectFirst = reject; }))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", send);
+    const listener = vi.fn();
+    window.addEventListener("app:api-failure", listener);
+    try {
+      const pending = fetchWithDiagnostics("/api/inventory/items");
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      visibility = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      rejectFirst(new TypeError("Failed to fetch"));
+      expect((await pending).status).toBe(200);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send.mock.calls[0][1].signal).not.toBe(send.mock.calls[1][1].signal);
+      expect(listener).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("app:api-failure", listener);
+    }
+  });
+
+  it("reports a failed wake retry once with its retry count", async () => {
+    let visibility: DocumentVisibilityState = "hidden";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+    let rejectFirst!: (error: unknown) => void;
+    const send = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((_, reject) => { rejectFirst = reject; }))
+      .mockRejectedValue(new TypeError("Failed again"));
+    vi.stubGlobal("fetch", send);
+    const listener = vi.fn();
+    window.addEventListener("app:api-failure", listener);
+    try {
+      const pending = fetchWithDiagnostics("/api/inventory/items");
+      visibility = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      rejectFirst(new TypeError("Failed to fetch"));
+      await expect(pending).rejects.toThrow("Failed again");
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect((listener.mock.calls[0][0] as CustomEvent).detail).toMatchObject({
+        retryCount: 1, backgroundObserved: true, requestOutcome: "transport_failure",
+      });
+    } finally {
+      window.removeEventListener("app:api-failure", listener);
+    }
+  });
+
+  it("gives a resumed read one fresh timeout and never a third attempt", async () => {
+    vi.useFakeTimers();
+    let visibility: DocumentVisibilityState = "hidden";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+    const listener = vi.fn();
+    window.addEventListener("app:api-failure", listener);
+    const send = vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+      }));
+    vi.stubGlobal("fetch", send);
+    try {
+      const pending = fetchWithDiagnostics("/api/inventory/items");
+      const rejected = expect(pending).rejects.toMatchObject({ name: "TimeoutError" });
+      visibility = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(listener).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(30_000);
+      await rejected;
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect((listener.mock.calls[0][0] as CustomEvent).detail).toMatchObject({
+        retryCount: 1, requestOutcome: "timeout",
+      });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      window.removeEventListener("app:api-failure", listener);
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["PUT", "POST", "GET-hidden", "GET-caller", "GET-offline", "GET-cancelled"])(
+    "does not replay %s after a background failure",
+    async (scenario) => {
+      let visibility: DocumentVisibilityState = "hidden";
+      vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(scenario !== "GET-offline");
+      let rejectFirst!: (error: unknown) => void;
+      const send = vi.fn(() => new Promise<Response>((_, reject) => { rejectFirst = reject; }));
+      vi.stubGlobal("fetch", send);
+      const pending = fetchWithDiagnostics("/api/inventory/items", {
+        method: scenario === "PUT" || scenario === "POST" ? scenario : "GET",
+        ...(scenario === "GET-caller" ? { signal: new AbortController().signal } : {}),
+      });
+      if (scenario !== "GET-hidden") visibility = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      rejectFirst(scenario === "GET-cancelled"
+        ? new DOMException("Cancelled", "AbortError")
+        : new TypeError("Failed to fetch"));
+      await expect(pending).rejects.toThrow();
+      expect(send).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each([
     ["TimeoutError", "timeout"],
     ["AbortError", "cancelled"],

@@ -104,6 +104,7 @@ describe("browser incident capture", () => {
       detail: {
         operationCategory: "inventory",
         requestOutcome: "transport_failure",
+        retryCount: 1,
         elapsedMs: 52,
         observedAt: "2026-10-16T22:49:00.000Z",
         backgroundObserved: false,
@@ -113,7 +114,7 @@ describe("browser incident capture", () => {
     const body = reportIncident.mock.calls[0]?.[0];
     expect(body).toMatchObject({
       errorMessage: "API transport failure",
-      diagnostics: expect.objectContaining({ requestOutcome: "transport_failure" }),
+      diagnostics: expect.objectContaining({ requestOutcome: "transport_failure", retryCount: 1 }),
     });
     expect(body.diagnostics).not.toHaveProperty("correlationId");
     uninstall();

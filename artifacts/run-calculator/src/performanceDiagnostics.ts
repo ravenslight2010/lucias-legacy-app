@@ -529,7 +529,6 @@ async function fetchWithFailurePolicy(
     // so can feed an ingestion outage back into the same passive field-check
     // stream and amplify retries. Successful delivery remains measurable.
     if (failurePolicy.instrumentDeliveryFailures) {
-      const errorName = (err as { name?: unknown } | null)?.name;
       const requestOutcome = requestFailureOutcome(err, activeSignal);
       reportFailure(requestOutcome, {
         retryCount,
