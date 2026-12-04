@@ -7546,12 +7546,13 @@ export default function Home() {
   function showForegroundRecoveryNotice(
     kind: "recovering" | "failed" | "outcome",
     message: string,
+    autoDismiss = false,
   ) {
     if (foregroundRecoveryNoticeTimerRef.current) {
       clearTimeout(foregroundRecoveryNoticeTimerRef.current);
       foregroundRecoveryNoticeTimerRef.current = null;
     }
-    setForegroundRecoveryNotice({ kind, message });
+    setForegroundRecoveryNotice({ kind, message, autoDismiss });
   }
   function dismissForegroundRecoveryNotice() {
     if (foregroundRecoveryNoticeTimerRef.current) {
@@ -9609,7 +9610,7 @@ export default function Home() {
                       );
                     }
                   } else {
-                  showForegroundRecoveryNotice("outcome", "Latest production snapshot received. Unsaved edits are not confirmed by this refresh; resolve any section warning before saving again.");
+                  showForegroundRecoveryNotice("outcome", "Latest production snapshot received. Unsaved edits are not confirmed by this refresh; resolve any section warning before saving again.", true);
                   }
                }
              if (!cancelled) {

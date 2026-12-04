@@ -286,6 +286,43 @@ describe("useHomeSyncCoordination", () => {
     vi.useRealTimers();
   });
 
+  it("dismisses routine recovery success after six seconds", async () => {
+    vi.useFakeTimers();
+    const { result, unmount } = renderHook(() => useHomeSyncCoordination());
+    act(() => result.current.setForegroundRecoveryNotice({
+      kind: "outcome",
+      message: "Latest production snapshot received.",
+      autoDismiss: true,
+    }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_999); });
+    expect(result.current.foregroundRecoveryNotice?.kind).toBe("outcome");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(result.current.foregroundRecoveryNotice).toBeNull();
+    unmount();
+    vi.useRealTimers();
+  });
+
+  it("does not dismiss a new failure or a run-control outcome with an old success timer", async () => {
+    vi.useFakeTimers();
+    const { result, unmount } = renderHook(() => useHomeSyncCoordination());
+    act(() => result.current.setForegroundRecoveryNotice({
+      kind: "outcome", message: "Recovered.", autoDismiss: true,
+    }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    act(() => result.current.setForegroundRecoveryNotice({
+      kind: "failed", message: "Recovery failed.",
+    }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(result.current.foregroundRecoveryNotice?.kind).toBe("failed");
+    act(() => result.current.setForegroundRecoveryNotice({
+      kind: "outcome", message: "Stop was not applied.",
+    }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(result.current.foregroundRecoveryNotice?.message).toBe("Stop was not applied.");
+    unmount();
+    vi.useRealTimers();
+  });
+
   it("surfaces unexpected recovery exceptions and retains a safe retry path", async () => {
     vi.useFakeTimers();
     const { result, unmount } = renderHook(() => useHomeSyncCoordination());

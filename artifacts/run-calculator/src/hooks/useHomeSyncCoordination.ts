@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { omitArchivedSyncHistory } from "../sharedRecordMigration";
 import { createSyncBaselineGate } from "../domain/runSyncPolicy";
 import type {
@@ -214,7 +214,18 @@ export function useHomeSyncCoordination() {
   const [foregroundRecoveryNotice, setForegroundRecoveryNotice] = useState<{
     kind: "recovering" | "failed" | "outcome";
     message: string;
+    autoDismiss?: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    if (foregroundRecoveryNotice?.kind !== "outcome" || !foregroundRecoveryNotice.autoDismiss) return;
+    const notice = foregroundRecoveryNotice;
+    const timer = setTimeout(() => {
+      // An older success must never dismiss a newer recovery or failure.
+      setForegroundRecoveryNotice((current) => current === notice ? null : current);
+    }, 6_000);
+    return () => clearTimeout(timer);
+  }, [foregroundRecoveryNotice]);
 
   const connectSse = useCallback((connection: SseConnection) => {
     let closed = false;
