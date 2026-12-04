@@ -64,10 +64,12 @@ describe("audit append-only protection readiness", () => {
     await pool.query("DROP FUNCTION IF EXISTS public.redact_audit_log(integer, jsonb)");
     await pool.query("DROP FUNCTION IF EXISTS public.delete_audit_log(integer, text)");
     await pool.query("DROP FUNCTION IF EXISTS public.audit_logs_append_only_guard()");
+    await pool.query("DROP TRIGGER IF EXISTS qc_workflow_events_append_only_guard ON public.qc_workflow_events");
+    await pool.query("DROP FUNCTION IF EXISTS public.qc_workflow_events_append_only_guard()");
 
     await expect(getAuditLogProtectionCheck()).resolves.toEqual({
       status: "error",
-      detail: "audit_append_only_protection_missing: append-only trigger, guard function, redact_audit_log(integer,jsonb), delete_audit_log(integer,text)",
+      detail: "audit_append_only_protection_missing: append-only trigger, guard function, redact_audit_log(integer,jsonb), delete_audit_log(integer,text), QC workflow events append-only trigger, QC workflow events guard function",
     });
   });
 });

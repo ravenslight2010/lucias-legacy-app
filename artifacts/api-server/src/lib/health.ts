@@ -6,6 +6,9 @@ type AuditProtectionRow = {
   has_guard_function: boolean;
   has_redact_function: boolean;
   has_delete_function: boolean;
+  has_maintenance_role: boolean;
+  has_qc_trigger: boolean;
+  has_qc_guard_function: boolean;
 };
 
 export type AuditProtectionCheck = {
@@ -49,7 +52,41 @@ const AUDIT_PROTECTION_QUERY = sql`
       FROM pg_proc
       WHERE oid = to_regprocedure('public.delete_audit_log(integer,text)')
         AND prorettype = 'pg_catalog.bool'::regtype
-    ) AS has_delete_function
+    ) AS has_delete_function,
+    EXISTS (
+      SELECT 1
+      FROM pg_roles
+      WHERE rolname = 'audit_maintenance'
+        AND NOT rolcanlogin
+        AND NOT rolsuper
+        AND NOT rolcreatedb
+        AND NOT rolcreaterole
+        AND NOT rolinherit
+        AND NOT rolreplication
+        AND NOT rolbypassrls
+    ) AS has_maintenance_role,
+    EXISTS (
+      SELECT 1
+      FROM pg_trigger AS trigger_row
+      JOIN pg_class AS table_row
+        ON table_row.oid = trigger_row.tgrelid
+      JOIN pg_namespace AS schema_row
+        ON schema_row.oid = table_row.relnamespace
+      WHERE schema_row.nspname = 'public'
+        AND table_row.relname = 'qc_workflow_events'
+        AND trigger_row.tgname = 'qc_workflow_events_append_only_guard'
+        AND NOT trigger_row.tgisinternal
+        AND trigger_row.tgtype = 27
+        AND trigger_row.tgenabled = 'O'
+        AND trigger_row.tgfoid =
+          to_regprocedure('public.qc_workflow_events_append_only_guard()')
+    ) AS has_qc_trigger,
+    EXISTS (
+      SELECT 1
+      FROM pg_proc
+      WHERE oid = to_regprocedure('public.qc_workflow_events_append_only_guard()')
+        AND prorettype = 'pg_catalog.trigger'::regtype
+    ) AS has_qc_guard_function
 `;
 
 export async function getAuditLogProtectionCheck(): Promise<AuditProtectionCheck> {
@@ -69,6 +106,9 @@ export async function getAuditLogProtectionCheck(): Promise<AuditProtectionCheck
     if (!row.has_guard_function) missing.push("guard function");
     if (!row.has_redact_function) missing.push("redact_audit_log(integer,jsonb)");
     if (!row.has_delete_function) missing.push("delete_audit_log(integer,text)");
+    if (!row.has_maintenance_role) missing.push("restricted audit_maintenance role");
+    if (!row.has_qc_trigger) missing.push("QC workflow events append-only trigger");
+    if (!row.has_qc_guard_function) missing.push("QC workflow events guard function");
 
     return missing.length === 0
       ? { status: "ok" }

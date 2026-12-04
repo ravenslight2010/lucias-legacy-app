@@ -35,6 +35,9 @@ const mocks = vi.hoisted(() => ({
       has_guard_function: true,
       has_redact_function: true,
       has_delete_function: true,
+      has_maintenance_role: true,
+      has_qc_trigger: true,
+      has_qc_guard_function: true,
     }],
   })),
   pool: {
@@ -198,7 +201,15 @@ describe("public probe disclosure allowlist", () => {
       if (state === "database-unavailable") mocks.execute.mockRejectedValueOnce(new Error("private database detail"));
       if (state === "audit-unavailable") mocks.execute
         .mockResolvedValueOnce({ rows: [] })
-        .mockResolvedValueOnce({ rows: [{ has_trigger: false, has_guard_function: false, has_redact_function: false, has_delete_function: false }] });
+        .mockResolvedValueOnce({ rows: [{
+          has_trigger: false,
+          has_guard_function: false,
+          has_redact_function: false,
+          has_delete_function: false,
+          has_maintenance_role: false,
+          has_qc_trigger: false,
+          has_qc_guard_function: false,
+        }] });
       const spy = state === "optional-failure"
         ? vi.spyOn(backgroundOperations, "getBackgroundOperationDiagnostics").mockRejectedValueOnce(new Error("private diagnostic detail"))
         : undefined;
@@ -761,6 +772,9 @@ describe("audit append-only protection readiness", () => {
           has_guard_function: true,
           has_redact_function: false,
           has_delete_function: true,
+          has_maintenance_role: true,
+          has_qc_trigger: true,
+          has_qc_guard_function: true,
         }],
       });
 
@@ -777,6 +791,35 @@ describe("audit append-only protection readiness", () => {
     expect(body.diagnostics.auditProtection).toEqual({
       status: "error",
       detail: "audit_append_only_protection_missing: append-only trigger, redact_audit_log(integer,jsonb)",
+    });
+  });
+
+  it("fails readiness when the maintenance role or QC append-only guard is missing", async () => {
+    mocks.execute
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [{
+          has_trigger: true,
+          has_guard_function: true,
+          has_redact_function: true,
+          has_delete_function: true,
+          has_maintenance_role: false,
+          has_qc_trigger: false,
+          has_qc_guard_function: false,
+        }],
+      });
+
+    const response = await diagnosticProbe();
+    const body = await response.json() as {
+      checks: Record<string, string>;
+      diagnostics: { auditProtection: { status: string; detail?: string } };
+    };
+
+    expect(response.status).toBe(503);
+    expect(body.checks.auditProtection).toBe("error");
+    expect(body.diagnostics.auditProtection).toEqual({
+      status: "error",
+      detail: "audit_append_only_protection_missing: restricted audit_maintenance role, QC workflow events append-only trigger, QC workflow events guard function",
     });
   });
 });
