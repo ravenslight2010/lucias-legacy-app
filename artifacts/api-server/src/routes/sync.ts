@@ -1879,12 +1879,18 @@ async function readResetPushFence(
 ): Promise<{ expectedEpoch: number; staleEpoch?: number }> {
   const serverEpoch = await getResetEpoch(scope);
   if (serverEpoch === 0) return { expectedEpoch: serverEpoch };
-  const raw = req.query.epoch;
-  const clientEpoch = typeof raw === "string" && /^\d+$/u.test(raw) ? Number(raw) : NaN;
+  const clientEpoch = parseResetEpochQuery(req.query.epoch);
   if (!Number.isSafeInteger(clientEpoch) || clientEpoch < serverEpoch) {
     return { expectedEpoch: serverEpoch, staleEpoch: serverEpoch };
   }
   return { expectedEpoch: serverEpoch };
+}
+
+function parseResetEpochQuery(raw: unknown): number {
+  if (raw === undefined) return 0;
+  if (typeof raw !== "string" || !/^\d+$/u.test(raw)) return Number.NaN;
+  const epoch = Number(raw);
+  return Number.isSafeInteger(epoch) ? epoch : Number.NaN;
 }
 
 router.get("/sync/reset-epoch", async (_req: Request, res: Response): Promise<void> => {
@@ -2526,8 +2532,7 @@ router.post("/sync/station-activity", async (req: Request, res: Response): Promi
   const runId = req.body?.runId;
   const station = req.body?.station;
   const senderId = typeof req.body?.senderId === "string" ? req.body.senderId.slice(0, 160) : "";
-  const rawEpoch = req.query.epoch;
-  const suppliedEpoch = rawEpoch === undefined ? 0 : Number(rawEpoch);
+  const suppliedEpoch = parseResetEpochQuery(req.query.epoch);
   if (
     typeof id !== "string" || id.length < 8 || id.length > 160
     || !/^[A-Za-z0-9:_-]+$/.test(id)
@@ -2796,8 +2801,18 @@ router.post("/sync/auto-track/claim", async (req: Request, res: Response): Promi
     return;
   }
   const rawEpoch = req.query.epoch;
-  const suppliedEpoch = rawEpoch === undefined ? 0 : Number(rawEpoch);
+  const suppliedEpoch = parseResetEpochQuery(rawEpoch);
   const senderId = typeof req.body?.senderId === "string" ? req.body.senderId.slice(0, 160) : "";
+  const resetFence = await readResetPushFence(req, scope);
+  if (resetFence.staleEpoch !== undefined) {
+    res.setHeader("X-Sync-Response", "stale");
+    res.json(await staleEpochResponse(scope, resetFence.staleEpoch));
+    return;
+  }
+  if (!Number.isSafeInteger(suppliedEpoch) || suppliedEpoch < 0) {
+    res.status(400).json({ error: "Invalid auto-track event" });
+    return;
+  }
   try {
     const result = await executeAutoTrackClaim({
       scope,

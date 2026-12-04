@@ -4523,7 +4523,7 @@ describe("POST /sync/auto-track/claim", () => {
       mutations: [{ field: "traysOnLine", from, to }],
     },
   });
-  const post = (body: unknown) => fetch(endpoint(), {
+  const post = (body: unknown, epochQuery = "") => fetch(`${endpoint()}${epochQuery}`, {
     method: "POST",
     headers: { ...authHeaders(), "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -4742,6 +4742,31 @@ describe("POST /sync/auto-track/claim", () => {
       eq(dailySyncTable.scope, "live"),
     ));
     expect((stored.data as any).runValues[RUN].traysOnLine).toBe(10);
+  });
+
+  it.each([
+    ["missing", ""],
+    ["malformed", "&epoch=not-an-epoch"],
+    ["numeric but not canonical", "&epoch=4.0"],
+  ])("rejects a post-reset claim with a %s epoch without changing canonical state", async (_label, epochQuery) => {
+    await db.update(dataResetTable).set({ epoch: 4 }).where(eq(dataResetTable.scope, "live"));
+    const [before] = await db.select().from(dailySyncTable).where(and(
+      eq(dailySyncTable.date, DATE),
+      eq(dailySyncTable.scope, "live"),
+    ));
+
+    const eventKey = _label.replaceAll(" ", "-");
+    const response = await post(event(`reset-peer-${eventKey}`, `reset-peer-${eventKey}:tray:1`), epochQuery);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("X-Sync-Response")).toBe("stale");
+    expect(await response.json()).toMatchObject({ ok: true, stale: true, epoch: 4 });
+
+    const [after] = await db.select().from(dailySyncTable).where(and(
+      eq(dailySyncTable.date, DATE),
+      eq(dailySyncTable.scope, "live"),
+    ));
+    expect(after).toEqual(before);
+    expect(await db.select().from(operationalIntentLedgerTable)).toEqual([]);
   });
 
   it("records a conflict under its event ID so clients must rebase with a fresh identity", async () => {
@@ -5777,6 +5802,151 @@ describe("/sync day breaks — canonical round trips and reset fencing", () => {
     const storedRows = await db.select().from(dailySyncTable)
       .where(and(eq(dailySyncTable.scope, "live"), eq(dailySyncTable.date, TODAY)));
     expect(storedRows).toHaveLength(0);
+  });
+});
+
+describe("sync mutation routes fail closed after a reset", () => {
+  const TODAY = "2030-03-10";
+  const SOURCE = "2030-03-11";
+  const DESTINATION = "2030-03-12";
+
+  async function setResetEpoch() {
+    await db.insert(dataResetTable).values({
+      scope: "live",
+      epoch: 1,
+      resetAt: new Date(),
+    }).onConflictDoUpdate({
+      target: dataResetTable.scope,
+      set: { epoch: 1, resetAt: new Date() },
+    });
+  }
+
+  async function unchangedSince(beforeRows: unknown, beforeLedger: unknown) {
+    expect(await db.select().from(dailySyncTable).where(eq(dailySyncTable.scope, "live")))
+      .toEqual(beforeRows);
+    expect(await db.select().from(operationalIntentLedgerTable)).toEqual(beforeLedger);
+  }
+
+  it.each([
+    ["missing", undefined],
+    ["malformed", "not-an-epoch"],
+  ])("rejects missing and malformed reset epochs on every command route (%s)", async (_label, invalidEpoch) => {
+    await setResetEpoch();
+    const beforeRows = await db.select().from(dailySyncTable).where(eq(dailySyncTable.scope, "live"));
+    const beforeLedger = await db.select().from(operationalIntentLedgerTable);
+    const withEpoch = (body: Record<string, unknown>) => invalidEpoch === undefined
+      ? body
+      : { ...body, resetEpoch: invalidEpoch };
+
+    const manual = await fetch(`${baseUrl}/api/sync/manual-section?today=${TODAY}`, {
+      method: "POST",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: JSON.stringify(withEpoch({
+        id: `manual-reset-${_label}`,
+        date: TODAY,
+        runId: "reset-run",
+        section: "dough",
+        deviceId: "reset-device",
+        observedGeneration: "reset-run:1",
+        baseRevision: 0,
+        values: { traysOnLine: 5, batchesReady: 0 },
+        baseValues: { traysOnLine: 3, batchesReady: 0 },
+      })),
+    });
+    expect(manual.status).toBe(400);
+    expect(await manual.json()).toMatchObject({
+      error: "Manual section edit was rejected",
+      code: "invalid_edit",
+    });
+    await unchangedSince(beforeRows, beforeLedger);
+
+    const stationQuery = invalidEpoch === undefined ? "" : `&epoch=${invalidEpoch}`;
+    const station = await fetch(
+      `${baseUrl}/api/sync/station-activity?today=${TODAY}${stationQuery}`,
+      {
+        method: "POST",
+        headers: { ...authHeaders(), "content-type": "application/json" },
+        body: JSON.stringify({
+          id: `station-reset-${_label}`,
+          runId: "reset-run",
+          station: "warehouse",
+        }),
+      },
+    );
+    expect(station.status).toBe(invalidEpoch === undefined ? 409 : 400);
+    if (invalidEpoch === undefined) {
+      expect(await station.json()).toMatchObject({ code: "SYNC_RESET_CHANGED" });
+    } else {
+      expect(await station.json()).toMatchObject({ error: "Invalid station activity confirmation." });
+    }
+    await unchangedSince(beforeRows, beforeLedger);
+
+    const intent: Record<string, unknown> = {
+      version: 1,
+      id: `operational-reset-${_label}`,
+      date: TODAY,
+      runId: "reset-run",
+      observedGeneration: "reset-run:1",
+      effectiveAt: Date.now(),
+      action: "pause",
+      ...(invalidEpoch === undefined ? {} : { resetEpoch: invalidEpoch }),
+    };
+    const operational = await fetch(`${baseUrl}/api/sync/operational-intents?today=${TODAY}`, {
+      method: "POST",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({ senderId: "reset-device", intent }),
+    });
+    expect(operational.status).toBe(400);
+    expect(await operational.json()).toMatchObject({
+      error: "Invalid operational intent or production date",
+    });
+    await unchangedSince(beforeRows, beforeLedger);
+
+    const move = await fetch(`${baseUrl}/api/sync/schedule-move`, {
+      method: "POST",
+      headers: { ...managerAuthHeaders(), "content-type": "application/json" },
+      body: JSON.stringify(withEpoch({
+        sourceDate: SOURCE,
+        destinationDate: DESTINATION,
+        sourceRevision: 0,
+        destinationRevision: 0,
+        runIds: "all",
+      })),
+    });
+    expect(move.status).toBe(400);
+    expect(await move.json()).toMatchObject({ error: "Invalid schedule move request" });
+    await unchangedSince(beforeRows, beforeLedger);
+
+    const swap = await fetch(`${baseUrl}/api/sync/schedule-swap`, {
+      method: "POST",
+      headers: { ...managerAuthHeaders(), "content-type": "application/json" },
+      body: JSON.stringify(withEpoch({
+        sourceDate: SOURCE,
+        destinationDate: DESTINATION,
+        sourceRevision: 0,
+        destinationRevision: 0,
+      })),
+    });
+    expect(swap.status).toBe(400);
+    expect(await swap.json()).toMatchObject({ error: "Invalid schedule swap request" });
+    await unchangedSince(beforeRows, beforeLedger);
+
+    const datedPutQuery = invalidEpoch === undefined ? "" : `&epoch=${invalidEpoch}`;
+    const datedPut = await fetch(
+      `${baseUrl}/api/sync/${DESTINATION}?today=${TODAY}${datedPutQuery}`,
+      {
+        method: "PUT",
+        headers: { ...managerAuthHeaders(), "content-type": "application/json" },
+        body: JSON.stringify({
+          senderId: "reset-device",
+          payload: { dayState: { date: DESTINATION, runs: [], resetAt: 0 }, runValues: {} },
+        }),
+      },
+    );
+    expect(datedPut.status).toBe(200);
+    expect(datedPut.headers.get("X-Sync-Response")).toBe("stale");
+    expect(await datedPut.json()).toMatchObject({ ok: true, stale: true, epoch: 1 });
+    await unchangedSince(beforeRows, beforeLedger);
   });
 });
 
