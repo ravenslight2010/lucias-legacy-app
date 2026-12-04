@@ -3851,6 +3851,39 @@ describe("POST /sync/operational-intents — atomic run finalization", () => {
     expect(await db.select().from(inventoryConsumedRunsTable)).toHaveLength(0);
   });
 
+  it("requires review for an older reset epoch without completing the run or consuming stock", async () => {
+    await seedFinalization();
+    await db.insert(dataResetTable).values({
+      scope: "live",
+      epoch: 1,
+      resetAt: new Date(),
+    });
+    const [before] = await db.select().from(dailySyncTable).where(and(
+      eq(dailySyncTable.date, DATE),
+      eq(dailySyncTable.scope, "live"),
+    ));
+
+    const response = await postFinalization(finalization("offline:stale-reset-epoch"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      outcome: "review-required",
+      duplicate: false,
+    });
+
+    const [after] = await db.select().from(dailySyncTable).where(and(
+      eq(dailySyncTable.date, DATE),
+      eq(dailySyncTable.scope, "live"),
+    ));
+    expect((after!.data as any).dayState.runs.find((run: any) => run.id === RUN).endedAt)
+      .toBeUndefined();
+    expect((before!.data as any).dayState.runs.find((run: any) => run.id === RUN).endedAt)
+      .toBeUndefined();
+    expect((await db.select().from(inventoryLotsTable))[0].qtyRemaining).toBe(20);
+    expect(await db.select().from(inventoryLedgerTable)).toHaveLength(0);
+    expect(await db.select().from(inventoryConsumedRunsTable)).toHaveLength(0);
+    expect(await db.select().from(completedRunHistoryTable)).toHaveLength(0);
+  });
+
   it("finishes atomically when a bounded-window legacy history upload arrived first", async () => {
     await seedFinalization();
     const legacyCompletedAt = new Date();
