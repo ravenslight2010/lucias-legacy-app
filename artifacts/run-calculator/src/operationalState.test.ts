@@ -49,6 +49,10 @@ describe("operational snapshot adoption", () => {
     expect(classifyOperationalDisplay({
       online: true, syncConnected: true, selectedRunId: "run-1", receipt: current,
     })).toBe("confirmed");
+    // A freshly created run with no server data has no receipt to confirm yet.
+    expect(classifyOperationalDisplay({
+      online: true, syncConnected: true, selectedRunId: "new-empty-run", receipt: null,
+    })).toBe("provisional");
     expect(classifyOperationalDisplay({
       online: true, syncConnected: true, selectedRunId: "run-2", receipt: current,
     })).toBe("provisional");
