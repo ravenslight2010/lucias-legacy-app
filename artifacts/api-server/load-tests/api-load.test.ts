@@ -32,6 +32,9 @@ let managerHeaders: Record<string, string>;
 let itemId: number;
 let enqueueServerJob: typeof import("../src/lib/serverJobs")["enqueueServerJob"];
 let startServerJobWorkerLoop: typeof import("../src/lib/serverJobs")["startServerJobWorkerLoop"];
+let ServerJobWorker: typeof import("../src/lib/serverJobs")["ServerJobWorker"];
+let withPoolAcquisitionOperation:
+  typeof import("../src/lib/capacityTelemetry")["withPoolAcquisitionOperation"];
 let capacityTelemetrySnapshot: typeof import("../src/lib/capacityTelemetry")["capacityTelemetrySnapshot"];
 let inFlightRequests = 0;
 let peakConcurrentRequests = 0;
@@ -178,6 +181,22 @@ const metrics = {
       poolWaitingAtDrain: number;
       activeJobsAtWakeStart: number;
       completedJobsAtWakeEnd: number;
+    }>,
+    wakeBacklogComparison: [] as Array<{
+      jobsRequested: number;
+      backgroundJobsRunning: boolean;
+      wakeRequests: number;
+      backgroundJobCheckouts: number;
+      foregroundSyncCheckouts: number;
+      latencyMs: { count: number; p50: number; p95: number; p99: number; max: number };
+      maxPoolWaitingCount: number;
+      poolWaitingAtWakeEnd: number;
+      activeJobsAtWakeStart: number;
+      completedJobsBeforeWake: number;
+      completedJobsDuringWake: number;
+      completedJobsAfterDrain: number;
+      unsuccessfulJobsAfterDrain: number;
+      poolWaitingAfterDrain: number;
     }>,
     staleRecoveryRetries: 0,
     importPreviews: 0,
@@ -725,6 +744,8 @@ beforeAll(async () => {
   userRolesTable = dbMod.userRolesTable;
   enqueueServerJob = jobsModule.enqueueServerJob;
   startServerJobWorkerLoop = jobsModule.startServerJobWorkerLoop;
+  ServerJobWorker = jobsModule.ServerJobWorker;
+  withPoolAcquisitionOperation = telemetryModule.withPoolAcquisitionOperation;
   capacityTelemetrySnapshot = telemetryModule.capacityTelemetrySnapshot;
   await rolesModule.seedRoles();
   await db.insert(usersTable).values({
@@ -1496,6 +1517,14 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         );
         return result.rows[0] as { active: number; succeeded: number; unsuccessful: number };
       };
+      const runJobsToCompletion = async (workerCount: number, workerIdPrefix: string) => {
+        await Promise.all(Array.from({ length: workerCount }, async (_, index) => {
+          const worker = new ServerJobWorker(`${workerIdPrefix}-${index}`);
+          while (await withPoolAcquisitionOperation("server_job", () => worker.runOnce())) {
+            // Keep claiming until the isolated queue has no runnable jobs.
+          }
+        }));
+      };
       metrics.recoveryScenario.peakQueueDepth = (await queueState()).active;
       expect(metrics.recoveryScenario.peakQueueDepth).toBe(RECOVERY_BACKGROUND_JOBS);
 
@@ -1577,12 +1606,12 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
 
       const controlWakes = await runWakeComparison(controlWakeDevices, false);
       expect(controlWakes).toHaveLength(RECOVERY_SLEEPING_DEVICES);
-      workerLoop = startServerJobWorkerLoop({
-        concurrency: metrics.recoveryScenario.workerConcurrency,
-        intervalMs: 100,
-        pruneIntervalMs: 60_000,
-      });
+      const initialWorkerRun = runJobsToCompletion(
+        metrics.recoveryScenario.workerConcurrency,
+        "api-load-wake-eight",
+      );
       const wakes = await runWakeComparison(sleepingDevices, true);
+      await initialWorkerRun;
       expect(wakes).toHaveLength(RECOVERY_SLEEPING_DEVICES);
       metrics.recoveryScenario.wakeRequests = controlWakes.length + wakes.length;
       for (const operation of wakeOperationNames) {
@@ -1699,6 +1728,115 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
       }
       expect(rebasedData.dayState.runs.map((run: { id?: string }) => run.id))
         .toEqual(expect.arrayContaining(rebasedRunIds));
+      for (const jobsRequested of RECOVERY_BACKLOG_SWEEP_POINTS) {
+        const cohortSnapshots = sleepingDevices.map((device) => ({
+          snapshotId: device.snapshotId,
+        }));
+        const backlogJobIds: string[] = [];
+        const scheduledAt = Date.now();
+        for (let index = 0; index < jobsRequested; index += 1) {
+          const scheduledFor = scheduledAt + index * 60_000;
+          const job = index % 2 === 0
+            ? await enqueueServerJob({
+              scope: "live",
+              actorId: MANAGER_ID,
+              type: "scheduled-evaluation",
+              idempotencyKey: `api-load-wake-backlog-${jobsRequested}-scheduled-${scheduledFor}`,
+              input: { scheduledFor },
+            })
+            : await enqueueServerJob({
+              scope: "live",
+              actorId: MANAGER_ID,
+              type: "mutation-compaction",
+              idempotencyKey: `api-load-wake-backlog-${jobsRequested}-compaction-${index}`,
+              input: {},
+            });
+          backlogJobIds.push(job.job.id);
+        }
+        const initialBacklog = await queueState(backlogJobIds);
+        expect(initialBacklog.active + initialBacklog.succeeded).toBe(jobsRequested);
+        expect(initialBacklog.unsuccessful).toBe(0);
+
+        const runBacklogWakeCohort = async (
+          backgroundJobsRunning: boolean,
+        ) => {
+          const queueAtStart = await queueState(backlogJobIds);
+          const telemetryBefore = capacityTelemetrySnapshot();
+          let maxPoolWaitingCount = pool.waitingCount;
+          const waitSampler = setInterval(() => {
+            maxPoolWaitingCount = Math.max(maxPoolWaitingCount, pool.waitingCount);
+          }, 2);
+          let wakes: Awaited<ReturnType<typeof timedRequest>>[];
+          try {
+            wakes = await Promise.all(cohortSnapshots.map((device) =>
+              timedRequest(`${recoveryPath}&snapshot=${encodeURIComponent(device.snapshotId)}`),
+            ));
+          } finally {
+            clearInterval(waitSampler);
+          }
+          for (const wake of wakes) {
+            expect(wake.status).toBe(200);
+            expect(wake.body).toMatchObject({ resetEpoch: 1, rollover: false });
+            assertPackagingState(wake.body);
+          }
+          const telemetryAfter = capacityTelemetrySnapshot();
+          const checkoutCount = (operation: "server_job" | "foreground_sync") => {
+            const key = `db.pool.acquisition.${operation}.success.count`;
+            return Math.max(
+              0,
+              (telemetryAfter.counters[key] ?? 0) - (telemetryBefore.counters[key] ?? 0),
+            );
+          };
+          const queueAtWakeEnd = await queueState(backlogJobIds);
+          const result = {
+            jobsRequested,
+            backgroundJobsRunning,
+            wakeRequests: wakes.length,
+            backgroundJobCheckouts: checkoutCount("server_job"),
+            foregroundSyncCheckouts: checkoutCount("foreground_sync"),
+            latencyMs: summarizeLatencies(wakes.map((wake) => wake.latencyMs)),
+            maxPoolWaitingCount,
+            poolWaitingAtWakeEnd: pool.waitingCount,
+            activeJobsAtWakeStart: queueAtStart.active,
+            completedJobsBeforeWake: queueAtStart.succeeded,
+            completedJobsDuringWake: queueAtWakeEnd.succeeded - queueAtStart.succeeded,
+            completedJobsAfterDrain: 0,
+            unsuccessfulJobsAfterDrain: 0,
+            poolWaitingAfterDrain: 0,
+          };
+          metrics.recoveryScenario.wakeBacklogComparison.push(result);
+          expect(result.wakeRequests).toBe(RECOVERY_SLEEPING_DEVICES);
+          expect(result.foregroundSyncCheckouts).toBeGreaterThanOrEqual(RECOVERY_SLEEPING_DEVICES);
+          expect(result.activeJobsAtWakeStart + result.completedJobsBeforeWake).toBe(jobsRequested);
+          if (backgroundJobsRunning) {
+            expect(result.backgroundJobCheckouts).toBeGreaterThan(0);
+          } else {
+            expect(result.completedJobsDuringWake).toBe(0);
+          }
+          return result;
+        };
+
+        const control = await runBacklogWakeCohort(false);
+        expect(control.completedJobsAfterDrain).toBe(0);
+        const backlogWorkerRun = runJobsToCompletion(
+          metrics.recoveryScenario.workerConcurrency,
+          `api-load-wake-backlog-${jobsRequested}`,
+        );
+        const active = await runBacklogWakeCohort(true);
+        await backlogWorkerRun;
+        const backlogState = await queueState(backlogJobIds);
+        expect(backlogState.active).toBe(0);
+        expect(backlogState.succeeded).toBe(jobsRequested);
+        expect(backlogState.unsuccessful).toBe(0);
+        active.completedJobsAfterDrain = backlogState.succeeded;
+        active.unsuccessfulJobsAfterDrain = backlogState.unsuccessful;
+        active.poolWaitingAfterDrain = pool.waitingCount;
+        expect(active.completedJobsAfterDrain).toBe(jobsRequested);
+        expect(active.poolWaitingAfterDrain).toBe(0);
+        expect(metrics.recoveryScenario.wakeBacklogComparison
+          .filter((result) => result.jobsRequested === jobsRequested))
+          .toHaveLength(2);
+      }
       await restoreRecoveryReset();
 
       const importChanges = (index: number) => ({
@@ -1807,8 +1945,6 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
       expect(state.unsuccessful).toBe(0);
       metrics.recoveryScenario.backgroundJobsCompleted = state.succeeded;
       metrics.recoveryScenario.jobDrainMs = Math.max(0, Math.round(performance.now() - jobDrainStartedAt));
-      workerLoop.stop();
-      workerLoop = undefined;
 
       await new Promise((resolve) => setTimeout(resolve, 60));
       const telemetry = capacityTelemetrySnapshot();
