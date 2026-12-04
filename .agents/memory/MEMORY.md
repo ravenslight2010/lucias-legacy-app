@@ -4,3 +4,4 @@
 - [Live sync stream reconnect](sse-reconnect.md) — stream recovery rules; never force server-owned flags locally (caused an endless re-push loop).
 - [Phone Home opening measurement](home-opening-measurement.md) — opening time follows early download bytes; how to run the measurement/browser suites locally.
 - [Request cancellation evidence](request-cancellation-evidence.md) — short aborts can be view cleanup, not failed saves; keep unknown cancellations and deadlines visible.
+- [Windows path aliases](windows-path-aliases.md) — short-name temporary roots and tool-reported long paths can identify the same physical directory.

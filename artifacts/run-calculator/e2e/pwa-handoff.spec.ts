@@ -4332,7 +4332,12 @@ test.describe("PWA update handoff", () => {
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
       await expect.poll(() => server.fieldCheckRequests().filter((request) =>
         request.status === 503,
-      ).length).toBe(1);
+      ).length, {
+        // Going offline can interrupt an already-started telemetry POST.
+        // Its bounded 30-second backoff remains in force after reconnect;
+        // wait for that retry rather than assuming an immediate new POST.
+        timeout: 45_000,
+      }).toBe(1);
 
       await page.evaluate(async () => {
         const response = await fetch("/api/auth/sign-out", { method: "POST" });
