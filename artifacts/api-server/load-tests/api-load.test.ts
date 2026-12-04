@@ -78,7 +78,7 @@ const RECOVERY_SLEEPING_DEVICES = 30;
 const RECOVERY_ACTIVE_RUNS = 3;
 const RECOVERY_IMPORT_PREVIEWS = 4;
 const RECOVERY_BACKGROUND_JOBS = 8;
-const RECOVERY_BACKLOG_SWEEP_POINTS = [32, 64, 128] as const;
+const RECOVERY_BACKLOG_SWEEP_POINTS = [32, 64, 128, 256] as const;
 const DATE = "2032-04-09";
 const SCHEDULED_DATE = "2032-04-10";
 const MANAGER_ID = "api-load-manager";
@@ -197,6 +197,14 @@ const metrics = {
       completedJobsAfterDrain: number;
       unsuccessfulJobsAfterDrain: number;
       poolWaitingAfterDrain: number;
+      poolCheckoutsByOperation: {
+        auto_track: number;
+        outbox: number;
+        server_job: number;
+        health_check: number;
+        foreground_sync: number;
+        unknown: number;
+      };
     }>,
     staleRecoveryRetries: 0,
     importPreviews: 0,
@@ -1780,20 +1788,25 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
             assertPackagingState(wake.body);
           }
           const telemetryAfter = capacityTelemetrySnapshot();
-          const checkoutCount = (operation: "server_job" | "foreground_sync") => {
+          const poolCheckoutsByOperation = {} as Record<
+            (typeof wakeOperationNames)[number],
+            number
+          >;
+          for (const operation of wakeOperationNames) {
             const key = `db.pool.acquisition.${operation}.success.count`;
-            return Math.max(
+            poolCheckoutsByOperation[operation] = Math.max(
               0,
               (telemetryAfter.counters[key] ?? 0) - (telemetryBefore.counters[key] ?? 0),
             );
-          };
+          }
           const queueAtWakeEnd = await queueState(backlogJobIds);
           const result = {
             jobsRequested,
             backgroundJobsRunning,
             wakeRequests: wakes.length,
-            backgroundJobCheckouts: checkoutCount("server_job"),
-            foregroundSyncCheckouts: checkoutCount("foreground_sync"),
+            backgroundJobCheckouts: poolCheckoutsByOperation.server_job,
+            foregroundSyncCheckouts: poolCheckoutsByOperation.foreground_sync,
+            poolCheckoutsByOperation,
             latencyMs: summarizeLatencies(wakes.map((wake) => wake.latencyMs)),
             maxPoolWaitingCount,
             poolWaitingAtWakeEnd: pool.waitingCount,
@@ -1807,10 +1820,12 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
           metrics.recoveryScenario.wakeBacklogComparison.push(result);
           expect(result.wakeRequests).toBe(RECOVERY_SLEEPING_DEVICES);
           expect(result.foregroundSyncCheckouts).toBeGreaterThanOrEqual(RECOVERY_SLEEPING_DEVICES);
+          expect(result.poolCheckoutsByOperation.unknown).toBe(0);
           expect(result.activeJobsAtWakeStart + result.completedJobsBeforeWake).toBe(jobsRequested);
           if (backgroundJobsRunning) {
             expect(result.backgroundJobCheckouts).toBeGreaterThan(0);
           } else {
+            expect(result.backgroundJobCheckouts).toBe(0);
             expect(result.completedJobsDuringWake).toBe(0);
           }
           return result;
