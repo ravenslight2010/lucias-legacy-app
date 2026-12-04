@@ -151,6 +151,23 @@ const metrics = {
       foreground_sync: 0,
       unknown: 0,
     },
+    validEpochStaleSnapshotPuts: 0,
+    validEpochStaleSnapshotPoolCheckoutsByOperation: {
+      auto_track: 0,
+      outbox: 0,
+      server_job: 0,
+      health_check: 0,
+      foreground_sync: 0,
+      unknown: 0,
+    },
+    validEpochStaleSnapshotCheckoutsPerRequestByOperation: {
+      auto_track: 0,
+      outbox: 0,
+      server_job: 0,
+      health_check: 0,
+      foreground_sync: 0,
+      unknown: 0,
+    },
     wakeLoadComparison: [] as Array<{
       backgroundJobsRunning: boolean;
       wakeRequests: number;
@@ -1593,6 +1610,95 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         metrics.recoveryScenario.maxPoolWaitingCount,
         combinedWakeWaiters,
       );
+
+      const staleSnapshotTelemetryBefore = capacityTelemetrySnapshot();
+      const staleSnapshotResponses = await Promise.all(sleepingDevices.map((device) =>
+        timedRequest(`${recoveryPath}&epoch=1`, {
+          method: "PUT",
+          body: {
+            senderId: `${device.deviceId}-stale-snapshot`,
+            snapshotId: device.snapshotId,
+            payload: {
+              ...device.snapshot.body,
+              syncVersion: 1,
+              completeness: "complete",
+              baseSnapshotId: device.snapshotId,
+            },
+          },
+        }),
+      ));
+      const staleSnapshotTelemetryAfter = capacityTelemetrySnapshot();
+      metrics.recoveryScenario.validEpochStaleSnapshotPuts = staleSnapshotResponses.length;
+      for (const operation of [
+        "auto_track",
+        "outbox",
+        "server_job",
+        "health_check",
+        "foreground_sync",
+        "unknown",
+      ] as const) {
+        const key = `db.pool.acquisition.${operation}.success.count`;
+        const acquired = Math.max(
+          0,
+          (staleSnapshotTelemetryAfter.counters[key] ?? 0)
+            - (staleSnapshotTelemetryBefore.counters[key] ?? 0),
+        );
+        metrics.recoveryScenario.validEpochStaleSnapshotPoolCheckoutsByOperation[operation] =
+          acquired;
+        metrics.recoveryScenario.validEpochStaleSnapshotCheckoutsPerRequestByOperation[operation] =
+          staleSnapshotResponses.length === 0
+            ? 0
+            : Number((acquired / staleSnapshotResponses.length).toFixed(3));
+      }
+      expect(metrics.recoveryScenario.validEpochStaleSnapshotPuts)
+        .toBe(RECOVERY_SLEEPING_DEVICES);
+      expect(metrics.recoveryScenario.validEpochStaleSnapshotPoolCheckoutsByOperation.foreground_sync)
+        .toBe(staleSnapshotResponses.length);
+      expect(metrics.recoveryScenario.validEpochStaleSnapshotCheckoutsPerRequestByOperation.foreground_sync)
+        .toBe(1);
+      expect(metrics.recoveryScenario.validEpochStaleSnapshotPoolCheckoutsByOperation.unknown).toBe(0);
+      for (const response of staleSnapshotResponses) {
+        expect(response.status).toBe(200);
+        expect(response.headers.get("X-Sync-Response")).toBe("partial-fallback");
+        expect(response.body).toMatchObject({ ok: true, partialFallback: true });
+        assertPackagingState(response.body.data);
+      }
+
+      // Rebase each pending device change on the last returned canonical
+      // snapshot. The stale burst above must not discard any device intent.
+      let rebasedData = staleSnapshotResponses[0]!.body.data as Record<string, any>;
+      let rebasedSnapshotId = staleSnapshotResponses[0]!.body.snapshotId as string;
+      const rebasedRunIds: string[] = [];
+      for (let index = 0; index < sleepingDevices.length; index += 1) {
+        const runId = `api-load-rebased-device-run-${index}`;
+        rebasedRunIds.push(runId);
+        const nextData = structuredClone(rebasedData);
+        nextData.dayState.runs.push({
+          id: runId,
+          brand: "Synthetic Recovery Fixture",
+          flavor: "Cheese",
+        });
+        const rebased = await timedRequest(`${recoveryPath}&epoch=1`, {
+          method: "PUT",
+          body: {
+            senderId: `rebased-device-${index}`,
+            snapshotId: rebasedSnapshotId,
+            payload: {
+              ...nextData,
+              syncVersion: 1,
+              completeness: "complete",
+              baseSnapshotId: rebasedSnapshotId,
+            },
+          },
+        });
+        expect(rebased.status).toBe(200);
+        expect(rebased.headers.get("X-Sync-Response")).toBe("full");
+        expect(rebased.body.partialFallback).not.toBe(true);
+        rebasedData = rebased.body.data;
+        rebasedSnapshotId = rebased.body.snapshotId;
+      }
+      expect(rebasedData.dayState.runs.map((run: { id?: string }) => run.id))
+        .toEqual(expect.arrayContaining(rebasedRunIds));
       await restoreRecoveryReset();
 
       const importChanges = (index: number) => ({

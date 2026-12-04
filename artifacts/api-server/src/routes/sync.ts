@@ -1543,7 +1543,7 @@ async function upsertProtected(
   payload: unknown,
   senderId: string,
   clientTodayDate: string,
-  expectedEpoch: number,
+  clientEpoch: number,
   clientIp?: string,
   rejectLegacyComplete = false,
   timings?: { acquisitionMs: number; lockReadMs: number; transactionMs: number },
@@ -1564,7 +1564,8 @@ async function upsertProtected(
           .onConflictDoNothing();
         const [reset] = await tx.select().from(dataResetTable)
           .where(eq(dataResetTable.scope, scope)).for("update");
-        if ((reset?.epoch ?? 0) !== expectedEpoch) {
+        const serverEpoch = reset?.epoch ?? 0;
+        if (serverEpoch > 0 && (!Number.isSafeInteger(clientEpoch) || clientEpoch < serverEpoch)) {
           return {
             data: null,
             wrote: false,
@@ -1572,7 +1573,7 @@ async function upsertProtected(
             retries: attempt,
             canonicalRevision: 0,
             serverTime,
-            staleEpoch: reset?.epoch ?? 0,
+            staleEpoch: serverEpoch,
           };
         }
         const [existing] = await tx
@@ -1944,12 +1945,6 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
   const sanitizedBytes = Buffer.byteLength(JSON.stringify(sanitized));
   const legacyUnversionedComplete = isLegacyUnversionedComplete(sanitized);
   if (legacyUnversionedComplete) setLegacySyncUpgradeHeaders(res);
-  const resetFence = await readResetPushFence(req, scope);
-  if (resetFence.staleEpoch !== undefined) {
-    res.setHeader("X-Sync-Response", "stale");
-    res.json(await staleEpochResponse(scope, resetFence.staleEpoch));
-    return;
-  }
   const timings = { acquisitionMs: 0, lockReadMs: 0, transactionMs: 0 };
   const result = await upsertProtected(
     today,
@@ -1957,7 +1952,7 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
     sanitized,
     senderId,
     today,
-    resetFence.expectedEpoch,
+    parseResetEpochQuery(req.query.epoch),
     req.ip,
     legacyCompleteWritesRejected(),
     timings,
@@ -3872,19 +3867,13 @@ router.put(
   if (isSyncPayloadTooLarge(sanitized)) { res.status(400).json({ error: "Payload too large" }); return; }
   const legacyUnversionedComplete = isLegacyUnversionedComplete(sanitized);
   if (legacyUnversionedComplete) setLegacySyncUpgradeHeaders(res);
-  const resetFence = await readResetPushFence(req, scope);
-  if (resetFence.staleEpoch !== undefined) {
-    res.setHeader("X-Sync-Response", "stale");
-    res.json(await staleEpochResponse(scope, resetFence.staleEpoch));
-    return;
-  }
   const result = await upsertProtected(
     date,
     scope,
     sanitized,
     senderId,
     clientToday(req),
-    resetFence.expectedEpoch,
+    parseResetEpochQuery(req.query.epoch),
     req.ip,
     legacyCompleteWritesRejected(),
   );
