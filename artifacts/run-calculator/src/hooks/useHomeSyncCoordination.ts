@@ -489,7 +489,10 @@ export function useHomeSyncCoordination() {
       if (recovered || !retryConnectivity) unreconciled = false;
       // Retry from completion, not from a shared periodic job that may itself
       // be blocked by profile/factory requests. All signals share one guard.
-      if (!disposed && unreconciled && retries < 3 && retryTimer === null) {
+      // Keep transient connectivity failures recovering while this page is
+      // visible. syncRetryDelay caps the interval at 30s; hidden tabs wait for
+      // the foreground/online signal instead of polling in the background.
+      if (!disposed && unreconciled && retryTimer === null) {
         const delay = syncRetryDelay(retries++);
         retryTimer = setTimeout(() => {
           retryTimer = null;

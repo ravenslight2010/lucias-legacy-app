@@ -260,10 +260,15 @@ describe("useHomeSyncCoordination", () => {
     expect(result.current.registerForegroundRecovery).toBe(operations.registerForegroundRecovery);
   });
 
-  it("retries failed recovery promptly without a periodic scheduler and stops after three retries", async () => {
+  it("keeps retrying a transient failure until recovery succeeds, then stops", async () => {
     vi.useFakeTimers();
     const { result, unmount } = renderHook(() => useHomeSyncCoordination());
-    const recover = vi.fn<() => Promise<boolean>>().mockResolvedValue(false);
+    const recover = vi.fn<() => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
     const register = vi.fn(() => vi.fn());
     const registration = result.current.registerForegroundRecovery({ register }, recover);
     await registration.reconcile();
@@ -273,7 +278,9 @@ describe("useHomeSyncCoordination", () => {
     await vi.advanceTimersByTimeAsync(12_000);
     expect(recover).toHaveBeenCalledTimes(4);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(recover).toHaveBeenCalledTimes(4);
+    expect(recover).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(recover).toHaveBeenCalledTimes(5);
     registration.dispose();
     unmount();
     vi.useRealTimers();
