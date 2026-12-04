@@ -64,6 +64,7 @@ const MAX_TOTAL_REQUESTS =
 const REQUEST_TIMEOUT_MS = 10_000;
 const RECOVERY_RETRY_BURST = 12;
 const RECOVERY_SLEEPING_DEVICES = 8;
+const RECOVERY_ACTIVE_RUNS = 3;
 const RECOVERY_IMPORT_PREVIEWS = 4;
 const RECOVERY_BACKGROUND_JOBS = 8;
 const RECOVERY_BACKLOG_SWEEP_POINTS = [32, 64, 128] as const;
@@ -106,7 +107,7 @@ const metrics = {
   durationMs: 0,
   assertionFailures: 0,
   recoveryScenario: {
-    activeRuns: 1,
+    activeRuns: RECOVERY_ACTIVE_RUNS,
     sleepingDevices: RECOVERY_SLEEPING_DEVICES,
     sleepingSnapshots: 0,
     wakeRequests: 0,
@@ -1152,31 +1153,60 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
     expect(pool.waitingCount).toBe(0);
   }, 15_000);
 
-  it("preserves a manual packaging correction through a sleeping-device recovery burst", async () => {
+  it("preserves separate packaging corrections across runs during a sleeping-device recovery burst", async () => {
     workloadStartedAt = Date.now();
-    const runId = "api-load-recovery-active-run";
     const recoveryDate = "2032-04-12";
-    const runGeneration = 1;
+    const recoveryRuns = Array.from({ length: RECOVERY_ACTIVE_RUNS }, (_, index) => ({
+      runId: `api-load-recovery-run-${index}`,
+      runGeneration: index + 1,
+      startingSkids: index * 2 + 1,
+      casesOnCurrentSkid: index + 2,
+      startingCorrectionGeneration: index * 4 + 3,
+    }));
+    const initialPackagingByRun = Object.fromEntries(recoveryRuns.map((run) => [run.runId, {
+      skidsCompleted: run.startingSkids,
+      casesOnCurrentSkid: run.casesOnCurrentSkid,
+      correctionGeneration: run.startingCorrectionGeneration,
+    }]));
+    const expectedPackagingByRun: Record<string, {
+      skidsCompleted: number;
+      casesOnCurrentSkid: number;
+      correctionGeneration: number;
+    }> = structuredClone(initialPackagingByRun);
+    const assertPackagingState = (payload: Record<string, any>) => {
+      const data = payload.data ?? payload;
+      for (const run of recoveryRuns) {
+        expect(data.runValues[run.runId]).toMatchObject({
+          skidsCompleted: expectedPackagingByRun[run.runId]!.skidsCompleted,
+          casesOnCurrentSkid: expectedPackagingByRun[run.runId]!.casesOnCurrentSkid,
+        });
+        expect(data.packagingProgress[run.runId]).toMatchObject(expectedPackagingByRun[run.runId]!);
+      }
+    };
+    const runStartedAt = Date.now() - 60_000;
     const baselineData = {
       dayState: {
         date: recoveryDate,
-        runs: [{
-          id: runId,
+        runs: recoveryRuns.map((run) => ({
+          id: run.runId,
           brand: "Synthetic Recovery Fixture",
           flavor: "Cheese",
-          startedAt: Date.now() - 60_000,
-          metaUpdatedAt: runGeneration,
-        }],
+          startedAt: runStartedAt,
+          metaUpdatedAt: run.runGeneration,
+        })),
       },
-      runValues: {
-        [runId]: {
-          skidsCompleted: 1,
-          casesOnCurrentSkid: 2,
-          traysOnLine: 0,
-          batchesReady: 0,
-        },
-      },
-      runValuesUpdatedAt: { [runId]: Date.now() - 60_000 },
+      runValues: Object.fromEntries(recoveryRuns.map((run) => [run.runId, {
+        skidsCompleted: run.startingSkids,
+        casesOnCurrentSkid: run.casesOnCurrentSkid,
+        traysOnLine: 0,
+        batchesReady: 0,
+      }])),
+      runValuesUpdatedAt: Object.fromEntries(recoveryRuns.map((run) => [run.runId, runStartedAt])),
+      packagingProgress: Object.fromEntries(recoveryRuns.map((run) => [run.runId, {
+        ...initialPackagingByRun[run.runId],
+        updatedAt: runStartedAt,
+        manualOverrideUntil: 0,
+      }])),
     };
     const requestDurations: number[] = [];
     const recoveryPath = `/api/sync/today?today=${recoveryDate}`;
@@ -1233,6 +1263,7 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         Array.from({ length: RECOVERY_SLEEPING_DEVICES }, async (_, index) => {
           const snapshot = await timedRequest(recoveryPath);
           expect(snapshot.status).toBe(200);
+          assertPackagingState(snapshot.body);
           const snapshotId = snapshot.headers.get("X-Sync-Snapshot");
           expect(snapshotId).toMatch(/^[a-f0-9]{64}$/u);
           return {
@@ -1244,54 +1275,60 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
       );
       metrics.recoveryScenario.sleepingSnapshots = sleepingDevices.length;
       const sleepingSnapshot = sleepingDevices[0]!.snapshot;
-      const sleepingSnapshotId = sleepingDevices[0]!.snapshotId;
+      let correctionBaseRevision = 1;
+      for (const run of recoveryRuns) {
+        const expected = expectedPackagingByRun[run.runId]!;
+        expected.skidsCompleted += 1;
+        expected.correctionGeneration += 1;
+        const correction = await timedRequest(`/api/sync/manual-section?today=${recoveryDate}`, {
+          method: "POST",
+          body: {
+            id: `api-load-packaging-correction-${run.runId}`,
+            date: recoveryDate,
+            runId: run.runId,
+            section: "packaging",
+            values: { skidsCompleted: expected.skidsCompleted },
+            baseValues: {
+              skidsCompleted: run.startingSkids,
+              casesOnCurrentSkid: run.casesOnCurrentSkid,
+            },
+            observedGeneration: `${run.runId}:${run.runGeneration}`,
+            baseRevision: correctionBaseRevision,
+            resetEpoch: 0,
+            deviceId: "active-operator-device",
+          },
+        });
+        expect(correction.status).toBe(200);
+        correctionBaseRevision = correction.body.canonicalRevision;
+        assertPackagingState(correction.body);
 
-      const correction = await timedRequest(`/api/sync/manual-section?today=${recoveryDate}`, {
-        method: "POST",
-        body: {
-          id: "api-load-packaging-correction",
-          date: recoveryDate,
-          runId,
-          section: "packaging",
-          values: { skidsCompleted: 2 },
-          baseValues: { skidsCompleted: 1, casesOnCurrentSkid: 2 },
-          observedGeneration: `${runId}:${runGeneration}`,
-          baseRevision: 1,
-          resetEpoch: 0,
-          deviceId: "active-operator-device",
-        },
-      });
-      expect(correction.status).toBe(200);
-      const correctionGeneration = correction.body.data.packagingProgress[runId].correctionGeneration as number;
-      expect(correction.body.data.packagingProgress[runId]).toMatchObject({
-        skidsCompleted: 2,
-        casesOnCurrentSkid: 2,
-        correctionGeneration,
-      });
-
-      const resumed = await timedRequest(`/api/sync/manual-section?today=${recoveryDate}`, {
-        method: "POST",
-        body: {
-          id: "api-load-packaging-resume",
-          date: recoveryDate,
-          runId,
-          section: "packaging",
-          operation: "resume-packaging",
-          correctionGeneration,
-          values: { skidsCompleted: 2, casesOnCurrentSkid: 2 },
-          baseValues: { skidsCompleted: 2, casesOnCurrentSkid: 2 },
-          observedGeneration: `${runId}:${runGeneration}`,
-          baseRevision: correction.body.canonicalRevision,
-          resetEpoch: 0,
-          deviceId: "active-operator-device",
-        },
-      });
-      expect(resumed.status).toBe(200);
-      expect(resumed.body.data.packagingProgress[runId]).toMatchObject({
-        skidsCompleted: 2,
-        casesOnCurrentSkid: 2,
-        correctionGeneration,
-      });
+        const resumed = await timedRequest(`/api/sync/manual-section?today=${recoveryDate}`, {
+          method: "POST",
+          body: {
+            id: `api-load-packaging-resume-${run.runId}`,
+            date: recoveryDate,
+            runId: run.runId,
+            section: "packaging",
+            operation: "resume-packaging",
+            correctionGeneration: expected.correctionGeneration,
+            values: {
+              skidsCompleted: expected.skidsCompleted,
+              casesOnCurrentSkid: expected.casesOnCurrentSkid,
+            },
+            baseValues: {
+              skidsCompleted: expected.skidsCompleted,
+              casesOnCurrentSkid: expected.casesOnCurrentSkid,
+            },
+            observedGeneration: `${run.runId}:${run.runGeneration}`,
+            baseRevision: correctionBaseRevision,
+            resetEpoch: 0,
+            deviceId: "active-operator-device",
+          },
+        });
+        expect(resumed.status).toBe(200);
+        correctionBaseRevision = resumed.body.canonicalRevision;
+        assertPackagingState(resumed.body);
+      }
 
       const queueStart = Date.now();
       const scheduledAt = Date.now();
@@ -1345,11 +1382,7 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
       metrics.recoveryScenario.wakeRequests = wakes.length;
       for (const wake of wakes) {
         expect(wake.status).toBe(200);
-        expect(wake.body.packagingProgress[runId]).toMatchObject({
-          skidsCompleted: 2,
-          casesOnCurrentSkid: 2,
-          correctionGeneration,
-        });
+        assertPackagingState(wake.body);
       }
 
       const importChanges = (index: number) => ({
@@ -1436,13 +1469,12 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
       for (const response of retriesAndImports.slice(0, RECOVERY_RETRY_BURST)) {
         expect(response.status).toBe(200);
         expect(response.body.ok).toBe(true);
-        expect(response.body.data.runValues[runId].skidsCompleted).toBe(2);
-        expect(response.body.data.packagingProgress[runId]).toMatchObject({
-          skidsCompleted: 2,
-          casesOnCurrentSkid: 2,
-          correctionGeneration,
-        });
+        assertPackagingState(response.body);
       }
+
+      const finalCanonical = await timedRequest(recoveryPath);
+      expect(finalCanonical.status).toBe(200);
+      assertPackagingState(finalCanonical.body);
 
       const deadline = Date.now() + 30_000;
       let state = await queueState();
