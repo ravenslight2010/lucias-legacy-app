@@ -190,6 +190,7 @@ const metrics = {
       wakeRequests: number;
       backgroundJobCheckouts: number;
       foregroundSyncCheckouts: number;
+      foregroundSyncCheckoutsBeyondRequestBaseline: number;
       latencyMs: { count: number; p50: number; p95: number; p99: number; max: number };
       maxPoolWaitingCount: number;
       poolWaitingAtWakeEnd: number;
@@ -1822,6 +1823,10 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
             wakeRequests: wakes.length,
             backgroundJobCheckouts: poolCheckoutsByOperation.server_job,
             foregroundSyncCheckouts: poolCheckoutsByOperation.foreground_sync,
+            foregroundSyncCheckoutsBeyondRequestBaseline: Math.max(
+              0,
+              poolCheckoutsByOperation.foreground_sync - wakes.length,
+            ),
             poolCheckoutsByOperation,
             latencyMs: summarizeLatencies(wakes.map((wake) => wake.latencyMs)),
             maxPoolWaitingCount,
@@ -1836,7 +1841,14 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
           };
           metrics.recoveryScenario.wakeBacklogComparison.push(result);
           expect(result.wakeRequests).toBe(RECOVERY_SLEEPING_DEVICES);
+          // Every wake uses one transaction checkout. A cold station-activity
+          // cache can add checkouts when concurrent requests miss before the
+          // first evidence read fills the cache; don't treat those as worker
+          // checkouts or require an exact total.
           expect(result.foregroundSyncCheckouts).toBeGreaterThanOrEqual(RECOVERY_SLEEPING_DEVICES);
+          expect(result.foregroundSyncCheckoutsBeyondRequestBaseline).toBe(
+            result.foregroundSyncCheckouts - result.wakeRequests,
+          );
           expect(result.poolCheckoutsByOperation.unknown).toBe(0);
           expect(result.activeJobsAtWakeStart + result.completedJobsBeforeWake).toBe(jobsRequested);
           if (backgroundJobsRunning) {

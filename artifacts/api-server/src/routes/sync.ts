@@ -1829,6 +1829,10 @@ router.get("/sync/today", async (req: Request, res: Response): Promise<void> => 
   const liveState = await computeServerLiveStateWithStationActivity(
     data, serverTime, canonicalRevision, scope, today,
   );
+  // This evidence lookup can use a second checkout after the combined sync
+  // transaction above. Concurrent wakes on an expired cache may each miss
+  // before any one read fills it, so foreground-sync checkouts can exceed the
+  // one-per-request baseline without involving background workers.
   if (unchangedResponse(res, data, requestedSnapshot(req), {
     resetEpoch: resetState.epoch,
     rollover: resetState.rollover,
