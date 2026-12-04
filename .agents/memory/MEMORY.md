@@ -1,0 +1,1 @@
+- [Replit startup pitfalls](replit-startup.md) — avoid pnpm self-install recursion and do not mistake platform infrastructure for app deployment.
