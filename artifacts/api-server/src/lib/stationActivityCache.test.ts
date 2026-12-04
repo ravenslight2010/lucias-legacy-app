@@ -73,6 +73,37 @@ describe("station activity evidence cache", () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it("limits a distinct-key wake burst while deduplicating repeated keys", async () => {
+    let activeLoads = 0;
+    let peakConcurrentLoads = 0;
+    const load = vi.fn(async (
+      _scope: "live" | "sandbox",
+      _date: string,
+      runId: string,
+    ) => {
+      activeLoads += 1;
+      peakConcurrentLoads = Math.max(peakConcurrentLoads, activeLoads);
+      await Promise.resolve();
+      activeLoads -= 1;
+      return [runId];
+    });
+    const cache = createStationActivityCache(load, () => 0);
+    const distinctKeys = 32;
+    const reads = Array.from({ length: distinctKeys }, (_, index) => {
+      const runId = `wake-run-${index}`;
+      return [
+        cache.read("live", "2026-12-04", runId),
+        cache.read("live", "2026-12-04", runId),
+      ];
+    }).flat();
+
+    const results = await Promise.all(reads);
+
+    expect(results).toHaveLength(distinctKeys * 2);
+    expect(load).toHaveBeenCalledTimes(distinctKeys);
+    expect(peakConcurrentLoads).toBe(1);
+  });
+
   it("shares concurrent failures without caching them and allows a retry", async () => {
     let fail!: (error: Error) => void;
     const load = vi.fn<() => Promise<string[]>>()
@@ -103,12 +134,14 @@ describe("station activity evidence cache", () => {
     else cache.invalidate("live", "2026-10-23");
     const freshPending = cache.read("live", "2026-10-23", "one");
     await Promise.resolve();
-    expect(load).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledTimes(1);
 
-    finishNew(["new-confirmation"]);
-    await expect(freshPending).resolves.toEqual(["new-confirmation"]);
     finishOld(["old-confirmation"]);
     await pending;
+    await Promise.resolve();
+    expect(load).toHaveBeenCalledTimes(2);
+    finishNew(["new-confirmation"]);
+    await expect(freshPending).resolves.toEqual(["new-confirmation"]);
     expect(await cache.read("live", "2026-10-23", "one")).toEqual(["new-confirmation"]);
     expect(load).toHaveBeenCalledTimes(2);
   });

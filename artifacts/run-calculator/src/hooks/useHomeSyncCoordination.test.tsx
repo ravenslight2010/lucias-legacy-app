@@ -323,6 +323,28 @@ describe("useHomeSyncCoordination", () => {
     vi.useRealTimers();
   });
 
+  it("continues retrying failed recovery at a capped interval until disposed", async () => {
+    vi.useFakeTimers();
+    const { result, unmount } = renderHook(() => useHomeSyncCoordination());
+    const recover = vi.fn<() => Promise<boolean>>().mockResolvedValue(false);
+    const register = vi.fn(() => vi.fn());
+    const registration = result.current.registerForegroundRecovery({ register }, recover);
+    await registration.reconcile();
+    expect(recover).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_200);
+    expect(recover).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(recover).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(recover.mock.calls.length).toBeGreaterThan(4);
+    const attemptsBeforeDispose = recover.mock.calls.length;
+    registration.dispose();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(recover).toHaveBeenCalledTimes(attemptsBeforeDispose);
+    unmount();
+    vi.useRealTimers();
+  });
+
   it("surfaces unexpected recovery exceptions and retains a safe retry path", async () => {
     vi.useFakeTimers();
     const { result, unmount } = renderHook(() => useHomeSyncCoordination());

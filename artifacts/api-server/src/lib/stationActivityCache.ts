@@ -3,6 +3,30 @@ export function createStationActivityCache<T>(
   load: (scope: "live" | "sandbox", date: string, runId: string) => Promise<T>,
   now: () => number = Date.now,
 ) {
+  // This optional projection should not compete with the primary sync read.
+  // Serialize distinct evidence queries while preserving same-key sharing.
+  const maxConcurrentLoads = 1;
+  const waitingLoads: Array<() => void> = [];
+  let activeLoads = 0;
+  const releaseLoadSlot = () => {
+    const next = waitingLoads.shift();
+    if (next) next();
+    else activeLoads -= 1;
+  };
+  const withLoadSlot = (run: () => Promise<T>): Promise<T> => {
+    if (activeLoads >= maxConcurrentLoads) {
+      return new Promise<void>((resolve) => waitingLoads.push(resolve))
+        .then(run)
+        .finally(releaseLoadSlot);
+    }
+    activeLoads += 1;
+    try {
+      return Promise.resolve(run()).finally(releaseLoadSlot);
+    } catch (error) {
+      releaseLoadSlot();
+      return Promise.reject(error);
+    }
+  };
   const entries = new Map<string, { expiresAt: number; rows: T }>();
   const inFlight = new Map<string, { generation: number; promise: Promise<T> }>();
   let invalidationGeneration = 0;
@@ -18,7 +42,7 @@ export function createStationActivityCache<T>(
 
       let flight!: { generation: number; promise: Promise<T> };
       const promise = Promise.resolve()
-        .then(() => load(scope, date, runId))
+        .then(() => withLoadSlot(() => load(scope, date, runId)))
         .then((rows) => {
           // An accepted event/reset can invalidate while the query is in flight.
           // The original request may finish, but must not repopulate stale evidence.
