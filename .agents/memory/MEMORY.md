@@ -1,1 +1,2 @@
 - [Replit startup pitfalls](replit-startup.md) — avoid pnpm self-install recursion and do not mistake platform infrastructure for app deployment.
+- [Disposable PostgreSQL tests](isolated-postgres-tests.md) — point temporary clusters at a writable socket directory; `/run/postgresql` may not exist.
