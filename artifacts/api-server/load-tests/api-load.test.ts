@@ -141,6 +141,16 @@ const metrics = {
     }>,
     burstEventLoopDelayMs: null as null | { p50: number; p95: number; p99: number; max: number },
   },
+  resetRaceScenario: {
+    sleepingSnapshots: 0,
+    staleWrites: 0,
+    resetEpoch: 0,
+    requestCount: 0,
+    requestLatencyMs: { count: 0, p50: 0, p95: 0, p99: 0, max: 0 },
+    maxPoolWaitingCount: 0,
+    poolWaitingAtDrain: 0,
+    eventLoopDelayMs: null as null | { p50: number; p95: number; p99: number; max: number },
+  },
 };
 
 function requireIsolatedApiLoadEnvironment(environment = process.env): string {
@@ -1628,11 +1638,7 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         for (const response of sweepResponses) {
           expect(response.status).toBe(200);
           expect(response.body.ok).toBe(true);
-          expect(response.body.data.packagingProgress[runId]).toMatchObject({
-            skidsCompleted: 2,
-            casesOnCurrentSkid: 2,
-            correctionGeneration,
-          });
+          assertPackagingState(response.body);
         }
         expect(measurement.requestLatencyMs.max).toBeLessThan(REQUEST_TIMEOUT_MS);
         metrics.recoveryScenario.backlogSweep.push(measurement);
@@ -1650,4 +1656,174 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
       await writeMetrics();
     }
   }, 180_000);
+
+  it("rejects concurrent pre-reset device snapshots without restoring packaging state", async () => {
+    workloadStartedAt = Date.now();
+    const runId = "api-load-reset-stale-packaging-run";
+    const resetDate = "2032-04-14";
+    const resetPath = `/api/sync/today?today=${resetDate}`;
+    const stalePayload = {
+      syncVersion: 1,
+      completeness: "complete",
+      dayState: {
+        date: resetDate,
+        resetAt: 0,
+        runs: [{
+          id: runId,
+          brand: "Synthetic Reset Fixture",
+          flavor: "Cheese",
+          startedAt: Date.now() - 90_000,
+          metaUpdatedAt: 1,
+        }],
+      },
+      runValues: {
+        [runId]: { skidsCompleted: 8, casesOnCurrentSkid: 6 },
+      },
+      runValuesUpdatedAt: { [runId]: Date.now() - 90_000 },
+      packagingProgress: {
+        [runId]: {
+          skidsCompleted: 8,
+          casesOnCurrentSkid: 6,
+          correctionGeneration: 17,
+        },
+      },
+    };
+    const requestDurations: number[] = [];
+    let requestCount = 0;
+    let eventLoopHistogram: ReturnType<typeof monitorEventLoopDelay> | undefined;
+    const poolWaitSampler = setInterval(() => {
+      metrics.resetRaceScenario.maxPoolWaitingCount = Math.max(
+        metrics.resetRaceScenario.maxPoolWaitingCount,
+        pool.waitingCount,
+      );
+    }, 2);
+    const timedRequest = async (
+      path: string,
+      options: { method?: string; body?: unknown } = {},
+    ) => {
+      const startedAt = performance.now();
+      inFlightRequests += 1;
+      peakConcurrentRequests = Math.max(peakConcurrentRequests, inFlightRequests);
+      requestCount += 1;
+      try {
+        const response = await fetch(`${baseUrl}${path}`, {
+          method: options.method ?? "GET",
+          headers: {
+            ...managerHeaders,
+            ...(options.body !== undefined ? { "content-type": "application/json" } : {}),
+          },
+          ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        const body = await response.json() as Record<string, any>;
+        requestDurations.push(Math.max(0, performance.now() - startedAt));
+        return { status: response.status, body, headers: response.headers };
+      } finally {
+        inFlightRequests -= 1;
+      }
+    };
+
+    try {
+      const resetState = await timedRequest("/api/sync/reset-epoch");
+      expect(resetState.status).toBe(200);
+      const initialEpoch = resetState.body.epoch as number;
+      expect(Number.isSafeInteger(initialEpoch)).toBe(true);
+
+      await db.insert(dailySyncTable).values({
+        scope: "live",
+        date: resetDate,
+        data: stalePayload,
+        canonicalRevision: 1,
+      }).onConflictDoUpdate({
+        target: [dailySyncTable.date, dailySyncTable.scope],
+        set: { data: stalePayload, canonicalRevision: 1 },
+      });
+
+      const sleepingDevices = await Promise.all(
+        Array.from({ length: RECOVERY_SLEEPING_DEVICES }, async (_, index) => {
+          const snapshot = await timedRequest(resetPath);
+          expect(snapshot.status).toBe(200);
+          expect(snapshot.body.packagingProgress?.[runId]).toMatchObject({
+            skidsCompleted: 8,
+            casesOnCurrentSkid: 6,
+            correctionGeneration: 17,
+          });
+          const snapshotId = snapshot.headers.get("X-Sync-Snapshot");
+          expect(snapshotId).toMatch(/^[a-f0-9]{64}$/u);
+          return { deviceId: `pre-reset-device-${index}`, snapshotId: snapshotId! };
+        }),
+      );
+      metrics.resetRaceScenario.sleepingSnapshots = sleepingDevices.length;
+
+      const reset = await timedRequest("/api/sync/reset", { method: "POST" });
+      expect(reset.status).toBe(200);
+      const resetEpoch = reset.body.epoch as number;
+      expect(resetEpoch).toBe(initialEpoch + 1);
+      metrics.resetRaceScenario.resetEpoch = resetEpoch;
+
+      eventLoopHistogram = monitorEventLoopDelay({ resolution: 10 });
+      eventLoopHistogram.enable();
+      const staleResponses = await Promise.all(sleepingDevices.map((device) =>
+        timedRequest(`${resetPath}&epoch=${initialEpoch}`, {
+          method: "PUT",
+          body: {
+            senderId: device.deviceId,
+            payload: {
+              ...stalePayload,
+              baseSnapshotId: device.snapshotId,
+            },
+          },
+        }),
+      ));
+      eventLoopHistogram.disable();
+      const nsToMs = (nanoseconds: number) =>
+        Math.max(0, Number((nanoseconds / 1_000_000).toFixed(3)));
+      metrics.resetRaceScenario.eventLoopDelayMs = eventLoopHistogram.count > 0
+        ? {
+          p50: nsToMs(eventLoopHistogram.percentile(50)),
+          p95: nsToMs(eventLoopHistogram.percentile(95)),
+          p99: nsToMs(eventLoopHistogram.percentile(99)),
+          max: nsToMs(eventLoopHistogram.max),
+        }
+        : { p50: 0, p95: 0, p99: 0, max: 0 };
+      metrics.resetRaceScenario.staleWrites = staleResponses.length;
+      for (const response of staleResponses) {
+        expect(response.status).toBe(200);
+        expect(response.headers.get("X-Sync-Response")).toBe("stale");
+        expect(response.body).toMatchObject({ ok: true, stale: true, epoch: resetEpoch });
+        expect(response.body).not.toHaveProperty("data");
+        expect(response.body).not.toHaveProperty("packagingProgress");
+      }
+
+      const canonical = await timedRequest(resetPath);
+      expect(canonical.status).toBe(200);
+      expect(canonical.body.resetEpoch).toBe(resetEpoch);
+      expect(canonical.body.dayState?.runs).toEqual([]);
+      expect(canonical.body.runValues).toEqual({});
+      expect(canonical.body.packagingProgress ?? {}).toEqual({});
+
+      metrics.resetRaceScenario.poolWaitingAtDrain = pool.waitingCount;
+      expect(metrics.resetRaceScenario.poolWaitingAtDrain).toBe(0);
+      expect(metrics.resetRaceScenario.maxPoolWaitingCount).toBeLessThanOrEqual(MAX_CONCURRENT_REQUESTS);
+      const sortedLatencies = [...requestDurations].sort((a, b) => a - b);
+      metrics.resetRaceScenario.requestCount = requestCount;
+      metrics.resetRaceScenario.requestLatencyMs = {
+        count: sortedLatencies.length,
+        p50: sortedLatencies[Math.max(0, Math.ceil(sortedLatencies.length * 0.5) - 1)] ?? 0,
+        p95: sortedLatencies[Math.max(0, Math.ceil(sortedLatencies.length * 0.95) - 1)] ?? 0,
+        p99: sortedLatencies[Math.max(0, Math.ceil(sortedLatencies.length * 0.99) - 1)] ?? 0,
+        max: sortedLatencies.at(-1) ?? 0,
+      };
+      expect(metrics.resetRaceScenario.requestLatencyMs.max).toBeLessThan(REQUEST_TIMEOUT_MS);
+    } catch (error) {
+      metrics.assertionFailures = 1;
+      throw error;
+    } finally {
+      eventLoopHistogram?.disable();
+      clearInterval(poolWaitSampler);
+      metrics.resetRaceScenario.poolWaitingAtDrain = pool.waitingCount;
+      metrics.resetRaceScenario.requestCount = requestCount;
+      await writeMetrics();
+    }
+  }, 60_000);
 });
