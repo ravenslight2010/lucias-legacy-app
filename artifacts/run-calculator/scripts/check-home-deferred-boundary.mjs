@@ -249,10 +249,21 @@ function workspaceManifestJsonError(workspaceRoot, detail) {
   );
 }
 
-export function runPnpmWorkspaceList(root, spawn = spawnSync) {
+export function runPnpmWorkspaceList(root, spawn = spawnSync, {
+  platform = process.platform,
+  execPath = process.execPath,
+  pnpmScript = process.env.npm_execpath,
+} = {}) {
+  // Windows cannot spawn pnpm's .cmd shim without a shell. Reuse the
+  // package-manager entrypoint that launched this build instead; do not put a
+  // workspace path into a shell command.
+  const throughNode = platform === "win32" && /\.(?:c?js|mjs)$/i.test(pnpmScript ?? "");
+  const command = throughNode ? execPath
+    : platform === "win32" ? (pnpmScript?.endsWith(".exe") ? pnpmScript : "pnpm.exe")
+    : "pnpm";
   return spawn(
-    "pnpm",
-    ["--dir", root, "--recursive", "list", "--json", "--depth", "-1"],
+    command,
+    [...(throughNode ? [pnpmScript] : []), "--dir", root, "--recursive", "list", "--json", "--depth", "-1"],
     { encoding: "utf8", timeout: WORKSPACE_DISCOVERY_TIMEOUT_MS },
   );
 }

@@ -14,6 +14,19 @@ import {
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 
+test("Windows workspace discovery invokes the current pnpm script without a command shell", () => {
+  const root = "D:\\workspace with spaces & symbols";
+  const result = runPnpmWorkspaceList(root, (command, args, options) => {
+    assert.equal(command, "C:\\node\\node.exe");
+    assert.deepEqual(args, [
+      "C:\\tools\\pnpm.cjs", "--dir", root, "--recursive", "list", "--json", "--depth", "-1",
+    ]);
+    assert.equal(options.shell, undefined);
+    return { status: 0, stdout: "[]" };
+  }, { platform: "win32", execPath: "C:\\node\\node.exe", pnpmScript: "C:\\tools\\pnpm.cjs" });
+  assert.equal(result.status, 0);
+});
+
 test("extracted Home dialogs return JSX and have no undeclared runtime names", () => {
   const targets = ["ManageSettingsDialog", "ScheduledDaysDialog"].map((name) =>
     path.resolve(scriptDir, `../src/components/${name}.tsx`));
@@ -702,7 +715,7 @@ test("workspace listing timeouts include command context and bounded safe detail
           status: null,
           stderr: timeoutStderr,
         };
-      }),
+      }, { platform: "linux" }),
   });
 
   try {
