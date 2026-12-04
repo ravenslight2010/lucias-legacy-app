@@ -119,7 +119,10 @@ The phone profile has a **650,000-byte JavaScript transfer ceiling before the
 first Run view** (616,629 bytes measured, leaving about 5% headroom). The
 `home-opening-measurement.spec.ts` browser check enforces this ceiling and
 verifies that `xlsx`, all workbook parser chunks, and `homeDeferredActions`
-are not requested before the first view. It uses the cold-cache
+are not requested before the first view. It also fails when the measured
+first-view time exceeds the documented **10,000 ms** limit, reporting the
+measured duration. The limit and its over-budget diagnostic have focused unit
+coverage in `homeOpeningBudget.test.ts`. It uses the cold-cache
 `phone-chromium` profile configured in
 `playwright.home-opening-measurement.config.ts`. Run it with
 `pnpm --filter @workspace/run-calculator run test:e2e:home-opening-measurement`

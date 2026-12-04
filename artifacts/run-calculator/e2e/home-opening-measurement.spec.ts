@@ -6,6 +6,7 @@ import {
   DEFAULT_MANAGER_CAPABILITIES,
   requireIsolatedTestDatabase,
 } from "./isolation";
+import { assertPhoneHomeOpeningBudget } from "../src/homeOpeningBudget";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -231,6 +232,7 @@ test("measures five cold authenticated Home openings and deferred-panel first us
         .filter(({ path }) => /\.(?:m?js)$/.test(path))
         .reduce((total, entry) => total + entry.transferSize, 0);
       if (project === "phone-chromium") {
+        assertPhoneHomeOpeningBudget(opening.firstViewMs);
         const deferredFiles = chunksForDeferredOpeningModules();
         const requestsBeforeFirstView = networkRequests
           .filter(({ url, wallTimeMs }) => {
