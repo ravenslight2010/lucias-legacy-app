@@ -45,7 +45,7 @@ export default defineConfig({
     {
       name: "webkit-update-layout",
       testMatch: "phone-layout.spec.ts",
-      grep: /expanded update details never cover Run or bottom tabs and QC owns the allergen footprint/,
+      grep: /update dialog fits each viewport and restores navigation; QC owns the allergen footprint/,
       use: {
         ...devices["Desktop Safari"],
         ...(webkitOptions ? { launchOptions: webkitOptions } : {}),
