@@ -42,19 +42,6 @@ function summarize(samples: CommitSample[]) {
   };
 }
 
-function summarizeSubtrees(samples: CommitSample[]) {
-  const ids = ["live-run-descendants", "main-content", "active-run-tab", "batch-due-dock"];
-  return Object.fromEntries(ids.map((id) => {
-    const commits = samples.filter((sample) => sample.name.startsWith(`home-subtree:${id}:`));
-    const durations = commits.map((sample) => sample.durationMs).sort((a, b) => a - b);
-    return [id, {
-      commits: commits.length,
-      medianMs: Number((durations[Math.floor(durations.length / 2)] ?? 0).toFixed(2)),
-      p95Ms: Number((durations[Math.floor(durations.length * 0.95)] ?? 0).toFixed(2)),
-    }];
-  }));
-}
-
 async function captureCommits(page: Page, seconds: number) {
   await page.evaluate(() => { window.__homeCommitSamples = []; });
   await page.waitForTimeout(seconds * 1_000);
@@ -141,7 +128,7 @@ test("profiles Home commits with the local live clock enabled versus paused", as
       };
       window.addEventListener("calculator-performance", (event) => {
         const detail = (event as CustomEvent<CommitSample>).detail;
-        if (detail?.name?.startsWith("home-commit:") || detail?.name?.startsWith("home-subtree:")) {
+        if (detail?.name?.startsWith("home-commit:")) {
           window.__homeCommitSamples!.push({ ...detail, atMs: performance.now() });
         }
       });
@@ -168,10 +155,6 @@ test("profiles Home commits with the local live clock enabled versus paused", as
       clockEnabled,
       clockPaused,
       stoppedIntervals,
-      subtrees: {
-        clockEnabled: summarizeSubtrees(clockEnabledSamples),
-        clockPaused: summarizeSubtrees(clockPausedSamples),
-      },
       intervals,
       interpretation: "Same active run and visible Run tab; one-second browser intervals were stopped for the second sample while server sync stayed connected.",
       evidence: "phone-sized Chromium emulation; not a physical device",

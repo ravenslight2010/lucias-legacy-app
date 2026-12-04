@@ -22,3 +22,16 @@ production bundle, then worked with development React.
 
 **How to apply:** separate commit-count experiments from production latency
 measurements, and state clearly which build mode produced each result.
+
+For commit-storm investigations, isolate outbound write responses as well as
+client timers; a connected incoming stream does not mean the repeated updates
+originate on the server's periodic clock. Compare phases within the same
+instrumented run: walking React fibers on every commit materially slows the
+profile and changes absolute commit throughput.
+
+**Why:** disabling the local clock left the high-frequency updates largely
+intact, while holding outgoing daily-sync writes nearly eliminated them.
+
+**How to apply:** use only disposable test accounts/databases for interruption
+experiments, keep ownership and recovery protections in the real app, and
+remove temporary React-internal instrumentation after collecting evidence.
