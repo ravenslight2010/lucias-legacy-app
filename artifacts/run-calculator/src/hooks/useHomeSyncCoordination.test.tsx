@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   initialResetRequiresReload,
+  sseReopenDelay,
   useHomeSyncCoordination,
   type ForegroundRecoveryAttemptContext,
 } from "./useHomeSyncCoordination";
@@ -37,6 +38,77 @@ describe("useHomeSyncCoordination", () => {
     expect(initialResetRequiresReload(8, 7)).toBe(true);
     expect(initialResetRequiresReload(7, 7)).toBe(false);
     expect(initialResetRequiresReload(6, 7)).toBe(false);
+  });
+
+  it("restarts a stream the browser closed permanently, then reports Open again", () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useHomeSyncCoordination());
+      const onOpen = vi.fn();
+      const onError = vi.fn();
+      let disconnect!: () => void;
+      act(() => {
+        disconnect = result.current.connectSse({
+          clientId: "phone",
+          getSnapshot: () => "",
+          onOpen,
+          onMessage: vi.fn(() => true),
+          onError,
+          onInitialBaseline: vi.fn(),
+          onClose: vi.fn(),
+        });
+      });
+      const first = MockEventSource.instances[0]! as MockEventSource & { readyState?: number };
+      first.readyState = 2;
+      act(() => first.onerror?.());
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(MockEventSource.instances).toHaveLength(1);
+
+      act(() => { vi.advanceTimersByTime(sseReopenDelay(0)); });
+      expect(first.close).toHaveBeenCalled();
+      expect(MockEventSource.instances).toHaveLength(2);
+      act(() => MockEventSource.instances[1]!.onopen?.());
+      expect(onOpen).toHaveBeenCalledTimes(1);
+
+      act(() => disconnect());
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(MockEventSource.instances).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a stream the browser is still retrying to the browser", () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useHomeSyncCoordination());
+      let disconnect!: () => void;
+      act(() => {
+        disconnect = result.current.connectSse({
+          clientId: "phone",
+          getSnapshot: () => "",
+          onOpen: vi.fn(),
+          onMessage: vi.fn(() => true),
+          onError: vi.fn(),
+          onInitialBaseline: vi.fn(),
+          onClose: vi.fn(),
+        });
+      });
+      const first = MockEventSource.instances[0]! as MockEventSource & { readyState?: number };
+      first.readyState = 0;
+      act(() => first.onerror?.());
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(MockEventSource.instances).toHaveLength(1);
+      act(() => disconnect());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("caps the closed-stream restart delay", () => {
+    expect(sseReopenDelay(0)).toBe(1_000);
+    expect(sseReopenDelay(3)).toBe(8_000);
+    expect(sseReopenDelay(50)).toBe(30_000);
   });
 
   it("opens the baseline only after Home acknowledges canonical adoption", async () => {

@@ -21,6 +21,17 @@ import { claimManualSectionLock, clearManualSectionLocks, releaseManualSectionLo
 import { isManualSection } from "@workspace/sync-contract";
 import { syncRetryDelay } from "../syncRetry";
 
+/** `EventSource.CLOSED`; a literal so test doubles need no static constant. */
+const EVENT_SOURCE_CLOSED = 2;
+const SSE_REOPEN_BASE_MS = 1_000;
+const SSE_REOPEN_MAX_MS = 30_000;
+
+/** Capped exponential delay before restarting a permanently closed stream. */
+export function sseReopenDelay(attempt: number): number {
+  const exponent = Math.max(0, Math.min(10, Math.floor(attempt)));
+  return Math.min(SSE_REOPEN_MAX_MS, SSE_REOPEN_BASE_MS * 2 ** exponent);
+}
+
 type SyncWork = {
   payload: SyncPayload;
   baseSnapshot?: SyncPayload;
@@ -232,6 +243,38 @@ export function useHomeSyncCoordination() {
     let streamDate = todayStr();
     let source: EventSource | null = null;
     let messageChain = Promise.resolve();
+    // EventSource retries a dropped stream by itself only while the browser
+    // keeps it in CONNECTING. A failed reconnect (for example a proxy error
+    // while a phone resumes) moves it to CLOSED permanently, which previously
+    // left Home showing Offline until a full page reload. Own that restart.
+    let reopenTimer: ReturnType<typeof setTimeout> | null = null;
+    let reopenAttempt = 0;
+    const clearReopenTimer = () => {
+      if (reopenTimer) clearTimeout(reopenTimer);
+      reopenTimer = null;
+    };
+    const isStreamClosed = (candidate: EventSource | null) =>
+      !candidate || candidate.readyState === EVENT_SOURCE_CLOSED;
+    const reopen = () => {
+      clearReopenTimer();
+      if (closed) return;
+      const previousSource = source;
+      source = null;
+      previousSource?.close();
+      open(todayStr());
+    };
+    const scheduleReopen = () => {
+      if (closed || reopenTimer) return;
+      reopenTimer = setTimeout(reopen, sseReopenDelay(reopenAttempt));
+      reopenAttempt += 1;
+    };
+    // Returning to the app or regaining the network is the moment a closed
+    // stream must come back; do not wait for the backoff in that case.
+    const reopenIfClosed = () => {
+      if (closed || document.hidden || !isStreamClosed(source)) return;
+      reopenAttempt = 0;
+      reopen();
+    };
 
     const open = (clientDate: string) => {
       if (closed) return;
@@ -245,6 +288,8 @@ export function useHomeSyncCoordination() {
       source = nextSource;
       nextSource.onopen = () => {
         if (closed || source !== nextSource || streamDate !== todayStr()) return;
+        reopenAttempt = 0;
+        clearReopenTimer();
         connection.onOpen();
       };
       nextSource.onmessage = (event) => {
@@ -297,11 +342,16 @@ export function useHomeSyncCoordination() {
         if (closed || source !== nextSource) return;
         syncBaselineGateRef.current.beginConnection();
         connection.onError();
+        if (nextSource.readyState === EVENT_SOURCE_CLOSED) scheduleReopen();
         const request = foregroundRecoveryRequestRef.current;
         if (request) void request();
         else foregroundRecoveryRequestPendingRef.current = true;
       };
     };
+    const onVisibility = () => { if (!document.hidden) reopenIfClosed(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", reopenIfClosed);
+    window.addEventListener("pageshow", reopenIfClosed);
 
     const reconnectForDateChange = () => {
       const nextDate = todayStr();
@@ -318,6 +368,10 @@ export function useHomeSyncCoordination() {
     return () => {
       closed = true;
       clearInterval(dateCheck);
+      clearReopenTimer();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", reopenIfClosed);
+      window.removeEventListener("pageshow", reopenIfClosed);
       source?.close();
       source = null;
       connection.onClose();
