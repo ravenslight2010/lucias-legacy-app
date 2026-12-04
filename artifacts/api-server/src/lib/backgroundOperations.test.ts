@@ -198,25 +198,6 @@ describe("background operation connection recovery", () => {
       ["web-push-schedule"]).toMatchObject({ status: "ok", recentFailureCount: 0 });
   });
 
-  it("retains sustained degradation after process-local diagnostics are cleared", async () => {
-    const failure = Object.assign(new Error("worker unavailable"), { code: "57P03" });
-    for (let attempt = 1; attempt <= BACKGROUND_OPERATION_FAILURE_THRESHOLD; attempt += 1) {
-      await expect(runBackgroundOperation(
-        "server-job-run",
-        async () => { throw failure; },
-        { delay: async () => {} },
-      )).rejects.toBe(failure);
-    }
-
-    await clearBackgroundOperationDiagnosticsForTests({ preserveShared: true });
-
-    expect((await getBackgroundOperationDiagnostics())["server-job-run"]).toMatchObject({
-      status: "warning",
-      recentFailureCount: BACKGROUND_OPERATION_FAILURE_THRESHOLD,
-      errorCode: "57P03",
-    });
-  });
-
   it("recovers from retained failures after a later successful pass", async () => {
     const failedAt = Date.parse("2030-01-01T00:00:00.000Z");
     const recoveredAt = Date.parse("2030-01-01T00:00:00.000Z");

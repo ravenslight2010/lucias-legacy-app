@@ -847,24 +847,30 @@ export async function retryPendingManualSections(): Promise<void> {
 }
 /** Re-surface terminal server rejections after the page has reloaded. */
 export function reportRejectedManualSectionErrors(): void {
-  if (typeof localStorage === "undefined" || !activeOwner) return;
-  const ownerPrefix = `${MANUAL_SECTION_PENDING_KEY}:${activeOwner}:`;
-  for (let index = 0; index < localStorage.length; index++) {
-    const key = localStorage.key(index);
-    if (!key?.startsWith(ownerPrefix)) continue;
-    try {
-      const record = JSON.parse(localStorage.getItem(key) ?? "null") as PendingManualSection | null;
-      if (!record || record.deliveryState !== "rejected") continue;
-      const code = isManualSectionRejectionCode(record.failure) ? record.failure : undefined;
-      emitManualSectionError({
-        runId: record.runId,
-        section: record.section,
-        ...(code ? { failure: code } : {}),
-        message: manualSectionRejectionMessage(code),
-      });
-    } catch {
-      noteStorageFailure("corrupt");
+  try {
+    if (typeof localStorage === "undefined" || !activeOwner) return;
+    const ownerPrefix = `${MANUAL_SECTION_PENDING_KEY}:${activeOwner}:`;
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (!key?.startsWith(ownerPrefix)) continue;
+      try {
+        const record = JSON.parse(localStorage.getItem(key) ?? "null") as PendingManualSection | null;
+        if (!record || record.deliveryState !== "rejected") continue;
+        const code = isManualSectionRejectionCode(record.failure) ? record.failure : undefined;
+        emitManualSectionError({
+          runId: record.runId,
+          section: record.section,
+          ...(code ? { failure: code } : {}),
+          message: manualSectionRejectionMessage(code),
+        });
+      } catch {
+        noteStorageFailure("corrupt");
+      }
     }
+  } catch {
+    // Storage access itself (including length/key) can throw in restricted
+    // browsers. Keep startup usable and expose the existing degraded status.
+    noteStorageFailure("unavailable");
   }
 }
 /** Explicitly retries a manual section after the user restores auth/access. */
