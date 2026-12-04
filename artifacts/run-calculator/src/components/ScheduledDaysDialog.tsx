@@ -110,6 +110,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
     frontlineIngredients,
   } = useHomeCtx();
 
+  return (
           <DialogLayerProvider value={80}>
           <div className={HOME_DIALOG_OVERLAY_CLASS} onClick={() => setShowScheduleDialog(false)}>
             <div role="dialog" aria-modal="true" aria-labelledby="scheduled-days-dialog-title" className={`${HOME_DIALOG_CARD_SCROLL_CLASS} bg-background border border-border rounded-xl shadow-2xl w-full max-w-md flex flex-col`} onClick={e => e.stopPropagation()}>
@@ -1112,5 +1113,5 @@ export default function ScheduledDaysDialog(): ReactElement | null {
             </div>
           </div>
           </DialogLayerProvider>
-        
+  );
 }

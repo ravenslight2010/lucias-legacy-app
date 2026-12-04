@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { consumeOperationalMutationCursor } from "./operationalMutationCursor";
 import { queueOperationalIntent, setOperationalIntentIdentity } from "./operationalIntentOutbox";
+import { installApiRequestInstrumentation } from "./performanceDiagnostics";
 
 describe("operational mutation cursor recovery", () => {
   const identity = { scope: "live" as const, userId: "operator-1" };
@@ -115,4 +116,40 @@ describe("operational mutation cursor recovery", () => {
     expect(adopt).not.toHaveBeenCalled();
     expect(localStorage.getItem("run-calculator:operational-mutation-cursor:v1:live:operator-1")).toBeNull();
   });
+
+  it.each(["cleanup", "deadline", "network"] as const)(
+    "reports %s accurately without acknowledging an unfinished read", async (failure) => {
+      vi.useFakeTimers();
+      const listener = vi.fn();
+      window.addEventListener("app:api-failure", listener);
+      vi.stubGlobal("fetch", vi.fn((_url, init) => {
+        if (failure === "network") return Promise.reject(new TypeError("Network unavailable"));
+        return new Promise<Response>((_resolve, reject) => {
+          init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
+        });
+      }));
+      const uninstall = installApiRequestInstrumentation();
+      try {
+        const controller = new AbortController();
+        const adopt = vi.fn();
+        const request = consumeOperationalMutationCursor(identity, adopt, controller.signal);
+        if (failure === "cleanup") controller.abort();
+        if (failure === "deadline") await vi.advanceTimersByTimeAsync(25_000);
+        await request;
+        const detail = (listener.mock.calls[0]?.[0] as CustomEvent).detail;
+        expect(detail.requestOutcome).toBe(
+          failure === "cleanup" ? "cancelled" : failure === "deadline" ? "timeout" : "transport_failure",
+        );
+        expect(detail.cancellationClassification).toBe(
+          failure === "cleanup" ? "expected_read_lifecycle" : undefined,
+        );
+        expect(adopt).not.toHaveBeenCalled();
+        expect(localStorage.getItem("run-calculator:operational-mutation-cursor:v1:live:operator-1")).toBeNull();
+      } finally {
+        uninstall();
+        window.removeEventListener("app:api-failure", listener);
+        vi.useRealTimers();
+      }
+    },
+  );
 });

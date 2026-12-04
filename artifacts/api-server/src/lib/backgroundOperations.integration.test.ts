@@ -1673,6 +1673,23 @@ describe("background operation PostgreSQL reconnection", () => {
     expect(await db.select().from(scheduledAlertRecordsTable)).toHaveLength(0);
   });
 
+  it("retains sustained degradation after process-local diagnostics are cleared", async () => {
+    const failure = Object.assign(new Error("worker unavailable"), { code: "57P03" });
+    for (let attempt = 1; attempt <= BACKGROUND_OPERATION_FAILURE_THRESHOLD; attempt += 1) {
+      await expect(runBackgroundOperation(
+        "server-job-run",
+        async () => { throw failure; },
+        { delay: async () => {} },
+      )).rejects.toBe(failure);
+    }
+    await clearBackgroundOperationDiagnosticsForTests({ preserveShared: true });
+    expect((await getBackgroundOperationDiagnostics())["server-job-run"]).toMatchObject({
+      status: "warning",
+      recentFailureCount: BACKGROUND_OPERATION_FAILURE_THRESHOLD,
+      errorCode: "57P03",
+    });
+  });
+
   it("keeps concurrent shared failure retention capped and visible after local state loss", async () => {
     await db.insert(backgroundOperationEventsTable).values(Array.from(
       { length: BACKGROUND_OPERATION_FAILURE_MAX_EVENTS },

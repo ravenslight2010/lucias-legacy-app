@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearPerformanceDiagnostics,
+  abortExpectedReadLifecycle,
   DIAGNOSTIC_INGESTION_TRANSPORTS,
   fetchDiagnosticIngestion,
   fetchWithDiagnostics,
@@ -247,6 +248,50 @@ describe("calculator performance diagnostics", () => {
       requestOutcome: "cancelled",
     });
     window.removeEventListener("app:api-failure", listener);
+  });
+
+  it.each([
+    ["/api/sync/operational-intents/cursor?after=0", "GET", true],
+    ["/api/reports/operational-view?date=private", "GET", true],
+    ["/api/sync/today", "PUT", false],
+    ["/api/sync/operational-intents/cursor", "POST", false],
+    ["/api/inventory", "GET", false],
+  ] as const)("classifies known read cleanup only: %s %s", async (url, method, expected) => {
+    const listener = vi.fn();
+    const controller = new AbortController();
+    window.addEventListener("app:api-failure", listener);
+    vi.stubGlobal("fetch", vi.fn((_url, init) => new Promise<Response>((_resolve, reject) => {
+      init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
+    })));
+    try {
+      const request = fetchWithDiagnostics(url, { method, signal: controller.signal });
+      abortExpectedReadLifecycle(controller);
+      await expect(request).rejects.toMatchObject({ name: "AbortError" });
+      const detail = (listener.mock.calls[0]?.[0] as CustomEvent).detail;
+      expect(detail.requestOutcome).toBe("cancelled");
+      expect(detail.cancellationClassification).toBe(expected ? "expected_read_lifecycle" : undefined);
+      expect(JSON.stringify(detail)).not.toContain("private");
+    } finally {
+      window.removeEventListener("app:api-failure", listener);
+    }
+  });
+
+  it("does not turn an expired read deadline into expected cleanup", async () => {
+    const listener = vi.fn();
+    window.addEventListener("app:api-failure", listener);
+    const controller = new AbortController();
+    controller.abort(new DOMException("deadline", "TimeoutError"));
+    abortExpectedReadLifecycle(controller);
+    vi.stubGlobal("fetch", vi.fn(async () => { throw controller.signal.reason; }));
+    try {
+      await expect(fetchWithDiagnostics("/api/sync/operational-intents/cursor", {
+        signal: controller.signal,
+      })).rejects.toMatchObject({ name: "TimeoutError" });
+      expect((listener.mock.calls[0]?.[0] as CustomEvent).detail).toMatchObject({ requestOutcome: "timeout" });
+      expect((listener.mock.calls[0]?.[0] as CustomEvent).detail.cancellationClassification).toBeUndefined();
+    } finally {
+      window.removeEventListener("app:api-failure", listener);
+    }
   });
 
   it("labels only explicitly marked auth lifecycle aborts and keeps them bounded", async () => {

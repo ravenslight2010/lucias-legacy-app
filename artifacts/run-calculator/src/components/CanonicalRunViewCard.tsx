@@ -5,6 +5,7 @@ import { reportUnauthorized } from "../inventoryShared";
 import { useMe } from "../useRole";
 import { shouldAdoptOperationalSnapshot } from "../operationalState";
 import { useVisibilityAwareInterval } from "../hooks/useVisibilityAwareInterval";
+import { abortExpectedReadLifecycle } from "../performanceDiagnostics";
 
 type LoadState =
   | { kind: "loading" }
@@ -91,7 +92,7 @@ export default function CanonicalRunViewCard({
         });
       }
     });
-    return () => controller.abort();
+    return () => abortExpectedReadLifecycle(controller);
   }, [date, runId, refresh, allowed]);
 
   if (!allowed) return null;

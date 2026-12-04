@@ -10,3 +10,28 @@ On the 400 ms / 500 Kbps phone profile, Home opening time tracks bytes fetched b
 - `run-isolated-browser-suite.sh` does not exist. Start a throwaway postgres as a background shell task (pg_ctl daemons die between shell calls), push the schema, then run Playwright with `DATABASE_URL`, `STAFF_SIGNUP_CODE`, PG* vars unset, `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(command -v chromium)`, and a pnpm shim on PATH (bare pnpm recurses).
 - Configs using `playwright.release-servers.ts` need `RELEASE_BROWSER_LOCAL_SERVERS=1` and `PLAYWRIGHT_API_BASE_URL=http://127.0.0.1:18083`; otherwise they hit the dev domain and fail. Only chromium projects run here (webkit fails to launch).
 - These local servers add ports 18083/18084 to `.replit`; revert that before finishing.
+
+React Profiler callbacks are disabled in the ordinary optimized production
+build, so a zero-callback result there does not mean the component never
+rendered. Use a development React build to count commits, but treat its
+`actualDuration` values as diagnostic only; use a profiling-enabled production
+build or browser trace for production timing claims.
+
+**Why:** an active-run phone emulation first produced no Profiler samples in the
+production bundle, then worked with development React.
+
+**How to apply:** separate commit-count experiments from production latency
+measurements, and state clearly which build mode produced each result.
+
+For commit-storm investigations, isolate outbound write responses as well as
+client timers; a connected incoming stream does not mean the repeated updates
+originate on the server's periodic clock. Compare phases within the same
+instrumented run: walking React fibers on every commit materially slows the
+profile and changes absolute commit throughput.
+
+**Why:** disabling the local clock left the high-frequency updates largely
+intact, while holding outgoing daily-sync writes nearly eliminated them.
+
+**How to apply:** use only disposable test accounts/databases for interruption
+experiments, keep ownership and recovery protections in the real app, and
+remove temporary React-internal instrumentation after collecting evidence.
