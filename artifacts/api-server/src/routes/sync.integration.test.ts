@@ -5696,6 +5696,33 @@ describe("/sync day breaks — canonical round trips and reset fencing", () => {
     expect(await stale.json()).toMatchObject({ ok: true, stale: true, epoch: 1 });
     expect((await read(TODAY)).dayState?.breaks).toEqual(currentBreaks);
   });
+
+  it("keeps a scheduled day deleted when its pre-reset snapshot is pushed again", async () => {
+    const scheduledDate = "2030-04-12";
+    const oldSnapshot = payloadFor(scheduledDate);
+
+    const saved = await putScheduled(oldSnapshot, scheduledDate);
+    expect(saved.status).toBe(200);
+    expect(await db.select().from(dailySyncTable).where(and(
+      eq(dailySyncTable.scope, "live"),
+      eq(dailySyncTable.date, scheduledDate),
+    ))).toHaveLength(1);
+
+    const reset = await fetch(`${baseUrl}/api/sync/reset`, {
+      method: "POST",
+      headers: managerAuthHeaders(),
+    });
+    expect(reset.status).toBe(200);
+    expect(await reset.json()).toMatchObject({ ok: true, epoch: 1 });
+
+    const stale = await putScheduled(oldSnapshot, scheduledDate, 0);
+    expect(stale.status).toBe(200);
+    expect(await stale.json()).toMatchObject({ ok: true, stale: true, epoch: 1 });
+    expect(await db.select().from(dailySyncTable).where(and(
+      eq(dailySyncTable.scope, "live"),
+      eq(dailySyncTable.date, scheduledDate),
+    ))).toHaveLength(0);
+  });
 });
 
 describe("/sync snapshot conditionals", () => {
