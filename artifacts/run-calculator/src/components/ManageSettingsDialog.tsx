@@ -6,6 +6,12 @@ import { useHomeCtx } from "../contexts/HomeCtx";
 import type { SharedMasterDataCategory, SharedMasterDataCommand } from "../sharedMasterDataUndo";
 import type { RecipeRow } from "../types";
 import type { ExportSelection } from "../specExport";
+import { SharedMasterDataHistory } from "./SharedMasterDataHistory";
+import {
+  loadDoughRecipePresets, saveDoughRecipePresets,
+  loadFrontlineRecipePresets, saveFrontlineRecipePresets,
+  loadCheeseRecipePresets, saveCheeseRecipePresets,
+} from "../storage";
 
 type MergeCategory = "ingredients" | "mixes" | "dough" | "sauce" | "cheese" | "brandflavor";
 
@@ -278,14 +284,14 @@ export default function ManageSettingsDialog(): ReactElement {
         const histAdd = (label: string, _fn: (v: string) => void) => (v: string) => guardedListAction(label, "add", v);
         const histRemove = (label: string, _fn: (v: string) => void) => (v: string) => guardedListAction(label, "remove", v);
         const histRename = (label: string, _fn: (o: string, n: string) => void) => (o: string, n: string) => guardedListAction(label, "rename", o, n);
-        const histMerge = (label: string, _fn: (from: string, into: string) => void) => (from: string, into: string) => guardedListAction(label, "merge", from, into);
+        const histMerge = (label: string) => (from: string, into: string) => guardedListAction(label, "merge", from, into);
         type StandaloneTab = { key: string; label: string; items: string[]; protected?: string[]; onAdd: (v: string) => void; onRemove: (v: string) => void; onRename?: (o: string, n: string) => void; onMerge?: (from: string, into: string) => void; };
         const standaloneTabs: StandaloneTab[] = [
           { key: "brands", label: "Brands", items: brands, onAdd: histAdd("Brands", addBrand), onRemove: histRemove("Brands", removeBrand), onRename: histRename("Brands", renameBrand) },
           { key: "flavors", label: "Flavors", items: manageBrandFilter ? (brandFlavors[manageBrandFilter] ?? []) : [], onAdd: histAdd("Flavors", (v) => addFlavor(v, manageBrandFilter)), onRemove: histRemove("Flavors", (v) => removeFlavor(v, manageBrandFilter)), onRename: histRename("Flavors", (o, n) => renameFlavor(o, n, manageBrandFilter)) },
-          { key: "ingredientTypes", label: "Applicator Types", items: ingredientTypes, onAdd: histAdd("Applicator Types", addIngredientType), onRemove: histRemove("Applicator Types", removeIngredientType), onRename: histRename("Applicator Types", renameIngredientType), onMerge: histMerge("Applicator Types", mergeIngredientType) },
-          { key: "pepTypes", label: "Pep Types", items: pepTypes, protected: [...DEFAULT_PEP_TYPES], onAdd: histAdd("Pep Types", addPepType), onRemove: histRemove("Pep Types", removePepType), onRename: histRename("Pep Types", renamePepType), onMerge: histMerge("Pep Types", mergePepType) },
-          { key: "dieTypes", label: "Die Types", items: dieTypes, protected: [...DEFAULT_DIE_TYPES], onAdd: histAdd("Die Types", addDieType), onRemove: histRemove("Die Types", removeDieType), onRename: histRename("Die Types", renameDieType), onMerge: histMerge("Die Types", renameDieType) },
+          { key: "ingredientTypes", label: "Applicator Types", items: ingredientTypes, onAdd: histAdd("Applicator Types", addIngredientType), onRemove: histRemove("Applicator Types", removeIngredientType), onRename: histRename("Applicator Types", renameIngredientType), onMerge: histMerge("Applicator Types") },
+          { key: "pepTypes", label: "Pep Types", items: pepTypes, protected: [...DEFAULT_PEP_TYPES], onAdd: histAdd("Pep Types", addPepType), onRemove: histRemove("Pep Types", removePepType), onRename: histRename("Pep Types", renamePepType), onMerge: histMerge("Pep Types") },
+          { key: "dieTypes", label: "Die Types", items: dieTypes, protected: [...DEFAULT_DIE_TYPES], onAdd: histAdd("Die Types", addDieType), onRemove: histRemove("Die Types", removeDieType), onRename: histRename("Die Types", renameDieType), onMerge: histMerge("Die Types") },
           { key: "ingredient-weights", label: "Ingredient Weights", items: [], onAdd: () => {}, onRemove: () => {} },
           { key: "merge", label: "Merge", items: [], onAdd: () => {}, onRemove: () => {} },
           { key: "pin", label: "Change PIN", items: [], onAdd: () => {}, onRemove: () => {} },

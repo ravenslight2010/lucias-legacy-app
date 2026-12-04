@@ -29,6 +29,20 @@ test("browser shards retain independent database services and failure artifacts"
   assert.match(source, /name: playwright-\$\{\{ matrix\.lane \}\}-evidence/);
 });
 
+test("CI auth fixtures have a synthetic signing key in both workspace lanes", () => {
+  const source = read("ci.yml");
+  for (const lane of [source.slice(source.indexOf("  linux:"), source.indexOf("  windows:")),
+    source.slice(source.indexOf("  windows:"))]) {
+    assert.match(lane, /SESSION_SECRET: ci-only-disposable-session-key-not-for-production/);
+    assert.match(lane, /DATABASE_URL: postgresql:\/\/postgres:postgres@127\.0\.0\.1:5432\/run_calc_/);
+  }
+});
+
+test("Windows build dependencies are not excluded from the lock graph", () => {
+  const source = readFileSync(new URL("../../pnpm-workspace.yaml", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /"(?:lightningcss>lightningcss|@tailwindcss\/oxide>@tailwindcss\/oxide)-win32-x64-msvc":\s*["']-["']/);
+});
+
 test("the release Home-opening lane runs the guarded phone-only measurement", () => {
   const workflow = read("playwright.yml");
   const packageJson = JSON.parse(readFileSync(new URL(

@@ -295,11 +295,15 @@ async function startVersionedServer(
       brand: options.lifecycleSnapshot ? "" : "Offline",
       flavor: options.lifecycleSnapshot ? "" : "Session",
       startedAt: 1_000,
+      // These fixtures exercise update/session recovery, not automatic
+      // production. Do not dispatch unrelated timed production claims.
+      autoTrackDisabled: true,
     };
     const idleRun = {
       id: options.sessionRecoveryRunId ?? "pwa-smoke-idle-run",
       brand: "",
       flavor: "",
+      autoTrackDisabled: true,
     };
     const snapshotRuns = snapshotHasActiveRun
       ? options.lifecycleSnapshot
@@ -1260,7 +1264,7 @@ test.describe("PWA update handoff", () => {
     await page.goto(server.baseUrl, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
     await expect(page.getByTestId("button-start-run")).toBeVisible();
-    await page.getByRole("button", { name: /App updates/ }).click();
+    await openAppUpdateDialog(page);
     await expect(page.getByTestId("running-build")).toHaveText("pwa-old-build");
   }
 
@@ -1329,7 +1333,7 @@ test.describe("PWA update handoff", () => {
         });
         throw new Error(`Manual handoff not confirmed: ${JSON.stringify(diagnostic)}`);
       }
-      await page.getByRole("button", { name: /App updates/ }).click();
+      await openAppUpdateDialog(page);
       await expect(page.getByTestId("running-build")).toHaveText("pwa-new-build");
       await expect.poll(() => page.evaluate(() => {
         const events = JSON.parse(sessionStorage.getItem("run-calc:pwa-update-diagnostics:v1") ?? "[]");
@@ -1374,7 +1378,7 @@ test.describe("PWA update handoff", () => {
       server.publish("new");
       for (let attempt = 0; attempt < 2; attempt++) {
         await page.reload({ waitUntil: "domcontentloaded" });
-        await page.getByRole("button", { name: /App updates/ }).click();
+        await openAppUpdateDialog(page);
         await expect(page.getByTestId("running-build")).toHaveText("pwa-old-build");
       }
       await page.getByRole("button", { name: "Check for updates", exact: true }).click();
@@ -3284,8 +3288,9 @@ test.describe("PWA update handoff", () => {
       await expect(page.getByText(/not loaded from the server/i)).toHaveCount(0);
       await expect(page.getByText(/tracking is paused/i)).toHaveCount(0);
       expect(server.homeApiFallbacks()).toEqual([]);
-      await expect(page.getByTestId("app-update-control"))
-        .toHaveAttribute("data-update-reload-safe", "true");
+      // Assert safety through the automatic handoff below, rather than an
+      // attribute on the retired standalone update control. Opening More here
+      // would add user activity and change the idle condition being tested.
 
       server.publish("new");
       await page.evaluate(async () => {
@@ -3293,12 +3298,6 @@ test.describe("PWA update handoff", () => {
         if (!registration) throw new Error("Expected a service-worker registration");
         await registration.update();
       });
-      await expect(page.getByRole("button", {
-        name: "App updates · Update ready", exact: true,
-      })).toBeVisible({
-        timeout: 20_000,
-      });
-
       try {
         await page.waitForFunction(
           () => document.body.dataset.pwaSmokeBuild === "new",

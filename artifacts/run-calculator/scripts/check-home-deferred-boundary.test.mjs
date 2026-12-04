@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import {
   checkHomeDeferredSourceBoundary,
   checkHomeDeferredBoundary,
@@ -12,6 +13,29 @@ import {
 } from "./check-home-deferred-boundary.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+
+test("extracted Home dialogs return JSX and have no undeclared runtime names", () => {
+  const targets = ["ManageSettingsDialog", "ScheduledDaysDialog"].map((name) =>
+    path.resolve(scriptDir, `../src/components/${name}.tsx`));
+  // These legacy panels receive an intentionally broad context. Check their
+  // own scope even while that context's property types remain permissive.
+  const options = {
+    noEmit: true, noResolve: true, target: ts.ScriptTarget.ESNext,
+    module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX,
+  };
+  const host = ts.createCompilerHost(options);
+  const read = host.readFile;
+  host.readFile = (file) => {
+    const text = read(file);
+    return targets.includes(file) ? text?.replace("// @ts-nocheck", "") : text;
+  };
+  const program = ts.createProgram(targets, options, host);
+  const failures = ts.getPreEmitDiagnostics(program).filter((diagnostic) =>
+    targets.includes(diagnostic.file?.fileName)
+    && [2304, 2552, 2355].includes(diagnostic.code));
+  assert.deepEqual(failures.map((diagnostic) =>
+    ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")), []);
+});
 
 function sourceHome(sourceRoot = path.resolve(scriptDir, "../src")) {
   const homeDirectory = path.join(sourceRoot, "pages");
