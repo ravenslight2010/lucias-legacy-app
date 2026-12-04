@@ -151,6 +151,17 @@ const metrics = {
       foreground_sync: 0,
       unknown: 0,
     },
+    wakeLoadComparison: [] as Array<{
+      backgroundJobsRunning: boolean;
+      wakeRequests: number;
+      backgroundJobCheckouts: number;
+      foregroundSyncCheckouts: number;
+      latencyMs: { count: number; p50: number; p95: number; p99: number; max: number };
+      maxPoolWaitingCount: number;
+      poolWaitingAtDrain: number;
+      activeJobsAtWakeStart: number;
+      completedJobsAtWakeEnd: number;
+    }>,
     staleRecoveryRetries: 0,
     importPreviews: 0,
     importApplications: 0,
@@ -1293,11 +1304,12 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         const body = await response.json() as Record<string, any>;
-        requestDurations.push(Math.max(0, performance.now() - startedAt));
+        const latencyMs = Math.max(0, performance.now() - startedAt);
+        requestDurations.push(latencyMs);
         if (!response.ok && !(options.allowConflict && response.status === 409)) {
           throw new Error(`Recovery workload request failed with HTTP ${response.status}.`);
         }
-        return { status: response.status, body, headers: response.headers };
+        return { status: response.status, body, headers: response.headers, latencyMs };
       } finally {
         inFlightRequests -= 1;
       }
@@ -1343,8 +1355,22 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
           };
         }),
       );
+      const controlWakeDevices = await Promise.all(
+        Array.from({ length: RECOVERY_SLEEPING_DEVICES }, async (_, index) => {
+          const snapshot = await timedRequest(recoveryPath);
+          expect(snapshot.status).toBe(200);
+          assertPackagingState(snapshot.body);
+          const snapshotId = snapshot.headers.get("X-Sync-Snapshot");
+          expect(snapshotId).toMatch(/^[a-f0-9]{64}$/u);
+          return {
+            deviceId: `control-wake-device-${index}`,
+            snapshotId: snapshotId!,
+          };
+        }),
+      );
       const sleepingTelemetryAfter = capacityTelemetrySnapshot();
-      metrics.recoveryScenario.sleepingSnapshots = sleepingDevices.length;
+      metrics.recoveryScenario.sleepingSnapshots = sleepingDevices.length + controlWakeDevices.length;
+      const sleepingSnapshotCount = sleepingDevices.length + controlWakeDevices.length;
       for (const operation of [
         "auto_track",
         "outbox",
@@ -1360,7 +1386,7 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         );
         metrics.recoveryScenario.sleepingSnapshotPoolCheckoutsByOperation[operation] = acquired;
         metrics.recoveryScenario.sleepingSnapshotCheckoutsPerRequestByOperation[operation] =
-          sleepingDevices.length === 0 ? 0 : Number((acquired / sleepingDevices.length).toFixed(3));
+          sleepingSnapshotCount === 0 ? 0 : Number((acquired / sleepingSnapshotCount).toFixed(3));
       }
       expect(metrics.recoveryScenario.sleepingSnapshotPoolCheckoutsByOperation.unknown).toBe(0);
       const sleepingSnapshot = sleepingDevices[0]!.snapshot;
@@ -1455,13 +1481,6 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
       };
       metrics.recoveryScenario.peakQueueDepth = (await queueState()).active;
       expect(metrics.recoveryScenario.peakQueueDepth).toBe(RECOVERY_BACKGROUND_JOBS);
-      const jobDrainStartedAt = performance.now();
-
-      workerLoop = startServerJobWorkerLoop({
-        concurrency: metrics.recoveryScenario.workerConcurrency,
-        intervalMs: 100,
-        pruneIntervalMs: 60_000,
-      });
 
       eventLoopHistogram = monitorEventLoopDelay({ resolution: 10 });
       eventLoopHistogram.enable();
@@ -1479,38 +1498,101 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         },
       });
       recoveryResetOverridden = true;
-      const wakeTelemetryBefore = capacityTelemetrySnapshot();
-      const wakes = await Promise.all(sleepingDevices.map((device) =>
-        timedRequest(`${recoveryPath}&snapshot=${encodeURIComponent(device.snapshotId)}`),
-      ));
-      const wakeTelemetryAfter = capacityTelemetrySnapshot();
-      metrics.recoveryScenario.wakeRequests = wakes.length;
-      for (const operation of [
+      const jobDrainStartedAt = performance.now();
+      const wakeOperationNames = [
         "auto_track",
         "outbox",
         "server_job",
         "health_check",
         "foreground_sync",
         "unknown",
-      ] as const) {
-        const key = `db.pool.acquisition.${operation}.success.count`;
-        const acquired = Math.max(
-          0,
-          (wakeTelemetryAfter.counters[key] ?? 0) - (wakeTelemetryBefore.counters[key] ?? 0),
-        );
-        metrics.recoveryScenario.wakePoolCheckoutsByOperation[operation] = acquired;
+      ] as const;
+      const runWakeComparison = async (
+        devices: Array<{ snapshotId: string }>,
+        backgroundJobsRunning: boolean,
+      ) => {
+        const queueAtStart = await queueState();
+        const telemetryBefore = capacityTelemetrySnapshot();
+        let maxPoolWaitingCount = pool.waitingCount;
+        const waitSampler = setInterval(() => {
+          maxPoolWaitingCount = Math.max(maxPoolWaitingCount, pool.waitingCount);
+        }, 2);
+        let wakes: Awaited<ReturnType<typeof timedRequest>>[];
+        try {
+          wakes = await Promise.all(devices.map((device) =>
+            timedRequest(`${recoveryPath}&snapshot=${encodeURIComponent(device.snapshotId)}`),
+          ));
+        } finally {
+          clearInterval(waitSampler);
+        }
+        for (const wake of wakes) {
+          expect(wake.status).toBe(200);
+          expect(wake.body).toMatchObject({ resetEpoch: 1, rollover: false });
+          assertPackagingState(wake.body);
+        }
+        const telemetryAfter = capacityTelemetrySnapshot();
+        const checkouts = {} as Record<(typeof wakeOperationNames)[number], number>;
+        for (const operation of wakeOperationNames) {
+          const key = `db.pool.acquisition.${operation}.success.count`;
+          checkouts[operation] = Math.max(
+            0,
+            (telemetryAfter.counters[key] ?? 0) - (telemetryBefore.counters[key] ?? 0),
+          );
+        }
+        const queueAtEnd = await queueState();
+        const comparison = {
+          backgroundJobsRunning,
+          wakeRequests: wakes.length,
+          backgroundJobCheckouts: checkouts.server_job,
+          foregroundSyncCheckouts: checkouts.foreground_sync,
+          latencyMs: summarizeLatencies(wakes.map((wake) => wake.latencyMs)),
+          maxPoolWaitingCount,
+          poolWaitingAtDrain: pool.waitingCount,
+          activeJobsAtWakeStart: queueAtStart.active,
+          completedJobsAtWakeEnd: queueAtEnd.succeeded - queueAtStart.succeeded,
+        };
+        metrics.recoveryScenario.wakeLoadComparison.push(comparison);
+        for (const operation of wakeOperationNames) {
+          metrics.recoveryScenario.wakePoolCheckoutsByOperation[operation] += checkouts[operation];
+        }
+        return wakes;
+      };
+
+      const controlWakes = await runWakeComparison(controlWakeDevices, false);
+      expect(controlWakes).toHaveLength(RECOVERY_SLEEPING_DEVICES);
+      workerLoop = startServerJobWorkerLoop({
+        concurrency: metrics.recoveryScenario.workerConcurrency,
+        intervalMs: 100,
+        pruneIntervalMs: 60_000,
+      });
+      const wakes = await runWakeComparison(sleepingDevices, true);
+      expect(wakes).toHaveLength(RECOVERY_SLEEPING_DEVICES);
+      metrics.recoveryScenario.wakeRequests = controlWakes.length + wakes.length;
+      for (const operation of wakeOperationNames) {
         metrics.recoveryScenario.wakeCheckoutsPerRequestByOperation[operation] =
-          wakes.length === 0 ? 0 : Number((acquired / wakes.length).toFixed(3));
+          Number((metrics.recoveryScenario.wakePoolCheckoutsByOperation[operation]
+            / metrics.recoveryScenario.wakeRequests).toFixed(3));
       }
       expect(metrics.recoveryScenario.wakePoolCheckoutsByOperation.foreground_sync)
-        .toBe(wakes.length);
-      expect(metrics.recoveryScenario.wakeCheckoutsPerRequestByOperation.foreground_sync).toBe(1);
+        .toBe(metrics.recoveryScenario.wakeRequests);
+      expect(metrics.recoveryScenario.wakeLoadComparison[0]?.activeJobsAtWakeStart)
+        .toBe(RECOVERY_BACKGROUND_JOBS);
+      expect(metrics.recoveryScenario.wakeLoadComparison[1]?.activeJobsAtWakeStart)
+        .toBeGreaterThan(0);
+      expect(metrics.recoveryScenario.wakeLoadComparison[0]?.backgroundJobCheckouts).toBe(0);
+      expect(metrics.recoveryScenario.wakeLoadComparison[1]?.backgroundJobCheckouts).toBeGreaterThan(0);
       expect(metrics.recoveryScenario.wakePoolCheckoutsByOperation.unknown).toBe(0);
-      for (const wake of wakes) {
-        expect(wake.status).toBe(200);
-        expect(wake.body).toMatchObject({ resetEpoch: 1, rollover: false });
-        assertPackagingState(wake.body);
-      }
+      expect(metrics.recoveryScenario.wakeLoadComparison.map((run) => run.latencyMs.count))
+        .toEqual([RECOVERY_SLEEPING_DEVICES, RECOVERY_SLEEPING_DEVICES]);
+      expect(metrics.recoveryScenario.wakeLoadComparison.map((run) => run.foregroundSyncCheckouts))
+        .toEqual([RECOVERY_SLEEPING_DEVICES, RECOVERY_SLEEPING_DEVICES]);
+      const combinedWakeWaiters = Math.max(
+        ...metrics.recoveryScenario.wakeLoadComparison.map((run) => run.maxPoolWaitingCount),
+      );
+      metrics.recoveryScenario.maxPoolWaitingCount = Math.max(
+        metrics.recoveryScenario.maxPoolWaitingCount,
+        combinedWakeWaiters,
+      );
       await restoreRecoveryReset();
 
       const importChanges = (index: number) => ({

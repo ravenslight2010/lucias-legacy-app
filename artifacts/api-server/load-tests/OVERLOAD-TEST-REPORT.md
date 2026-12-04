@@ -23,7 +23,11 @@ part of this test.
 The recovery scenario follows the supplied sequence: active runs receive a
 manual packaging correction and resume command; **30 sleeping devices** wake
 with older snapshots; then sync recovery, import work, and background jobs
-overlap. (Earlier revisions of this report used 8 devices.)
+overlap. It also captures a matched wake comparison: 30 control devices wake
+while eight jobs are queued but the worker is stopped, followed by 30 devices
+with the worker running against the same queued workload and reset epoch. Each
+cohort records foreground-sync and background-job checkouts, wake latency, and
+peak pool waiters.
 
 The burst combines:
 
@@ -48,33 +52,41 @@ scheduled sync writes are active. The full isolated suite passed all 5 tests.
 
 | Measure | Result |
 | --- | ---: |
-| Combined recovery request latency, p50 / p95 / p99 | 84 / 138 / 145 ms |
-| Maximum combined recovery request latency | 145 ms |
+| Overall recovery request latency, p50 / p95 / p99 | 34.1 / 60.3 / 65.6 ms |
+| Maximum overall recovery request latency | 66.5 ms |
 | Peak in-flight HTTP requests | 30 |
-| Peak database pool waiters during combined recovery | 52 |
+| Peak database pool waiters during recovery | 22 |
 | Database pool waiters after recovery | 0 |
-| Recovery-burst event-loop delay, p50 / p95 / p99 / max | 12.8 / 20.6 / 24.9 / 24.9 ms |
-| Overall event-loop delay, p50 / p95 / p99 / max | 20 / 25 / 43 / 103 ms |
+| Recovery-burst event-loop delay, p50 / p95 / p99 / max | 10.6 / 12.9 / 14.7 / 14.7 ms |
+| Overall event-loop delay, p50 / p95 / p99 / max | 20 / 23 / 28 / 39 ms |
 | Background jobs completed / unsuccessful | 8 / 0 |
 | Peak queued-job backlog | 8 |
-| Time to drain the queued jobs | 537 ms |
-| Reset race: stale writes rejected / p95 / peak waiters / waiters at drain | 30 / 128 ms / 20 / 0 |
-| Readiness p95 across two API processes | 191.7 ms |
+| Time to drain the queued jobs | 386 ms |
+| Reset race: stale writes rejected / p95 / peak waiters / waiters at drain | 30 / 89.1 ms / 20 / 0 |
+| Readiness p95 across two API processes | 152.8 ms |
 | Readiness pool waiters at drain | 0 |
 | Test assertion failures | 0 |
 
-### Why 52 waiters against 10 connections is reported, not hidden
+### Matched wake comparison and interpretation
 
-With 30 devices reconnecting at once, peak pool waiters (52) exceeded the
-number of in-flight HTTP requests (30). A single recovery request can briefly
-hold more than one pool checkout (session lookup, the sync transaction, and
-outbox or telemetry reads), so waiter counts measure checkouts, not requests.
-The first 30-device run failed only because the old assertion capped waiters
-at the request ceiling; every request still succeeded and the queue drained to
-zero. The assertion now caps waiters at twice the request ceiling (64) so it
-still flags runaway fan-out. The safety properties remain asserted: every
-request succeeds, nothing times out at the 900 ms acquisition bound, and
-waiters return to zero. Pool size and acquisition timeout were **not** changed.
+| Cohort | Run 1 wake p95 | Run 2 wake p95 | Background-job checkouts | Foreground-sync checkouts | Peak waiters |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Worker stopped | 57.0 ms | 49.9 ms | 0 / 0 | 30 / 30 | 20 / 20 |
+| Worker active | 51.0 ms | 52.4 ms | 9 / 11 | 30 / 30 | 22 / 22 |
+
+Each run began with the same eight queued jobs and reset epoch. The worker
+cohort consistently added two peak waiters, but wake p95 changed in opposite
+directions across the two executions. All eight jobs completed after each
+worker-active wake burst (none unsuccessful; 386 ms to drain). The results do
+not show a consistent material wake-latency increase. The comparison was
+sequential with control always first, so warm-up/order effects remain possible.
+It is not production evidence; no worker scheduling, pool-size, or
+acquisition-limit change is justified by these results.
+
+Pool waiter counts measure database checkouts, not HTTP requests. A request
+can briefly hold more than one checkout, so waiter totals need not match the
+number of requests. The safety properties remain asserted: requests succeed,
+none hit the 900 ms acquisition bound, and waiters return to zero.
 
 ### Concurrent recovery while draining larger backlogs
 
@@ -84,9 +96,9 @@ the maximum sample.
 
 | Queued jobs | Completed / unsuccessful | Drain time | Recovery latency p50 / p95 / p99 | Peak pool waiters | Waiters at drain / after requests |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 32 | 32 / 0 | 1.69 s | 66 / 96 / 96 ms | 5 | 0 / 0 |
-| 64 | 64 / 0 | 3.29 s | 72 / 112 / 112 ms | 5 | 0 / 0 |
-| 128 | 128 / 0 | 6.46 s | 124 / 140 / 140 ms | 4 | 0 / 0 |
+| 32 | 32 / 0 | 1.52 s | 26.6 / 34.7 / 34.7 ms | 4 | 0 / 0 |
+| 64 | 64 / 0 | 3.12 s | 29.0 / 38.4 / 38.4 ms | 4 | 0 / 0 |
+| 128 | 128 / 0 | 6.34 s | 31.4 / 38.1 / 38.1 ms | 1 | 0 / 0 |
 
 The complete sample is in the generated metrics file.
 
@@ -95,8 +107,14 @@ The complete sample is in the generated metrics file.
 What this run shows (local, synthetic, one run on a shared development
 container):
 
-- 30 simultaneous device wakes complete without errors or acquisition
-  timeouts on a single API process with a 10-connection pool.
+- Two executions of the matched 30-device wake comparison complete without
+  errors or acquisition timeouts on a single API process with a 10-connection
+  pool.
+- Background work was observable separately from foreground sync: nine
+  to eleven background-job checkouts versus 30 foreground-sync checkouts in
+  the worker-active wake cohorts.
+- The worker completed all eight queued jobs in both runs; the comparison did
+  not show a consistent wake-latency increase, though peak waiters rose by two.
 - Stale writes across a reset are rejected, and the pool drains afterward.
 - Backlogs through 128 jobs drain completely with two workers.
 
