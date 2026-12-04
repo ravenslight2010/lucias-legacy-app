@@ -12,3 +12,4 @@ playwright/.cache/
 !.env.example
 *.tsbuildinfo
 pnpm-debug.log*
+/generated-artifacts/
