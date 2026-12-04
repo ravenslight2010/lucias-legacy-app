@@ -47,6 +47,7 @@ export type ApiFailureEvent = {
   operationCategory: ApiOperationCategory;
   requestRoute: ApiRequestRoute;
   requestOutcome: ApiRequestOutcome;
+  retryCount?: number;
   cancellationClassification?: "expected_auth_lifecycle";
   elapsedMs: number;
   observedAt: string;
@@ -218,6 +219,14 @@ function correlationIdFrom(response: Response): string | undefined {
 function connectivity(): ApiFailureEvent["connectivity"] {
   if (typeof navigator === "undefined" || typeof navigator.onLine !== "boolean") return "unknown";
   return navigator.onLine ? "online" : "offline";
+}
+
+function requestFailureOutcome(error: unknown, signal?: AbortSignal): ApiRequestOutcome {
+  const errorName = (error as { name?: unknown } | null)?.name;
+  const signalReasonName = signal?.reason?.name;
+  if (errorName === "TimeoutError" || signalReasonName === "TimeoutError") return "timeout";
+  if (errorName === "AbortError" || signal?.aborted) return "cancelled";
+  return connectivity() === "offline" ? "offline_failure" : "transport_failure";
 }
 
 function emitApiFailure(detail: ApiFailureEvent): void {
@@ -415,6 +424,8 @@ async function fetchWithFailurePolicy(
   const mayBoundRead = failurePolicy.instrumentDeliveryFailures &&
     (method === "GET" || method === "HEAD") && !callerSignal;
   const timeoutController = mayBoundRead ? new AbortController() : null;
+  let activeSignal = timeoutController?.signal ?? callerSignal;
+  let retryCount = 0;
   const epochInit = prepareMasterDataEpochRequest(input, init);
   const epochReceipt = masterDataEpochReadReceipt(input, init);
   const requestInit = timeoutController
@@ -436,6 +447,7 @@ async function fetchWithFailurePolicy(
       reasonCode?: ApiRequestReasonCode;
       correlationId?: string;
       cancellationClassification?: ApiFailureEvent["cancellationClassification"];
+      retryCount?: number;
     } = {},
   ) => {
     const duration = elapsedMs();
@@ -443,6 +455,7 @@ async function fetchWithFailurePolicy(
       operationCategory: operation,
       requestRoute: route,
       requestOutcome,
+      retryCount: fields.retryCount ?? retryCount,
       elapsedMs: duration,
       observedAt: new Date().toISOString(),
       backgroundObserved: hiddenObserved,
@@ -460,7 +473,39 @@ async function fetchWithFailurePolicy(
   };
   try {
     const send = transport ?? apiFetchTransport ?? globalThis.fetch.bind(globalThis);
-    const response = await send(input, requestInit);
+    let response: Response;
+    try {
+      response = await send(input, requestInit);
+    } catch (firstError) {
+      const firstOutcome = requestFailureOutcome(firstError, activeSignal);
+      const resumedAfterBackground =
+        hiddenObserved &&
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible";
+      if (
+        !mayBoundRead ||
+        !resumedAfterBackground ||
+        connectivity() === "offline" ||
+        (firstOutcome !== "timeout" && firstOutcome !== "transport_failure")
+      ) {
+        throw firstError;
+      }
+
+      // A GET/HEAD without a caller-owned signal is safe to repeat once after a
+      // mobile browser suspends the page. Do not replay writes, explicit
+      // cancellations, or keep polling while hidden/offline.
+      retryCount = 1;
+      const retryController = new AbortController();
+      activeSignal = retryController.signal;
+      const retryTimeoutId = setTimeout(() => {
+        retryController.abort(new DOMException("Request timed out", "TimeoutError"));
+      }, DEFAULT_READ_REQUEST_TIMEOUT_MS);
+      try {
+        response = await send(input, { ...epochInit, signal: retryController.signal });
+      } finally {
+        clearTimeout(retryTimeoutId);
+      }
+    }
     epochReceipt(response);
     if (startedAt !== null && typeof performance !== "undefined") {
       recordPerformance(`api:${operation}:${response.status}`, performance.now() - startedAt, "api");
@@ -485,17 +530,9 @@ async function fetchWithFailurePolicy(
     // stream and amplify retries. Successful delivery remains measurable.
     if (failurePolicy.instrumentDeliveryFailures) {
       const errorName = (err as { name?: unknown } | null)?.name;
-      const activeSignal = timeoutController?.signal ?? callerSignal;
-      const signalReasonName = activeSignal?.reason?.name;
-      const requestOutcome: ApiRequestOutcome =
-        errorName === "TimeoutError" || signalReasonName === "TimeoutError"
-          ? "timeout"
-          : errorName === "AbortError" || activeSignal?.aborted
-            ? "cancelled"
-            : connectivity() === "offline"
-              ? "offline_failure"
-              : "transport_failure";
+      const requestOutcome = requestFailureOutcome(err, activeSignal);
       reportFailure(requestOutcome, {
+        retryCount,
         ...(requestOutcome === "cancelled" && operation === "authentication" &&
             route === "authentication" && activeSignal &&
             expectedAuthLifecycleAbortSignals.has(activeSignal)

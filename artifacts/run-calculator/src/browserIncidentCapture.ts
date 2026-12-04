@@ -87,7 +87,7 @@ export function installBrowserFailureCapture(): () => void {
       diagnostics: {
         action: "call_api",
         outcome: detail.requestOutcome === "cancelled" ? "degraded" : "error",
-        retryCount: 0,
+        retryCount: detail.retryCount ?? 0,
         connectivity: detail.connectivity ?? (navigator.onLine ? "online" : "offline"),
         syncState: kind === "sync" ? "blocked" : "unknown",
         signalKind: kind,
