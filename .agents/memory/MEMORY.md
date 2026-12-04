@@ -1,5 +1,5 @@
 - [Replit startup pitfalls](replit-startup.md) — avoid pnpm self-install recursion and do not mistake platform infrastructure for app deployment.
 - [Disposable PostgreSQL tests](isolated-postgres-tests.md) — point temporary clusters at a writable socket directory; `/run/postgresql` may not exist.
 - [Server capacity decisions](server-capacity-decisions.md) — no pool/timeout tuning without prod evidence; pool waiters count checkouts, not requests.
-- [Live sync stream reconnect](sse-reconnect.md) — closed, connecting, and silent-open streams need distinct recovery; transport pulses never acknowledge pending writes.
+- [Live sync stream reconnect](sse-reconnect.md) — stream recovery rules; never force server-owned flags locally (caused an endless re-push loop).
 - [Phone Home opening measurement](home-opening-measurement.md) — opening time follows early download bytes; how to run the measurement/browser suites locally.
