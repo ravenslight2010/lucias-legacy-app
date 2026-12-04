@@ -2077,6 +2077,93 @@ describe("POST /sync/station-activity — server-confirmed station evidence", ()
     expect(recovered.operationalProjection.stationActivity).not.toBeNull();
     expect(recovered.operationalProjection.stationActivity).toEqual({});
   });
+
+  it("connects the initial sync event stream when station evidence reads fail", async () => {
+    const runId = "station-events-read-failure-run";
+    const canonicalData = {
+      dayState: {
+        date: DATE,
+        currentIndex: 0,
+        runs: [{ id: runId, brand: "Acme", flavor: "Pep", startedAt: Date.now() - 10_000 }],
+      },
+      runValues: { [runId]: { casesNeeded: 240 } },
+      runValuesUpdatedAt: { [runId]: 1 },
+    };
+    await db.update(dailySyncTable).set({ data: canonicalData })
+      .where(and(eq(dailySyncTable.scope, "live"), eq(dailySyncTable.date, DATE)));
+
+    // This suite owns a disposable database. Hiding the evidence table forces
+    // the initial SSE snapshot down its unavailable-evidence fallback path.
+    await db.execute(sql`ALTER TABLE operational_intent_ledger RENAME TO unavailable_station_evidence`);
+    const ctrl = new AbortController();
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    let initialFrame: Record<string, any> | undefined;
+    try {
+      const response = await fetch(
+        `${baseUrl}/api/sync/events?clientId=station-evidence-outage&today=${DATE}`,
+        { headers: authHeaders(), signal: ctrl.signal },
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("text/event-stream");
+      reader = response.body!.getReader();
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+      const deadline = Date.now() + 5_000;
+      while (Date.now() < deadline && !initialFrame) {
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        let next: { done: boolean; value?: Uint8Array };
+        try {
+          next = await Promise.race([
+            reader.read(),
+            new Promise<never>((_, reject) => {
+              timeout = setTimeout(
+                () => reject(new Error("timed out waiting for initial sync event")),
+                Math.max(1, deadline - Date.now()),
+              );
+            }),
+          ]);
+        } finally {
+          if (timeout) clearTimeout(timeout);
+        }
+        if (next.done) break;
+        buffer += decoder.decode(next.value, { stream: true });
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() ?? "";
+        for (const frame of frames) {
+          const line = frame.split("\n").find((entry) => entry.startsWith("data: "));
+          if (!line) continue;
+          const parsed = JSON.parse(line.slice("data: ".length)) as Record<string, any>;
+          if (parsed.initial === true) {
+            initialFrame = parsed;
+            break;
+          }
+        }
+      }
+    } finally {
+      await reader?.cancel().catch(() => {});
+      ctrl.abort();
+      await db.execute(sql`ALTER TABLE unavailable_station_evidence RENAME TO operational_intent_ledger`);
+    }
+
+    expect(initialFrame).toBeDefined();
+    expect(initialFrame).toMatchObject({
+      initial: true,
+      completeness: "complete",
+      data: {
+        dayState: {
+          date: DATE,
+          runs: [{ id: runId, brand: "Acme", flavor: "Pep" }],
+        },
+        runValues: { [runId]: { casesNeeded: 240 } },
+      },
+      operationalProjection: {
+        runId,
+        facts: { runStatus: "running" },
+        stationActivity: null,
+      },
+    });
+  });
 });
 
 describe("factory purge retains QC history", () => {
