@@ -276,8 +276,10 @@ function isDesignatedInitialManager(username: string, suppliedAccessCode: string
   if (!expectedCode || !expectedCode.trim()) return false;
   if (username.trim().toLowerCase() !== expectedUsername.trim().toLowerCase()) return false;
 
-  const supplied = Buffer.from(suppliedAccessCode);
-  const expected = Buffer.from(expectedCode);
+  // Match the sign-up gate's whitespace tolerance. The form trims the supplied
+  // code, while secret managers can retain a trailing newline or pasted space.
+  const supplied = Buffer.from(suppliedAccessCode.trim());
+  const expected = Buffer.from(expectedCode.trim());
   if (supplied.length !== expected.length) return false;
   return timingSafeEqual(supplied, expected);
 }

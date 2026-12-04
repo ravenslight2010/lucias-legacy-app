@@ -261,16 +261,31 @@ describe("correct access code is accepted", () => {
 
   it("accepts INITIAL_MANAGER_ACCESS_CODE in place of the general staff code", async () => {
     const res = await signUp({
-      username: "bootstrapmanager",
+      username: MANAGER_USERNAME,
       password: "password123",
       accessCode: MANAGER_CODE,
     });
     expect(res.status).toBe(201);
     const body = (await res.json()) as { token: string; user: { userId: string } };
     expect(typeof body.token).toBe("string");
+    expect((await (await fetch(`${baseUrl}/api/me`, {
+      headers: { authorization: `Bearer ${body.token}` },
+    })).json() as { role: string }).role).toBe("manager");
     // The user object must be present and have a stable identity field.
     expect(typeof body.user.userId).toBe("string");
     expect(body.user.userId.length).toBeGreaterThan(0);
+  });
+
+  it("grants the bootstrap role when the configured manager code has surrounding whitespace", async () => {
+    process.env.INITIAL_MANAGER_ACCESS_CODE = ` \n${MANAGER_CODE}\n `;
+    const res = await signUp({
+      username: MANAGER_USERNAME,
+      password: "password123",
+      accessCode: MANAGER_CODE,
+    });
+    expect(res.status).toBe(201);
+    const body = await res.json() as { user: { role: string } };
+    expect(body.user.role).toBe("manager");
   });
 });
 
