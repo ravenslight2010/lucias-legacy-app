@@ -16,6 +16,8 @@ import type CycleCountManager from "../components/CycleCountManager";
 import type CheeseRecipesManager from "../components/CheeseRecipesManager";
 import type DieLineDefaultsManager from "../components/DieLineDefaultsManager";
 import type NamedRecipesManager from "../components/NamedRecipesManager";
+import type ManageSettingsDialog from "../components/ManageSettingsDialog";
+import type ScheduledDaysDialog from "../components/ScheduledDaysDialog";
 
 type ModuleLoader<T extends ComponentType<any>> = () => Promise<{ default: T }>;
 
@@ -127,6 +129,10 @@ const loadDieLineDefaultsManager: ModuleLoader<typeof DieLineDefaultsManager> = 
   import("../components/DieLineDefaultsManager");
 const loadNamedRecipesManager: ModuleLoader<typeof NamedRecipesManager> = () =>
   import("../components/NamedRecipesManager");
+const loadManageSettingsDialog: ModuleLoader<typeof ManageSettingsDialog> = () =>
+  import("../components/ManageSettingsDialog");
+const loadScheduledDaysDialog: ModuleLoader<typeof ScheduledDaysDialog> = () =>
+  import("../components/ScheduledDaysDialog");
 
 export function preloadWarehouseInventorySurface(): void {
   void loadInventoryTab().catch(() => {});
@@ -232,6 +238,28 @@ export function DeferredNamedRecipesManager(
       label="named recipes"
       load={loadNamedRecipesManager}
       componentProps={props}
+    />
+  );
+}
+
+export function DeferredManageSettingsDialog() {
+  return (
+    <DeferredSurface
+      label="settings"
+      load={loadManageSettingsDialog}
+      componentProps={{}}
+      presentation="dialog"
+    />
+  );
+}
+
+export function DeferredScheduledDaysDialog() {
+  return (
+    <DeferredSurface
+      label="scheduled days"
+      load={loadScheduledDaysDialog}
+      componentProps={{}}
+      presentation="dialog"
     />
   );
 }

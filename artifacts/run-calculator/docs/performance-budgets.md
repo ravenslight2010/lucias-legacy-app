@@ -30,15 +30,15 @@ view, plus limits for Home and the optional QC and HEIC first-use graphs:
 | --- | ---: |
 | App-shell static graph | 750,000 bytes |
 | Authenticated startup static graph | 2,070,000 bytes |
-| Home chunk | 900,000 bytes |
+| Home chunk | 820,000 bytes |
 | QC first-use static graph | 500,000 bytes |
 | HEIC converter chunk | 1,400,000 bytes |
 
 The latest production build measured 704,842 bytes for the app shell,
-2,010,679 bytes for authenticated startup, 871,738 bytes for Home, 133,271
+1,925,660 bytes for authenticated startup, 786,980 bytes for Home, 133,271
 bytes for QC first use, and 1,352,145 bytes for the HEIC converter. The Home
-limit was lowered from 950,000 to 900,000 bytes after the phone opening work
-below, so the removed code cannot drift back unnoticed.
+limit was lowered from 900,000 to 820,000 bytes after measuring the deferred
+settings dialogs in production, leaving about 4% headroom.
 
 Workbook conversion and QC workflow chunks remain on demand and are guarded by
 the deferred-feature boundary checks; they are not part of the startup byte
@@ -170,8 +170,29 @@ Not needed for the first Run view, and now deferred:
 
 Sync-critical paths (fetch/push, canonical write handling, rebase and
 propagation) intentionally stayed in Home. Remaining large Home contents
-(the Manage dialog and the schedule editor JSX inside `Home()`) are candidates
-for a later split into deferred surfaces.
+such as the Manage settings and Scheduled Days dialogs now load on demand in
+retryable surfaces. Their full source modules are included in the deferred
+boundary and production chunk checks.
+
+### Settings-dialog split: simulated phone estimate (not measured)
+
+The isolated phone browser run was unavailable for this change: the isolated
+browser runner and staff signup code were not configured, and no local test
+database was listening. Do not treat the following as a new phone measurement.
+
+The production Home chunk decreased from 872,900 raw bytes before the split to
+786,980 bytes after it, a reduction of 85,920 raw bytes. Applying the new
+chunk's measured gzip ratio to that raw-byte reduction estimates about 24 KB
+less JavaScript transfer. On the documented 400 ms / 500 Kbps cold-phone
+profile, that is roughly 0.4 seconds of transfer time. Starting from the
+previously recorded 8,052 ms median and 616,629 transferred bytes, the
+simulated estimate is about 7.7 seconds and 593 KB of JavaScript before the
+first Run view.
+
+This estimate assumes the same compression ratio and that the rest of the
+opening request set is unchanged. It does not model browser scheduling,
+execution, or server variation; a new five-opening `phone-chromium` run is
+needed for real post-change evidence.
 
 ## Authenticated slow-network evidence
 

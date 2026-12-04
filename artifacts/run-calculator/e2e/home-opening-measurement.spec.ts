@@ -34,6 +34,14 @@ const deferredOpeningModules = [
     name: "homeDeferredActions",
     source: /\/src\/pages\/homeDeferredActions\.tsx?$/,
   },
+  {
+    name: "ManageSettingsDialog",
+    source: /\/src\/components\/ManageSettingsDialog\.tsx?$/,
+  },
+  {
+    name: "ScheduledDaysDialog",
+    source: /\/src\/components\/ScheduledDaysDialog\.tsx?$/,
+  },
 ] as const;
 const deferredPanels = [
   {
@@ -67,6 +75,29 @@ const deferredPanels = [
       await openMore(page);
       await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
       await expect(page.getByTestId("summary-tools-header")).toBeVisible();
+    },
+  },
+  {
+    name: "ManageSettingsDialog",
+    open: async (page: Page) => {
+      await openMore(page);
+      await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+      const dialog = page.getByRole("dialog", {
+        name: "Manage Lists & Settings",
+      });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Close settings" }).click();
+    },
+  },
+  {
+    name: "ScheduledDaysDialog",
+    open: async (page: Page) => {
+      await openMore(page);
+      await page.getByRole("menuitem", { name: "Schedule", exact: true }).click();
+      await expect(
+        page.getByRole("dialog", { name: "Scheduled Days" }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Close scheduled days" }).click();
     },
   },
 ] as const;
@@ -247,7 +278,7 @@ test("measures five cold authenticated Home openings and deferred-panel first us
           requestsBeforeFirstView.filter((path) =>
             deferredFiles.some(({ file }) => path.endsWith(file)),
           ),
-          "workbook tools and Home deferred actions must not be requested before the first Run view",
+          "workbook tools, Home deferred actions, and settings dialogs must not be requested before the first Run view",
         ).toEqual([]);
         expect(
           javascriptBytes,

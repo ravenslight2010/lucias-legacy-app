@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 export const CLIENT_BUNDLE_BUDGETS = {
   appShellBytes: 750_000,
   authenticatedStartupBytes: 2_070_000,
-  homeChunkBytes: 900_000,
+  homeChunkBytes: 820_000,
   qcFirstUseBytes: 500_000,
   heicConverterBytes: 1_400_000,
 };
@@ -16,6 +16,10 @@ const DEFERRED_QC_PANEL_NAMES = [
   "QcRecipeReview",
   "QcPlanningView",
   "QcIntelligenceReport",
+];
+const DEFERRED_HOME_DIALOG_NAMES = [
+  "ManageSettingsDialog",
+  "ScheduledDaysDialog",
 ];
 
 function staticChunkClosure(startFiles, byFile) {
@@ -96,6 +100,23 @@ export function checkClientBundleBudget(
     byFile,
     readChunkBytes,
   );
+  const [homeFile] = homeEntries[0];
+  const homeStaticChunks = staticChunkClosure([homeFile], byFile);
+  for (const name of DEFERRED_HOME_DIALOG_NAMES) {
+    const dialogs = entries.filter(([, chunk]) => chunk.name === name);
+    const dialogFile = dialogs[0]?.[0];
+    const loadedFromHome = dialogFile && [...homeStaticChunks].some((file) =>
+      (byFile.get(file)?.dynamicImports ?? []).includes(dialogFile),
+    );
+    if (
+      dialogs.length !== 1 ||
+      !dialogs[0][1].isDynamicEntry ||
+      !loadedFromHome ||
+      homeStaticChunks.has(dialogFile)
+    ) {
+      throw new Error(`Home dialog "${name}" must remain a separately loaded dynamic entry.`);
+    }
+  }
   const [qcFile, qcChunk] = qcEntries[0];
   const qcStaticChunks = staticChunkClosure([qcFile], byFile);
   const qcFirstUseChunks = new Set(

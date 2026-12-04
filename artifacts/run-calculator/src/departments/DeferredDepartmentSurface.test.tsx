@@ -51,4 +51,32 @@ describe("DeferredSurface", () => {
     expect(await screen.findByRole("heading", { name: "Dough Recipes" })).not.toBeNull();
     expect(load).toHaveBeenCalledTimes(2);
   });
+
+  it("retries a failed deferred chunk load", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let attempt = 0;
+    const load = vi.fn(async () => {
+      attempt += 1;
+      if (attempt === 1) throw new Error("chunk request failed");
+      return { default: () => <h3>Scheduled Days</h3> };
+    });
+
+    render(
+      <DeferredSurface
+        label="scheduled days"
+        load={load}
+        componentProps={{}}
+        presentation="dialog"
+      />,
+    );
+
+    const error = await screen.findByRole("alert");
+    expect(error.textContent).toContain(
+      "Couldn’t load scheduled days",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry scheduled days" }));
+
+    expect(await screen.findByRole("heading", { name: "Scheduled Days" })).not.toBeNull();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
 });

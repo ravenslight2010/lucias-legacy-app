@@ -36,6 +36,8 @@ export const DEFERRED_HOME_MODULE_SUFFIXES = [
   "/src/components/ScreenModeView.tsx",
   "/src/components/DataHealthWorkspace.tsx",
   "/src/components/DeferredManagementSurface.tsx",
+  "/src/components/ManageSettingsDialog.tsx",
+  "/src/components/ScheduledDaysDialog.tsx",
   "/src/components/ImportHistoryPanel.tsx",
   "/src/components/MixedImportReviewQueue.tsx",
   "/src/components/ImportGoldLabCard.tsx",

@@ -34,12 +34,28 @@ function validManifest() {
         isDynamicEntry: true,
         bytes: 50,
         imports: ["assets/index.js"],
-        dynamicImports: ["assets/optional.js"],
+        dynamicImports: [
+          "assets/optional.js",
+          "assets/manage-settings.js",
+          "assets/scheduled-days.js",
+        ],
       },
       "assets/optional.js": {
         name: "optional",
         isDynamicEntry: true,
         bytes: 10_000,
+        imports: [],
+      },
+      "assets/manage-settings.js": {
+        name: "ManageSettingsDialog",
+        isDynamicEntry: true,
+        bytes: 15_000,
+        imports: [],
+      },
+      "assets/scheduled-days.js": {
+        name: "ScheduledDaysDialog",
+        isDynamicEntry: true,
+        bytes: 12_000,
         imports: [],
       },
       "assets/inventory.js": {
@@ -219,6 +235,27 @@ test("fails when a QC report is moved back into the initial QC graph", () => {
   assert.throws(
     () => checkClientBundleBudget(manifest, testBudgets()),
     /QC panel "QcIntelligenceReport" must remain a separately loaded dynamic entry/,
+  );
+});
+
+test("fails when a Home settings dialog enters the initial static graph", () => {
+  const manifest = validManifest();
+  manifest.chunks["assets/home.js"].imports.push("assets/manage-settings.js");
+  assert.throws(
+    () => checkClientBundleBudget(manifest, testBudgets()),
+    /Home dialog "ManageSettingsDialog" must remain a separately loaded dynamic entry/,
+  );
+});
+
+test("fails when a Home settings dialog is no longer a direct dynamic entry", () => {
+  const manifest = validManifest();
+  manifest.chunks["assets/home.js"].dynamicImports =
+    manifest.chunks["assets/home.js"].dynamicImports.filter(
+      (file) => file !== "assets/scheduled-days.js",
+    );
+  assert.throws(
+    () => checkClientBundleBudget(manifest, testBudgets()),
+    /Home dialog "ScheduledDaysDialog" must remain a separately loaded dynamic entry/,
   );
 });
 
