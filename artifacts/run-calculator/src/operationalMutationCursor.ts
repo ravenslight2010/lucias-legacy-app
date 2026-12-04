@@ -1,5 +1,6 @@
 import { captureOperationalIdentityFence, readOperationalIntentOutbox } from "./operationalIntentOutbox";
 import { getStoredResetEpoch } from "./adapters/browserResetPersistence";
+import { abortExpectedReadLifecycle } from "./performanceDiagnostics";
 
 type Identity = { scope: "live" | "sandbox"; userId: string };
 type Mutation = { cursor: number; snapshot?: unknown };
@@ -43,9 +44,11 @@ export async function consumeOperationalMutationCursor(
     // A second wake may have completed this page while this request was queued.
     if (!canAdopt() || readCursor(identity) !== after) return;
     const controller = new AbortController();
-    const abort = () => controller.abort();
+    const abort = () => abortExpectedReadLifecycle(controller);
     signal?.addEventListener("abort", abort, { once: true });
-    const timeout = window.setTimeout(abort, 25_000);
+    const timeout = window.setTimeout(() => {
+      controller.abort(new DOMException("Cursor read timed out", "TimeoutError"));
+    }, 25_000);
     let body: { cursor?: unknown; hasMore?: unknown; mutations?: unknown };
     try {
       const response = await fetch(`/api/sync/operational-intents/cursor?after=${after}`, {

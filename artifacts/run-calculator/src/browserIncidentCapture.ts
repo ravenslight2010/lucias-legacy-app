@@ -1,5 +1,5 @@
 import { WEB_BUILD_ID } from "./buildIdentity";
-import type { ApiFailureEvent } from "./performanceDiagnostics";
+import { isExpectedLifecycleCancellation, type ApiFailureEvent } from "./performanceDiagnostics";
 import {
   reportIncident,
   type IncidentDiagnosis,
@@ -69,7 +69,7 @@ export function installBrowserFailureCapture(): () => void {
   const apiFailure = (event: Event) => {
     const detail = (event as CustomEvent<ApiFailureEvent>).detail;
     if (!detail?.requestOutcome || !detail.operationCategory) return;
-    if (detail.cancellationClassification === "expected_auth_lifecycle") return;
+    if (isExpectedLifecycleCancellation(detail)) return;
     const kind = detail.operationCategory === "sync" ? "sync" : "api_failure";
     const errorMessage = detail.httpStatus !== undefined
       ? `API ${detail.httpStatus}`

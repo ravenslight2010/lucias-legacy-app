@@ -120,14 +120,15 @@ describe("browser incident capture", () => {
     uninstall();
   });
 
-  it("filters only classified auth lifecycle cancellations and keeps unexplained cancellations actionable", () => {
+  it.each(["expected_auth_lifecycle", "expected_read_lifecycle"])(
+    "filters only classified %s cancellations and keeps unexplained cancellations actionable", (classification) => {
     const uninstall = installBrowserFailureCapture();
     window.dispatchEvent(new CustomEvent("app:api-failure", {
       detail: {
         operationCategory: "authentication",
         requestRoute: "authentication",
         requestOutcome: "cancelled",
-        cancellationClassification: "expected_auth_lifecycle",
+        cancellationClassification: classification,
         elapsedMs: 46,
         observedAt: "2026-10-20T15:27:52.000Z",
         backgroundObserved: false,
