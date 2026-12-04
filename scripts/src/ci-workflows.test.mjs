@@ -29,6 +29,27 @@ test("browser shards retain independent database services and failure artifacts"
   assert.match(source, /name: playwright-\$\{\{ matrix\.lane \}\}-evidence/);
 });
 
+test("the release Home-opening lane runs the guarded phone-only measurement", () => {
+  const workflow = read("playwright.yml");
+  const packageJson = JSON.parse(readFileSync(new URL(
+    "../../artifacts/run-calculator/package.json", import.meta.url,
+  ), "utf8"));
+  const config = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.home-opening-measurement.config.ts",
+    import.meta.url,
+  ), "utf8");
+  const command = packageJson.scripts["test:e2e:home-opening-measurement"];
+
+  assert.match(workflow, /lane: home-opening, config: home-opening-measurement/);
+  assert.match(workflow, /POSTGRES_DB: run_calc_e2e/);
+  assert.match(workflow, /pnpm run test:e2e:home-opening-measurement/);
+  assert.match(command, /--project=phone-chromium/);
+  assert.match(command, /measures five cold authenticated Home openings and deferred-panel first use/);
+  assert.match(command, /--reporter=list,html --trace=retain-on-failure/);
+  assert.match(config, /Home opening measurement requires the isolated runner's disposable local database/);
+  assert.match(config, /testMatch: \["home-opening-measurement\.spec\.ts", "home-deferred-panels\.spec\.ts"\]/);
+});
+
 test("physical-device credentials are gated behind manual execution", () => {
   const source = read("mobile-platforms.yml");
   const physical = source.slice(source.indexOf("  physical-devices:"));

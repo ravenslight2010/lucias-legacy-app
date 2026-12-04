@@ -123,9 +123,13 @@ jobs:
           LIVE_AUTHORITY_CASE: ${{ matrix.authority }}
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/ci
         run: |
-          args=(--config "playwright.${LANE_CONFIG}.config.ts" --reporter=list,html)
-          if [[ -n "$LANE_SHARD" ]]; then args+=(--shard "$LANE_SHARD"); fi
-          pnpm exec playwright test "${args[@]}" --trace=retain-on-failure
+          if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
+            pnpm run test:e2e:home-opening-measurement
+          else
+            args=(--config "playwright.${LANE_CONFIG}.config.ts" --reporter=list,html)
+            if [[ -n "$LANE_SHARD" ]]; then args+=(--shard "$LANE_SHARD"); fi
+            pnpm exec playwright test "${args[@]}" --trace=retain-on-failure
+          fi
         shell: bash
       - name: Upload Playwright evidence
         if: always()

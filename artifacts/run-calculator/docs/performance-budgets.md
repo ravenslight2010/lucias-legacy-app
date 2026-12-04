@@ -124,7 +124,16 @@ are not requested before the first view. It uses the cold-cache
 `playwright.home-opening-measurement.config.ts`. Run it with
 `pnpm --filter @workspace/run-calculator run test:e2e:home-opening-measurement`
 in an environment configured with a disposable local test database and the
-staff signup code.
+staff signup code. The Playwright release workflow runs this same phone-only
+command in its `home-opening` lane, using its disposable `run_calc_e2e`
+PostgreSQL service and the prepared production build. The config rejects
+deployment/production environments and databases that are not local and named
+for testing.
+
+The lane fails with an assertion identifying either the 650,000-byte first-view
+JavaScript ceiling or a workbook/deferred-action module requested before the
+first Run view. It also exercises first use of the deferred Home panels, so a
+missing chunk or failed load fails the same release check.
 
 What was in the opening download before the change (about 873 KB over 94
 requests):

@@ -36,3 +36,9 @@ recursion; export `npm_config_manage_package_manager_versions=false` and put a
 temporary `pnpm` shim (calling the real pnpm via `dlx pnpm@12.21.0`) first on PATH.
 Per-artifact `build` fails with a stale build identity; use the root `build`
 script (it runs `prepare:publish` first).
+
+When a Playwright package script needs extra options, passing `-- --list`
+through `pnpm run` left the option separator in the executed command here;
+Playwright then treated `--list` as a test filter and started its web server.
+Put stable Playwright flags in the package script, or invoke the Playwright
+binary directly when using discovery-only flags.
