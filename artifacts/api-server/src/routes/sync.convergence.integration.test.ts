@@ -328,10 +328,15 @@ async function readDataFrame(
       );
     });
     for (;;) {
-      const match = state.buffer.match(/data: (.+)\n\n/);
-      if (match) {
-        state.buffer = state.buffer.slice(match.index! + match[0].length);
-        return JSON.parse(match[1]) as Record<string, unknown>;
+      const end = state.buffer.indexOf("\n\n");
+      if (end >= 0) {
+        const frame = state.buffer.slice(0, end);
+        state.buffer = state.buffer.slice(end + 2);
+        // Named transport heartbeats never reach EventSource.onmessage.
+        if (frame.split("\n").some((line) => line.startsWith("event: "))) continue;
+        const data = frame.split("\n").find((line) => line.startsWith("data: "));
+        if (data) return JSON.parse(data.slice(6)) as Record<string, unknown>;
+        continue;
       }
       const pendingChunk = state.pendingChunk ?? reader.read();
       state.pendingChunk = pendingChunk;

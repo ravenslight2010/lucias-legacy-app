@@ -41,7 +41,10 @@ declare global {
   interface Window {
     __liveSync?: {
       stallNew: boolean;
-      sources: Array<EventSource & { __stall(): void; __closedByApp: boolean; __stalled: boolean }>;
+      sources: Array<EventSource & {
+        __stall(): void; __silence(): void; __pulses: number;
+        __closedByApp: boolean; __stalled: boolean;
+      }>;
     };
   }
 }
@@ -59,20 +62,28 @@ async function instrumentLiveSync(context: BrowserContext): Promise<void> {
     window.__liveSync = state as never;
     class TrackedEventSource extends Native {
       __stalled = false;
+      __silent = false;
+      __pulses = 0;
       __closedByApp = false;
       constructor(url: string | URL, init?: EventSourceInit) {
         super(url, init);
         (state.sources as unknown[]).push(this);
+        this.addEventListener("sync-heartbeat", () => { this.__pulses++; });
         if (state.stallNew) setTimeout(() => this.__stall(), 0);
       }
       override get readyState(): number {
-        return this.__stalled ? 0 : super.readyState;
+        return this.__silent ? 1 : this.__stalled ? 0 : super.readyState;
       }
       __stall(): void {
         if (this.__stalled || this.__closedByApp) return;
         this.__stalled = true;
         super.close();
         this.onerror?.call(this, new Event("error"));
+      }
+      __silence(): void {
+        // Model a black-holed path: no more frames, no error, still OPEN.
+        this.__silent = true;
+        super.close();
       }
       override close(): void {
         this.__closedByApp = true;
@@ -214,6 +225,47 @@ test("returning to the foreground replaces a stalled reconnect at once", async (
       scenario: "foreground-resume",
       recoveryMs,
       ...streams,
+      evidence: "browser emulation (Chromium, phone viewport); not a physical device",
+    }));
+  } finally {
+    await context.close();
+  }
+});
+
+test("an OPEN but silent stream recovers without a tap or duplicate connection", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    serviceWorkers: "block",
+  });
+  try {
+    await instrumentLiveSync(context);
+    const page = await signIn(context);
+    const badge = page.getByTestId("operational-state-badge").first();
+    await expect(badge).toHaveText(LIVE, { timeout: 30_000 });
+    // Actual named server pulses on an idle day, not synthetic test pulses.
+    await expect.poll(() => page.evaluate(
+      () => window.__liveSync!.sources[0].__pulses,
+    ), { timeout: 25_000 }).toBeGreaterThanOrEqual(2);
+    expect((await liveSyncStreams(page)).started).toBe(1);
+    await page.evaluate(() => window.__liveSync!.sources[0].__silence());
+    expect(await page.evaluate(() => window.__liveSync!.sources[0].readyState)).toBe(1);
+    const silencedAt = Date.now();
+    await expect.poll(async () => (await liveSyncStreams(page)).started, { timeout: 60_000 }).toBe(2);
+    await expect(badge).toHaveText(LIVE, { timeout: 15_000 });
+    await expect.poll(async () => (await liveSyncStreams(page)).notClosed).toBe(1);
+    expect((await liveSyncStreams(page)).open).toBe(1);
+    // New stream must also advertise observable liveness, proving the server
+    // and client contract continues after replacement.
+    await expect.poll(() => page.evaluate(
+      () => window.__liveSync!.sources[1].__pulses,
+    )).toBeGreaterThanOrEqual(1);
+    console.log("RUN_LIVE_STATUS_RECOVERY", JSON.stringify({
+      scenario: "open-but-silent",
+      recoveryMs: Date.now() - silencedAt,
+      ...await liveSyncStreams(page),
       evidence: "browser emulation (Chromium, phone viewport); not a physical device",
     }));
   } finally {

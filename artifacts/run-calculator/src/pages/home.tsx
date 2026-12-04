@@ -8323,10 +8323,12 @@ export default function Home() {
     onStalledRestart: (reason, connectingMs) => {
       recordSyncEvent(
         "recovery",
-        reason === "resume"
+        reason === "heartbeat-gap"
+          ? "Live sync stopped delivering updates; started a fresh connection and checked server state"
+          : reason === "resume"
           ? "Live sync reconnect had not finished when the app returned; started a fresh connection"
           : "Live sync reconnect did not finish in time; started a fresh connection",
-        `stream-restart · ${reason} · ${Math.round(connectingMs / 1000)}s without a connection`,
+        `stream-restart · ${reason} · ${Math.round(connectingMs / 1000)}s without ${reason === "heartbeat-gap" ? "stream activity" : "a connection"}`,
       );
     },
     });

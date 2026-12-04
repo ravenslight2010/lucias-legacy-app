@@ -64,7 +64,7 @@ import {
   swapDateScopedScheduleState,
 } from "@workspace/schedule-move";
 import { protectRunValues, preserveAndInvalidateAutoTrackCoordination, sanitizeSyncPayload, isSyncPayloadTooLarge, capMergedResult } from "../lib/protectRunValues";
-import { mergeStagedItemsOnServer } from "@workspace/sync-contract";
+import { mergeStagedItemsOnServer, syncHeartbeatInterval, syncHeartbeatFrame } from "@workspace/sync-contract";
 import { logAuditEvent } from "./auditLogs";
 import { healNaturalPepInValues, healNaturalPepList } from "../lib/dataHeals";
 import { requireCapability, requireLiveScope } from "../middlewares/requireCapability";
@@ -2901,6 +2901,10 @@ router.get("/sync/events", async (req: Request, res: Response): Promise<void> =>
   res.setHeader("Connection", "keep-alive");
   await registerSyncOutboxScope(scope);
   res.flushHeaders();
+  const heartbeatMs = syncHeartbeatInterval(process.env.AUTO_TRACK_HEARTBEAT_MS);
+  const transportHeartbeat = syncHeartbeatFrame(heartbeatMs);
+  // An observable, payload-free transport pulse. Independent of DB work and
+  // canonical schedules: it must never stand in for a successful state read.
 
   const [[row], initialResetState] = await Promise.all([
     db.select().from(dailySyncTable)
@@ -2999,7 +3003,10 @@ router.get("/sync/events", async (req: Request, res: Response): Promise<void> =>
   // Refresh schedule leases on the established heartbeat. A schedule never
   // outlives its SSE freshness window: a failed read simply sends a normal
   // keepalive and clients resume their local fallback after the lease expires.
+  res.write(transportHeartbeat); // Capability advertisement after the initial baseline.
   heartbeat = setInterval(() => {
+    if (closed) return;
+    try { res.write(transportHeartbeat); } catch { return; }
     void (async () => {
       try {
         const [[fresh], resetState] = await Promise.all([
@@ -3034,7 +3041,7 @@ router.get("/sync/events", async (req: Request, res: Response): Promise<void> =>
         try { res.write(": heartbeat\n\n"); } catch {}
       }
     })();
-  }, Math.max(1_000, Number(process.env.AUTO_TRACK_HEARTBEAT_MS) || 15_000));
+  }, heartbeatMs);
 
   // Active-run calc tick: re-emit the server-computed calc at a low cadence
   // while a run is active so connected clients skip per-second local

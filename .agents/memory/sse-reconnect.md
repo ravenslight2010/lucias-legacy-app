@@ -11,3 +11,20 @@ A stream can also hang in CONNECTING indefinitely (EventSource has no connect ti
 **Why:** observed December 2026 on a phone: server logs showed one stream aborted and never re-requested, while `/api/sync/today` kept succeeding; a later report showed reconnected-but-still-Offline with cancelled/timed-out diagnostics.
 
 **How to apply:** when diagnosing a stuck badge, check server logs for whether new `/api/sync/events` requests arrive after a drop before blaming payload size or slow API reads. Chromium's `context.setOffline` does NOT drop an already-open stream, so browser tests must simulate the stall at the EventSource level (wrap the constructor) rather than relying on offline emulation or request routing.
+
+Transport liveness must remain separate from canonical-state adoption and write
+acknowledgement. Enable an idle-stream watchdog only after the server advertises
+observable heartbeats; old servers' comment-only keepalives are invisible to
+JavaScript. A pulse must not update production-state freshness or release
+pending writes.
+
+**Why:** an OPEN-but-silent regression showed no reconnect without an error.
+Blindly applying an idle deadline to legacy comment-only streams would instead
+disconnect healthy idle clients. The recovery must reuse the baseline gate,
+not introduce another publish or retry owner.
+
+**How to apply:** emit named transport events independently of database reads,
+allow missed pulses before reconnecting, skip hidden-page polling, check
+wall-clock age on resume, and close/detach the old source before replacement.
+Raw SSE test readers must respect named events just as native `onmessage` does;
+matching every `data:` line also consumes transport pulses as state updates.

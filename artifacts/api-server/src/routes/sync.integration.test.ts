@@ -29,6 +29,28 @@ const emptyCompleteSnapshotId = (date: string) => syncSnapshotId({
   completeness: "complete",
 });
 
+/** Match EventSource.onmessage: named transport events are not state frames. */
+function defaultSyncFrameReader(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  let buffer = "";
+  const decoder = new TextDecoder();
+  return async (): Promise<any> => {
+    for (;;) {
+      const end = buffer.indexOf("\n\n");
+      if (end >= 0) {
+        const frame = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (frame.split("\n").some((line) => line.startsWith("event: "))) continue;
+        const data = frame.split("\n").find((line) => line.startsWith("data: "));
+        if (data) return JSON.parse(data.slice(6));
+        continue;
+      }
+      const chunk = await reader.read();
+      if (chunk.done) throw new Error("stream closed");
+      buffer += decoder.decode(chunk.value, { stream: true });
+    }
+  };
+}
+
 // Regression guard for the "scheduled day disappears a day early" bug: the app is
 // driven by the CLIENT's local midnight, but the server runs in UTC in
 // production. GET /sync/scheduled and DELETE /sync/:date must honour a
@@ -1808,19 +1830,7 @@ describe("POST /sync/manual-section — section ownership contract", () => {
   it("streams acquired before canonical data and released after it", async () => {
     const stream = await fetch(`${baseUrl}/api/sync/events?today=${DATE}&clientId=peer-stream`, { headers: authHeaders() });
     const reader = stream.body!.getReader();
-    let streamBuffer = "";
-    const readFrame = async (): Promise<any> => {
-      for (;;) {
-        const match = streamBuffer.match(/data: (.+)\n\n/);
-        if (match) {
-          streamBuffer = streamBuffer.slice(match[0].length);
-          return JSON.parse(match[1]);
-        }
-        const chunk = await reader.read();
-        if (chunk.done) throw new Error("stream closed");
-        streamBuffer += new TextDecoder().decode(chunk.value);
-      }
-    };
+    const readFrame = defaultSyncFrameReader(reader);
     await readFrame(); // initial baseline
     const pending = readFrame();
     const response = await request(edit("sse-order"));
@@ -1840,15 +1850,7 @@ describe("POST /sync/manual-section — section ownership contract", () => {
   it("releases after a losing 409 conflict", async () => {
     const stream = await fetch(`${baseUrl}/api/sync/events?today=${DATE}&clientId=peer-conflict`, { headers: authHeaders() });
     const reader = stream.body!.getReader();
-    let buffer = "";
-    const next = async () => {
-      for (;;) {
-        const match = buffer.match(/data: (.+)\n\n/);
-        if (match) { buffer = buffer.slice(match[0].length); return JSON.parse(match[1]); }
-        const chunk = await reader.read(); if (chunk.done) throw new Error("stream closed");
-        buffer += new TextDecoder().decode(chunk.value);
-      }
-    };
+    const next = defaultSyncFrameReader(reader);
     await next();
     await request(edit("winner"));
     const conflict = await request(edit("loser"));
@@ -1865,15 +1867,7 @@ describe("POST /sync/manual-section — section ownership contract", () => {
   it("releases after a real injected transaction failure", async () => {
     const stream = await fetch(`${baseUrl}/api/sync/events?today=${DATE}&clientId=peer-failure`, { headers: authHeaders() });
     const reader = stream.body!.getReader();
-    let buffer = "";
-    const next = async () => {
-      for (;;) {
-        const match = buffer.match(/data: (.+)\n\n/);
-        if (match) { buffer = buffer.slice(match[0].length); return JSON.parse(match[1]); }
-        const chunk = await reader.read(); if (chunk.done) throw new Error("stream closed");
-        buffer += new TextDecoder().decode(chunk.value);
-      }
-    };
+    const next = defaultSyncFrameReader(reader);
     await next();
     setManualSectionFailureHookForTest(() => { setManualSectionFailureHookForTest(undefined); throw new Error("forced transaction failure"); });
     const response = await request(edit("failure-owner"));
@@ -1888,15 +1882,23 @@ describe("POST /sync/manual-section — section ownership contract", () => {
     const stream = await fetch(`${baseUrl}/api/sync/events?today=${DATE}&clientId=peer-abort`, { headers: authHeaders() });
     const reader = stream.body!.getReader();
     let buffer = "";
-    const next = async (timeoutMs = 5_000) => {
-      const read = async () => {
+    const read = async (): Promise<any> => {
       for (;;) {
-        const match = buffer.match(/data: (.+)\n\n/);
-        if (match) { buffer = buffer.slice(match[0].length); return JSON.parse(match[1]); }
-        const chunk = await reader.read(); if (chunk.done) throw new Error("stream closed");
+        const end = buffer.indexOf("\n\n");
+        if (end >= 0) {
+          const frame = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          if (frame.startsWith("event: ")) continue;
+          const data = frame.split("\n").find((line) => line.startsWith("data: "));
+          if (data) return JSON.parse(data.slice(6));
+          continue;
+        }
+        const chunk = await reader.read();
+        if (chunk.done) throw new Error("stream closed");
         buffer += new TextDecoder().decode(chunk.value);
       }
-      };
+    };
+    const next = async (timeoutMs = 5_000) => {
       return Promise.race([read(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out waiting for SSE frame")), timeoutMs))]);
     };
     let entered!: () => void;
@@ -9609,6 +9611,50 @@ describe("/sync/events — facility-wide master-data broadcasts", () => {
 });
 
 describe("GET /sync/events — auto-track schedule heartbeat (step 6c)", () => {
+  it("sends observable transport pulses even when an idle day has no schedule", async () => {
+    process.env.AUTO_TRACK_HEARTBEAT_MS = "100";
+    const ctrl = new AbortController();
+    const timeout = setTimeout(() => ctrl.abort(), 6_000);
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    try {
+      const response = await fetch(
+        `${baseUrl}/api/sync/events?clientId=idle-heartbeat-watcher&today=2030-04-04`,
+        { headers: authHeaders(), signal: ctrl.signal },
+      );
+      expect(response.status).toBe(200);
+      reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      let pending = "";
+      let initialSeen = false;
+      let pulses = 0;
+      while (pulses < 2) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        pending += decoder.decode(value, { stream: true });
+        const frames = pending.split("\n\n");
+        pending = frames.pop() ?? "";
+        for (const frame of frames) {
+          const data = frame.split("\n").find((line) => line.startsWith("data: "));
+          if (!data) continue;
+          const parsed = JSON.parse(data.slice(6));
+          if (frame.startsWith("event: sync-heartbeat\n")) {
+            expect(initialSeen).toBe(true);
+            expect(parsed).toEqual({ intervalMs: 1_000 });
+            pulses++;
+          } else if (parsed.initial) {
+            initialSeen = true;
+          }
+        }
+      }
+      expect(pulses).toBeGreaterThanOrEqual(2);
+    } finally {
+      clearTimeout(timeout);
+      ctrl.abort();
+      await reader?.cancel().catch(() => {});
+      delete process.env.AUTO_TRACK_HEARTBEAT_MS;
+    }
+  }, 10_000);
+
   // A real client sync payload carries the run's complete FormValues. Keep
   // this fixture realistic so the server can compute a non-empty schedule.
   const heartbeatFullValues = {

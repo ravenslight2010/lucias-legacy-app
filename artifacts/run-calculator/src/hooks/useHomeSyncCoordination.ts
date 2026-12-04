@@ -18,7 +18,7 @@ import type {
 import { todayStr } from "../utils";
 import type { AutoTrackWakeRebaseReason } from "./useAutoTrack";
 import { claimManualSectionLock, clearManualSectionLocks, releaseManualSectionLock } from "../manualSectionLocks";
-import { isManualSection } from "@workspace/sync-contract";
+import { isManualSection, SYNC_HEARTBEAT_EVENT, parseSyncHeartbeat } from "@workspace/sync-contract";
 import { syncRetryDelay } from "../syncRetry";
 
 /** `EventSource` ready states; literals so test doubles need no static constants. */
@@ -32,6 +32,8 @@ const SSE_REOPEN_MAX_MS = 30_000;
  * reconnect request pending indefinitely; EventSource has no connect timeout.
  */
 export const SSE_CONNECT_STALL_MS = 15_000;
+/** Three default heartbeat intervals, allowing two missed/delayed pulses. */
+export const SSE_HEARTBEAT_GRACE_MS = 45_000;
 /**
  * On foreground/online/pageshow, a stream still CONNECTING for at least this
  * long is replaced at once. The floor coalesces the burst of resume events
@@ -68,8 +70,8 @@ type SseConnection = {
   onError: () => void;
   onInitialBaseline: (shouldPush: boolean) => void;
   onClose: () => void;
-  /** A stream that never opened was replaced; diagnostic only. */
-  onStalledRestart?: (reason: "watchdog" | "resume", connectingMs: number) => void;
+  /** A stalled connection was replaced; diagnostic only (no payloads). */
+  onStalledRestart?: (reason: "watchdog" | "resume" | "heartbeat-gap", silentMs: number) => void;
 };
 
 type TodayWrite = {
@@ -268,6 +270,21 @@ export function useHomeSyncCoordination() {
     // because timers are suspended while a phone is backgrounded.
     let connectingSince: number | null = null;
     let stallTimer: ReturnType<typeof setTimeout> | null = null;
+    let heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
+    let heartbeatGraceMs = SSE_HEARTBEAT_GRACE_MS;
+    // Enable only after the server advertises observable pulses. Older servers
+    // use comment-only keepalives; do not repeatedly disconnect healthy idle days.
+    let lastActivityAt: number | null = null;
+    let detachHeartbeat = () => {};
+    const clearHeartbeatTimer = () => {
+      if (heartbeatTimer !== null) clearTimeout(heartbeatTimer);
+      heartbeatTimer = null;
+    };
+    const requestRecovery = () => {
+      const request = foregroundRecoveryRequestRef.current;
+      if (request) void request();
+      else foregroundRecoveryRequestPendingRef.current = true;
+    };
     const clearReopenTimer = () => {
       if (reopenTimer) clearTimeout(reopenTimer);
       reopenTimer = null;
@@ -283,11 +300,37 @@ export function useHomeSyncCoordination() {
     const reopen = () => {
       clearReopenTimer();
       clearStallTimer();
+      clearHeartbeatTimer();
+      detachHeartbeat();
       if (closed) return;
       const previousSource = source;
       source = null;
       previousSource?.close();
       open(todayStr());
+    };
+    const restartSilentStream = () => {
+      if (closed || document.hidden || !isStreamOpen(source) || lastActivityAt === null) return false;
+      const silentMs = Math.max(0, Date.now() - lastActivityAt);
+      if (silentMs < heartbeatGraceMs) return false;
+      // Mark disconnected and close the write gate BEFORE any recovery or new
+      // stream. Only canonical adoption can release retained pending changes.
+      syncBaselineGateRef.current.beginConnection();
+      connection.onError();
+      connection.onStalledRestart?.("heartbeat-gap", silentMs);
+      reopen();
+      requestRecovery();
+      return true;
+    };
+    const armHeartbeatWatchdog = () => {
+      clearHeartbeatTimer();
+      if (lastActivityAt === null || closed) return;
+      const remaining = Math.max(1, heartbeatGraceMs - Math.max(0, Date.now() - lastActivityAt));
+      heartbeatTimer = setTimeout(() => {
+        heartbeatTimer = null;
+        // No hidden-page polling. Resume checks wall-clock age immediately.
+        if (closed || document.hidden || !isStreamOpen(source)) return;
+        if (!restartSilentStream()) armHeartbeatWatchdog();
+      }, remaining);
     };
     const scheduleReopen = () => {
       if (closed || reopenTimer) return;
@@ -317,6 +360,11 @@ export function useHomeSyncCoordination() {
     // stalled stream must come back; do not wait for the backoff in that case.
     const reopenIfNotLive = () => {
       if (closed || document.hidden) return;
+      if (restartSilentStream()) return;
+      if (isStreamOpen(source)) {
+        armHeartbeatWatchdog();
+        return;
+      }
       if (isStreamClosed(source)) {
         reopenAttempt = 0;
         reopen();
@@ -340,6 +388,19 @@ export function useHomeSyncCoordination() {
         : `/api/sync/events?clientId=${connection.clientId}&today=${clientDate}`;
       const nextSource = new EventSource(url);
       source = nextSource;
+      lastActivityAt = null;
+      heartbeatGraceMs = SSE_HEARTBEAT_GRACE_MS;
+      clearHeartbeatTimer();
+      const onHeartbeat = (event: Event) => {
+        if (closed || source !== nextSource || clientDate !== todayStr()) return;
+        const interval = parseSyncHeartbeat((event as MessageEvent).data);
+        if (interval === null) return;
+        heartbeatGraceMs = Math.max(SSE_HEARTBEAT_GRACE_MS, 3 * interval);
+        lastActivityAt = Date.now();
+        armHeartbeatWatchdog();
+      };
+      nextSource.addEventListener(SYNC_HEARTBEAT_EVENT, onHeartbeat);
+      detachHeartbeat = () => nextSource.removeEventListener(SYNC_HEARTBEAT_EVENT, onHeartbeat);
       connectingSince = Date.now();
       clearStallTimer();
       armStallWatchdog();
@@ -356,6 +417,10 @@ export function useHomeSyncCoordination() {
         // EventSource can deliver a queued callback after close(). Do not let
         // that old-date frame enter Home while the new stream is connecting.
         if (closed || source !== nextSource || clientDate !== todayStr()) return;
+        if (lastActivityAt !== null) {
+          lastActivityAt = Date.now();
+          armHeartbeatWatchdog();
+        }
         messageChain = messageChain.then(async () => {
           if (closed || source !== nextSource || clientDate !== todayStr()) return;
           try {
@@ -401,6 +466,7 @@ export function useHomeSyncCoordination() {
       nextSource.onerror = () => {
         if (closed || source !== nextSource) return;
         syncBaselineGateRef.current.beginConnection();
+        clearHeartbeatTimer();
         connection.onError();
         if (nextSource.readyState === EVENT_SOURCE_CLOSED) scheduleReopen();
         else {
@@ -409,9 +475,7 @@ export function useHomeSyncCoordination() {
           connectingSince ??= Date.now();
           armStallWatchdog();
         }
-        const request = foregroundRecoveryRequestRef.current;
-        if (request) void request();
-        else foregroundRecoveryRequestPendingRef.current = true;
+        requestRecovery();
       };
     };
     const onVisibility = () => { if (!document.hidden) reopenIfNotLive(); };
@@ -424,6 +488,8 @@ export function useHomeSyncCoordination() {
       if (closed || nextDate === streamDate) return;
       const previousSource = source;
       source = null;
+      clearHeartbeatTimer();
+      detachHeartbeat();
       clearManualSectionLocks();
       previousSource?.close();
       open(nextDate);
@@ -436,6 +502,8 @@ export function useHomeSyncCoordination() {
       clearInterval(dateCheck);
       clearReopenTimer();
       clearStallTimer();
+      clearHeartbeatTimer();
+      detachHeartbeat();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", reopenIfNotLive);
       window.removeEventListener("pageshow", reopenIfNotLive);

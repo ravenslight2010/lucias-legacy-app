@@ -195,3 +195,33 @@ Current local evidence:
 
 No new automated tests were run for this read-only application investigation.
 Historical test counts in upstream documents are not current verification.
+
+## Subsequent implementation trial
+
+The approved follow-through reproduced the OPEN-but-silent failure in a
+regression test, then added a named transport heartbeat and a client watchdog.
+With the default 15-second heartbeat, 45 seconds without stream activity causes
+the old connection to close before replacement. Foreground resume also checks
+wall-clock silence. The watchdog is enabled only after the server advertises
+the heartbeat, preserving compatibility with older comment-only keepalives.
+
+Transport pulses neither acknowledge writes nor adopt canonical production
+state. Recovery uses the existing recovery owner and baseline gate; pending
+publish requests remain blocked until canonical state is accepted. The pulse
+adds no database queries.
+
+Verification for this trial:
+
+- Client suite: 3,944 passed, 26 existing skipped tests.
+- Heartbeat contract: 16 passed.
+- Server sync integration: 223 passed.
+- Dedicated disposable-database sync convergence suite: 11 passed.
+- Phone-sized Chromium recovery cases: 3 passed. The OPEN-but-silent case used
+  real server heartbeats, then suppressed delivery without an error; automatic
+  recovery took 45,221 ms, leaving one live connection. The connecting-stall
+  and foreground-resume cases also passed.
+- Frontend/API typechecks and production build passed.
+
+This is browser emulation, not physical-phone/Safari qualification or proof
+against every production proxy failure. No production deployment or production
+data changes were performed.

@@ -1,4 +1,7 @@
 export const SYNC_SNAPSHOT_ID_RE = /^[a-f0-9]{64}$/;
+export {
+  SYNC_HEARTBEAT_EVENT, syncHeartbeatInterval, syncHeartbeatFrame, parseSyncHeartbeat,
+} from "./streamHeartbeat";
 export { isOperationalControl, type OperationalControl } from "./operationalControl";
 export {
   isStagedItemVersion,

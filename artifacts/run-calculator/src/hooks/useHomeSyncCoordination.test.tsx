@@ -12,6 +12,9 @@ import { FOREGROUND_RECOVERY_TIMEOUT_MS } from "../fetchWithTimeout";
 
 class MockEventSource {
   static instances: MockEventSource[] = [];
+  private events = new EventTarget();
+  addEventListener = this.events.addEventListener.bind(this.events);
+  removeEventListener = this.events.removeEventListener.bind(this.events);
   onopen: (() => void) | null = null;
   onmessage: ((event: MessageEvent) => void) | null = null;
   onerror: (() => void) | null = null;
@@ -25,6 +28,12 @@ class MockEventSource {
 
   emit(data: unknown): void {
     this.onmessage?.({ data: JSON.stringify(data) } as MessageEvent);
+  }
+
+  heartbeat(intervalMs = 15_000): void {
+    this.events.dispatchEvent(new MessageEvent("sync-heartbeat", {
+      data: JSON.stringify({ intervalMs }),
+    }));
   }
 }
 
@@ -105,6 +114,132 @@ describe("useHomeSyncCoordination", () => {
   const setHidden = (hidden: boolean) => {
     Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
   };
+
+  it("replaces an OPEN stream that stops delivering heartbeats without an error", () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useHomeSyncCoordination());
+      const onError = vi.fn();
+      const onStalledRestart = vi.fn();
+      const disconnect = connectPhone(result, { onError, onStalledRestart });
+      const first = MockEventSource.instances[0]!;
+      act(() => {
+        first.onopen?.();
+        first.heartbeat();
+      });
+      act(() => { vi.advanceTimersByTime(45_000); });
+      expect(first.readyState).toBe(1); // No error or CLOSED/CONNECTING transition.
+      expect(first.close).toHaveBeenCalledTimes(1);
+      expect(MockEventSource.instances).toHaveLength(2);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onStalledRestart).toHaveBeenCalledWith("heartbeat-gap", 45_000);
+      act(() => disconnect());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not treat transport pulses as canonical adoption or a pending-write acknowledgement", async () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useHomeSyncCoordination());
+      const onMessage = vi.fn(() => true);
+      const onInitialBaseline = vi.fn();
+      const disconnect = connectPhone(result, { onMessage, onInitialBaseline });
+      const first = MockEventSource.instances[0]!;
+      act(() => { first.onopen?.(); first.heartbeat(); });
+      expect(onMessage).not.toHaveBeenCalled();
+      expect(onInitialBaseline).not.toHaveBeenCalled();
+      expect(result.current.syncBaselineGateRef.current.isReady()).toBe(false);
+      await act(async () => { first.emit({ initial: true }); });
+      expect(result.current.syncBaselineGateRef.current.isReady()).toBe(true);
+      act(() => { vi.advanceTimersByTime(45_000); });
+      expect(result.current.syncBaselineGateRef.current.isReady()).toBe(false);
+      // Local publish requests are retained behind the gate during replacement.
+      expect(result.current.requestBaselinePush()).toBe(false);
+      const second = MockEventSource.instances[1]!;
+      act(() => { second.onopen?.(); second.heartbeat(); });
+      expect(result.current.syncBaselineGateRef.current.isReady()).toBe(false);
+      expect(onInitialBaseline).toHaveBeenCalledTimes(1);
+      await act(async () => { second.emit({ initial: true }); });
+      expect(result.current.syncBaselineGateRef.current.isReady()).toBe(true);
+      expect(onInitialBaseline).toHaveBeenLastCalledWith(true);
+      act(() => disconnect());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a healthy idle stream open through repeated pulses and data frames", async () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useHomeSyncCoordination());
+      const disconnect = connectPhone(result);
+      const first = MockEventSource.instances[0]!;
+      act(() => { first.onopen?.(); first.heartbeat(); });
+      for (let i = 0; i < 5; i++) {
+        act(() => { vi.advanceTimersByTime(15_000); first.heartbeat(); });
+      }
+      // Ordinary data also proves transport activity.
+      await act(async () => { vi.advanceTimersByTime(30_000); first.emit({ calcOnly: true }); });
+      act(() => { vi.advanceTimersByTime(30_000); });
+      expect(MockEventSource.instances).toHaveLength(1);
+      expect(first.close).not.toHaveBeenCalled();
+      act(() => disconnect());
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("checks silent OPEN streams on resume without hidden-page polling or duplicate recovery", () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useHomeSyncCoordination());
+      const onStalledRestart = vi.fn();
+      const disconnect = connectPhone(result, { onStalledRestart });
+      const first = MockEventSource.instances[0]!;
+      act(() => { first.onopen?.(); first.heartbeat(); });
+      setHidden(true);
+      act(() => { vi.advanceTimersByTime(120_000); });
+      expect(MockEventSource.instances).toHaveLength(1);
+      setHidden(false);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("pageshow"));
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(MockEventSource.instances).toHaveLength(2);
+      expect(first.close).toHaveBeenCalledTimes(1);
+      expect(onStalledRestart).toHaveBeenCalledExactlyOnceWith("heartbeat-gap", 120_000);
+      act(() => disconnect());
+    } finally {
+      setHidden(false);
+      vi.useRealTimers();
+    }
+  });
+
+  it("honors advertised slower cadence and ignores late pulses from replaced streams", () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useHomeSyncCoordination());
+      const disconnect = connectPhone(result);
+      const first = MockEventSource.instances[0]!;
+      act(() => { first.onopen?.(); first.heartbeat(60_000); });
+      act(() => { vi.advanceTimersByTime(179_999); });
+      expect(MockEventSource.instances).toHaveLength(1);
+      act(() => { vi.advanceTimersByTime(1); });
+      const second = MockEventSource.instances[1]!;
+      act(() => { second.onopen?.(); second.heartbeat(); });
+      act(() => { vi.advanceTimersByTime(30_000); first.heartbeat(); });
+      act(() => { vi.advanceTimersByTime(15_000); });
+      expect(MockEventSource.instances).toHaveLength(3);
+      expect(second.close).toHaveBeenCalledTimes(1);
+      act(() => disconnect());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("leaves a stream the browser is still retrying alone inside the stall window", () => {
     vi.useFakeTimers();
