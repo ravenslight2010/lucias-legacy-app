@@ -66,6 +66,7 @@ const RECOVERY_RETRY_BURST = 12;
 const RECOVERY_SLEEPING_DEVICES = 8;
 const RECOVERY_IMPORT_PREVIEWS = 4;
 const RECOVERY_BACKGROUND_JOBS = 8;
+const RECOVERY_BACKLOG_SWEEP_POINTS = [32, 64, 128] as const;
 const DATE = "2032-04-09";
 const SCHEDULED_DATE = "2032-04-10";
 const MANAGER_ID = "api-load-manager";
@@ -122,6 +123,21 @@ const metrics = {
     maxPoolWaitingCount: 0,
     poolWaitingAtDrain: 0,
     eventLoopDelayMs: null as null | { p50: number; p95: number; p99: number; max: number },
+    backlogSweep: [] as Array<{
+      jobsRequested: number;
+      jobsEnqueued: number;
+      jobsCompleted: number;
+      jobsUnsuccessful: number;
+      workerConcurrency: number;
+      backlogDepthAtStart: number;
+      peakBacklogDepth: number;
+      jobDrainMs: number;
+      recoveryRequestCount: number;
+      requestLatencyMs: { count: number; p50: number; p95: number; p99: number; max: number };
+      maxPoolWaitingCount: number;
+      poolWaitingAtDrain: number;
+      poolWaitingAfterRequests: number;
+    }>,
     burstEventLoopDelayMs: null as null | { p50: number; p95: number; p99: number; max: number },
   },
 };
@@ -169,6 +185,17 @@ function requireIsolatedApiLoadEnvironment(environment = process.env): string {
 
 function authHeaders(): Record<string, string> {
   return { authorization: `Bearer ${signLegacyTokenForTests(MANAGER_ID)}` };
+}
+
+function summarizeLatencies(durations: number[]) {
+  const sorted = [...durations].sort((a, b) => a - b);
+  return {
+    count: sorted.length,
+    p50: sorted[Math.max(0, Math.ceil(sorted.length * 0.5) - 1)] ?? 0,
+    p95: sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)] ?? 0,
+    p99: sorted[Math.max(0, Math.ceil(sorted.length * 0.99) - 1)] ?? 0,
+    max: sorted.at(-1) ?? 0,
+  };
 }
 
 async function requestApi(
@@ -1289,14 +1316,14 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
       }
       metrics.recoveryScenario.backgroundJobsEnqueued = workerIds.length;
 
-      const queueState = async () => {
+      const queueState = async (jobIds: string[] = workerIds) => {
         const result = await pool.query(
           `SELECT
              count(*) FILTER (WHERE status IN ('queued', 'running'))::int AS active,
              count(*) FILTER (WHERE status = 'succeeded')::int AS succeeded,
              count(*) FILTER (WHERE status IN ('failed', 'cancelled'))::int AS unsuccessful
            FROM server_jobs WHERE id = ANY($1::uuid[])`,
-          [workerIds],
+          [jobIds],
         );
         return result.rows[0] as { active: number; succeeded: number; unsuccessful: number };
       };
@@ -1444,18 +1471,141 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
       metrics.recoveryScenario.poolWaitingAtDrain = pool.waitingCount;
       expect(metrics.recoveryScenario.poolWaitingAtDrain).toBe(0);
 
-      const sortedLatencies = [...requestDurations].sort((a, b) => a - b);
-      metrics.recoveryScenario.requestLatencyMs = {
-        count: sortedLatencies.length,
-        p50: sortedLatencies[Math.max(0, Math.ceil(sortedLatencies.length * 0.5) - 1)] ?? 0,
-        p95: sortedLatencies[Math.max(0, Math.ceil(sortedLatencies.length * 0.95) - 1)] ?? 0,
-        p99: sortedLatencies[Math.max(0, Math.ceil(sortedLatencies.length * 0.99) - 1)] ?? 0,
-        max: sortedLatencies.at(-1) ?? 0,
-      };
+      metrics.recoveryScenario.requestLatencyMs = summarizeLatencies(requestDurations);
       expect(metrics.recoveryScenario.requestLatencyMs.max).toBeLessThan(REQUEST_TIMEOUT_MS);
       expect(peakConcurrentRequests).toBeLessThanOrEqual(MAX_CONCURRENT_REQUESTS);
       expect(metrics.recoveryScenario.maxPoolWaitingCount).toBeLessThanOrEqual(MAX_CONCURRENT_REQUESTS);
       expect(metrics.recoveryScenario.burstEventLoopDelayMs?.max ?? 0).toBeLessThan(250);
+
+      for (const jobsRequested of RECOVERY_BACKLOG_SWEEP_POINTS) {
+        const sweepJobIds: string[] = [];
+        const scheduledAt = Date.now();
+        for (let index = 0; index < jobsRequested; index += 1) {
+          const scheduledFor = scheduledAt + index * 60_000;
+          const job = index % 2 === 0
+            ? await enqueueServerJob({
+              scope: "live",
+              actorId: MANAGER_ID,
+              type: "scheduled-evaluation",
+              idempotencyKey: `api-load-backlog-${jobsRequested}-scheduled-${scheduledFor}`,
+              input: { scheduledFor },
+            })
+            : await enqueueServerJob({
+              scope: "live",
+              actorId: MANAGER_ID,
+              type: "mutation-compaction",
+              idempotencyKey: `api-load-backlog-${jobsRequested}-compaction-${index}`,
+              input: {},
+            });
+          sweepJobIds.push(job.job.id);
+        }
+
+        const initialState = await queueState(sweepJobIds);
+        expect(initialState.active).toBe(jobsRequested);
+        const measurement = {
+          jobsRequested,
+          jobsEnqueued: sweepJobIds.length,
+          jobsCompleted: 0,
+          jobsUnsuccessful: 0,
+          workerConcurrency: metrics.recoveryScenario.workerConcurrency,
+          backlogDepthAtStart: initialState.active,
+          peakBacklogDepth: initialState.active,
+          jobDrainMs: 0,
+          recoveryRequestCount: RECOVERY_RETRY_BURST,
+          requestLatencyMs: { count: 0, p50: 0, p95: 0, p99: 0, max: 0 },
+          maxPoolWaitingCount: pool.waitingCount,
+          poolWaitingAtDrain: 0,
+          poolWaitingAfterRequests: 0,
+        };
+        const requestStartIndex = requestDurations.length;
+        const drainStartedAt = performance.now();
+        const sweepPoolWaitSampler = setInterval(() => {
+          measurement.maxPoolWaitingCount = Math.max(
+            measurement.maxPoolWaitingCount,
+            pool.waitingCount,
+          );
+        }, 2);
+        let sweepState = initialState;
+        let sweepResponses: Awaited<ReturnType<typeof timedRequest>>[] = [];
+        try {
+          workerLoop = startServerJobWorkerLoop({
+            concurrency: measurement.workerConcurrency,
+            intervalMs: 100,
+            pruneIntervalMs: 60_000,
+          });
+
+          const recoveryRequests = Promise.all(
+            Array.from({ length: RECOVERY_RETRY_BURST }, (_, index) => {
+              const device = sleepingDevices[index % sleepingDevices.length]!;
+              const snapshot = device.snapshot;
+              return timedRequest(`${recoveryPath}&epoch=0`, {
+                method: "PUT",
+                body: {
+                  senderId: `${device.deviceId}-backlog-${jobsRequested}-${index}`,
+                  payload: {
+                    syncVersion: 1,
+                    completeness: "complete",
+                    baseSnapshotId: device.snapshotId,
+                    dayState: snapshot.body.dayState,
+                    runValues: snapshot.body.runValues,
+                    runValuesUpdatedAt: snapshot.body.runValuesUpdatedAt,
+                  },
+                },
+              });
+            }),
+          ).then(
+            (responses) => ({ responses }),
+            (error: unknown) => ({ error }),
+          );
+          const sweepDeadline = Date.now() + 60_000;
+          while (sweepState.active > 0 && Date.now() < sweepDeadline) {
+            measurement.peakBacklogDepth = Math.max(
+              measurement.peakBacklogDepth,
+              sweepState.active,
+            );
+            await delay(25);
+            sweepState = await queueState(sweepJobIds);
+          }
+          measurement.poolWaitingAtDrain = pool.waitingCount;
+          expect(sweepState.active).toBe(0);
+          const requestResult = await recoveryRequests;
+          if ("error" in requestResult) throw requestResult.error;
+          sweepResponses = requestResult.responses;
+        } finally {
+          workerLoop?.stop();
+          workerLoop = undefined;
+          clearInterval(sweepPoolWaitSampler);
+        }
+        measurement.jobDrainMs = Math.max(0, Math.round(performance.now() - drainStartedAt));
+        measurement.jobsCompleted = sweepState.succeeded;
+        measurement.jobsUnsuccessful = sweepState.unsuccessful;
+        measurement.poolWaitingAfterRequests = pool.waitingCount;
+        measurement.maxPoolWaitingCount = Math.max(
+          measurement.maxPoolWaitingCount,
+          pool.waitingCount,
+        );
+        measurement.requestLatencyMs = summarizeLatencies(
+          requestDurations.slice(requestStartIndex),
+        );
+
+        expect(sweepState.succeeded).toBe(jobsRequested);
+        expect(sweepState.unsuccessful).toBe(0);
+        expect(measurement.jobsEnqueued).toBe(jobsRequested);
+        expect(measurement.peakBacklogDepth).toBe(jobsRequested);
+        expect(sweepResponses).toHaveLength(RECOVERY_RETRY_BURST);
+        for (const response of sweepResponses) {
+          expect(response.status).toBe(200);
+          expect(response.body.ok).toBe(true);
+          expect(response.body.data.packagingProgress[runId]).toMatchObject({
+            skidsCompleted: 2,
+            casesOnCurrentSkid: 2,
+            correctionGeneration,
+          });
+        }
+        expect(measurement.requestLatencyMs.max).toBeLessThan(REQUEST_TIMEOUT_MS);
+        metrics.recoveryScenario.backlogSweep.push(measurement);
+      }
+      expect(peakConcurrentRequests).toBeLessThanOrEqual(MAX_CONCURRENT_REQUESTS);
     } catch (error) {
       metrics.assertionFailures = 1;
       throw error;
@@ -1467,5 +1617,5 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
       metrics.totalRequests += requestDurations.length;
       await writeMetrics();
     }
-  }, 60_000);
+  }, 180_000);
 });
