@@ -28,3 +28,21 @@ allow missed pulses before reconnecting, skip hidden-page polling, check
 wall-clock age on resume, and close/detach the old source before replacement.
 Raw SSE test readers must respect named events just as native `onmessage` does;
 matching every `data:` line also consumes transport pulses as state updates.
+
+## Server-owned flags must never be forced locally
+
+A client that sets a server-owned run register (e.g. sauce/applicator stock
+"initialized" flags) to a value the server rejected will disagree with every
+canonical response. The empty-over-populated heal then treats the local copy
+as newer, re-stamps it, and re-pushes forever — each round also re-triggers
+factory write-through and Home re-renders (measured ~18 commits/s and ~8 sync
+PUTs/s on an idle active run).
+
+**Why:** a rejected first sauce-stock claim returned `sauceStockInitialized:
+false`, but the claim-result handler forced `true`. Fixing that single line
+took sync PUTs from ~77 to 0 and commits from ~180 to ~26 per 10 s.
+
+**How to apply:** when applying server claim/command results, copy the
+server's value for any command-owned field; only force a value when applying
+our own unclaimed local mutation. Run the live-run clock profile with a
+repush tracer if sync PUTs climb on an idle run.

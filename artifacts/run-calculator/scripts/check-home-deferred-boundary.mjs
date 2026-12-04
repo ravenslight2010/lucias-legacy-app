@@ -249,10 +249,21 @@ function workspaceManifestJsonError(workspaceRoot, detail) {
   );
 }
 
-export function runPnpmWorkspaceList(root, spawn = spawnSync) {
+export function runPnpmWorkspaceList(root, spawn = spawnSync, {
+  platform = process.platform,
+  execPath = process.execPath,
+  pnpmScript = process.env.npm_execpath,
+} = {}) {
+  // Windows cannot spawn pnpm's .cmd shim without a shell. Reuse the
+  // package-manager entrypoint that launched this build instead; do not put a
+  // workspace path into a shell command.
+  const throughNode = platform === "win32" && /\.(?:c?js|mjs)$/i.test(pnpmScript ?? "");
+  const command = throughNode ? execPath
+    : platform === "win32" ? (pnpmScript?.endsWith(".exe") ? pnpmScript : "pnpm.exe")
+    : "pnpm";
   return spawn(
-    "pnpm",
-    ["--dir", root, "--recursive", "list", "--json", "--depth", "-1"],
+    command,
+    [...(throughNode ? [pnpmScript] : []), "--dir", root, "--recursive", "list", "--json", "--depth", "-1"],
     { encoding: "utf8", timeout: WORKSPACE_DISCOVERY_TIMEOUT_MS },
   );
 }
@@ -581,7 +592,7 @@ export function checkHomeDeferredSourceBoundary({
   if (unregisteredDynamicImports.length > 0) {
     throw new Error(
       `Home has local dynamic import(s) missing from the deferred panel inventory:\n${unregisteredDynamicImports
-        .map((importedPath) => `- ${path.relative(sourceRoot, importedPath)}`)
+        .map((importedPath) => `- ${normalize(path.relative(sourceRoot, importedPath))}`)
         .join("\n")}`,
     );
   }
@@ -616,7 +627,7 @@ export function checkHomeDeferredSourceBoundary({
 
       const normalizedImportPath = normalize(path.resolve(importedPath));
       const deferredPanel = deferredPaths.get(normalizedImportPath);
-      const nextChain = [...importChain, path.relative(sourceRoot, normalizedImportPath)];
+      const nextChain = [...importChain, normalize(path.relative(sourceRoot, normalizedImportPath))];
       if (deferredPanel) {
         throw new Error(
           `${sourceName} statically imports deferred Home panel(s):\n- ${deferredPanel}\n` +

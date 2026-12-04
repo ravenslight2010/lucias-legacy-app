@@ -4,6 +4,8 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import CanonicalRunViewCard from "./CanonicalRunViewCard";
 import { useMe } from "../useRole";
+import { StrictMode } from "react";
+import { installApiRequestInstrumentation } from "../performanceDiagnostics";
 
 vi.mock("../useRole", () => ({ useMe: vi.fn() }));
 vi.mock("../inventoryShared", () => ({ reportUnauthorized: vi.fn() }));
@@ -41,6 +43,43 @@ afterEach(() => {
 });
 
 describe("CanonicalRunViewCard", () => {
+  it("classifies Strict Mode cleanup and navigation as expected cancellations, then loads the replacement read", async () => {
+    vi.mocked(useMe).mockReturnValue({
+      me: null, role: null, capabilities: ["review-incidents"],
+      hasCapability: (capability) => capability === "review-incidents",
+      isManager: true, isLoading: false,
+    });
+    let requestCount = 0;
+    vi.stubGlobal("fetch", vi.fn((_url, init) => {
+      requestCount++;
+      if (requestCount === 2) return Promise.resolve(new Response(JSON.stringify(view)));
+      return new Promise<Response>((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
+      });
+    }));
+    const listener = vi.fn();
+    window.addEventListener("app:api-failure", listener);
+    const uninstall = installApiRequestInstrumentation();
+    const rendered = render(<StrictMode><CanonicalRunViewCard date="2026-09-07" runId="run/a" /></StrictMode>);
+    try {
+      expect(await screen.findByText("60/100")).toBeTruthy();
+      expect(requestCount).toBe(2);
+      rendered.rerender(<StrictMode><CanonicalRunViewCard date="2026-09-08" runId="run/b" /></StrictMode>);
+      rendered.unmount();
+      await waitFor(() => expect(listener).toHaveBeenCalledTimes(2));
+      for (const [event] of listener.mock.calls) {
+        expect(event.detail).toMatchObject({
+          requestOutcome: "cancelled",
+          cancellationClassification: "expected_read_lifecycle",
+        });
+      }
+    } finally {
+      rendered.unmount();
+      uninstall();
+      window.removeEventListener("app:api-failure", listener);
+    }
+  });
+
   it("requests the scoped server model and renders canonical facts", async () => {
     vi.mocked(useMe).mockReturnValue({
       me: null, role: null, capabilities: ["review-incidents"],

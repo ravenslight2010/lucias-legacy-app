@@ -1,0 +1,5 @@
+# Reviewed source fingerprints and generated manifests require identical bytes
+# on Linux, macOS and Windows. Keep native batch entrypoints Windows-friendly.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
