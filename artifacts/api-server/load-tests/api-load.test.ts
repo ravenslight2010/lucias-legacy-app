@@ -3,7 +3,7 @@ import express, { type Express } from "express";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { performance } from "node:perf_hooks";
+import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,6 +63,7 @@ const MAX_TOTAL_REQUESTS =
   + READINESS_DRAIN_PROBES;
 const REQUEST_TIMEOUT_MS = 10_000;
 const RECOVERY_RETRY_BURST = 12;
+const RECOVERY_SLEEPING_DEVICES = 8;
 const RECOVERY_IMPORT_PREVIEWS = 4;
 const RECOVERY_BACKGROUND_JOBS = 8;
 const DATE = "2032-04-09";
@@ -105,7 +106,9 @@ const metrics = {
   assertionFailures: 0,
   recoveryScenario: {
     activeRuns: 1,
-    sleepingDevices: 1,
+    sleepingDevices: RECOVERY_SLEEPING_DEVICES,
+    sleepingSnapshots: 0,
+    wakeRequests: 0,
     staleRecoveryRetries: 0,
     importPreviews: 0,
     importApplications: 0,
@@ -119,6 +122,7 @@ const metrics = {
     maxPoolWaitingCount: 0,
     poolWaitingAtDrain: 0,
     eventLoopDelayMs: null as null | { p50: number; p95: number; p99: number; max: number },
+    burstEventLoopDelayMs: null as null | { p50: number; p95: number; p99: number; max: number },
   },
 };
 
@@ -1151,6 +1155,7 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
     const recoveryPath = `/api/sync/today?today=${recoveryDate}`;
     const workerIds: string[] = [];
     let workerLoop: ReturnType<typeof startServerJobWorkerLoop> | undefined;
+    let eventLoopHistogram: ReturnType<typeof monitorEventLoopDelay> | undefined;
     const poolWaitSampler = setInterval(() => {
       metrics.recoveryScenario.maxPoolWaitingCount = Math.max(
         metrics.recoveryScenario.maxPoolWaitingCount,
@@ -1197,10 +1202,22 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         set: { data: baselineData, canonicalRevision: 1 },
       });
 
-      const sleepingSnapshot = await timedRequest(recoveryPath);
-      expect(sleepingSnapshot.status).toBe(200);
-      const sleepingSnapshotId = sleepingSnapshot.headers.get("X-Sync-Snapshot");
-      expect(sleepingSnapshotId).toMatch(/^[a-f0-9]{64}$/u);
+      const sleepingDevices = await Promise.all(
+        Array.from({ length: RECOVERY_SLEEPING_DEVICES }, async (_, index) => {
+          const snapshot = await timedRequest(recoveryPath);
+          expect(snapshot.status).toBe(200);
+          const snapshotId = snapshot.headers.get("X-Sync-Snapshot");
+          expect(snapshotId).toMatch(/^[a-f0-9]{64}$/u);
+          return {
+            deviceId: `sleeping-device-${index}`,
+            snapshotId: snapshotId!,
+            snapshot,
+          };
+        }),
+      );
+      metrics.recoveryScenario.sleepingSnapshots = sleepingDevices.length;
+      const sleepingSnapshot = sleepingDevices[0]!.snapshot;
+      const sleepingSnapshotId = sleepingDevices[0]!.snapshotId;
 
       const correction = await timedRequest(`/api/sync/manual-section?today=${recoveryDate}`, {
         method: "POST",
@@ -1293,24 +1310,21 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         pruneIntervalMs: 60_000,
       });
 
-      const wake = await timedRequest(
-        `${recoveryPath}&snapshot=${encodeURIComponent(sleepingSnapshotId!)}`,
-      );
-      expect(wake.status).toBe(200);
-      expect(wake.body.packagingProgress[runId]).toMatchObject({
-        skidsCompleted: 2,
-        casesOnCurrentSkid: 2,
-        correctionGeneration,
-      });
+      eventLoopHistogram = monitorEventLoopDelay({ resolution: 10 });
+      eventLoopHistogram.enable();
+      const wakes = await Promise.all(sleepingDevices.map((device) =>
+        timedRequest(`${recoveryPath}&snapshot=${encodeURIComponent(device.snapshotId)}`),
+      ));
+      metrics.recoveryScenario.wakeRequests = wakes.length;
+      for (const wake of wakes) {
+        expect(wake.status).toBe(200);
+        expect(wake.body.packagingProgress[runId]).toMatchObject({
+          skidsCompleted: 2,
+          casesOnCurrentSkid: 2,
+          correctionGeneration,
+        });
+      }
 
-      const stalePayload = {
-        syncVersion: 1,
-        completeness: "complete",
-        baseSnapshotId: sleepingSnapshotId,
-        dayState: sleepingSnapshot.body.dayState,
-        runValues: sleepingSnapshot.body.runValues,
-        runValuesUpdatedAt: sleepingSnapshot.body.runValuesUpdatedAt,
-      };
       const importChanges = (index: number) => ({
         mixes: {
           upsert: [{
@@ -1337,19 +1351,40 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
         method: "POST",
         body: importBody(index),
       });
+      const staleRetries = Array.from({ length: RECOVERY_RETRY_BURST }, (_, index) => {
+        const device = sleepingDevices[index % sleepingDevices.length]!;
+        const snapshot = device.snapshot;
+        return timedRequest(`${recoveryPath}&epoch=0`, {
+          method: "PUT",
+          body: {
+            senderId: `${device.deviceId}-retry-${index}`,
+            payload: {
+              syncVersion: 1,
+              completeness: "complete",
+              baseSnapshotId: device.snapshotId,
+              dayState: snapshot.body.dayState,
+              runValues: snapshot.body.runValues,
+              runValuesUpdatedAt: snapshot.body.runValuesUpdatedAt,
+            },
+          },
+        });
+      });
       const retryStartedAt = performance.now();
       const retriesAndImports = await Promise.all([
-        ...Array.from({ length: RECOVERY_RETRY_BURST }, (_, index) =>
-          timedRequest(`${recoveryPath}&epoch=0`, {
-            method: "PUT",
-            body: {
-              senderId: `sleeping-device-recovery-${index}`,
-              payload: stalePayload,
-            },
-          }),
-        ),
+        ...staleRetries,
         ...Array.from({ length: RECOVERY_IMPORT_PREVIEWS }, (_, index) => importPreview(index)),
       ]);
+      eventLoopHistogram.disable();
+      const nsToMs = (nanoseconds: number) =>
+        Math.max(0, Number((nanoseconds / 1_000_000).toFixed(3)));
+      metrics.recoveryScenario.burstEventLoopDelayMs = eventLoopHistogram.count > 0
+        ? {
+          p50: nsToMs(eventLoopHistogram.percentile(50)),
+          p95: nsToMs(eventLoopHistogram.percentile(95)),
+          p99: nsToMs(eventLoopHistogram.percentile(99)),
+          max: nsToMs(eventLoopHistogram.max),
+        }
+        : { p50: 0, p95: 0, p99: 0, max: 0 };
       metrics.recoveryScenario.recoveryBurstMs = Math.max(0, Math.round(performance.now() - retryStartedAt));
       metrics.recoveryScenario.staleRecoveryRetries = RECOVERY_RETRY_BURST;
       metrics.recoveryScenario.importPreviews = RECOVERY_IMPORT_PREVIEWS;
@@ -1419,11 +1454,14 @@ describe("bounded API application workload against disposable PostgreSQL", () =>
       };
       expect(metrics.recoveryScenario.requestLatencyMs.max).toBeLessThan(REQUEST_TIMEOUT_MS);
       expect(peakConcurrentRequests).toBeLessThanOrEqual(MAX_CONCURRENT_REQUESTS);
+      expect(metrics.recoveryScenario.maxPoolWaitingCount).toBeLessThanOrEqual(MAX_CONCURRENT_REQUESTS);
+      expect(metrics.recoveryScenario.burstEventLoopDelayMs?.max ?? 0).toBeLessThan(250);
     } catch (error) {
       metrics.assertionFailures = 1;
       throw error;
     } finally {
       workerLoop?.stop();
+      eventLoopHistogram?.disable();
       clearInterval(poolWaitSampler);
       metrics.peakConcurrentRequests = peakConcurrentRequests;
       metrics.totalRequests += requestDurations.length;
