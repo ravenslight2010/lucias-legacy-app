@@ -10,12 +10,10 @@ const workspaceRoot = path.resolve(scriptDir, "../../..");
 const CONFIG_FILES = [
   "artifacts/run-calculator/vite.config.ts",
   "artifacts/run-calculator/vitest.config.ts",
-  "artifacts/mockup-sandbox/vite.config.ts",
 ];
 
 const VITE_CONFIG_FILES = [
   "artifacts/run-calculator/vite.config.ts",
-  "artifacts/mockup-sandbox/vite.config.ts",
 ];
 
 const CONFIG_LOADERS = ["bundle", "runner", "native"];

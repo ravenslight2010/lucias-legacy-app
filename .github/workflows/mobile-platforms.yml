@@ -1,0 +1,107 @@
+name: Mobile browser coverage
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios-webkit-pwa:
+    name: iOS/WebKit PWA compatibility (emulated)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 12.21.0
+          run_install: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+        shell: bash
+      - name: Install Playwright WebKit
+        run: pnpm --filter @workspace/run-calculator exec playwright install webkit
+        shell: bash
+      - name: Run PWA handoff in WebKit
+        working-directory: artifacts/run-calculator
+        run: pnpm exec playwright test --config playwright.pwa.config.ts --project=webkit
+        shell: bash
+      - name: Upload WebKit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-webkit-pwa-evidence
+          path: |
+            artifacts/run-calculator/test-results/
+            artifacts/run-calculator/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  physical-devices:
+    name: Optional physical device smoke tests
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_CI_BASE_URL: ${{ secrets.PLAYWRIGHT_CI_BASE_URL }}
+      PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT: ${{ secrets.PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT }}
+      PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT: ${{ secrets.PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 12.21.0
+          run_install: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+        shell: bash
+      - name: Run physical Android Chrome check when configured
+        working-directory: artifacts/run-calculator
+        run: |
+          if [[ -z "$PLAYWRIGHT_CI_BASE_URL" || -z "$PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT" ]]; then
+            echo "::notice::Android physical-device check not run; configure the test URL and Android device endpoint."
+            exit 0
+          fi
+          pnpm run test:e2e:android:device
+        shell: bash
+      - name: Run physical iOS Safari/PWA check when configured
+        working-directory: artifacts/run-calculator
+        run: |
+          if [[ -z "$PLAYWRIGHT_CI_BASE_URL" || -z "$PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT" ]]; then
+            echo "::notice::iOS physical-device check not run; configure the test URL and iOS device endpoint."
+            exit 0
+          fi
+          PLAYWRIGHT_BASE_URL="$PLAYWRIGHT_CI_BASE_URL" pnpm run test:e2e:ios:pwa:device
+        shell: bash
+      - name: Upload physical-device evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: physical-device-evidence
+          path: |
+            artifacts/run-calculator/test-results/android-chrome-device/
+            artifacts/run-calculator/test-results/ios-safari-pwa/
+            artifacts/run-calculator/playwright-report/android-chrome-device/
+            artifacts/run-calculator/playwright-report/ios-safari-pwa/
+          if-no-files-found: ignore
+          retention-days: 14
