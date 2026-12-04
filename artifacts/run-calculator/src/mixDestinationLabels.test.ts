@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const homeSource = readFileSync(resolve(process.cwd(), "src/pages/home.tsx"), "utf8");
+const settingsSource = readFileSync(resolve(process.cwd(), "src/components/ManageSettingsDialog.tsx"), "utf8");
 // Import handlers live in Home's deferred actions module (loaded on first use).
 const homeActionsSource = readFileSync(
   resolve(process.cwd(), "src/pages/homeDeferredActions.tsx"),
@@ -19,7 +20,7 @@ describe("mix destination labels", () => {
     expect(homeSource).toMatch(
       /<DropdownMenuItem onClick=\{\(\) => setActiveTab\("mixes"\)\}>\s*<Blend className="w-4 h-4 mr-2" \/> Mix Plan\s*<\/DropdownMenuItem>/,
     );
-    expect(homeSource).toMatch(/mixes: "Mix Recipes"/);
+    expect(settingsSource).toMatch(/mixes: "Mix Recipes"/);
   });
 
   it("directs incomplete mix definitions to Mix Recipes", () => {

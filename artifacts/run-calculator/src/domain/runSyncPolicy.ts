@@ -17,6 +17,8 @@ import {
   applicatorStockRegisterForChannel,
   capSauceStock,
   computeApplicatorStockCapacityLbs,
+  initializeApplicatorStockOnRunStart,
+  initializeSauceStockOnRunStart,
 } from "@workspace/live-calc";
 
 /** React- and storage-free decisions for the live-run synchronization boundary. */
@@ -186,11 +188,28 @@ export function stampDayStateMeta(dayState: DayState, stored: DayState, now: num
 }
 
 const LEGACY_PEP_BATCH_FIELDS = ["pep1BatchLbs", "pep2BatchLbs", "pep1BatchLbsB", "pep2BatchLbsB"] as const;
+function clearUntouchedStartInitialization(values: Record<string, unknown>): void {
+  const patches = [
+    initializeSauceStockOnRunStart({}),
+    initializeApplicatorStockOnRunStart({ ...values, applicatorStockInitialized: false }),
+  ];
+  for (const patch of patches) {
+    const keys = Object.keys(patch);
+    if (!keys.every((key) => values[key] === patch[key])) continue;
+    for (const key of keys) values[key] = DEFAULT_VALUES[key as keyof FormValues];
+  }
+}
 export function isAllDefaultRunValue(value: unknown): boolean {
   if (deepEqual(value, DEFAULT_VALUES)) return true;
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const normalized = { ...(value as Record<string, unknown>) };
   for (const key of Object.keys(MACHINE_TIME_DEFAULTS)) if (normalized[key] === 0) normalized[key] = MACHINE_TIME_DEFAULTS[key as keyof typeof MACHINE_TIME_DEFAULTS];
+  // Run-start stock initialization is local bookkeeping that ordinary
+  // snapshots cannot write (the server owns these registers). A run whose only
+  // difference is that untouched start state still has no operator data; if
+  // it counted as "populated", the empty-over-populated heal would re-push
+  // forever against a server that keeps returning its own copy.
+  clearUntouchedStartInitialization(normalized);
   if (deepEqual(normalized, DEFAULT_VALUES)) return true;
   if (!LEGACY_PEP_BATCH_FIELDS.every((key) => normalized[key] === 25)) return false;
   for (const key of LEGACY_PEP_BATCH_FIELDS) normalized[key] = 0;

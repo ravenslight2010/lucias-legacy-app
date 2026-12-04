@@ -40,6 +40,7 @@ jobs:
       RAYON_NUM_THREADS: "1"
       # Synthetic onboarding value used only by disposable integration fixtures.
       STAFF_SIGNUP_CODE: ci-disposable-staff-code
+      SESSION_SECRET: ci-only-disposable-session-key-not-for-production
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,6 +106,11 @@ jobs:
     name: Windows build and tests
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      NODE_ENV: test
+      # The unit lane imports the DB module but never runs DB integration tests.
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/run_calc_unit_test
+      SESSION_SECRET: ci-only-disposable-session-key-not-for-production
     defaults:
       run:
         shell: bash

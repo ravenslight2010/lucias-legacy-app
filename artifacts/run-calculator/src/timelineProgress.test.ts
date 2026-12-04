@@ -76,7 +76,7 @@ describe("Schedule/Summary authoritative packaging input path", () => {
   });
 
   it("both production views call the shared register-aware adapter", () => {
-    for (const file of ["./pages/home.tsx", "./components/live-stations/LiveSummaryTabContent.tsx"]) {
+    for (const file of ["./components/ScheduledDaysDialog.tsx", "./components/live-stations/LiveSummaryTabContent.tsx"]) {
       const source = readFileSync(new URL(file, import.meta.url), "utf8");
       expect(source).toContain("runs: buildProgressAwareTimelineRuns(");
       expect(source).not.toContain("runs: buildTimelineRuns(");

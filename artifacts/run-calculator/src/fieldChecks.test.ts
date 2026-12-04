@@ -565,14 +565,15 @@ describe("field-check observer", () => {
     expect(network.metrics).not.toHaveProperty("backgroundMs");
   });
 
-  it("stores cancelled and uncorrelated transport failures distinctly without inventing references", async () => {
+  it.each(["expected_auth_lifecycle", "expected_read_lifecycle"])(
+    "ignores %s but retains unexplained cancellations without inventing references", async (classification) => {
     const stop = createFieldCheckObserver("app-build:abc123", TEST_SCOPE);
     window.dispatchEvent(new CustomEvent("app:api-failure", {
       detail: {
         operationCategory: "authentication",
         requestRoute: "authentication",
         requestOutcome: "cancelled",
-        cancellationClassification: "expected_auth_lifecycle",
+        cancellationClassification: classification,
         elapsedMs: 20,
         observedAt: new Date().toISOString(),
         backgroundObserved: false,

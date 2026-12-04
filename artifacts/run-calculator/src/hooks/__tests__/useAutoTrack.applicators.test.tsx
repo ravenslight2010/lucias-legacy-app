@@ -529,6 +529,39 @@ describe("useAutoTrack applicator stock", () => {
     ]));
   });
 
+  it("keeps Sauce stock uninitialized when the server rejects the first claim", async () => {
+    const { form: fakeForm, values: stored } = form();
+    const canonicalValues = {
+      sauceStockBarrels: 0,
+      sauceStockAnchorNetSec: 0,
+      sauceStockCorrectionGeneration: 0,
+      sauceStockInitialized: false,
+    };
+    const claim = vi.fn(async (event) => ({
+      outcome: "conflict" as const,
+      state: { generation: event.generation, sequence: 0, nextDueAt: event.nextDueAt },
+      values: event.channel === "sauce-stock" ? canonicalValues : {},
+    }));
+    renderHook(() => useAutoTrack({
+      runId: "sauce-stock-first-claim-rejected",
+      runGeneration: "started",
+      runStatus: "running" as const,
+      nowTime: new Date(),
+      elapsedBatchSec: 500,
+      calc,
+      v: values({ sauceStockInitialized: false }),
+      form: fakeForm,
+      claimAutoTrackEvent: claim,
+    }));
+
+    await waitFor(() => expect(
+      claim.mock.calls.some(([event]) => event.channel === "sauce-stock"),
+    ).toBe(true));
+    // Forcing `true` here made the device disagree with the server forever,
+    // which re-sent the whole run on every sync response.
+    await waitFor(() => expect(stored.sauceStockInitialized).toBe(false));
+  });
+
   it("rebases a conflicted Packaging case claim and retries the canonical counter", async () => {
     const { form: fakeForm, values: stored } = form();
     const canonicalValues = { skidsCompleted: 0, casesOnCurrentSkid: 0 };

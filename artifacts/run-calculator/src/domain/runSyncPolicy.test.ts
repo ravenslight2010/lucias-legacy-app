@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { initializeApplicatorStockOnRunStart, initializeSauceStockOnRunStart } from "@workspace/live-calc";
 import { DEFAULT_VALUES, type DayState, type RunMeta } from "../types";
 import {
   acceptRemoteRunValueOnSync,
@@ -19,6 +20,20 @@ describe("run sync policy", () => {
     const populated = { ...DEFAULT_VALUES, casesNeeded: 44 };
     expect(isEmptyOverPopulated(DEFAULT_VALUES, populated)).toBe(true);
     expect(acceptRemoteRunValueOnSync(DEFAULT_VALUES, populated, 200, 100)).toBe(false);
+  });
+  it("does not treat untouched run-start stock initialization as operator data", () => {
+    const initialized = {
+      ...DEFAULT_VALUES,
+      ...initializeSauceStockOnRunStart({}),
+      ...initializeApplicatorStockOnRunStart({ ...DEFAULT_VALUES }),
+    };
+    // The server keeps its own copy of these registers, so rejecting its blank
+    // copy here would re-push forever without ever converging.
+    expect(isEmptyOverPopulated(DEFAULT_VALUES, initialized)).toBe(false);
+    expect(acceptRemoteRunValueOnSync(DEFAULT_VALUES, initialized, 200, 100)).toBe(true);
+    // Real stock movement is still protected.
+    const depleted = { ...initialized, sauceStockBarrels: 1.9 };
+    expect(isEmptyOverPopulated(DEFAULT_VALUES, depleted)).toBe(true);
   });
   it("accepts a canonical peer edit instead of letting a fast local clock retain stale values", () => {
     const serverNow = 1_700_000_000_000;
