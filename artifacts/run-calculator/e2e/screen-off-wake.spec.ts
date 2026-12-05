@@ -57,6 +57,7 @@ import {
   type Request,
   type Response,
 } from "@playwright/test";
+import { consumeForegroundRecoveryResponse } from "../src/foregroundRecoveryResponse";
 import {
   computeCasesInFreezer,
   computeCasesOnLine,
@@ -390,8 +391,28 @@ async function simulateOnlineWake(page: Page): Promise<void> {
     );
   } catch (error) {
     const phases = await recentForegroundRecoveryFailurePhases(page);
+    let validation = "accepted";
+    try {
+      const responseBody = await response.body();
+      const requestUrl = new URL(response.request().url());
+      const requestSnapshot = response.request().headers()["x-sync-snapshot"] ?? requestUrl.searchParams.get("snapshot") ?? "";
+      await consumeForegroundRecoveryResponse({
+        response: new globalThis.Response(new Uint8Array(responseBody), {
+          status: response.status(),
+          headers: response.headers(),
+        }),
+        expectedDate: requestUrl.searchParams.get("today") ?? new Date().toISOString().slice(0, 10),
+        requestedSnapshotId: requestSnapshot,
+        isCurrent: () => true,
+        adoptUnchanged: () => undefined,
+        adoptCanonical: () => undefined,
+        adoptReset: () => false,
+      });
+    } catch (cause) {
+      validation = cause instanceof Error ? cause.message : "validation failed";
+    }
     const message = error instanceof Error ? error.message : "Foreground recovery did not complete";
-    throw new Error(`${message}\nRecent foreground recovery phases: ${JSON.stringify(phases)}`);
+    throw new Error(`${message}\nWake response validation: ${validation}\nRecent foreground recovery phases: ${JSON.stringify(phases)}`);
   }
   await expect(status).toContainText("Latest production snapshot received.", {
     timeout: 20_000,

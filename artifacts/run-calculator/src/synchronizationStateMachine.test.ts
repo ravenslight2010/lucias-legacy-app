@@ -65,6 +65,7 @@ describe("SynchronizationStateMachine", () => {
     machine.completeInitialSnapshot();
     const generation = machine.beginReset(7);
 
+    machine.beginConnection();
     expect(machine.completeInitialSnapshot()).toBe(false);
     expect(machine.phase).toBe("resetting");
     expect(machine.beginPush("pre-reset snapshot")).toBe(false);
@@ -78,10 +79,25 @@ describe("SynchronizationStateMachine", () => {
     machine.completeInitialSnapshot();
     const wake = machine.beginWake();
 
+    machine.beginConnection();
     expect(machine.completeInitialSnapshot()).toBe(false);
     expect(machine.phase).toBe("waking");
     expect(machine.beginPush("pre-reconciliation snapshot")).toBe(false);
     expect(machine.completeWake(wake, true)).toBe(true);
     expect(machine.phase).toBe("ready");
+  });
+
+  it("keeps the current wake owner through repeated reconnects and rejects an old write acknowledgement", () => {
+    const machine = new SynchronizationStateMachine<string>();
+    machine.completeInitialSnapshot();
+    machine.beginPush("before sleep");
+    const wake = machine.beginWake();
+    machine.beginConnection();
+    machine.beginConnection();
+    expect(machine.finishPush("acknowledged")).toBeNull();
+    expect(machine.phase).toBe("waking");
+    expect(machine.beginPush("still fenced")).toBe(false);
+    expect(machine.completeWake(wake, true)).toBe(true);
+    expect(machine.beginPush("after canonical adoption")).toBe(true);
   });
 });

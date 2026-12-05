@@ -45,6 +45,7 @@ describe("useHomeSyncCoordination", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("interrupts a baseline only for a genuinely newer reset epoch", () => {
@@ -578,6 +579,9 @@ describe("useHomeSyncCoordination", () => {
 
   it("keeps retrying a transient failure until recovery succeeds, then stops", async () => {
     vi.useFakeTimers();
+    // Assert the exponential schedule, not a random jitter sample. At the
+    // minimum jitter the fifth attempt can occur inside the 13.2s window.
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
     const { result, unmount } = renderHook(() => useHomeSyncCoordination());
     const recover = vi.fn<() => Promise<boolean>>()
       .mockResolvedValueOnce(false)
