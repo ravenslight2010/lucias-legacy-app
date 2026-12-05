@@ -37,17 +37,13 @@ jobs:
           - { lane: recipe-picker, config: recipe-picker-webkit }
           - { lane: audited-import, config: audited-import-focus }
           - { lane: live-authority, config: live-authority }
-          - { lane: authority-desktop, config: live-authority-continuation, authority: desktop-scope-end }
-          - { lane: authority-phone, config: live-authority-continuation, authority: chromium-phone-lifecycle-end }
-          - { lane: authority-tablet, config: live-authority-continuation, authority: chromium-tablet-portrait-end }
-          - { lane: authority-landscape, config: live-authority-continuation, authority: chromium-tablet-landscape-recovery-end }
-          - { lane: authority-webkit-desktop, config: live-authority-continuation, authority: webkit-desktop-recovery-lifecycle-end }
-          - { lane: authority-webkit-phone, config: live-authority-continuation, authority: webkit-phone-lifecycle-end }
-          - { lane: authority-webkit-tablet, config: live-authority-continuation, authority: webkit-tablet-portrait-full-remaining }
-          - { lane: authority-webkit-landscape, config: live-authority-continuation, authority: webkit-tablet-landscape-full-remaining }
+          - { lane: authority-continuation, config: live-authority-continuation }
           - { lane: csp-security, config: csp-production }
           - { lane: import-gold, config: import-gold }
           - { lane: home-opening, config: home-opening-measurement }
+          - { lane: smoke, config: smoke }
+          - { lane: compatibility, config: compatibility }
+          - { lane: field-checks, config: field-checks }
     services:
       postgres:
         image: postgres:16
@@ -124,6 +120,22 @@ jobs:
         run: |
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
             node ../../scripts/src/legacy-ci-guards.mjs -- pnpm run test:e2e:home-opening-measurement
+          elif [[ "$LANE_CONFIG" == "live-authority-continuation" && -z "$LIVE_AUTHORITY_CASE" ]]; then
+            cases=(
+              desktop-scope-end
+              chromium-phone-lifecycle-end
+              chromium-tablet-portrait-end
+              chromium-tablet-landscape-recovery-end
+              webkit-desktop-recovery-lifecycle-end
+              webkit-phone-lifecycle-end
+              webkit-tablet-portrait-full-remaining
+              webkit-tablet-landscape-full-remaining
+            )
+            for case in "${cases[@]}"; do
+              echo "=== authority case: $case ==="
+              LIVE_AUTHORITY_CASE="$case" node ../../scripts/src/legacy-ci-guards.mjs -- \
+                pnpm exec playwright test --config playwright.live-authority-continuation.config.ts --reporter=list --trace=retain-on-failure
+            done
           else
             args=(--config "playwright.${LANE_CONFIG}.config.ts" --reporter=list,html)
             if [[ -n "$LANE_SHARD" ]]; then args+=(--shard "$LANE_SHARD"); fi
