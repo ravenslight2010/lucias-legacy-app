@@ -12,10 +12,102 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
     assert.doesNotMatch(source, /pull_request_target/);
     assert.match(source, /permissions:\s*\n\s+contents: read/);
     for (const match of source.matchAll(/uses:\s+([^\s#]+)/g)) {
+      if (/^\.\/\.github\/workflows\/[a-z-]+\.yml$/.test(match[1])) {
+        assert.equal(name, "readiness.yml", "Only the readiness orchestrator may call local workflows");
+        assert.ok(readdirSync(workflowDirectory).includes(match[1].split("/").at(-1)));
+        continue;
+      }
       assert.match(match[1], /@[a-f0-9]{40}$/, `${name}: unpinned action`);
     }
     assert.doesNotMatch(source, /continue-on-error:\s*true/);
   }
+});
+
+test("one automatic orchestrator runs all gates on pull requests and main", () => {
+  const source = read("readiness.yml");
+  assert.match(source, /pull_request:/);
+  assert.match(source, /push:\s*\n\s+branches: \[main\]/);
+  assert.match(source, /schedule:/);
+  assert.match(source, /needs: \[workspace, security, browser, mobile\]/);
+  assert.match(source, /if: always\(\)/);
+  assert.match(source, /READINESS_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
+  assert.match(source, /run: node scripts\/src\/automated-readiness\.mjs/);
+  for (const name of ["ci.yml", "security.yml", "playwright.yml", "mobile-platforms.yml"]) {
+    assert.ok(source.includes(`uses: ./.github/workflows/${name}`));
+    assert.match(read(name), /workflow_call:/);
+    assert.doesNotMatch(read(name), /^  (?:pull_request|push|schedule):/m, "Do not duplicate expensive automatic runs");
+  }
+});
+
+test("Firefox runs the isolated authenticated lifecycle and reconnect scenarios", () => {
+  const source = read("playwright.yml");
+  assert.match(source, /lane: firefox, config: firefox/);
+  assert.match(source, /playwright install --with-deps chromium webkit firefox/);
+  const config = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.firefox.config.ts", import.meta.url,
+  ), "utf8");
+  assert.match(config, /testMatch: "release-webkit-smoke.spec.ts"/);
+  assert.match(config, /releaseBrowserWebServers\(\)/);
+  assert.match(config, /Desktop Firefox/);
+  assert.match(config, /width: 390/);
+  assert.match(config, /retries: 0/);
+});
+
+test("earlier responsive, focus, peer-recovery and runtime-error ports run automatically", () => {
+  assert.match(read("playwright.yml"), /lane: legacy-transfer, config: legacy-transfer/);
+  assert.match(read("playwright.yml"), /legacy-ci-guards\.mjs -- pnpm exec playwright test/);
+  assert.match(read("security.yml"), /node scripts\/src\/legacy-ci-guards\.mjs/);
+  const config = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.legacy-transfer.config.ts", import.meta.url,
+  ), "utf8");
+  assert.match(config, /testMatch: "release-webkit-smoke.spec.ts"/);
+  assert.match(config, /grep: \/earlier transfer:\//);
+  const source = readFileSync(new URL(
+    "../../artifacts/run-calculator/e2e/release-webkit-smoke.spec.ts", import.meta.url,
+  ), "utf8");
+  assert.match(source, /page\.on\("pageerror"/);
+  assert.match(source, /"Uncaught browser exceptions"/);
+  for (const title of [
+    "station workspaces fit six widths and expose named controls",
+    "settings keyboard containment restores focus after Escape",
+    "reconnect adopts peer values without stale autosave overwrite",
+  ]) assert.ok(source.includes(`test("earlier transfer: ${title}"`));
+});
+
+test("mixed-engine configs cannot apply the Chromium executable to WebKit", () => {
+  for (const name of ["phone", "reduced-motion"]) {
+    const config = readFileSync(new URL(
+      `../../artifacts/run-calculator/playwright.${name}.config.ts`, import.meta.url,
+    ), "utf8");
+    const globalUse = config.slice(config.indexOf("  use: {"), config.indexOf("  projects: ["));
+    assert.doesNotMatch(globalUse, /executablePath/, `${name}: global binary overrides every engine`);
+    assert.match(config.slice(config.indexOf("  projects: [")), /PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH/);
+    assert.match(config, /webkitLaunchOptions\(\)/);
+  }
+});
+
+test("bounded workload coverage owns an isolated database and retains only synthetic metrics", () => {
+  const source = read("ci.yml");
+  assert.match(source, /pg_config --bindir/);
+  assert.match(source, /run: node scripts\/src\/run-api-load-workload\.mjs/);
+  assert.match(source, /path: generated-artifacts\/api-load-workload\/metrics\.json/);
+  const runner = readFileSync(new URL("./run-api-load-workload.mjs", import.meta.url), "utf8");
+  assert.match(runner, /Refusing to run the API workload test in a production environment/);
+  assert.match(runner, /API_LOAD_TEST_DISPOSABLE_DB: "1"/);
+  assert.match(runner, /await stopPostgres\(\)/);
+});
+
+test("CSP tests trust their disposable CA without disabling TLS validation", () => {
+  const config = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.csp-production.config.ts", import.meta.url,
+  ), "utf8");
+  assert.match(config, /process\.env\.NODE_EXTRA_CA_CERTS = trustedBundlePath/);
+  assert.match(config, /process\.env\.CSP_TRUST_DISPOSABLE_CA === "1"/);
+  assert.match(config, /process\.env\.GITHUB_ACTIONS !== "true"/);
+  assert.match(config, /process\.platform !== "linux"/);
+  assert.match(config, /ignoreHTTPSErrors: false/);
+  assert.doesNotMatch(config, /NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']0/);
+  assert.match(read("playwright.yml"), /matrix\.config == 'csp-production' && '1' \|\| '0'/);
 });
 
 test("browser shards retain independent database services and failure artifacts", () => {

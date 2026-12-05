@@ -10,6 +10,10 @@ const rules = [
   ["Google API key", /\bAIza[A-Za-z0-9_-]{35}\b/g],
   ["live Stripe key", /\b(?:sk|rk)_live_[A-Za-z0-9]{24,}\b/g],
   ["Slack token", /\bxox[baprs]-[A-Za-z0-9-]{20,}\b/g],
+  ["OpenAI API key", /\bsk-(?:proj-)?[A-Za-z0-9_-]{24,}\b/g],
+  // Ignore short, obvious local fixture passwords, but detect the long
+  // credential-bearing database URLs covered by the earlier transfer.
+  ["database URL password", /\b(?:postgres(?:ql)?|mysql):\/\/[^\s/:]+:[A-Za-z0-9_~+/-]{24,}@/g],
 ];
 
 // Findings never include the matched value. This is a high-confidence current

@@ -89,6 +89,23 @@ try {
     process.env.SSL_CERT_FILE = trustedBundlePath;
     process.env.NIX_SSL_CERT_FILE = trustedBundlePath;
     process.env.G_TLS_CA_FILE = trustedBundlePath;
+    // Playwright workers are new Node processes, so their APIRequestContexts
+    // must trust the same CA as the browser. Node reads this variable at startup.
+    process.env.NODE_EXTRA_CA_CERTS = trustedBundlePath;
+
+    // Native hosted WebKit uses the OS trust store, not Node's CA environment.
+    // Install only this freshly generated test CA, only in the ephemeral Linux
+    // Actions job explicitly opting in. Never disable certificate validation.
+    if (process.env.CSP_TRUST_DISPOSABLE_CA === "1") {
+      if (process.env.GITHUB_ACTIONS !== "true" || process.platform !== "linux") {
+        throw new Error("Disposable CSP system trust is restricted to Linux GitHub Actions.");
+      }
+      execFileSync("sudo", [
+        "install", "-m", "0644", caCertificatePath,
+        "/usr/local/share/ca-certificates/lucia-disposable-browser.crt",
+      ], { stdio: "pipe" });
+      execFileSync("sudo", ["update-ca-certificates"], { stdio: "pipe" });
+    }
 
     const publicKey = execFileSync(
       "openssl",
