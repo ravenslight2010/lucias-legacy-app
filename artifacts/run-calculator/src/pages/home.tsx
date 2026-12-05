@@ -180,7 +180,7 @@ import {
 import { buildProgressAwareTimelineRuns } from "../timelineProgress";
 import { fmtElapsed, fmtTime, fmtNum, fmtComma, fmtClock, fmtMins, fmtCountdownParts, computeSummaryStats, computeCheesePull, computeCheesePerPizzaOz, applyResumeToRun, sauceBarrelBreakdown, genId, todayStr, runLabel } from "../utils";
 import { normalizeScheduledDays, type ScheduledDay } from "../scheduledDays";
-import { FOREGROUND_RECOVERY_TIMEOUT_MS, fetchAndConsumeWithTimeout, fetchWithTimeout } from "../fetchWithTimeout";
+import { FOREGROUND_RECOVERY_TIMEOUT_MS, fetchAndConsumeDocumentReadWithTimeout, fetchAndConsumeWithTimeout, fetchWithTimeout } from "../fetchWithTimeout";
 import { deriveFrontlineNeedRows } from "../frontlineRows";
 import { buildMixRunSnapshotUpdates, isSharedRecipeRefreshEligible, mergePendingRunSnapshotUpdates, orchestrateSharedRecipeRefresh, runSharedRecipeRefresh, shouldPropagateNamedRecipeRows } from "../profileRecipeRefresh";
 import { clearActiveSubstitutions, setActiveSubstitutions, withTodaySubstitutions } from "../substitutionState";
@@ -8360,9 +8360,9 @@ export default function Home() {
           // plus its adoption guard must agree on the same day.
           const clientDate = todayStr();
           const syncTodayRequest = createForegroundSyncTodayRequest(snapshot, clientDate);
-          const recovery = await fetchAndConsumeWithTimeout(
+          const recovery = await fetchAndConsumeDocumentReadWithTimeout(
             syncTodayRequest.url,
-            { ...syncTodayRequest.init, signal },
+            { ...syncTodayRequest.init, method: "GET", signal },
             FOREGROUND_RECOVERY_TIMEOUT_MS,
             async (res, requestSignal) => {
           failurePhase = "response-validation";

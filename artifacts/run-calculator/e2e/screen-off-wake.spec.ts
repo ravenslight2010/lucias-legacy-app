@@ -58,6 +58,7 @@ import {
   type Response,
 } from "@playwright/test";
 import { caseIntervalsBetweenCanonicalArms, caseMutationEvidence } from "./case-interval-evidence";
+import { doughContinuationEvidence, type AcceptedDoughClaim } from "./dough-continuation-evidence";
 import { consumeForegroundRecoveryResponse } from "../src/foregroundRecoveryResponse";
 import {
   computeCasesInFreezer,
@@ -463,6 +464,7 @@ async function mockDateNow(
   outcomes?: Record<string, number>;
   operationalProjection?: {
     runId?: string;
+    lifecycleGeneration?: string;
     counters?: {
       traysOnLine?: number;
       batchesReady?: number;
@@ -908,6 +910,7 @@ async function readDoughCounters(page: Page): Promise<{
 
 type LiveOperationalProjection = {
   runId?: string;
+  lifecycleGeneration?: string;
   serverTimeMs?: number;
   capturedAtServerMs?: number;
   counters?: {
@@ -924,6 +927,7 @@ type LiveOperationalProjection = {
 
 async function readLiveRunSnapshot(page: Page): Promise<{
   runId: string;
+  canonicalRevision: number | null;
   values: Record<string, number | string | boolean | null | undefined>;
   runValuesUpdatedAt: number | null;
   packagingProgress: {
@@ -949,6 +953,7 @@ async function readLiveRunSnapshot(page: Page): Promise<{
       throw new Error(`live run payload request failed: ${response.status}`);
     }
     const body = (await response.json()) as {
+      canonicalRevision?: number;
       dayState?: { currentRunId?: string; runs?: Array<{ id?: string }> };
       runValues?: Record<
         string,
@@ -976,6 +981,7 @@ async function readLiveRunSnapshot(page: Page): Promise<{
     }
     return {
       runId,
+      canonicalRevision: body.canonicalRevision ?? null,
       values: body.runValues[runId],
       runValuesUpdatedAt: body.runValuesUpdatedAt?.[runId] ?? null,
       packagingProgress: body.packagingProgress?.[runId] ?? null,
@@ -3027,6 +3033,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     });
 
     const claimAcks: Array<{ channel: string; ack: number }> = [];
+    const acceptedClaims: AcceptedDoughClaim[] = [];
+    const pendingClaimResponses = new Set<Promise<void>>();
+    let invalidClaimEvidence = false;
+    const doughChannels = new Set(["tray-produce", "tray-consume", "batch-consume", "batch-produce"]);
     const recordClaim = async (request: Request) => {
       if (
         request.method() !== "POST" ||
@@ -3037,7 +3047,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         claim?: { channel?: string };
       };
       const channel = body.claim?.channel;
-      if (channel === "tray-produce" || channel === "batch-consume") {
+      if (channel && doughChannels.has(channel)) {
         claimAcks.push({
           channel,
           ack: Number(
@@ -3047,6 +3057,27 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       }
     };
     page.on("request", recordClaim);
+    const recordAcceptedClaim = (response: Response) => {
+      const request = response.request();
+      if (request.method() !== "POST"
+        || new URL(request.url()).pathname !== "/api/sync/auto-track/claim") return;
+      const claim = (request.postDataJSON() as { claim?: AcceptedDoughClaim["claim"] }).claim;
+      if (!claim || !doughChannels.has(claim.channel)) return;
+      const pending = (async () => {
+        const body = await response.json();
+        if (body.outcome !== "accepted") return;
+        if (response.status() !== 200 || !Number.isSafeInteger(body.canonicalRevision)
+          || !body.values || !Array.isArray(claim.mutations)) {
+          invalidClaimEvidence = true;
+          return;
+        }
+        acceptedClaims.push({ revision: body.canonicalRevision, claim, values: body.values });
+      })().catch(() => { invalidClaimEvidence = true; }).finally(() => {
+        pendingClaimResponses.delete(pending);
+      });
+      pendingClaimResponses.add(pending);
+    };
+    page.on("response", recordAcceptedClaim);
 
     // The server remains authoritative while this display is offline. The
     // sleeping browser must issue no claims; reconnect adopts the canonical
@@ -3114,33 +3145,49 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // The held-pull checks above prove no claim escaped before the current
     // canonical acknowledgement. Online client-owned claims may resume after
     // adoption, but none may be tagged with an older baseline.
-    expect(
-      claimAcks.every(({ ack }) => ack >= ackAfterReconnect),
-      "post-reconnect claims must follow the acknowledged canonical baseline",
-    ).toBe(true);
     expect(ackAfterReconnect).toBeGreaterThan(ackBeforeOffline);
-    page.off("request", recordClaim);
 
-    // A foreground sync PUT may still settle between the first beat and this
-    // read. Publish one final authoritative frame at the same frozen clock,
-    // then compare its counters with the server-visible live row. The request
-    // listener above still proves no browser tray/batch claims were sent.
+    // The server beat is a captured frame, not a fence against legitimate
+    // post-ack client consumption. Continue that exact frame only through
+    // accepted current-generation mutations, including their acknowledged
+    // from/to chain; never equate a later live row with an older projection.
     const settledBeat = await mockDateNow(page, wakeAt + 2_100);
+    const baseline = {
+      runId: settledBeat.operationalProjection?.runId ?? "",
+      generation: settledBeat.operationalProjection?.lifecycleGeneration ?? "",
+      revision: settledBeat.canonicalRevision ?? NaN,
+      counters: {
+        traysOnLine: settledBeat.operationalProjection?.counters?.traysOnLine ?? NaN,
+        batchesReady: settledBeat.operationalProjection?.counters?.batchesReady ?? NaN,
+      },
+    };
+    expect(baseline.runId).not.toBe("");
+    expect(baseline.generation).not.toBe("");
     await expect
       .poll(
         async () => {
           const snapshot = await readLiveRunSnapshot(page);
+          await Promise.all([...pendingClaimResponses]);
+          const expected = doughContinuationEvidence(baseline, acceptedClaims, snapshot.canonicalRevision ?? NaN);
           return {
-            trays: snapshot.values.traysOnLine,
-            batches: snapshot.values.batchesReady,
+            validEvidence: !invalidClaimEvidence && expected !== null,
+            sameRun: snapshot.runId === baseline.runId,
+            sameGeneration: snapshot.operationalProjection?.lifecycleGeneration === baseline.generation,
+            traysMatch: !!expected && snapshot.values.traysOnLine === expected.traysOnLine,
+            batchesMatch: !!expected && snapshot.values.batchesReady === expected.batchesReady,
           };
         },
         { timeout: 12_000 },
       )
       .toEqual({
-        trays: settledBeat.operationalProjection?.counters?.traysOnLine,
-        batches: settledBeat.operationalProjection?.counters?.batchesReady,
+        validEvidence: true, sameRun: true, sameGeneration: true, traysMatch: true, batchesMatch: true,
       });
+    expect(
+      claimAcks.every(({ ack }) => ack >= ackAfterReconnect),
+      "all post-reconnect dough claims must follow the acknowledged canonical baseline",
+    ).toBe(true);
+    page.off("request", recordClaim);
+    page.off("response", recordAcceptedClaim);
   });
 
   test("two live sessions converge through visible retry after an offline wake", async ({

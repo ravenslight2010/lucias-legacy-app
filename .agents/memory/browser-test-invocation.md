@@ -20,3 +20,9 @@ Parallel browser runs need disjoint output directories, not parent/child output 
 **Why:** One Playwright run cleaned the parent results directory while another run was retaining its failure evidence underneath it. Separate fixture servers and build directories did not isolate the test reports.
 
 **How to apply:** Give concurrent focused runs independent output roots. Do not infer that a failed run produced no trace until checking whether another runner cleaned its destination.
+
+An installed Playwright WebKit directory is not proof that native WebKit can launch in this Nix workspace.
+
+**Why:** The cached browser and existing Nix wrapper were present, but launch failed because a required system library was unavailable before any application page loaded.
+
+**How to apply:** Treat a loader failure as unavailable local engine verification, not an application regression. Use the existing native GitHub lane as evidence; never relabel Chromium viewport emulation as WebKit or physical-device coverage.

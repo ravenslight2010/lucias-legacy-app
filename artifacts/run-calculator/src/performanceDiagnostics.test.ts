@@ -251,6 +251,7 @@ describe("calculator performance diagnostics", () => {
   });
 
   it.each([
+    ["/api/sync/today?today=private&snapshot=private", "GET", true],
     ["/api/sync/operational-intents/cursor?after=0", "GET", true],
     ["/api/reports/operational-view?date=private", "GET", true],
     ["/api/factory-data", "GET", true],

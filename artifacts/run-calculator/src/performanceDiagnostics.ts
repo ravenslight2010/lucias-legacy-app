@@ -115,6 +115,7 @@ export function isExpectedLifecycleCancellation(detail: ApiFailureEvent): boolea
 function isLifecycleRead(url: string, method: string): boolean {
   if (method !== "GET") return false;
   return [
+    "/api/sync/today",
     "/api/sync/operational-intents/cursor",
     "/api/reports/operational-view",
     "/api/factory-data",

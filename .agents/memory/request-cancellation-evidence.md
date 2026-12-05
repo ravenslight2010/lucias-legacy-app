@@ -29,3 +29,5 @@ methodless native transport diagnostic.
 **How to apply:** Keep per-request cancellation separate from document lifetime.
 Classify only an explicitly owned read cleanup as expected, retain deadlines and
 unclassified cancellations, and never attach the document scope to durable writes.
+Keep ownership through response-body consumption as well as response headers;
+a late canonical body must not be adopted after the document has left.

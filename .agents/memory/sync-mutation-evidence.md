@@ -33,6 +33,12 @@ Timer deadline advances are not interchangeable with produced case counts across
 
 **How to apply:** Separate server catch-up interval evidence from client continuation. For a client continuation, verify every accepted paired mutation forms a contiguous chain from the corrected canonical total, no server case claim intervenes, the delta stays within elapsed cadence, and the exact resulting total survives reload.
 
+A captured server frame does not prevent later acknowledged client consumption, even at a frozen test clock.
+
+**Why:** A reconnect test compared a live row with an older server projection after legitimate tray and batch claims had already been accepted.
+
+**How to apply:** Preserve the exact captured baseline and continue it only through accepted, revision-ordered, same-run and same-generation mutation evidence. Validate both from/to continuity and the accepted response counters; do not replace exact counts with a range or treat unknown changes as legitimate continuation.
+
 Validate a deferred run control's original owner before any fence can defer it again.
 
 **Why:** A Stop captured for one run could be requeued for the newly selected run when that run had pending writes. A Stop during form loading could also disappear before reaching the existing deferral logic.
