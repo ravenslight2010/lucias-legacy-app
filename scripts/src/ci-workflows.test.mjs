@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { reducedMotionHarness } from "../../artifacts/run-calculator/e2e/reduced-motion-harness.mjs";
+import { REQUIRED_GATES } from "./automated-readiness.mjs";
 
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
@@ -31,10 +32,13 @@ test("one automatic orchestrator runs all gates on pull requests and main", () =
   assert.match(source, /needs: \[workspace, security, browser, mobile, api-load\]/);
   assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
   assert.match(read("api-load-workload.yml"), /workflow_call:/);
+  const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());
+  assert.deepEqual(needs?.sort(), [...REQUIRED_GATES].sort(),
+    "The summary evaluator must require every workflow dependency");
   assert.match(source, /if: always\(\)/);
   assert.match(source, /READINESS_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
   assert.match(source, /run: node scripts\/src\/automated-readiness\.mjs/);
-  for (const name of ["ci.yml", "security.yml", "playwright.yml", "mobile-platforms.yml"]) {
+  for (const name of ["ci.yml", "security.yml", "playwright.yml", "mobile-platforms.yml", "api-load-workload.yml"]) {
     assert.ok(source.includes(`uses: ./.github/workflows/${name}`));
     assert.match(read(name), /workflow_call:/);
     assert.doesNotMatch(read(name), /^  (?:pull_request|push|schedule):/m, "Do not duplicate expensive automatic runs");

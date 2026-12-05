@@ -2,7 +2,7 @@ import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-export const REQUIRED_GATES = ["workspace", "security", "browser", "mobile"];
+export const REQUIRED_GATES = ["workspace", "security", "browser", "mobile", "api-load"];
 const failureResults = new Set(["failure", "timed_out", "startup_failure"]);
 
 export function evaluateReadiness(results) {
