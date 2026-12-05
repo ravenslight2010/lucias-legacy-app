@@ -20,6 +20,7 @@ import type { AutoTrackWakeRebaseReason } from "./useAutoTrack";
 import { claimManualSectionLock, clearManualSectionLocks, releaseManualSectionLock } from "../manualSectionLocks";
 import { isManualSection, SYNC_HEARTBEAT_EVENT, parseSyncHeartbeat } from "@workspace/sync-contract";
 import { syncRetryDelay } from "../syncRetry";
+import { keepaliveForSyncWrite } from "../lib/syncWriteTransport";
 
 /** `EventSource` ready states; literals so test doubles need no static constants. */
 const EVENT_SOURCE_OPEN = 1;
@@ -517,22 +518,25 @@ export function useHomeSyncCoordination() {
   // The write construction lives beside queue ownership so every Home caller
   // uses the same epoch, snapshot and optional queue-age envelope.
   const writeToday = useCallback(
-    ({ payload, clientId, snapshotId, epoch, signal, queuedAtEpoch }: TodayWrite) =>
-      fetchWithTimeout(
+    ({ payload, clientId, snapshotId, epoch, signal, queuedAtEpoch }: TodayWrite) => {
+      const body = JSON.stringify({
+        senderId: clientId,
+        payload: omitArchivedSyncHistory(payload),
+        snapshotId: snapshotId || undefined,
+        ...(queuedAtEpoch ? { syncMeta: { queuedAt: queuedAtEpoch } } : {}),
+      });
+      return fetchWithTimeout(
         `/api/sync/today?today=${todayStr()}&epoch=${epoch}`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            senderId: clientId,
-            payload: omitArchivedSyncHistory(payload),
-            snapshotId: snapshotId || undefined,
-            ...(queuedAtEpoch ? { syncMeta: { queuedAt: queuedAtEpoch } } : {}),
-          }),
+          body,
           signal,
+          ...(keepaliveForSyncWrite(body) ? { keepalive: true } : {}),
         },
         10_000,
-      ),
+      );
+    },
     [],
   );
 

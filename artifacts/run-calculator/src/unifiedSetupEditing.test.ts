@@ -17,6 +17,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   mergeProfileIntoOpenForm,
+  mergeProfileIntoOpenFormPreservingConcurrentEdits,
   refreshProfilesFromNamedRecipes,
   recipeRowsEqual,
   normalizeRecipeRowsForCompare,
@@ -118,6 +119,31 @@ describe("mergeProfileIntoOpenForm", () => {
       doughRecipeName: "Same Dough",
     };
     expect(mergeProfileIntoOpenForm(current, profile)).toBe(current);
+  });
+
+  it("keeps a local profile-field edit made while a remote refresh is pending", () => {
+    const formAtRefreshStart: FormValues = {
+      ...DEFAULT_VALUES,
+      app1Type: "Old type",
+      doughRecipeName: "Old Dough",
+    };
+    const current: FormValues = {
+      ...formAtRefreshStart,
+      app1Type: "",
+    };
+    const profile: FormValues = {
+      ...DEFAULT_VALUES,
+      app1Type: "Old type",
+      doughRecipeName: "New Dough",
+    };
+
+    const merged = mergeProfileIntoOpenFormPreservingConcurrentEdits(
+      current,
+      profile,
+      formAtRefreshStart,
+    );
+    expect(merged.app1Type).toBe("");
+    expect(merged.doughRecipeName).toBe("New Dough");
   });
 });
 

@@ -25,6 +25,13 @@ import {
 } from "@workspace/merge-suggest";
 import { inventoryClientId } from "./inventoryShared";
 import { fetchWithTimeout } from "./fetchWithTimeout";
+import { createDocumentReadScope } from "./lib/documentReadScope";
+
+// Install at module load, before Home's deferred refresh effects can run.
+const mergedAwayReads = createDocumentReadScope(
+  typeof window === "undefined" ? null : window,
+);
+if (import.meta.hot) import.meta.hot.dispose(() => mergedAwayReads.dispose());
 
 export type { MergeAlias, MergeSuggestion, DeniedMerge, MergeSuggestCategory };
 
@@ -330,7 +337,9 @@ export async function resolvePendingDuplicateReview(
  * never resurfaces across a day boundary.
  */
 export async function fetchMergedAwayNames(): Promise<string[]> {
+  const signal = mergedAwayReads.signal();
   const res = await fetch("/api/merged-away", {
+    signal,
     headers: { "x-client-id": inventoryClientId() },
   });
   if (!res.ok) throw new Error(`List merged-away failed (${res.status})`);

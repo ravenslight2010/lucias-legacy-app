@@ -1070,6 +1070,14 @@ useEffect(() => {
   // Freeze the dough-timer countdowns and suppress tray/batch tick writes.
   // Does not affect the cases/skids counter or the global auto-track toggle.
   const pauseDoughTimers = useCallback((durationMs?: number) => {
+    // A timed correction must not turn an operator's explicit, indefinite
+    // pause into an automatically expiring hold.
+    if (
+      typeof durationMs === "number"
+      && durationMs > 0
+      && doughTimerPausedRef.current > 0
+      && doughTimerResumeAtRef.current === 0
+    ) return;
     const nowMs = Date.now();
     const resumeAt =
       typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs > 0
@@ -1192,12 +1200,13 @@ useEffect(() => {
     if (changed && runStatus === "running") {
       const nowMs = Date.now();
       rearmCaseTimer(nowMs);
-      rearmDoughTimers(nowMs);
+      if (doughTimerPausedRef.current === 0) rearmDoughTimers(nowMs);
     }
   }, [
     calc.perBatch,
     calc.perTray,
     calc.ppm,
+    doughTimerPausedRef,
     machine?.hopperSec,
     machine?.spinSec,
     rearmCaseTimer,

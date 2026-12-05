@@ -26,6 +26,7 @@ import {
   useHomeFormIdentityFences,
   useHomeFormLifecycle,
 } from "../hooks/useHomeFormLifecycle";
+import { useMenuCloseNavigation } from "../hooks/useMenuCloseNavigation";
 import { useRunLifecycleManager } from "../hooks/useRunLifecycleManager";
 import { useScreenWakeLock } from "../hooks/useScreenWakeLock";
 import {
@@ -179,7 +180,8 @@ import {
 import { buildProgressAwareTimelineRuns } from "../timelineProgress";
 import { fmtElapsed, fmtTime, fmtNum, fmtComma, fmtClock, fmtMins, fmtCountdownParts, computeSummaryStats, computeCheesePull, computeCheesePerPizzaOz, applyResumeToRun, sauceBarrelBreakdown, genId, todayStr, runLabel } from "../utils";
 import { normalizeScheduledDays, type ScheduledDay } from "../scheduledDays";
-import { FOREGROUND_RECOVERY_TIMEOUT_MS, fetchAndConsumeWithTimeout, fetchWithTimeout } from "../fetchWithTimeout";
+import { FOREGROUND_RECOVERY_TIMEOUT_MS, fetchAndConsumeDocumentReadWithTimeout, fetchAndConsumeWithTimeout, fetchWithTimeout } from "../fetchWithTimeout";
+import { createDocumentReadScope } from "../lib/documentReadScope";
 import { deriveFrontlineNeedRows } from "../frontlineRows";
 import { buildMixRunSnapshotUpdates, isSharedRecipeRefreshEligible, mergePendingRunSnapshotUpdates, orchestrateSharedRecipeRefresh, runSharedRecipeRefresh, shouldPropagateNamedRecipeRows } from "../profileRecipeRefresh";
 import { clearActiveSubstitutions, setActiveSubstitutions, withTodaySubstitutions } from "../substitutionState";
@@ -4300,6 +4302,8 @@ export default function Home() {
   // Combined per-user "Alerts & Floor Mode" settings panel (header menu).
   const [showAlertSettings, setShowAlertSettings] = useState(false);
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
+  const { queueNavigation: queueHeaderNavigation, navigateAfterMenuClose } =
+    useMenuCloseNavigation<string>(setActiveTab);
   const openAlertSettingsAfterMenuCloseRef = useRef(false);
   const {
     open: showAppUpdateDialog,
@@ -4573,65 +4577,6 @@ export default function Home() {
   const [showManageDialog, setShowManageDialog] = useState(false);
   const manageDialogRef = useRef<HTMLDivElement | null>(null);
   const manageDialogReturnFocusRef = useRef<HTMLElement | null>(null);
-  const manageDialogFocusables = useCallback((dialog: HTMLElement) =>
-    Array.from(dialog.querySelectorAll<HTMLElement>(
-      'a[href], button, input, select, textarea, [tabindex]',
-    )).filter((element) =>
-      element.tabIndex >= 0
-      && !element.matches(":disabled")
-      && !element.closest('[aria-hidden="true"], [inert], [hidden]')
-      && element.getClientRects().length > 0
-      && window.getComputedStyle(element).visibility !== "hidden",
-    ), []);
-  useEffect(() => {
-    if (!showManageDialog) return;
-    const dialog = manageDialogRef.current;
-    if (!dialog) return;
-    (manageDialogFocusables(dialog)[0] ?? dialog).focus();
-    const trapTab = (event: KeyboardEvent) => {
-      if (event.key !== "Tab") return;
-      const active = document.activeElement;
-      const activeDialog = active instanceof Element
-        ? active.closest<HTMLElement>('[role="dialog"][aria-modal="true"]')
-        : null;
-      // A nested modal owns its own keyboard focus while it is open.
-      if (activeDialog && activeDialog !== dialog) return;
-      const focusables = manageDialogFocusables(dialog);
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (!first || !last) {
-        event.preventDefault();
-        dialog.focus();
-        return;
-      }
-      if (!dialog.contains(active)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first).focus();
-      } else if (event.shiftKey && active === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && active === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    const keepFocusInside = (event: FocusEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element) || dialog.contains(target)) return;
-      const targetDialog = target.closest<HTMLElement>('[role="dialog"][aria-modal="true"]');
-      const targetPopup = target.closest(
-        '[role="menu"], [role="listbox"], [role="tree"], [role="grid"], [data-radix-popper-content-wrapper]',
-      );
-      if ((targetDialog && targetDialog !== dialog) || targetPopup) return;
-      (manageDialogFocusables(dialog)[0] ?? dialog).focus();
-    };
-    document.addEventListener("keydown", trapTab, true);
-    document.addEventListener("focusin", keepFocusInside, true);
-    return () => {
-      document.removeEventListener("keydown", trapTab, true);
-      document.removeEventListener("focusin", keepFocusInside, true);
-    };
-  }, [manageDialogFocusables, showManageDialog]);
   const [manageCategory, setManageCategory] = useState("brands");
   const [manageBrandFilter, setManageBrandFilter] = useState("");
   const [manageInput, setManageInput] = useState("");
@@ -7911,6 +7856,7 @@ export default function Home() {
   // SSE connection — receives updates from other clients
   useEffect(() => {
     let cancelled = false;
+    const configurationReads = createDocumentReadScope(window);
     let configurationGeneration = 0;
     const pendingConfigurationFamilies = new Set<
       "master-data" | "profiles" | "factory-data" | "die-types" | "supervisor-pin" | "name-links" | "merged-away"
@@ -7922,8 +7868,11 @@ export default function Home() {
     const reconcileConfigurationPass = async (
       families: ReadonlySet<"master-data" | "profiles" | "factory-data" | "die-types" | "supervisor-pin" | "name-links" | "merged-away">,
     ) => {
+      let documentSignal: AbortSignal;
+      try { documentSignal = configurationReads.signal(); }
+      catch { return; } // This document already left; never start another read.
       const generation = ++configurationGeneration;
-      const current = () => !cancelled && generation === configurationGeneration;
+      const current = () => !cancelled && !documentSignal.aborted && generation === configurationGeneration;
       if (families.has("master-data")) {
         await invalidateMasterDataBootstrap(cycleCountQc).catch(() => {});
         if (!current()) return;
@@ -8347,6 +8296,7 @@ export default function Home() {
       }
       syncPushTimingRef.current = null;
       syncPushQueueRef.current.reset();
+      configurationReads.dispose();
       disconnectSse();
     };
   }, []);
@@ -8416,9 +8366,9 @@ export default function Home() {
           // plus its adoption guard must agree on the same day.
           const clientDate = todayStr();
           const syncTodayRequest = createForegroundSyncTodayRequest(snapshot, clientDate);
-          const recovery = await fetchAndConsumeWithTimeout(
+          const recovery = await fetchAndConsumeDocumentReadWithTimeout(
             syncTodayRequest.url,
-            { ...syncTodayRequest.init, signal },
+            { ...syncTodayRequest.init, method: "GET", signal },
             FOREGROUND_RECOVERY_TIMEOUT_MS,
             async (res, requestSignal) => {
           failurePhase = "response-validation";
@@ -14383,6 +14333,9 @@ export default function Home() {
                 className="[&_[role=menuitem]]:min-h-[48px]"
                 onCloseAutoFocus={(event) => {
                   if (handleAppUpdateMenuCloseAutoFocus(event)) return;
+                  // Restore menu focus and release its resize observers/body
+                  // lock before mounting a differently sized tab.
+                  if (navigateAfterMenuClose()) return;
                   if (openAlertSettingsAfterMenuCloseRef.current) {
                     openAlertSettingsAfterMenuCloseRef.current = false;
                     event.preventDefault();
@@ -14417,53 +14370,53 @@ export default function Home() {
                     requestAppUpdateDialogAfterMenuClose(() => setHeaderMoreMenuOpen(false));
                   }}
                 />
-                <DropdownMenuItem onClick={() => setActiveTab("stoppages")}>
+                <DropdownMenuItem onSelect={() => queueHeaderNavigation("stoppages")}>
                   <OctagonX className="w-4 h-4 mr-2" /> Stoppages
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setActiveTab("summary")}>
+                <DropdownMenuItem onSelect={() => queueHeaderNavigation("summary")}>
                   <BarChart2 className="w-4 h-4 mr-2" /> Summary
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setActiveTab("setup")}>
+                <DropdownMenuItem onSelect={() => queueHeaderNavigation("setup")}>
                   <Settings className="w-4 h-4 mr-2" /> Setup
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onPointerEnter={preloadWarehouseInventorySurface}
                   onFocus={preloadWarehouseInventorySurface}
-                  onClick={() => setActiveTab("inventory")}
+                  onSelect={() => queueHeaderNavigation("inventory")}
                 >
                   <ClipboardList className="w-4 h-4 mr-2" /> Inventory
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setActiveTab("ai")}>
+                <DropdownMenuItem onSelect={() => queueHeaderNavigation("ai")}>
                   <Sparkles className="w-4 h-4 mr-2" /> Operations Insights
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setActiveTab("mixes")}>
+                <DropdownMenuItem onSelect={() => queueHeaderNavigation("mixes")}>
                   <Blend className="w-4 h-4 mr-2" /> Mix Plan
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setShowReportIssue(true)}>
                   <LifeBuoy className="w-4 h-4 mr-2" /> Report an issue
                 </DropdownMenuItem>
                 {canReviewIncidents && (
-                  <DropdownMenuItem onClick={() => setActiveTab("incidents")}>
+                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("incidents")}>
                     <LifeBuoy className="w-4 h-4 mr-2" /> Reported issues
                   </DropdownMenuItem>
                 )}
                 {isManager && (
-                  <DropdownMenuItem onClick={() => setActiveTab("summary")}>
+                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("summary")}>
                     <ClipboardList className="w-4 h-4 mr-2" /> Manager action queue
                   </DropdownMenuItem>
                 )}
                 {canAccessQcWorkflow && (
-                  <DropdownMenuItem onClick={() => setActiveTab("quality")}>
+                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("quality")}>
                     <ShieldCheck className="w-4 h-4 mr-2" /> QC workflows &amp; history
                   </DropdownMenuItem>
                 )}
                 {isManager && (
-                  <DropdownMenuItem onClick={() => setActiveTab("downtime")} data-testid="menu-downtime-trends">
+                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("downtime")} data-testid="menu-downtime-trends">
                     <TrendingDown className="w-4 h-4 mr-2" /> Downtime trends
                   </DropdownMenuItem>
                 )}
                 {(canManageStaff || canApproveResets) && (
-                  <DropdownMenuItem onClick={() => setActiveTab("staff")}>
+                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("staff")}>
                     <Users className="w-4 h-4 mr-2" /> Staff roster
                   </DropdownMenuItem>
                 )}
@@ -14489,7 +14442,7 @@ export default function Home() {
                   onClick={() => {
                     // A selected menu item unmounts; restore its persistent
                     // trigger instead after the deferred Settings dialog closes.
-                    manageDialogReturnFocusRef.current = document.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+                    manageDialogReturnFocusRef.current = managerAttentionTriggerRef.current;
                     setManageInput(""); setPinChangeMsg(""); setShowManageDialog(true);
                   }}
                 >

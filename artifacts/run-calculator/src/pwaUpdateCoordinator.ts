@@ -4,6 +4,7 @@ export type UpdatePhase = "unchecked" | "checking" | "current" | "ready" | "wait
 export type UpdateState = { phase: UpdatePhase; running: string; target?: string; stage?: string };
 const ATTEMPT_KEY = "run-calc:pwa-update-attempt:v1";
 export const UPDATE_STAGE_TIMEOUT_MS = 15_000;
+export const WORKER_ACTIVATION_SETTLE_MS = 400;
 const validBuild = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9._:-]{1,160}$/.test(value) && value !== "local";
 
@@ -42,7 +43,10 @@ export async function fetchPublishedBuild(): Promise<string> {
 }
 
 /** Wait for activation, not update() resolution or installation. Never claim tabs. */
-export async function prepareUpdatedWorker(registration: ServiceWorkerRegistration): Promise<void> {
+export async function prepareUpdatedWorker(
+  registration: ServiceWorkerRegistration,
+  requestSkipWaiting?: (worker: ServiceWorker) => void | Promise<void>,
+): Promise<void> {
   // Do not wait on a hung discovery if an installed update already exists.
   if (!registration.waiting && !registration.installing) {
     await bounded(registration.update(), "discovery");
@@ -50,11 +54,42 @@ export async function prepareUpdatedWorker(registration: ServiceWorkerRegistrati
   const worker = registration.waiting ?? registration.installing;
   if (!worker) return;
   await new Promise<void>((resolve, reject) => {
-    const cleanup = () => { clearTimeout(timer); worker.removeEventListener("statechange", inspect); };
+    let activationScheduled = false;
+    let activationTimer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = () => {
+      clearTimeout(timer);
+      clearTimeout(activationTimer);
+      worker.removeEventListener("statechange", inspect);
+    };
     const inspect = () => {
       if (worker.state === "activated") { cleanup(); resolve(); }
       else if (worker.state === "redundant") { cleanup(); reject(new Error("installation")); }
-      else if (worker.state === "installed") worker.postMessage({ type: "SKIP_WAITING" });
+      else if (worker.state === "installed" && !activationScheduled) {
+        activationScheduled = true;
+        // Chromium can restart the old worker during its shutdown window and
+        // strand skipWaiting until idle: https://issues.chromium.org/40747492
+        // Settle first, within (not in addition to) the existing stage deadline.
+        activationTimer = setTimeout(() => {
+          if (worker.state !== "installed") return;
+          try {
+            const request = requestSkipWaiting
+              ? requestSkipWaiting(worker)
+              : undefined;
+            // The installed state event can precede registration.waiting.
+            // A registration-based helper then does nothing. Target this exact
+            // installed worker too; SKIP_WAITING is idempotent, and success still
+            // requires the observed worker to reach activated below.
+            if (worker.state === "installed") worker.postMessage({ type: "SKIP_WAITING" });
+            void Promise.resolve(request).catch(() => {
+              // Keep activation bounded below; the state listener reports whether
+              // the browser actually activated the waiting worker.
+            });
+          } catch {
+            cleanup();
+            reject(new Error("activation"));
+          }
+        }, WORKER_ACTIVATION_SETTLE_MS);
+      }
     };
     const timer = setTimeout(() => { cleanup(); reject(new Error("activation")); }, UPDATE_STAGE_TIMEOUT_MS);
     worker.addEventListener("statechange", inspect);
@@ -65,6 +100,7 @@ export async function prepareUpdatedWorker(registration: ServiceWorkerRegistrati
 
 export function createUpdateCoordinator(options: {
   registration: () => ServiceWorkerRegistration | undefined;
+  requestSkipWaiting?: (worker: ServiceWorker) => void | Promise<void>;
   safe: () => boolean;
   reload: () => void;
   changed: (state: UpdateState) => void;
@@ -76,6 +112,8 @@ export function createUpdateCoordinator(options: {
   let state: UpdateState = { running, phase: "unchecked" };
   let started = false;
   let busy = false;
+  let activeCheck: Promise<void> | undefined;
+  let manualRequestGeneration = 0;
   let waitingForSafe = false;
   let stopWaitingForSafe: (() => void) | undefined;
   const publish = (phase: UpdatePhase, stage?: string) => {
@@ -89,15 +127,17 @@ export function createUpdateCoordinator(options: {
     } catch { /* Diagnostics must not be a prerequisite for keeping work usable. */ }
     options.changed(state);
   };
-  const check = async () => {
-    if (busy || waitingForSafe) return;
+  const check = () => {
+    if (busy || waitingForSafe) return activeCheck ?? Promise.resolve();
     busy = true;
     publish("checking");
-    try {
-      state = { ...state, target: await (options.identity ?? fetchPublishedBuild)() };
-      publish(state.target === running ? "current" : "ready");
-    } catch { publish(navigator.onLine === false ? "offline" : "failed", "identity"); }
-    finally { busy = false; }
+    activeCheck = (async () => {
+      try {
+        state = { ...state, target: await (options.identity ?? fetchPublishedBuild)() };
+        publish(state.target === running ? "current" : "ready");
+      } catch { publish(navigator.onLine === false ? "offline" : "failed", "identity"); }
+    })().finally(() => { busy = false; activeCheck = undefined; });
+    return activeCheck;
   };
   const update = async (
     guard: () => boolean = options.safe,
@@ -116,7 +156,7 @@ export function createUpdateCoordinator(options: {
       const registration = options.registration() ??
         (typeof navigator.serviceWorker === "undefined" ? undefined :
           await bounded(navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL), "discovery"));
-      if (registration) await prepareUpdatedWorker(registration);
+      if (registration) await prepareUpdatedWorker(registration, options.requestSkipWaiting);
       // A second fresh check fences a release changing during installation.
       const target = await (options.identity ?? fetchPublishedBuild)();
       if (target !== state.target) throw new Error("identity-changed");
@@ -144,6 +184,7 @@ export function createUpdateCoordinator(options: {
     } finally { busy = navigating; }
   };
   const cancelQueuedUpdate = () => {
+    manualRequestGeneration++;
     if (!waitingForSafe) return;
     waitingForSafe = false;
     stopWaitingForSafe?.();
@@ -152,6 +193,14 @@ export function createUpdateCoordinator(options: {
     publish(phase);
   };
   const requestUpdate = async () => {
+    const generation = manualRequestGeneration;
+    // Discovery is not a reason to drop an explicit button press. Await the
+    // shared check, then re-evaluate both cancellation and the safety gates.
+    // An update already awaiting that check resumes first and owns the handoff.
+    // The ready notification is published before the check's finally clears
+    // busy. A request in that window must await the same check, not disappear.
+    if (busy && activeCheck) await activeCheck;
+    if (generation !== manualRequestGeneration) return;
     if (busy || waitingForSafe) return;
     if (state.phase === "deferred" && state.target === running) {
       publish("current");

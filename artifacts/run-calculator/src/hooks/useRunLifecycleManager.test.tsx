@@ -590,6 +590,127 @@ describe("useRunLifecycleManager", () => {
     }
   });
 
+  it("retains a Stop tapped during form handoff and ends the same run once ready", async () => {
+    vi.useFakeTimers();
+    const { deps, spies } = setup(day([run("a", { startedAt: 10 })]));
+    deps.formHandoffRef.current = true;
+    const { result, unmount } = renderHook(() => useRunLifecycleManager(deps));
+    try {
+      act(() => { result.current.endRun(); result.current.endRun(); });
+      expect(spies.queue).not.toHaveBeenCalled();
+      expect(deps.dayStateRef.current.runs[0].endedAt).toBeUndefined();
+      deps.formHandoffRef.current = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(35); });
+      expect(spies.queue).toHaveBeenCalledTimes(1);
+      expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+        runId: "a", action: "lifecycle", lifecycle: "end",
+      }));
+      expect(deps.dayStateRef.current.runs[0].endedAt).toBeTruthy();
+    } finally { unmount(); vi.useRealTimers(); }
+  });
+
+  it("lets Stop supersede a deferred same-run Resume during form handoff", async () => {
+    vi.useFakeTimers();
+    const { deps, spies } = setup(day([run("a", { startedAt: 10, pausedAt: 20 })]));
+    deps.formHandoffRef.current = true;
+    const { result, unmount } = renderHook(() => useRunLifecycleManager(deps));
+    try {
+      act(() => result.current.resumeRun());
+      expect(spies.queue).not.toHaveBeenCalled();
+
+      act(() => result.current.endRun("a"));
+      expect(spies.queue).not.toHaveBeenCalled();
+      expect(deps.showForegroundRecoveryNotice).toHaveBeenLastCalledWith(
+        "recovering",
+        "Stop requested. Waiting for the selected run to finish loading.",
+      );
+      expect(deps.foregroundRunControlIntentRef.current).toEqual({
+        action: "resume", runId: "a",
+      });
+      expect(deps.setPendingForegroundRunControl).toHaveBeenLastCalledWith(null);
+      expect(deps.setAutoTrackBlocked).toHaveBeenLastCalledWith(true);
+
+      deps.formHandoffRef.current = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(35); });
+
+      expect(spies.queue).toHaveBeenCalledTimes(1);
+      expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+        runId: "a", action: "lifecycle", lifecycle: "end",
+      }));
+      expect(deps.dayStateRef.current.runs[0].endedAt).toBeTruthy();
+      expect(deps.dayStateRef.current.runs[0].pausedAt).toBeUndefined();
+      expect(deps.foregroundRunControlIntentRef.current).toBeNull();
+      expect(deps.setAutoTrackBlocked).toHaveBeenLastCalledWith(false);
+    } finally { unmount(); vi.useRealTimers(); }
+  });
+
+  it("retains Stop when a deferred same-run Resume is still awaiting adoption", async () => {
+    vi.useFakeTimers();
+    const { deps, spies } = setup(day([run("a", { startedAt: 10, pausedAt: 20 })]));
+    deps.formHandoffRef.current = true;
+    deps.operationalAdoptionInFlightRef = { current: 1 };
+    const { result, unmount } = renderHook(() => useRunLifecycleManager(deps));
+    try {
+      act(() => result.current.resumeRun());
+      deps.formHandoffRef.current = false;
+      act(() => result.current.endRun("a"));
+
+      expect(spies.queue).not.toHaveBeenCalled();
+      expect(deps.showForegroundRecoveryNotice).toHaveBeenLastCalledWith(
+        "recovering",
+        "Stop requested. Waiting for the current run update to finish before applying it.",
+      );
+
+      deps.operationalAdoptionInFlightRef.current = 0;
+      await act(async () => { await vi.advanceTimersByTimeAsync(35); });
+
+      expect(spies.queue).toHaveBeenCalledTimes(1);
+      expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+        runId: "a", action: "lifecycle", lifecycle: "end",
+      }));
+      expect(deps.dayStateRef.current.runs[0].endedAt).toBeTruthy();
+      expect(deps.dayStateRef.current.runs[0].pausedAt).toBeUndefined();
+    } finally { unmount(); vi.useRealTimers(); }
+  });
+
+  it("does not retarget a Stop to another run when its expected owner changed", async () => {
+    vi.useFakeTimers();
+    const { deps, spies, syncPending } = setup(day([
+      run("a", { startedAt: 10 }), run("b", { startedAt: 20 }),
+    ], 1));
+    syncPending.current = true;
+    const { result, unmount } = renderHook(() => useRunLifecycleManager(deps));
+    try {
+      act(() => result.current.endRun("a"));
+      syncPending.current = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(35); });
+      expect(spies.queue).not.toHaveBeenCalled();
+      expect(deps.dayStateRef.current.runs.every((candidate) => !candidate.endedAt)).toBe(true);
+      expect(deps.showForegroundRecoveryNotice).toHaveBeenCalledWith(
+        "outcome", expect.stringContaining("displayed run changed elsewhere"),
+      );
+    } finally { unmount(); vi.useRealTimers(); }
+  });
+
+  it("does not stop a different run selected before a handoff-deferred Stop settles", async () => {
+    vi.useFakeTimers();
+    const { deps, spies } = setup(day([
+      run("a", { startedAt: 10 }), run("b", { startedAt: 20 }),
+    ]));
+    deps.formHandoffRef.current = true;
+    const { result, unmount } = renderHook(() => useRunLifecycleManager(deps));
+    try {
+      act(() => result.current.endRun());
+      const switched = day([run("a", { startedAt: 10 }), run("b", { startedAt: 20 })], 1);
+      deps.dayStateRef.current = switched;
+      deps.currentRun = switched.runs[1];
+      deps.formHandoffRef.current = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(35); });
+      expect(spies.queue).not.toHaveBeenCalled();
+      expect(deps.dayStateRef.current.runs.every((candidate) => !candidate.endedAt)).toBe(true);
+    } finally { unmount(); vi.useRealTimers(); }
+  });
+
   it("ends with adopted generation despite a newer durable stamp, retaining inventory and next-run reset", () => {
     const { deps, spies, form } = setup(day([run("a", { startedAt: 10 }), run("b")]));
     deps.overlayRunMetaStamps.mockReturnValue([run("a", { startedAt: 10, metaUpdatedAt: 77 })]);

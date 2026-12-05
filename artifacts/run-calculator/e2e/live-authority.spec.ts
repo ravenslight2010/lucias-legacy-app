@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page, type Request } from "@playwright/test";
 import { Client } from "pg";
 import { randomBytes } from "node:crypto";
 import { DEFAULT_VALUES } from "../src/types";
@@ -8,6 +8,10 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { signUpAndHandleOnboarding } from "./onboarding";
+import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
+import { cancelledDocumentMessage } from "./breakPlanningEvidence";
+import { observeWebKitUnloadTelemetry } from "./webkit-unload-diagnostics";
+import { observeWebKitExitReads } from "./webkit-exit-reads";
 import {
   capturedManualRequest,
   installManualFetchGate,
@@ -54,9 +58,12 @@ async function register(
   baseURL: string,
   username: string,
   viewport: { width: number; height: number },
+  preparePage: (page: Page) => Promise<void>,
 ): Promise<FixturePage> {
   const context = await browser.newContext({ baseURL, viewport, timezoneId: "America/Chicago" });
   const page = await context.newPage();
+  // Diagnostics must wrap fetch before application modules capture it.
+  await preparePage(page);
   await signUpAndHandleOnboarding(page, username, PASSWORD, {
     signupCode: process.env.STAFF_SIGNUP_CODE ?? "",
   });
@@ -75,6 +82,17 @@ async function canonical(page: Page, date: string): Promise<Canonical> {
   });
   if (!response.ok()) throw new Error(`Canonical state read returned HTTP ${response.status()}`);
   return await response.json() as Canonical;
+}
+
+async function waitForSettledRunWrites(page: Page): Promise<void> {
+  const status = page.getByTestId("sync-status-button");
+  await status.click();
+  await expect(page.getByText("Pending writes", { exact: true })
+    .locator("xpath=following-sibling::strong[1]")).toHaveText("0");
+  await expect(page.getByText("Offline actions", { exact: true })
+    .locator("xpath=following-sibling::strong[1]")).toHaveText(/^0 active(?:\s*·.*)?$/);
+  await status.click();
+  await expect(status).toHaveAttribute("aria-expanded", "false");
 }
 
 async function seedPendingRuns(
@@ -172,12 +190,13 @@ async function signUpAndPromote(
   viewport: { width: number; height: number },
   date: string,
   runIds: [string, string],
+  preparePage: (page: Page, peer: boolean) => Promise<void>,
 ): Promise<{ a: FixturePage; b: FixturePage }> {
   const aName = `live_auth_mgr_${nanoid(12)}`;
   const bName = `live_auth_peer_${nanoid(12)}`;
   usernames.add(aName);
   usernames.add(bName);
-  const a = await register(browser, baseURL, aName, viewport);
+  const a = await register(browser, baseURL, aName, viewport, (page) => preparePage(page, false));
   const db = new Client({ connectionString: requireIsolatedTestDatabase("live authority manager fixture") });
   try {
     await db.connect();
@@ -199,7 +218,7 @@ async function signUpAndPromote(
   });
   expect(aRole, "only the synthetic fixture account receives manager role").toBe("manager");
 
-  const b = await register(browser, baseURL, bName, viewport);
+  const b = await register(browser, baseURL, bName, viewport, (page) => preparePage(page, true));
   await seedPendingRuns([a.page, b.page], date, runIds);
   await Promise.all([
     a.page.reload({ waitUntil: "domcontentloaded" }),
@@ -220,8 +239,62 @@ async function addSanitizedDiagnostics(
   page: Page,
   errors: string[],
   consoleErrorCounts: { value: number },
-): Promise<void> {
+  browserEngine: string,
+  controlledOffline?: { active: boolean; paths: string[] },
+  preinstalledExitReads?: Awaited<ReturnType<typeof observeWebKitExitReads>>,
+): Promise<Awaited<ReturnType<typeof observeWebKitExitReads>>> {
+  const inFlight = new Set<Request>();
+  let candidateId = 0;
+  const exitReads = preinstalledExitReads ?? await observeWebKitExitReads(
+    page, browserEngine, errors, () => `pageerror:unconfirmed-exit-read-${++candidateId}`,
+  );
+  const navigationPaths = new Set<string>();
+  const successfulOrigins = new Set<string>();
+  let consumeUnloadDiagnostic: (error: Error) => string | null = () => null;
+  let navigationAt = -Infinity;
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      navigationPaths.clear();
+      navigationAt = Date.now();
+      for (const pending of inFlight) navigationPaths.add(new URL(pending.url()).pathname);
+    }
+    if (new URL(request.url()).pathname.startsWith("/api/")) inFlight.add(request);
+  });
+  page.on("requestfinished", (request) => inFlight.delete(request));
+  page.on("requestfailed", (request) => inFlight.delete(request));
   page.on("pageerror", (error) => {
+    if (exitReads.recordIfCandidate(error)) return;
+    const unloadPath = consumeUnloadDiagnostic(error);
+    if (unloadPath) {
+      controlledOffline?.paths.push(`recorded-unload:${unloadPath}`);
+      return;
+    }
+    const cancelledPath = Date.now() - navigationAt <= 2_000
+      ? cancelledDocumentMessage({
+        webkit: browserEngine === "webkit",
+        text: `${error.name}: ${error.message}`,
+        successfulOrigins, navigationPaths, duringReload: false,
+      }) : undefined;
+    if (cancelledPath && ["/api/incidents", "/api/field-checks/observations"].includes(cancelledPath)) {
+      navigationPaths.delete(cancelledPath);
+      controlledOffline?.paths.push(`old-document:${cancelledPath}`);
+      return;
+    }
+    if (controlledOffline?.active && isBackgroundWebKitNetworkDiagnostic(
+      error, browserEngine, ["/api/incidents", "/api/field-checks/observations"],
+    )) {
+      try {
+        const suffix = " due to access control checks.";
+        const protocol = error.name.slice("Fetch API cannot load ".length);
+        const diagnostic = new URL(`${protocol}:/${error.message.slice(0, -suffix.length)}`);
+        if (diagnostic.origin === new URL(page.url()).origin) {
+          // WPE projects these source-network messages as pageerror during
+          // this page's deliberate outage. Keep their paths as evidence.
+          controlledOffline.paths.push(diagnostic.pathname);
+          return;
+        }
+      } catch {}
+    }
     const name = SAFE_PAGE_ERROR_NAMES.has(error.name) ? error.name : "Other";
     errors.push(`pageerror:${name}`);
   });
@@ -231,10 +304,13 @@ async function addSanitizedDiagnostics(
     if (message.type() === "error") consoleErrorCounts.value += 1;
   });
   page.on("response", (response) => {
+    if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
     if (response.status() >= 500) {
       try { errors.push(`http-${response.status()} ${new URL(response.url()).pathname}`); } catch {}
     }
   });
+  consumeUnloadDiagnostic = await observeWebKitUnloadTelemetry(page, browserEngine, successfulOrigins);
+  return exitReads;
 }
 
 test.afterAll(async () => {
@@ -251,6 +327,7 @@ test.afterAll(async () => {
 
 test("server-authoritative live controls converge across two accounts, stale/offline recovery and run switch", async ({
   browser,
+  browserName,
   baseURL,
 }, testInfo) => {
   const viewport = testInfo.project.use.viewport as { width: number; height: number };
@@ -258,15 +335,32 @@ test("server-authoritative live controls converge across two accounts, stale/off
   const runIds: [string, string] = [uniqueTestId("authority-primary"), uniqueTestId("authority-selection")];
   const errors: string[] = [];
   const consoleErrorCounts = { value: 0 };
+  const controlledOffline = { active: false, paths: [] as string[] };
   let a: FixturePage | undefined;
   let b: FixturePage | undefined;
 
   try {
-    const accounts = await signUpAndPromote(browser, baseURL!, viewport, date, runIds);
+    const probes = new Map<Page, Awaited<ReturnType<typeof observeWebKitExitReads>>>();
+    const accounts = await signUpAndPromote(browser, baseURL!, viewport, date, runIds, async (page) => {
+      let candidateId = 0;
+      probes.set(page, await observeWebKitExitReads(
+        page, browserName, errors, () => `pageerror:unconfirmed-exit-read-${++candidateId}`,
+      ));
+    });
     a = accounts.a;
     b = accounts.b;
-    await addSanitizedDiagnostics(a.page, errors, consoleErrorCounts);
-    await addSanitizedDiagnostics(b.page, errors, consoleErrorCounts);
+    const probeA = probes.get(a.page);
+    const probeB = probes.get(b.page);
+    if (!probeA || !probeB) throw new Error("Fixture probes were not installed before navigation");
+    // Assert the same post-fixture journey as before; only the transparent
+    // fetch probe must precede module initialization to prove old read intent.
+    const diagnosticA = await addSanitizedDiagnostics(
+      a.page, errors, consoleErrorCounts, browserName, controlledOffline, probeA,
+    );
+    const diagnosticB = await addSanitizedDiagnostics(
+      b.page, errors, consoleErrorCounts, browserName,
+      { active: false, paths: controlledOffline.paths }, probeB,
+    );
     const pageA = a.page;
     const pageB = b.page;
 
@@ -327,7 +421,9 @@ test("server-authoritative live controls converge across two accounts, stale/off
     const firstDoughCorrection = pageA.waitForResponse((response) =>
       response.url().includes("/api/sync/manual-section")
       && response.request().method() === "POST", { timeout: 15_000 });
-    await pageA.getByTestId("btn-dec-traysOnLine").click();
+    // One keyboard activation is one correction; a pointer held by a busy
+    // browser may legitimately repeat the stepper button.
+    await pageA.getByTestId("btn-inc-traysOnLine").press("Enter");
     const firstCorrectionResponse = await firstDoughCorrection;
     const rejectionBody = firstCorrectionResponse.status() === 409
       ? await firstCorrectionResponse.json().catch(() => null) as { code?: unknown } | null
@@ -339,7 +435,7 @@ test("server-authoritative live controls converge across two accounts, stale/off
     ).toBe(200);
     const acceptedDough = await canonical(pageA, date);
     const acceptedTrays = Number(acceptedDough.runValues[runIds[0]]?.traysOnLine);
-    expect(acceptedTrays).toBe(priorTrays - 1);
+    expect(acceptedTrays).toBe(priorTrays + 1);
     await expect.poll(async () => Number(await pageB.getByTestId("input-casesNeeded").inputValue()))
       .toBe(500);
     await expect.poll(async () => {
@@ -393,6 +489,14 @@ test("server-authoritative live controls converge across two accounts, stale/off
       expect(response.status(), "Packaging Resume must receive an HTTP success, not a local-only click").toBeLessThan(300);
     }
 
+    // Stop the real run before comparing manual corrections. Live automatic
+    // consumption can otherwise empty the tray stock, making a decrement a
+    // no-op rather than the competing change this conflict test requires.
+    await pageA.getByTestId("tab-run").click();
+    await pageA.getByRole("button", { name: /PAUSE RUN/i }).click();
+    await expect.poll(async () => Boolean((await canonical(pageA, date)).dayState.runs[0]?.pausedAt)).toBe(true);
+    await expect.poll(async () => Boolean((await canonical(pageB, date)).dayState.runs[0]?.pausedAt)).toBe(true);
+
     // Retain B's complete pre-correction snapshot and submit it through the
     // real sync API after A accepts a newer Dough command.
     const staleSnapshotResponse = await pageB.request.get(`/api/sync/today?today=${date}`, {
@@ -406,10 +510,11 @@ test("server-authoritative live controls converge across two accounts, stale/off
     const newerDough = pageA.waitForResponse((response) =>
       response.url().includes("/api/sync/manual-section")
       && response.request().method() === "POST", { timeout: 15_000 });
-    await pageA.getByTestId("btn-dec-traysOnLine").click();
+    await pageA.getByTestId("btn-inc-traysOnLine").press("Enter");
     expect((await newerDough).status(), "newer A correction must be accepted").toBe(200);
     const newerCanonical = await canonical(pageA, date);
     const newerTrayTotal = Number(newerCanonical.runValues[runIds[0]]?.traysOnLine);
+    expect(newerTrayTotal).toBe(Number(staleSnapshot.runValues[runIds[0]]?.traysOnLine) + 1);
     const resetResponse = await pageB.request.get("/api/sync/reset-epoch");
     expect(resetResponse.ok()).toBe(true);
     const { epoch = 0 } = await resetResponse.json() as { epoch?: number };
@@ -456,12 +561,12 @@ test("server-authoritative live controls converge across two accounts, stale/off
       throw error;
     }
     const bRequested = Number(await pageB.getByTestId("input-traysOnLine").inputValue()) + 1;
-    await pageB.getByTestId("btn-inc-traysOnLine").click();
+    await pageB.getByTestId("btn-inc-traysOnLine").press("Enter");
     await capturedManualRequest(pageB);
     const finalACommand = pageA.waitForResponse((response) =>
       response.url().includes("/api/sync/manual-section")
       && response.request().method() === "POST", { timeout: 15_000 });
-    await pageA.getByTestId("btn-dec-traysOnLine").click();
+    await pageA.getByTestId("btn-dec-traysOnLine").press("Enter");
     expect((await finalACommand).status()).toBe(200);
     await pageB.getByTestId("tab-run").click();
     await pageB.getByRole("button", { name: "Select run 2" }).click();
@@ -489,12 +594,28 @@ test("server-authoritative live controls converge across two accounts, stale/off
     // Offline lifecycle command stays visibly unconfirmed; reload is attempted
     // only under the browser's installed PWA cache, then canonical state wins.
     await pageA.getByTestId("tab-run").click();
+    const resumeBeforeOffline = pageA.waitForResponse((response) => {
+      if (!response.url().includes("/api/sync/operational-intents")
+        || response.request().method() !== "POST") return false;
+      return response.request().postDataJSON()?.intent?.action === "resume";
+    });
+    await pageA.getByTestId("resume-run").click();
+    const resumeAcknowledgement = await resumeBeforeOffline;
+    expect(resumeAcknowledgement.status()).toBe(200);
+    expect((await resumeAcknowledgement.json()).outcome).toBe("accepted");
+    await expect.poll(async () => Boolean((await canonical(pageA, date)).dayState.runs[0]?.pausedAt)).toBe(false);
+    // The operational receipt can precede its associated snapshot write.
+    // Settle both queues before testing an unrelated offline interruption.
+    await waitForSettledRunWrites(pageA);
+    controlledOffline.active = true;
     await a.context.setOffline(true);
     await pageA.getByRole("button", { name: /PAUSE RUN/i }).click();
     await pageA.getByTestId("sync-status-button").click();
     await expect(pageA.getByText(/Your local change is retained on this device\. It is not shared until the server acknowledges it\./i))
       .toBeVisible();
     await expect(pageA.getByText("Offline actions", { exact: true })).toBeVisible();
+    await expect(pageA.getByText("Offline actions", { exact: true })
+      .locator("xpath=following-sibling::strong[1]")).toHaveText(/^1 active(?:\s*·.*)?$/);
     await expect.poll(async () => (await canonical(pageB, date)).dayState.runs[0]?.pausedAt)
       .toBeFalsy();
     await pageA.getByTestId("sync-status-button").click();
@@ -508,16 +629,56 @@ test("server-authoritative live controls converge across two accounts, stale/off
     await expect.poll(async () => (await canonical(pageB, date)).dayState.runs[0]?.pausedAt, {
       timeout: 30_000,
     }).toBeTruthy();
+    controlledOffline.active = false;
     const afterReconnect = await canonical(pageB, date);
     expect(afterReconnect.dayState.runs[0]?.pausedAt).toBeTruthy();
-    await pageA.getByTestId("resume-run").click();
+    // A peer seeing the Pause receipt does not mean A has finished adopting
+    // it. Settle A's own queues and recovery notice before the next independent
+    // pointer action; dismissing that notice otherwise moves Resume mid-click.
+    await waitForSettledRunWrites(pageA);
+    await expect(pageA.getByTestId("foreground-recovery-status")).toBeHidden();
+    const resumeAfterReconnect = pageA.waitForResponse((response) => {
+      if (response.request().method() !== "POST"
+        || new URL(response.url()).pathname !== "/api/sync/operational-intents") return false;
+      const intent = response.request().postDataJSON()?.intent;
+      return intent?.runId === afterReconnect.dayState.runs[0]?.id && intent?.action === "resume";
+    }, { timeout: 5_000 });
+    const [resumedResponse] = await Promise.all([
+      resumeAfterReconnect,
+      pageA.getByTestId("resume-run").click(),
+    ]);
+    expect(resumedResponse.status()).toBe(200);
+    expect((await resumedResponse.json()).outcome).toBe("accepted");
     await expect.poll(async () => (await canonical(pageA, date)).dayState.runs[0]?.pausedAt)
       .toBeFalsy();
+    await waitForSettledRunWrites(pageA);
 
     // End through the user control to validate the existing Freeze drain view.
-    await pageA.getByRole("button", { name: /STOP RUN/i }).click();
-    const confirmComplete = pageA.getByTestId("floor-confirm-complete-run");
-    if (await confirmComplete.isVisible().catch(() => false)) await confirmComplete.click();
+    const endRequested = pageA.waitForRequest((request) => {
+      if (request.method() !== "POST"
+        || new URL(request.url()).pathname !== "/api/sync/operational-intents") return false;
+      try {
+        const intent = request.postDataJSON()?.intent;
+        return intent?.runId === afterReconnect.dayState.runs[0]?.id
+          && intent?.action === "lifecycle" && intent?.lifecycle === "end";
+      } catch { return false; }
+    }, { timeout: 5_000 });
+    const endAcknowledged = endRequested.then((request) => request.response());
+    const [endResponse] = await Promise.all([
+      endAcknowledged,
+      (async () => {
+        await pageA.getByRole("button", { name: /STOP RUN/i }).click();
+        const confirmComplete = pageA.getByTestId("floor-confirm-complete-run");
+        // The confirmation can mount after the click promise resolves.
+        const endPath = await Promise.race([
+          endRequested.then(() => "requested" as const),
+          confirmComplete.waitFor({ state: "visible", timeout: 5_000 }).then(() => "confirm" as const),
+        ]);
+        if (endPath === "confirm") await confirmComplete.click();
+      })(),
+    ]);
+    expect(endResponse?.status()).toBe(200);
+    expect((await endResponse!.json()).outcome).toBe("accepted");
     await pageA.getByTestId("tab-packaging").click();
     const drainDisplay = pageA.getByText(/Freeze Tunnel Draining|Freeze Tunnel Clear/i).first();
     await expect(drainDisplay).toBeVisible({ timeout: 15_000 });
@@ -525,6 +686,7 @@ test("server-authoritative live controls converge across two accounts, stale/off
     if (testInfo.project.name === "chromium-desktop") {
       await pageA.screenshot({ path: testInfo.outputPath("authenticated-after-canonical-recovery.png"), fullPage: true });
     }
+    const confirmedExitReads = [diagnosticA, diagnosticB].flatMap((observer) => observer.consumeConfirmed());
     await testInfo.attach("allowlisted-diagnostics.json", {
       body: JSON.stringify({
         project: testInfo.project.name,
@@ -535,6 +697,9 @@ test("server-authoritative live controls converge across two accounts, stale/off
         staleManualStatus: rejectedManual!.status(),
         serverRevision: afterReconnect.canonicalRevision ?? null,
         consoleErrorCount: consoleErrorCounts.value,
+        offlineWebKitNetworkDiagnostics: controlledOffline.paths,
+        confirmedExitReads,
+        exitReadEvidence: [diagnosticA.summary(), diagnosticB.summary()],
       }),
       contentType: "application/json",
     });

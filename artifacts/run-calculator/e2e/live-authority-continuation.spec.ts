@@ -267,6 +267,23 @@ async function manualClick(
   return response;
 }
 
+async function settleCompetingEditor(page: Page): Promise<void> {
+  // A peer case must begin from a ready foreground editor, not a transient
+  // bootstrap screen whose directory/recovery banners move the tap target.
+  await page.bringToFront();
+  await expect(page.locator('[title="Sync connected"]')).toBeVisible();
+  const status = page.getByTestId("sync-status-button");
+  await status.click({ timeout: ACTION_TIMEOUT });
+  await expect(page.getByText("Pending writes", { exact: true })
+    .locator("xpath=following-sibling::strong[1]")).toHaveText("0");
+  await expect(page.getByText("Offline actions", { exact: true })
+    .locator("xpath=following-sibling::strong[1]")).toHaveText(/^0 active(?:\s*·.*)?$/);
+  await status.click({ timeout: ACTION_TIMEOUT });
+  await expect(status).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("factory-directory-pending")).toHaveCount(0);
+  await expect(page.getByTestId("foreground-recovery-status")).toBeHidden();
+}
+
 async function readPendingManual(
   page: Page,
   ownerId: string,
@@ -439,7 +456,10 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
       expect(held.body.baseValues.casesOnCurrentSkid).toBe(0);
       mark("webkit.manual-request-held-before-transport");
 
+      await settleCompetingEditor(a.page);
+      await expect(a.page.getByTestId("input-casesNeeded")).toHaveValue("500");
       await a.page.getByTestId("tab-packaging").click({ timeout: ACTION_TIMEOUT });
+      await expect(a.page.getByTestId("text-casesOnCurrentSkid")).toHaveText("0");
       for (let count = 0; count < 2; count++) {
         const response = await manualClick(
           a.page, "btn-inc-casesOnCurrentSkid", runIds[0], "packaging",

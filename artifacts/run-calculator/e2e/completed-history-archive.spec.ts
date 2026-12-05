@@ -117,7 +117,9 @@ test("signed-in staff can read a saved completed run after reload", async ({ pag
   };
   const verifyArchivedRun = async () => {
     await openSummary();
-    await expect(page.getByText("History (1 day)", { exact: true }))
+    // Completed history is factory-wide. Earlier cases can legitimately add
+    // other days; the exact date/run/content assertions below own this fixture.
+    await expect(page.getByText(/^History \([1-9]\d* days?\)$/))
       .toBeVisible({ timeout: 20_000 });
     const dayButton = page.locator('button[aria-expanded="false"]').filter({ hasText: date });
     await expect(dayButton).toHaveCount(1);

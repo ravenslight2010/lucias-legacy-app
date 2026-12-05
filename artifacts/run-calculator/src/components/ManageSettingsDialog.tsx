@@ -3,6 +3,7 @@
 // @ts-nocheck
 import type { ReactElement } from "react";
 import { useEffect } from "react";
+import { useContainedDialogFocus } from "../hooks/useContainedDialogFocus";
 import { useHomeCtx } from "../contexts/HomeCtx";
 import type { SharedMasterDataCategory, SharedMasterDataCommand } from "../sharedMasterDataUndo";
 import type { RecipeRow } from "../types";
@@ -457,6 +458,8 @@ export default function ManageSettingsDialog(): ReactElement {
               );
             });
         };
+
+        useContainedDialogFocus(manageDialogRef);
 
         // Own cleanup in the deferred component, not Home's show-dialog
         // effect: the first lazy mount can occur after that parent's effect.

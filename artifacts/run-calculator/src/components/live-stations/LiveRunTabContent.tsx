@@ -938,7 +938,7 @@ export const LiveRunTabContent = memo(function LiveRunTabContent() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => endRun()}
+                        onClick={() => endRun(currentRun?.id)}
                         disabled={pendingForegroundStopRunId === currentRun?.id}
                         className="bg-red-700 hover:bg-red-600 text-white font-black text-base sm:text-lg py-5 rounded-xl flex items-center justify-center gap-2.5 shadow-lg transition-colors active:translate-y-0.5"
                       >

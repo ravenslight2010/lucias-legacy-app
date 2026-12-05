@@ -21,13 +21,78 @@ import {
   loadUndeletedStamps,
   mergeStampMaps,
   flavorNamespace,
+  saveDeletedItems,
+  saveDeletedStamps,
+  saveUndeletedStamps,
+  setKvMutationHook,
 } from "./storage";
+import { DELETED_ITEMS_KEY, DELETED_STAMPS_KEY, UNDELETED_STAMPS_KEY } from "./types";
 
 const NS = flavorNamespace("Lucia's Craft");
 
 describe("delete/un-delete stamps", () => {
   beforeEach(() => localStorage.clear());
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    setKvMutationHook(() => {});
+  });
+
+  it.each([
+    [DELETED_ITEMS_KEY, saveDeletedItems],
+    [DELETED_STAMPS_KEY, saveDeletedStamps],
+    [UNDELETED_STAMPS_KEY, saveUndeletedStamps],
+  ] as const)("does not turn an unchanged %s snapshot into another factory write", (_key, save) => {
+    const notify = vi.fn();
+    setKvMutationHook(notify);
+    save({});
+    save({});
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("forwards changed tombstones once but not identical snapshots or reordered stamp keys", () => {
+    const notify = vi.fn();
+    setKvMutationHook(notify);
+    const deleted = { ingredientTypes: ["old name"] };
+    const stamps = { ingredientTypes: { "old name": 100, "other name": 200 } };
+    saveDeletedItems(deleted);
+    saveDeletedStamps(stamps);
+    saveUndeletedStamps(stamps);
+    expect(notify.mock.calls.map(([mutation]) => mutation.key)).toEqual([
+      DELETED_ITEMS_KEY, DELETED_STAMPS_KEY, UNDELETED_STAMPS_KEY,
+    ]);
+    notify.mockClear();
+    saveDeletedItems({ ingredientTypes: ["old name"] });
+    saveDeletedStamps({ ingredientTypes: { "other name": 200, "old name": 100 } });
+    saveUndeletedStamps({ ingredientTypes: { "other name": 200, "old name": 100 } });
+    expect(notify).not.toHaveBeenCalled();
+    saveDeletedStamps({ ingredientTypes: { "old name": 300, "other name": 200 } });
+    expect(notify).toHaveBeenCalledOnce();
+    expect(loadDeletedStamps().ingredientTypes["old name"]).toBe(300);
+    saveDeletedItems({});
+    expect(notify).toHaveBeenLastCalledWith({ key: DELETED_ITEMS_KEY, value: {} });
+    expect(loadDeletedItems()).toEqual({});
+  });
+
+  it("durably forwards a real delete and re-add stamp even before a sync echo", () => {
+    vi.useFakeTimers();
+    const notify = vi.fn();
+    setKvMutationHook(notify);
+    vi.setSystemTime(1000);
+    tombstoneDeleted(NS, "House Special");
+    expect(notify).toHaveBeenCalledWith({
+      key: DELETED_STAMPS_KEY, value: { [NS]: { "house special": 1000 } },
+    });
+    notify.mockClear();
+    vi.setSystemTime(2000);
+    clearDeleted(NS, "House Special");
+    expect(notify).toHaveBeenCalledWith({
+      key: UNDELETED_STAMPS_KEY, value: { [NS]: { "house special": 2000 } },
+    });
+    expect(dropDeleted(["House Special"], loadDeletedItems(), NS)).toEqual(["House Special"]);
+    notify.mockClear();
+    clearDeleted(NS, "House Special");
+    expect(notify).not.toHaveBeenCalled();
+  });
 
   it("legacy tombstone (no stamp) is dropped normally", () => {
     // Simulate a synced legacy tombstone arriving with no local delete stamp.

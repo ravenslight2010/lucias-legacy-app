@@ -18,8 +18,10 @@ const mixesTabSource = readFileSync(
 describe("mix destination labels", () => {
   it("keeps the operational menu and recipe-management sub-tab distinct", () => {
     expect(homeSource).toMatch(
-      /<DropdownMenuItem onClick=\{\(\) => setActiveTab\("mixes"\)\}>\s*<Blend className="w-4 h-4 mr-2" \/> Mix Plan\s*<\/DropdownMenuItem>/,
+      /<DropdownMenuItem onSelect=\{\(\) => queueHeaderNavigation\("mixes"\)\}>\s*<Blend className="w-4 h-4 mr-2" \/> Mix Plan\s*<\/DropdownMenuItem>/,
     );
+    expect(homeSource).toContain("useMenuCloseNavigation<string>(setActiveTab)");
+    expect(homeSource).toContain("if (navigateAfterMenuClose()) return;");
     expect(settingsSource).toMatch(/mixes: "Mix Recipes"/);
   });
 

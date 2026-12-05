@@ -150,6 +150,19 @@ async function applyProfileGuide(
     expectedText: string;
   },
 ): Promise<void> {
+  // The preceding guide verifies local application, not delivery. Do not open
+  // another review while that earlier profile write can still change its
+  // baseline. Keep the stale-review guard intact and wait for real queues.
+  const settings = await settingsDialog(page);
+  await settings.getByRole("button", { name: "Close settings", exact: true }).click();
+  await expect(settings).toBeHidden();
+  const status = page.getByTestId("sync-status-button");
+  await status.click();
+  await expect(page.getByText("Pending writes", { exact: true }).locator("+ strong")).toHaveText("0");
+  await expect(page.getByText("Offline actions", { exact: true }).locator("+ strong"))
+    .toHaveText(/^0 active(?:\s*·.*)?$/);
+  await status.click();
+  await expect(status).toHaveAttribute("aria-expanded", "false");
   await uploadFromSettings(page, "Import", options.buttonName, options.fileName, options.buffer);
   const dialog = page.getByTestId(options.dialogTestId);
   await expect(dialog).toBeVisible({ timeout: 20_000 });
@@ -206,6 +219,7 @@ async function runSyntheticLocalScoringJourney(
       capabilities: DEFAULT_MANAGER_CAPABILITIES,
       onboardingSeen: true,
     });
+    await fixtures.assignManagerRole(account);
     accountToken = account.token;
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.context().addCookies([{
@@ -226,7 +240,9 @@ async function runSyntheticLocalScoringJourney(
     await expect(scoringSwitch).toBeChecked();
     await expect(lab.getByText(/App scoring access is enabled/)).toBeVisible();
     await expect(lab.getByText(
-      expectedScore === "scored" ? /configured; available/ : /configured; unavailable/,
+      expectedScore === "scored"
+        ? /Local evaluator: configured; available/
+        : /Local evaluator: configured; unavailable/,
     )).toBeVisible();
 
     const review = lab.getByTestId("import-gold-synthetic-review");

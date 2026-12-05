@@ -18,8 +18,10 @@
  *   pnpm --filter @workspace/run-calculator run test:pwa-handoff
  */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
+import { observeWebKitExitReads } from "./webkit-exit-reads";
+import { observeWebKitUnloadTelemetry } from "./webkit-unload-diagnostics";
 import * as XLSX from "xlsx";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -45,6 +47,36 @@ const execFileAsync = promisify(execFile);
 const packageRoot =
   process.env.PWA_HANDOFF_PACKAGE_ROOT?.trim() ||
   path.resolve(import.meta.dirname, "..");
+
+function expectedWebKitIncidentDiagnosticUrl(
+  error: Error,
+  browserEngine: string,
+  allowedPaths: readonly string[] = ["/api/incidents"],
+  expectedOrigin?: string,
+): URL | null {
+  if (!isBackgroundWebKitNetworkDiagnostic(error, browserEngine, allowedPaths)) return null;
+  const suffix = " due to access control checks.";
+  if (!error.message.endsWith(suffix)) return null;
+  const protocol = error.name.slice("Fetch API cannot load ".length);
+  try {
+    const parsed = new URL(
+      `${protocol}:/${error.message.slice(0, -suffix.length)}`,
+    );
+    if (expectedOrigin && parsed.origin !== new URL(expectedOrigin).origin) return null;
+    return allowedPaths.includes(parsed.pathname) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function expectedWebKitIncidentDiagnosticPath(
+  error: Error,
+  browserEngine: string,
+  allowedPaths: readonly string[] = ["/api/incidents"],
+  expectedOrigin?: string,
+): string | null {
+  return expectedWebKitIncidentDiagnosticUrl(error, browserEngine, allowedPaths, expectedOrigin)?.pathname ?? null;
+}
 
 type Version = "old" | "new";
 
@@ -167,41 +199,49 @@ async function buildTwoVersionFixture() {
   }
 }
 
+async function recordServiceWorkerLifecycle(page: Page) {
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    const traceKey = "__pwa_recovery_worker_lifecycle";
+    const record = (entry: { kind: string; state?: string }) => {
+      const entries = JSON.parse(localStorage.getItem(traceKey) ?? "[]") as typeof entry[];
+      entries.push(entry);
+      localStorage.setItem(traceKey, JSON.stringify(entries));
+    };
+    let installingWorker: ServiceWorker | null = null;
+    const watchInstallingWorker = () => {
+      const worker = registration.installing;
+      if (!worker || worker === installingWorker) return;
+      installingWorker = worker;
+      record({ kind: "installing", state: worker.state });
+      worker.addEventListener("statechange", () => {
+        record({ kind: "worker-state", state: worker.state });
+      });
+    };
+    registration.addEventListener("updatefound", watchInstallingWorker);
+    watchInstallingWorker();
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      record({ kind: "controllerchange" });
+    });
+  });
+}
+
 async function startOldBuildThenTriggerStaleAssetFailure(
   page: import("@playwright/test").Page,
   server: Awaited<ReturnType<typeof startVersionedServer>>,
   staleHomeChunk: string,
   beforeStaleAssetFailure?: () => Promise<void>,
   trackWorkerLifecycle = true,
+  holdSessionAfterWorkerActivation = false,
 ) {
-  server.holdNextSessionResponse();
+  if (!holdSessionAfterWorkerActivation) server.holdNextSessionResponse();
   await page.goto(server.baseUrl, { waitUntil: "domcontentloaded" });
   await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "old");
   await page.waitForFunction(async () => {
     const registration = await navigator.serviceWorker.ready;
     return registration.active?.state === "activated";
   });
-  await page.evaluate(async ({ missingHomeChunk, trackWorkerLifecycle }) => {
-    const registration = await navigator.serviceWorker.ready;
-    if (trackWorkerLifecycle) {
-      const traceKey = "__pwa_recovery_worker_lifecycle";
-      const record = (entry: { kind: string; state?: string }) => {
-        const entries = JSON.parse(localStorage.getItem(traceKey) ?? "[]") as typeof entry[];
-        entries.push(entry);
-        localStorage.setItem(traceKey, JSON.stringify(entries));
-      };
-      registration.addEventListener("updatefound", () => {
-        const worker = registration.installing;
-        if (!worker) return;
-        record({ kind: "installing", state: worker.state });
-        worker.addEventListener("statechange", () => {
-          record({ kind: "worker-state", state: worker.state });
-        });
-      });
-      navigator.serviceWorker.addEventListener("controllerchange", () => {
-        record({ kind: "controllerchange" });
-      });
-    }
+  await page.evaluate(async ({ missingHomeChunk }) => {
     // The stale Home chunk is deliberately absent from the network's new
     // version. Remove only this cached old response so the request reaches the
     // versioned server instead of being masked by the installed worker cache.
@@ -214,12 +254,41 @@ async function startOldBuildThenTriggerStaleAssetFailure(
         }
       }
     }
-  }, { missingHomeChunk: staleHomeChunk, trackWorkerLifecycle });
+  }, { missingHomeChunk: staleHomeChunk });
+  if (trackWorkerLifecycle && !holdSessionAfterWorkerActivation) {
+    await recordServiceWorkerLifecycle(page);
+  }
 
-  await beforeStaleAssetFailure?.();
+  if (holdSessionAfterWorkerActivation) {
+    // Let WebKit activate the first worker while signed out, before pausing
+    // session recovery. The callback can then establish the authenticated
+    // session for a controlled-old-build reload without blocking SW install.
+    // Hold the old lazy chunk too: this reload can request it before the test
+    // publishes the new build, which would otherwise cache the old response
+    // and prevent the intended stale-asset recovery path from running.
+    await beforeStaleAssetFailure?.();
+    const previousSessionRequests = server.sessionRecoveryRequests().me;
+    server.holdNextSessionResponse();
+    server.holdStaleAssetResponse();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(() => server.sessionRecoveryRequests().me)
+      .toBeGreaterThan(previousSessionRequests);
+    await page.waitForFunction(() =>
+      Boolean(navigator.serviceWorker.controller),
+    );
+    if (trackWorkerLifecycle) await recordServiceWorkerLifecycle(page);
+  } else {
+    await beforeStaleAssetFailure?.();
+  }
+
   server.publish("new");
   server.armStaleAssetFailure();
   server.releaseHeldSessionResponse();
+  if (holdSessionAfterWorkerActivation) {
+    await expect.poll(() => server.heldStaleAssetRequests(), { timeout: 20_000 })
+      .toBeGreaterThan(0);
+    server.releaseHeldStaleAssetResponse();
+  }
   await expect.poll(() => server.staleAssetRequestCount()).toBe(1);
   await expect(page.getByRole("button", { name: "Update and reload" })).toBeVisible({
     timeout: 20_000,
@@ -284,6 +353,9 @@ async function startVersionedServer(
   let staleAssetFailureArmed = false;
   let staleAssetFailureTriggered = false;
   let staleAssetRequestCount = 0;
+  let staleAssetResponsePause: Promise<void> | undefined;
+  let releaseStaleAssetResponse: (() => void) | undefined;
+  let staleAssetRequestsHeld = 0;
   let sessionValid = true;
   let snapshotHasActiveRun = !options.safeSessionSnapshot;
   let lifecycleSnapshot: Record<string, unknown> | undefined;
@@ -980,6 +1052,15 @@ async function startVersionedServer(
         return;
       }
 
+      if (
+        staleAssetResponsePause
+        && staleHomeChunk
+        && requestPath === `assets/${staleHomeChunk}`
+      ) {
+        staleAssetRequestsHeld += 1;
+        await staleAssetResponsePause;
+      }
+
       const root = versionDirs[
         requestPath === "app-build.json" && reportedBuildIdentity ? reportedBuildIdentity : currentVersion
       ];
@@ -1075,6 +1156,20 @@ async function startVersionedServer(
     armStaleAssetFailure() {
       staleAssetFailureArmed = true;
     },
+    holdStaleAssetResponse() {
+      staleAssetRequestsHeld = 0;
+      staleAssetResponsePause = new Promise<void>((resolve) => {
+        releaseStaleAssetResponse = resolve;
+      });
+    },
+    heldStaleAssetRequests() {
+      return staleAssetRequestsHeld;
+    },
+    releaseHeldStaleAssetResponse() {
+      releaseStaleAssetResponse?.();
+      releaseStaleAssetResponse = undefined;
+      staleAssetResponsePause = undefined;
+    },
     staleAssetRequestCount() {
       return staleAssetRequestCount;
     },
@@ -1167,6 +1262,7 @@ async function startVersionedServer(
       // pending after an assertion failure.
       releaseIntentAuthResponse?.();
       releaseSessionResponses?.();
+      releaseStaleAssetResponse?.();
       for (const stream of sessionEventStreams) stream.destroy();
       sessionEventStreams.clear();
       server.closeAllConnections?.();
@@ -1216,11 +1312,11 @@ async function openHealthyControlledHome(
   await expect(activeRun
     ? page.getByRole("button", { name: "STOP RUN", exact: true })
     : page.getByTestId("button-start-run")).toBeVisible();
-  await expect(page.getByRole("button", { name: "More", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^More(?: —|$)/ })).toBeVisible();
 }
 
 async function openAppUpdateDialog(page: Page) {
-  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: /^More(?: —|$)/ }).click();
   await page.getByTestId("menu-app-updates").click();
   const dialog = page.getByRole("dialog", { name: "App updates" });
   await expect(dialog).toBeVisible();
@@ -2150,9 +2246,21 @@ test.describe("PWA update handoff", () => {
 
       heldWrite.release();
       releaseHeldSyncWrite = undefined;
-      await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "new", {
-        timeout: 30_000,
-      });
+      try {
+        await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "new", {
+          timeout: 30_000,
+        });
+      } catch (error) {
+        const diagnostic = await page.evaluate(async () => {
+          const registration = await navigator.serviceWorker.getRegistration();
+          return {
+            active: registration?.active?.state, waiting: registration?.waiting?.state,
+            installing: registration?.installing?.state,
+            events: JSON.parse(sessionStorage.getItem("run-calc:pwa-update-diagnostics:v1") ?? "[]"),
+          };
+        });
+        throw new Error(`Pending-sync update not confirmed: ${JSON.stringify(diagnostic)}`, { cause: error });
+      }
       await expect(page.getByText(/Run 2 of 2/)).toBeVisible();
       await waitForBuildIdentity(page);
       expect(server.sessionRecoveryRequests().acceptedWrites).toBeGreaterThan(0);
@@ -2598,9 +2706,17 @@ test.describe("PWA update handoff", () => {
   test("matches factory-data access to the active session capability", async ({ page }) => {
     const pageErrors: string[] = [];
     const expectedExternalFontErrors: string[] = [];
+    const classifiedWebKitBackgroundPaths: string[] = [];
+    const browserEngine = test.info().project.name.toLowerCase().includes("webkit")
+      ? "webkit"
+      : "chromium";
     page.on("pageerror", (error) => {
       if (error.message.includes("fonts.googleapis.com/css2")) {
         expectedExternalFontErrors.push(error.message);
+      } else if (browserEngine === "webkit") {
+        const path = expectedWebKitIncidentDiagnosticPath(error, browserEngine);
+        if (path) classifiedWebKitBackgroundPaths.push(path);
+        else pageErrors.push(error.message);
       } else {
         pageErrors.push(error.message);
       }
@@ -2727,6 +2843,16 @@ test.describe("PWA update handoff", () => {
       expect(expectedExternalFontErrors.every((message) =>
         message.includes("fonts.googleapis.com/css2?family=Inter"),
       )).toBe(true);
+      if (classifiedWebKitBackgroundPaths.length > 0) {
+        await test.info().attach("webkit-background-network-diagnostics.json", {
+          body: JSON.stringify({
+            project: test.info().project.name,
+            paths: classifiedWebKitBackgroundPaths,
+            note: "Classified by the existing WebKit network-diagnostic helper; this is not endpoint-success evidence.",
+          }, null, 2),
+          contentType: "application/json",
+        });
+      }
     } finally {
       await server.close();
     }
@@ -2738,28 +2864,66 @@ test.describe("PWA update handoff", () => {
     const pageErrors: string[] = [];
     const expectedExternalFontErrors: string[] = [];
     const classifiedWebKitBackgroundPaths: string[] = [];
+    const inFlightSyncRequests = new Set<Request>();
+    const navigationSyncReadUrls = new Set<string>();
+    const successfulSyncOrigins = new Set<string>();
+    let navigationAt = -Infinity;
+    let offlineBoundaryActive = false;
     const browserEngine = test.info().project.name.toLowerCase().includes("webkit")
       ? "webkit"
       : "chromium";
+    const exitReads = await observeWebKitExitReads(page, browserEngine, pageErrors, (error) => error.message);
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+        navigationAt = Date.now();
+        navigationSyncReadUrls.clear();
+        for (const pending of inFlightSyncRequests) {
+          if (pending.method() === "GET" && new URL(pending.url()).origin === url.origin) {
+            navigationSyncReadUrls.add(pending.url());
+          }
+        }
+      }
+      if (url.pathname === "/api/sync/today") inFlightSyncRequests.add(request);
+    });
+    page.on("requestfinished", (request) => inFlightSyncRequests.delete(request));
+    page.on("requestfailed", (request) => inFlightSyncRequests.delete(request));
+    page.on("response", (response) => {
+      const url = new URL(response.url());
+      if (response.ok() && url.pathname === "/api/sync/today") {
+        successfulSyncOrigins.add(url.origin);
+      }
+    });
     page.on("pageerror", (error) => {
       if (error.message.includes("fonts.googleapis.com/css2")) {
         expectedExternalFontErrors.push(error.message);
-      } else if (
-        browserEngine === "webkit"
-        && isBackgroundWebKitNetworkDiagnostic(error, browserEngine)
-      ) {
-        const suffix = " due to access control checks.";
-        const protocol = error.name.slice("Fetch API cannot load ".length);
-        try {
-          const parsed = new URL(`${protocol}:/${error.message.slice(0, -suffix.length)}`);
-          if (parsed.pathname === "/api/incidents") {
-            classifiedWebKitBackgroundPaths.push(parsed.pathname);
-          } else {
-            pageErrors.push(error.message);
-          }
-        } catch {
-          pageErrors.push(error.message);
-        }
+      } else if (browserEngine === "webkit") {
+        const origin = new URL(page.url()).origin;
+        // The trace records an old sync fetch being cancelled 40 ms after
+        // reload. Match an exact pending GET URL, not a PUT sharing its path.
+        // Writes require the independent 2xx acknowledgement observer below.
+        const cancelledRead = expectedWebKitIncidentDiagnosticUrl(
+          error, browserEngine, ["/api/sync/today"], page.url(),
+        );
+        const oldDocumentPath = Date.now() - navigationAt <= 2_000
+          && cancelledRead && navigationSyncReadUrls.has(cancelledRead.href)
+          && successfulSyncOrigins.has(origin)
+          ? cancelledRead.pathname
+          : null;
+        if (oldDocumentPath) navigationSyncReadUrls.delete(cancelledRead!.href);
+        const path = oldDocumentPath ?? expectedWebKitIncidentDiagnosticPath(
+          error,
+          browserEngine,
+          // WebKit also emits a pageerror for a fetch interrupted by this
+          // deliberate offline/reconnect interval. Do not classify other
+          // online sync failures.
+          offlineBoundaryActive ? ["/api/incidents", "/api/sync/today"] : ["/api/incidents"],
+          // The WebKit fixture upgrades its HTTP backing server to a trusted
+          // HTTPS browser origin; compare with that actual page origin.
+          page.url(),
+        );
+        if (path) classifiedWebKitBackgroundPaths.push(path);
+        else if (!exitReads.recordIfCandidate(error)) pageErrors.push(error.message);
       } else {
         pageErrors.push(error.message);
       }
@@ -2813,6 +2977,7 @@ test.describe("PWA update handoff", () => {
       await expect(page.getByRole("button", { name: "STOP RUN" })).toBeVisible();
       await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
 
+      offlineBoundaryActive = true;
       await page.context().setOffline(true);
       await page.getByRole("button", { name: /PAUSE RUN/i }).click();
       await expect.poll(() => page.evaluate(() => {
@@ -2835,6 +3000,7 @@ test.describe("PWA update handoff", () => {
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
 
       await expect.poll(() => server.sessionRecoveryRequests().permissionDenied).toBe(1);
+      offlineBoundaryActive = false;
       const blockedIntentId = server.sessionRecoveryRequests().intentRequestIds[0];
       expect(blockedIntentId).toBeTruthy();
       await expect.poll(() => page.evaluate((id) => {
@@ -2953,6 +3119,10 @@ test.describe("PWA update handoff", () => {
       });
       await page.waitForTimeout(500);
       expect(server.sessionRecoveryRequests().intentPosts).toBe(2);
+      classifiedWebKitBackgroundPaths.push(...exitReads.consumeConfirmed());
+      await test.info().attach("webkit-exit-fetch-evidence.json", {
+        body: JSON.stringify(exitReads.summary()), contentType: "application/json",
+      });
       expect(pageErrors).toEqual([]);
       if (classifiedWebKitBackgroundPaths.length > 0) {
         await test.info().attach("webkit-background-network-diagnostics.json", {
@@ -4275,9 +4445,22 @@ test.describe("PWA update handoff", () => {
 
   test("keeps offline field-check evidence with its live or sandbox account", async ({
     page,
+    browserName,
   }) => {
     const pageErrors: string[] = [];
-    page.on("pageerror", (error) => pageErrors.push(error.message));
+    const successfulOrigins = new Set<string>();
+    page.on("response", (response) => {
+      if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
+    });
+    const exitReads = await observeWebKitExitReads(page, browserName, pageErrors, (error) => error.message);
+    const consumeUnload = await observeWebKitUnloadTelemetry(page, browserName, successfulOrigins);
+    const recordedExitDiagnostics: string[] = [];
+    page.on("pageerror", (error) => {
+      if (exitReads.recordIfCandidate(error)) return;
+      const telemetry = consumeUnload(error);
+      if (telemetry) { recordedExitDiagnostics.push(telemetry); return; }
+      pageErrors.push(error.message);
+    });
     const server = await startVersionedServer(
       { old: fixture.oldDir, new: fixture.newDir },
       undefined,
@@ -4332,7 +4515,12 @@ test.describe("PWA update handoff", () => {
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
       await expect.poll(() => server.fieldCheckRequests().filter((request) =>
         request.status === 503,
-      ).length).toBe(1);
+      ).length, {
+        // Going offline can interrupt an already-started telemetry POST.
+        // Its bounded 30-second backoff remains in force after reconnect;
+        // wait for that retry rather than assuming an immediate new POST.
+        timeout: 45_000,
+      }).toBe(1);
 
       await page.evaluate(async () => {
         const response = await fetch("/api/auth/sign-out", { method: "POST" });
@@ -4386,6 +4574,11 @@ test.describe("PWA update handoff", () => {
       expect(server.fieldCheckRequests().some((request) =>
         request.userId === "pwa-session-manager" && !request.sandbox && request.status === 202,
       )).toBe(true);
+      recordedExitDiagnostics.push(...exitReads.consumeConfirmed());
+      await test.info().attach("account-handoff-exit-diagnostics.json", {
+        body: JSON.stringify({ recordedExitDiagnostics, reads: exitReads.summary() }),
+        contentType: "application/json",
+      });
       expect(pageErrors).toEqual([]);
       expect(server.fixtureErrors()).toEqual([]);
     } finally {
@@ -4455,13 +4648,6 @@ test.describe("PWA update handoff", () => {
     );
 
     try {
-      await page.context().addCookies([{
-        name: "rc_auth",
-        value: "disposable-fixture-session",
-        url: server.baseUrl,
-        httpOnly: true,
-        sameSite: "Lax",
-      }]);
       await page.addInitScript(() => {
         // Model manual recovery through activity, not by inventing an active
         // server run that the explicit update would now correctly refuse.
@@ -4482,6 +4668,15 @@ test.describe("PWA update handoff", () => {
         page,
         server,
         fixture.staleHomeChunk,
+        async () => page.context().addCookies([{
+          name: "rc_auth",
+          value: "disposable-fixture-session",
+          url: server.baseUrl,
+          httpOnly: true,
+          sameSite: "Lax",
+        }]),
+        true,
+        true,
       );
       await expect.poll(() => server.sessionRecoveryRequests().acceptedMeResponses)
         .toBeGreaterThan(0);
@@ -4668,9 +4863,34 @@ test.describe("PWA update handoff", () => {
       // document's startup probes, which is what this test exercises.
       server.failNextSessionProbesForTestTab("recovery", 2, "new");
       await page.getByRole("button", { name: "Update and reload" }).click();
-      await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "new", {
-        timeout: 20_000,
-      });
+      try {
+        await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "new", {
+          timeout: 20_000,
+        });
+      } catch (error) {
+        const diagnostic = await page.evaluate(async () => {
+          const registration = await navigator.serviceWorker.getRegistration();
+          const read = (storage: Storage, key: string) => {
+            try {
+              const value = JSON.parse(storage.getItem(key) ?? "[]");
+              return Array.isArray(value) ? value : [];
+            } catch {
+              return [];
+            }
+          };
+          return {
+            build: document.body.dataset.pwaSmokeBuild,
+            active: registration?.active?.state,
+            waiting: registration?.waiting?.state,
+            installing: registration?.installing?.state,
+            updateEvents: read(sessionStorage, "run-calc:pwa-update-diagnostics:v1"),
+            workerEvents: read(localStorage, "__pwa_recovery_worker_lifecycle"),
+          };
+        });
+        throw new Error(`Recovery handoff did not enter the updated build: ${JSON.stringify(diagnostic)}`, {
+          cause: error,
+        });
+      }
       await expect(page.getByTestId("auth-startup-retry")).toBeVisible({ timeout: 20_000 });
       await expect.poll(
         () => server.sessionRecoveryRequests().temporaryMeFailures,

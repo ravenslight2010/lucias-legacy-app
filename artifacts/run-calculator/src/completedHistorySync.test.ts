@@ -132,6 +132,26 @@ describe("canonical completed history", () => {
     expect(completedHistoryStatus()).toBe("ready");
     expect(Object.keys(localStorage).some((key) => key.includes("completed-history-cache") || key === "run-calc-history")).toBe(false);
   });
+  it("publishes completed runs before the optional evidence archive finishes loading", async () => {
+    let finishEvidence!: (value: Response) => void;
+    const evidenceResponse = new Promise<Response>((resolve) => {
+      finishEvidence = resolve;
+    });
+    vi.stubGlobal("fetch", vi.fn((url: string) =>
+      url.includes("/api/completed-history")
+        ? Promise.resolve(response({ history: [row("visible")] }))
+        : evidenceResponse,
+    ));
+    const save = vi.fn();
+    const inFlight = hydrateCompletedHistory([], save);
+    try {
+      await vi.waitFor(() => expect(save).toHaveBeenCalled(), { timeout: 1_000 });
+      expect(loadCanonicalCompletedHistory()[0].runs.map((candidate) => candidate.id)).toContain("visible");
+    } finally {
+      finishEvidence(response({ evidence: [] }));
+    }
+    await inFlight;
+  });
   it("retains warm canonical memory and reports unavailable on malformed or failed reads", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => response(
       url.includes("/api/completed-history") ? { history: [row("kept")] } : { items: [] },

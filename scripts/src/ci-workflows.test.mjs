@@ -29,6 +29,9 @@ test("one automatic orchestrator runs all gates on pull requests and main", () =
   assert.match(source, /pull_request:/);
   assert.match(source, /push:\s*\n\s+branches: \[main\]/);
   assert.match(source, /schedule:/);
+  assert.match(source, /needs: \[workspace, security, browser, mobile, api-load\]/);
+  assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
+  assert.match(read("api-load-workload.yml"), /workflow_call:/);
   const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());
   assert.deepEqual(needs?.sort(), [...REQUIRED_GATES].sort(),
     "The summary evaluator must require every workflow dependency");

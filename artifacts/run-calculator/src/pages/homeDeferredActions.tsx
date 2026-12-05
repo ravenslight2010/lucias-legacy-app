@@ -33,7 +33,7 @@ import { reconcileLiveScheduleSave } from "../scheduleLiveReconciliation";
 import { normalizeScheduledDays, type ScheduledDay } from "../scheduledDays";
 import { normalizeSelectableName } from "../setupRecipeNames";
 import { findFirstUnreadyScheduledRun } from "../startRunReadiness";
-import { captureMasterDataSnapshot, recordMasterDataChange, deleteProfileEntry, loadProfile, loadDayState, SEED_MIX_RECIPE_NAMES, saveDayState, loadList, STALE_BRANDS, loadBrandFlavors, unionDeletedItems, loadDeletedItems, mergeStampMaps, loadDeletedStamps, loadUndeletedStamps, applyRecipeNameMerge, normalizeRecipeRowsForCompare, refreshCheeseOrMixProfileRows, refreshProfilesFromNamedRecipes, backfillFromProfile, tombstoneDeleted, loadProfileSubTab, mergeProfileIntoOpenForm, applyIngredientMerge, removeStaleRecipeReference, type NamedRecipePoolPatch, recipeRowsEqual } from "../storage";
+import { captureMasterDataSnapshot, recordMasterDataChange, deleteProfileEntry, loadProfile, loadDayState, SEED_MIX_RECIPE_NAMES, saveDayState, loadList, STALE_BRANDS, loadBrandFlavors, unionDeletedItems, loadDeletedItems, mergeStampMaps, loadDeletedStamps, loadUndeletedStamps, applyRecipeNameMerge, normalizeRecipeRowsForCompare, refreshCheeseOrMixProfileRows, refreshProfilesFromNamedRecipes, backfillFromProfile, tombstoneDeleted, loadProfileSubTab, mergeProfileIntoOpenForm, mergeProfileIntoOpenFormPreservingConcurrentEdits, applyIngredientMerge, removeStaleRecipeReference, type NamedRecipePoolPatch, recipeRowsEqual } from "../storage";
 import { type SyncMeasurementTrigger } from "../syncDiagnostics";
 import { type SyncPayload, type RunMeta, type FormValues, DEFAULT_VALUES, BRANDS_KEY, DEFAULT_PEP_TYPES, type DayState, type MasterDataChangeType, type DayBreaks } from "../types";
 import { todayStr, genId, writeDayResetAt } from "../utils";
@@ -1775,6 +1775,7 @@ export async function handleSetupProfileSaved(deps: HandleSetupProfileSavedDeps,
 ) {
   const { buildSyncPayload, dayStateRef, form, lastFormRunIdRef, learnedBatchWeightsRef, persistOpenPendingRunSnapshotUpdates, propagateProfileToPendingRuns, pushTodayCanonical, queueBatchWeightChanges, resetFieldArrays, screenMode, setDayState, setDoughSubTab, sharedRecipeRefreshGenerationRef } = deps;
   if (screenMode !== null) return;
+  const formAtRefreshStart = savedValues ? undefined : structuredClone(form.getValues());
   // Capture the selected run before any profile queue/bootstrap work. Both
   // pending runs are eligible for shared recipe refresh, so checking only
   // eligibility after an await can apply the old run's refresh to whichever
@@ -1877,7 +1878,13 @@ export async function handleSetupProfileSaved(deps: HandleSetupProfileSavedDeps,
       profile.frontlineRecipe = [];
     }
     const current = form.getValues();
-    const merged = mergeProfileIntoOpenForm(current, profile);
+    const merged = formAtRefreshStart
+      ? mergeProfileIntoOpenFormPreservingConcurrentEdits(
+          current,
+          profile,
+          formAtRefreshStart,
+        )
+      : mergeProfileIntoOpenForm(current, profile);
     if (merged === current) return;
     // Bulk profile propagation deliberately skips the selected run. Persist
     // only the profile-owned changes here so the durable pending snapshot

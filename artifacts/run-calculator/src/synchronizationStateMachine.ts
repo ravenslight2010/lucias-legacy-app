@@ -25,6 +25,9 @@ export class SynchronizationStateMachine<T> {
   private resetEpochValue = 0;
 
   beginConnection(): void {
+    // A transport reconnect is subordinate to canonical wake/reset adoption.
+    // Replacing its owner strands the foreground fence after a successful pull.
+    if (this.phaseValue === "waking" || this.phaseValue === "resetting") return;
     this.generationValue += 1;
     this.baselineReady = false;
     this.deferredPush = false;

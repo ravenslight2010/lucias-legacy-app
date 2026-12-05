@@ -64,13 +64,13 @@ export function StepperField({
               </button>
             )}
           </div>
-          <FormControl>
-            <div className={`flex items-stretch${disabled ? " opacity-50 pointer-events-none" : ""}`}>
-              <button type="button" onPointerDown={() => startRepeat(decrement)} onPointerUp={stopRepeat} onPointerLeave={stopRepeat} onPointerCancel={stopRepeat} onLostPointerCapture={stopRepeat} onBlur={stopRepeat} className="h-12 w-14 rounded-l-md border border-r-0 border-input bg-muted/40 hover:bg-muted text-xl font-bold text-foreground transition-colors shrink-0 active:bg-muted/80 select-none touch-none" data-testid={`btn-dec-${name}`} disabled={disabled}>−</button>
-              <input type="number" inputMode="numeric" {...field} onChange={(e) => { if (disabledRef.current) return; const val = e.target.value === "" ? "" : Number(e.target.value); const next = max !== undefined && typeof val === "number" ? Math.min(max, val) : val; field.onChange(next); if (typeof next === "number" && Number.isFinite(next)) onManualChange?.(next, current); }} onFocus={e => e.target.select()} className={`h-12 flex-1 border border-input bg-background/50 text-center font-mono text-2xl font-bold focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring min-w-0${atMax ? " text-amber-400" : ""}`} data-testid={`input-${name}`} disabled={disabled} />
-              <button type="button" onPointerDown={() => startRepeat(increment)} onPointerUp={stopRepeat} onPointerLeave={stopRepeat} onPointerCancel={stopRepeat} onLostPointerCapture={stopRepeat} onBlur={stopRepeat} className={`h-12 w-14 rounded-r-md border border-l-0 border-input bg-muted/40 hover:bg-muted text-xl font-bold text-foreground transition-colors shrink-0 active:bg-muted/80 select-none touch-none${atMax ? " opacity-30 cursor-not-allowed" : ""}`} data-testid={`btn-inc-${name}`} disabled={disabled || atMax}>+</button>
-            </div>
-          </FormControl>
+          <div className={`flex items-stretch${disabled ? " opacity-50 pointer-events-none" : ""}`}>
+              <button type="button" onPointerDown={() => startRepeat(decrement)} onPointerUp={stopRepeat} onPointerLeave={stopRepeat} onPointerCancel={stopRepeat} onLostPointerCapture={stopRepeat} onBlur={stopRepeat} onClick={(event) => { if (event.detail === 0) decrement(); }} className="h-12 w-14 rounded-l-md border border-r-0 border-input bg-muted/40 hover:bg-muted text-xl font-bold text-foreground transition-colors shrink-0 active:bg-muted/80 select-none touch-none" data-testid={`btn-dec-${name}`} disabled={disabled}>−</button>
+              <FormControl>
+                <input type="number" inputMode="numeric" {...field} onChange={(e) => { if (disabledRef.current) return; const val = e.target.value === "" ? "" : Number(e.target.value); const next = max !== undefined && typeof val === "number" ? Math.min(max, val) : val; field.onChange(next); if (typeof next === "number" && Number.isFinite(next)) onManualChange?.(next, current); }} onFocus={e => e.target.select()} className={`h-12 flex-1 border border-input bg-background/50 text-center font-mono text-2xl font-bold focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring min-w-0${atMax ? " text-amber-400" : ""}`} data-testid={`input-${name}`} disabled={disabled} />
+              </FormControl>
+              <button type="button" onPointerDown={() => startRepeat(increment)} onPointerUp={stopRepeat} onPointerLeave={stopRepeat} onPointerCancel={stopRepeat} onLostPointerCapture={stopRepeat} onBlur={stopRepeat} onClick={(event) => { if (event.detail === 0) increment(); }} className={`h-12 w-14 rounded-r-md border border-l-0 border-input bg-muted/40 hover:bg-muted text-xl font-bold text-foreground transition-colors shrink-0 active:bg-muted/80 select-none touch-none${atMax ? " opacity-30 cursor-not-allowed" : ""}`} data-testid={`btn-inc-${name}`} disabled={disabled || atMax}>+</button>
+          </div>
           <FormMessage />
         </FormItem>
       );
