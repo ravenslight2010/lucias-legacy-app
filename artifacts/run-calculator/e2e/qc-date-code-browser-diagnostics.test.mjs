@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   isBackgroundWebKitNetworkDiagnostic as classified,
   consumeWebKitUnloadTelemetryDiagnostic as unload,
+  consumeAcknowledgedWebKitNavigationWriteDiagnostic as acknowledgedWrite,
 } from "./qc-date-code-browser-diagnostics.mjs";
 
 const diagnostic = (path) => ({
@@ -79,4 +80,80 @@ test("keeps save/QC/unknown endpoints and other engine failures visible", () => 
   }
   assert.equal(unload(diagnostic("/api/incidents"), "chromium", unloadContext()), null);
   assert.equal(unload({ ...diagnostic("/api/incidents"), name: "TypeError" }, "webkit", unloadContext()), null);
+});
+
+const syncPath = "/api/sync/today?today=2026-12-05&epoch=0";
+const closingWriteContext = () => ({
+  now: 1_020, navigationAt: 1_000, committedAt: 1_050,
+  capturedBeforeCommit: true, originWasSuccessful: true, overflowed: false,
+  origin: "http://127.0.0.1:12345",
+  writes: [{
+    url: `http://127.0.0.1:12345${syncPath}`,
+    method: "PUT", startedAt: 1_010, status: 200,
+  }],
+  consumedWrites: new Set(),
+});
+
+test("correlates a closing-document error only after its exact write was acknowledged", () => {
+  const context = closingWriteContext();
+  assert.equal(acknowledgedWrite(diagnostic(syncPath), "webkit", context), "/api/sync/today");
+  assert.equal(acknowledgedWrite(diagnostic(syncPath), "webkit", context), null);
+  assert.equal(classified(diagnostic(syncPath), "webkit"), false);
+});
+
+test("requires a recorded successful-origin unload and an error before document commit", () => {
+  for (const change of [
+    { navigationAt: -Infinity }, { capturedBeforeCommit: false },
+    { originWasSuccessful: false }, { committedAt: Infinity },
+    { now: 999 }, { now: 1_051 }, { now: 4_000, committedAt: 5_000 },
+    { overflowed: true }, { origin: "http://127.0.0.1:23456" },
+  ]) {
+    assert.equal(acknowledgedWrite(diagnostic(syncPath), "webkit", {
+      ...closingWriteContext(), ...change,
+    }), null);
+  }
+});
+
+test("never excuses missing, rejected or failed saves", () => {
+  for (const status of [null, 0, 199, 300, 401, 403, 409, 500]) {
+    const context = closingWriteContext();
+    context.writes[0].status = status;
+    assert.equal(acknowledgedWrite(diagnostic(syncPath), "webkit", context), null);
+  }
+  assert.equal(acknowledgedWrite(diagnostic(syncPath), "webkit", {
+    ...closingWriteContext(), writes: [],
+  }), null);
+});
+
+test("requires the exact URL, method and outgoing request interval", () => {
+  for (const change of [
+    { method: "GET" }, { startedAt: 999 }, { startedAt: 1_021 },
+    { url: `http://127.0.0.1:12345${syncPath}1` },
+  ]) {
+    const context = closingWriteContext();
+    Object.assign(context.writes[0], change);
+    assert.equal(acknowledgedWrite(diagnostic(syncPath), "webkit", context), null);
+  }
+});
+
+test("accepts a pre-existing write only when actually pending at the observed boundary", () => {
+  const context = closingWriteContext();
+  context.writes[0].startedAt = 990;
+  assert.equal(acknowledgedWrite(diagnostic(syncPath), "webkit", context), null);
+  context.writes[0].wasPendingAtBoundary = true;
+  assert.equal(acknowledgedWrite(diagnostic(syncPath), "webkit", context), "/api/sync/today");
+});
+
+test("does not let one acknowledged write conceal another failed write at the same URL", () => {
+  const context = closingWriteContext();
+  context.writes.push({ ...context.writes[0], status: 500 });
+  assert.equal(acknowledgedWrite(diagnostic(syncPath), "webkit", context), null);
+});
+
+test("retains other paths, engines and ordinary application exceptions", () => {
+  assert.equal(acknowledgedWrite(diagnostic(syncPath), "chromium", closingWriteContext()), null);
+  assert.equal(acknowledgedWrite(diagnostic("/api/incidents"), "webkit", closingWriteContext()), null);
+  assert.equal(acknowledgedWrite({
+    ...diagnostic(syncPath), name: "TypeError",
+  }, "webkit", closingWriteContext()), null);
 });

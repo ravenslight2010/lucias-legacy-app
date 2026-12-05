@@ -7,6 +7,7 @@ export async function observeWebKitUnloadTelemetry(
   page: Page,
   engine: string,
   successfulOrigins: Set<string>,
+  onBoundary?: (boundary: { at: number; origin: string }) => void,
 ): Promise<(error: Error) => string | null> {
   if (engine !== "webkit") return () => null;
   const marker = uniqueTestId("webkit-unload");
@@ -20,6 +21,7 @@ export async function observeWebKitUnloadTelemetry(
     context.pageHiddenAt = Date.now();
     context.origin = message.text().slice(prefix.length);
     context.paths = new Set(["/api/incidents", "/api/field-checks/observations"]);
+    onBoundary?.({ at: context.pageHiddenAt, origin: context.origin });
   });
   const install = (tag: string) => {
     let reported = false;

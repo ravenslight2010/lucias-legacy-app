@@ -27,6 +27,12 @@ A zero-claim worker beat alone does not prove missing work, and a bootstrap advi
 
 **How to apply:** For a wake-alignment scenario that does not pin ownership, require an actual accepted current-generation claim from the legitimate owner and a canonical stock delta. For a worker-only scenario, establish valid worker ownership and retain its worker-only assertion; do not substitute client claims. Drive deterministic fixture beats from persisted arms rather than advisory deadlines.
 
+Native WebKit fetch diagnostics do not identify the request method. Treat a sync-path error as a possible write, not automatically as a cancelled read.
+
+**Why:** A final PUT can receive HTTP 200 during document exit while WebKit loses the reply; it can start after beforeunload but before the navigation-request snapshot.
+
+**How to apply:** Retain errors by default. Excuse an exit-write diagnostic only with real document-exit ownership, the exact observed request, and an independent successful server acknowledgement. Never cancel durable writes just to remove a browser diagnostic.
+
 PostgreSQL JSON object order is not evidence of a local edit. Also distinguish an absent versioned configuration register from the form's populated defaults.
 
 **Why:** Identical break schedules and identical clocks returned with different object key order, producing an extra stale-base conflict. Separately, a sparse baseline that omits the schedule makes the form's disabled defaults an additional unstamped intent.

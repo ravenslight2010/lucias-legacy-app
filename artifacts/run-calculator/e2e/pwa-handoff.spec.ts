@@ -20,6 +20,7 @@
 
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
+import { observeAcknowledgedNavigationWrites } from "./webkit-acknowledged-navigation-writes";
 import * as XLSX from "xlsx";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -46,12 +47,12 @@ const packageRoot =
   process.env.PWA_HANDOFF_PACKAGE_ROOT?.trim() ||
   path.resolve(import.meta.dirname, "..");
 
-function expectedWebKitIncidentDiagnosticPath(
+function expectedWebKitIncidentDiagnosticUrl(
   error: Error,
   browserEngine: string,
   allowedPaths: readonly string[] = ["/api/incidents"],
   expectedOrigin?: string,
-): string | null {
+): URL | null {
   if (!isBackgroundWebKitNetworkDiagnostic(error, browserEngine, allowedPaths)) return null;
   const suffix = " due to access control checks.";
   if (!error.message.endsWith(suffix)) return null;
@@ -61,10 +62,19 @@ function expectedWebKitIncidentDiagnosticPath(
       `${protocol}:/${error.message.slice(0, -suffix.length)}`,
     );
     if (expectedOrigin && parsed.origin !== new URL(expectedOrigin).origin) return null;
-    return allowedPaths.includes(parsed.pathname) ? parsed.pathname : null;
+    return allowedPaths.includes(parsed.pathname) ? parsed : null;
   } catch {
     return null;
   }
+}
+
+function expectedWebKitIncidentDiagnosticPath(
+  error: Error,
+  browserEngine: string,
+  allowedPaths: readonly string[] = ["/api/incidents"],
+  expectedOrigin?: string,
+): string | null {
+  return expectedWebKitIncidentDiagnosticUrl(error, browserEngine, allowedPaths, expectedOrigin)?.pathname ?? null;
 }
 
 type Version = "old" | "new";
@@ -2790,21 +2800,24 @@ test.describe("PWA update handoff", () => {
     const expectedExternalFontErrors: string[] = [];
     const classifiedWebKitBackgroundPaths: string[] = [];
     const inFlightSyncRequests = new Set<Request>();
-    const navigationSyncOrigins = new Set<string>();
+    const navigationSyncReadUrls = new Set<string>();
     const successfulSyncOrigins = new Set<string>();
     let navigationAt = -Infinity;
     let offlineBoundaryActive = false;
     const browserEngine = test.info().project.name.toLowerCase().includes("webkit")
       ? "webkit"
       : "chromium";
+    const acknowledgedNavigationWrites = await observeAcknowledgedNavigationWrites(
+      page, browserEngine, successfulSyncOrigins, pageErrors,
+    );
     page.on("request", (request) => {
       const url = new URL(request.url());
       if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
         navigationAt = Date.now();
-        navigationSyncOrigins.clear();
+        navigationSyncReadUrls.clear();
         for (const pending of inFlightSyncRequests) {
-          if (new URL(pending.url()).origin === url.origin) {
-            navigationSyncOrigins.add(url.origin);
+          if (pending.method() === "GET" && new URL(pending.url()).origin === url.origin) {
+            navigationSyncReadUrls.add(pending.url());
           }
         }
       }
@@ -2824,17 +2837,17 @@ test.describe("PWA update handoff", () => {
       } else if (browserEngine === "webkit") {
         const origin = new URL(page.url()).origin;
         // The trace records an old sync fetch being cancelled 40 ms after
-        // reload. Require a pending request at navigation, a previously
-        // successful exact origin, the exact sync path, and a two-second
-        // window. Consume it once; unrelated online failures still fail.
+        // reload. Match an exact pending GET URL, not a PUT sharing its path.
+        // Writes require the independent 2xx acknowledgement observer below.
+        const cancelledRead = expectedWebKitIncidentDiagnosticUrl(
+          error, browserEngine, ["/api/sync/today"], page.url(),
+        );
         const oldDocumentPath = Date.now() - navigationAt <= 2_000
-          && navigationSyncOrigins.has(origin)
+          && cancelledRead && navigationSyncReadUrls.has(cancelledRead.href)
           && successfulSyncOrigins.has(origin)
-          ? expectedWebKitIncidentDiagnosticPath(
-            error, browserEngine, ["/api/sync/today"], page.url(),
-          )
+          ? cancelledRead.pathname
           : null;
-        if (oldDocumentPath) navigationSyncOrigins.delete(origin);
+        if (oldDocumentPath) navigationSyncReadUrls.delete(cancelledRead!.href);
         const path = oldDocumentPath ?? expectedWebKitIncidentDiagnosticPath(
           error,
           browserEngine,
@@ -2847,7 +2860,7 @@ test.describe("PWA update handoff", () => {
           page.url(),
         );
         if (path) classifiedWebKitBackgroundPaths.push(path);
-        else pageErrors.push(error.message);
+        else if (!acknowledgedNavigationWrites.recordIfCandidate(error)) pageErrors.push(error.message);
       } else {
         pageErrors.push(error.message);
       }
@@ -3043,6 +3056,7 @@ test.describe("PWA update handoff", () => {
       });
       await page.waitForTimeout(500);
       expect(server.sessionRecoveryRequests().intentPosts).toBe(2);
+      classifiedWebKitBackgroundPaths.push(...acknowledgedNavigationWrites.consumeAcknowledged());
       expect(pageErrors).toEqual([]);
       if (classifiedWebKitBackgroundPaths.length > 0) {
         await test.info().attach("webkit-background-network-diagnostics.json", {

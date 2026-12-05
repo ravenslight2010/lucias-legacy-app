@@ -36,3 +36,30 @@ export function consumeWebKitUnloadTelemetryDiagnostic(error, engine, context) {
   context.paths.delete(url.pathname);
   return url.pathname;
 }
+
+/**
+ * A closing document can send its final PUT after beforeunload but before the
+ * navigation request. Only a separately observed 2xx response proves that
+ * write was acknowledged. Never excuse a missing/failed save or new-document
+ * error merely because it shares the sync path.
+ */
+export function consumeAcknowledgedWebKitNavigationWriteDiagnostic(error, engine, context) {
+  if (!context.capturedBeforeCommit || !Number.isFinite(context.committedAt)
+    || context.now < context.navigationAt || context.now > context.committedAt
+    || context.now - context.navigationAt > 2_000
+    || !context.originWasSuccessful || context.overflowed) return null;
+  if (!isBackgroundWebKitNetworkDiagnostic(error, engine, ["/api/sync/today"])) return null;
+  const protocol = error.name.slice("Fetch API cannot load ".length);
+  const suffix = " due to access control checks.";
+  const url = new URL(`${protocol}:/${error.message.slice(0, -suffix.length)}`);
+  if (url.origin !== context.origin) return null;
+  const writes = context.writes.filter((write) => write.url === url.href
+    && (write.startedAt >= context.navigationAt || write.wasPendingAtBoundary === true)
+    && write.startedAt <= context.now);
+  if (!writes.length || writes.some((write) => write.method !== "PUT"
+    || !(write.status >= 200 && write.status < 300))) return null;
+  const write = writes.find((candidate) => !context.consumedWrites.has(candidate));
+  if (!write) return null;
+  context.consumedWrites.add(write);
+  return url.pathname;
+}

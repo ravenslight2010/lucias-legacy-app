@@ -48,4 +48,17 @@ describe("WebKit unload observation", () => {
     expect(peer.addInitScript).not.toHaveBeenCalled();
     expect(peer.evaluate).not.toHaveBeenCalled();
   });
+
+  it("reports real boundaries, not trace-only phase messages, to an optional observer", async () => {
+    const peer = fixture();
+    const onBoundary = vi.fn();
+    await observeWebKitUnloadTelemetry(peer.page, "webkit", new Set(), onBoundary);
+    const listener = peer.on.mock.calls.find(([event]) => event === "console")![1];
+    listener({ type: () => "debug", text: () => "fixture-unload:phase beforeunload" });
+    expect(onBoundary).not.toHaveBeenCalled();
+    listener({ type: () => "debug", text: () => "fixture-unload http://127.0.0.1:18084" });
+    expect(onBoundary).toHaveBeenCalledExactlyOnceWith({
+      at: expect.any(Number), origin: "http://127.0.0.1:18084",
+    });
+  });
 });
