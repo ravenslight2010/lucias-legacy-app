@@ -1,6 +1,36 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
-import { caseIntervalsBetweenCanonicalArms } from "../../e2e/case-interval-evidence";
+import { caseIntervalsBetweenCanonicalArms, caseMutationEvidence } from "../../e2e/case-interval-evidence";
+
+it("distinguishes a client rollover from non-producing foreground timer re-arms", () => {
+  const counters = [
+    { field: "skidsCompleted", from: 0, to: 1 },
+    { field: "casesOnCurrentSkid", from: 47, to: 0 },
+  ];
+  expect(caseIntervalsBetweenCanonicalArms(1_000_000, 1_018_000, 6_000)).toBe(3);
+  expect(caseMutationEvidence(counters, 48)).toEqual({ fromTotal: 47, toTotal: 48, delta: 1 });
+  expect(caseMutationEvidence([
+    { field: "skidsCompleted", from: 1, to: 1 },
+    { field: "casesOnCurrentSkid", from: 0, to: 2 },
+  ], 48)).toEqual({ fromTotal: 48, toTotal: 50, delta: 2 });
+});
+
+it("rejects missing, duplicate, fractional, negative and invalid counter evidence", () => {
+  const valid = [
+    { field: "skidsCompleted", from: 0, to: 1 },
+    { field: "casesOnCurrentSkid", from: 47, to: 0 },
+  ];
+  for (const invalid of [
+    [], valid.slice(0, 1), [...valid, valid[0]],
+    [valid[0], { ...valid[1], from: 48 }],
+    [valid[0], { ...valid[1], to: 0.5 }],
+    [{ ...valid[0], from: -1 }, valid[1]],
+    [{ ...valid[0], to: Number.NaN }, valid[1]],
+  ]) {
+    expect(() => caseMutationEvidence(invalid, 48)).toThrow();
+  }
+  expect(() => caseMutationEvidence(valid, 0)).toThrow();
+});
 
 it("counts physical intervals independently of how many claims accepted them", () => {
   expect(caseIntervalsBetweenCanonicalArms(1_000_000, 1_000_000, 6_000)).toBe(0);

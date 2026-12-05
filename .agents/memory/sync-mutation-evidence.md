@@ -27,6 +27,12 @@ The live-form edit fence starts when a local edit is recognized, not when its de
 
 **How to apply:** Protect pending UI intent immediately while keeping version stamps at the actual durability boundary. Explicit canonical rejection/rebase adoption must retain its authority.
 
+Timer deadline advances are not interchangeable with produced case counts across foreground recovery.
+
+**Why:** Recovery intentionally establishes a fresh client baseline without replaying hidden time. Treating its timer re-arm as production falsely required cases that no accepted client mutation produced.
+
+**How to apply:** Separate server catch-up interval evidence from client continuation. For a client continuation, verify every accepted paired mutation forms a contiguous chain from the corrected canonical total, no server case claim intervenes, the delta stays within elapsed cadence, and the exact resulting total survives reload.
+
 Claim sequences measure accepted claims, not physical case totals, and browser coordination and worker bookkeeping are not independent counters to add.
 
 **Why:** A delayed browser can legitimately coalesce multiple elapsed case intervals into one claim. Summing the two sequence views double-counts server-owned claims and can hide an ownership handoff error.

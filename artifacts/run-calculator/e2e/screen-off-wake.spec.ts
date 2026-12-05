@@ -57,7 +57,7 @@ import {
   type Request,
   type Response,
 } from "@playwright/test";
-import { caseIntervalsBetweenCanonicalArms } from "./case-interval-evidence";
+import { caseIntervalsBetweenCanonicalArms, caseMutationEvidence } from "./case-interval-evidence";
 import { consumeForegroundRecoveryResponse } from "../src/foregroundRecoveryResponse";
 import {
   computeCasesInFreezer,
@@ -4009,6 +4009,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     const caseClaimResponses: Array<{
       receivedAt: number;
       status: number;
+      runId?: string;
+      caseCounters?: { fromTotal: number; toTotal: number; delta: number };
       outcome?: string;
       claimSequence?: number;
       claimDueAt?: number;
@@ -4067,6 +4069,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
             dueAt?: number;
             generation?: string;
             baseUpdatedAt?: number;
+            mutations?: Array<{ field?: unknown; from?: unknown; to?: unknown }>;
           };
         };
         if (body.claim?.channel !== "case") return;
@@ -4081,6 +4084,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         caseClaimResponses.push({
           receivedAt: Date.now(),
           status: response.status(),
+          runId: body.claim.runId,
+          caseCounters: caseMutationEvidence(body.claim.mutations ?? [], 48),
           outcome: result.outcome,
           claimSequence: body.claim.sequence,
           claimDueAt: body.claim.dueAt,
@@ -4838,13 +4843,42 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       - sequenceBeforeNextDue;
     expect(afterSecondClientClaim.coordination?.generation)
       .toBe(afterDuplicateTick.coordination?.generation);
-    const expectedNextCatchUpCases = caseIntervalsBetweenCanonicalArms(
+    const nextArmIntervals = caseIntervalsBetweenCanonicalArms(
       Number(afterDuplicateTick.coordination?.nextDueAt),
       Number(afterSecondClientClaim.coordination?.nextDueAt),
       casePeriodMs,
     );
     expect(acceptedNextClaims).toBeGreaterThan(0);
-    expect(acceptedNextClaims).toBeLessThanOrEqual(expectedNextCatchUpCases);
+    expect(acceptedNextClaims).toBeLessThanOrEqual(nextArmIntervals);
+    // Foreground recovery can re-arm a client's timer without producing a case.
+    // Unlike the server catch-up above, that deadline gap is only a rate bound.
+    // Require an unbroken chain of accepted paired client mutations from the
+    // corrected canonical total, with no intervening server-owned case claim.
+    expect(afterDuplicateTick.book?.serverSequences?.case).toBeGreaterThan(0);
+    expect(afterSecondClientClaim.book?.serverSequences?.case)
+      .toBe(afterDuplicateTick.book?.serverSequences?.case);
+    const nextAcceptedCaseClaims = () => caseClaimResponses.filter((claim) =>
+      claim.runId === canonicalRunId
+      && claim.status === 200 && claim.outcome === "accepted"
+      && Number(claim.claimSequence) > sequenceBeforeNextDue
+      && Number(claim.claimSequence) <= Number(afterSecondClientClaim.coordination?.sequence),
+    ).sort((left, right) => Number(left.claimSequence) - Number(right.claimSequence));
+    await expect.poll(() => nextAcceptedCaseClaims().length).toBe(acceptedNextClaims);
+    const acceptedCaseEvidence = nextAcceptedCaseClaims();
+    expect(acceptedCaseEvidence.map((claim) => claim.claimSequence)).toEqual(
+      Array.from({ length: acceptedNextClaims }, (_, index) => sequenceBeforeNextDue + index + 1),
+    );
+    let expectedNextTotal = totalAfterRecovery;
+    for (const claim of acceptedCaseEvidence) {
+      expect(claim.generationMatchesState).toBe(true);
+      expect(claim.stateSequence).toBe(claim.claimSequence);
+      expect(claim.caseCounters?.fromTotal).toBe(expectedNextTotal);
+      expect(claim.caseCounters?.delta).toBeGreaterThan(0);
+      expectedNextTotal = claim.caseCounters!.toTotal;
+    }
+    const acceptedNextCases = expectedNextTotal - totalAfterRecovery;
+    expect(acceptedNextCases).toBeGreaterThan(0);
+    expect(acceptedNextCases).toBeLessThanOrEqual(nextArmIntervals);
     expect(
       totalCases(afterSecondClientClaim.progress),
       JSON.stringify({
@@ -4853,12 +4887,12 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         firstClaimDueAt: clientCaseClaim?.claimDueAt,
         sequenceBeforeNextDue,
         nextSequence: afterSecondClientClaim.coordination?.sequence,
-        expectedNextCatchUpCases,
+        nextArmIntervals,
+        acceptedNextCases,
         actualCoordinationSequence: afterSecondClientClaim.coordination?.sequence,
         serverCaseSequence: afterSecondClientClaim.book?.serverSequences?.case,
       }),
-    ).toBe(totalAfterRecovery + expectedNextCatchUpCases);
-    expect(expectedNextCatchUpCases).toBeGreaterThan(0);
+    ).toBe(expectedNextTotal);
     expect(afterSecondClientClaim.coordination?.sequence)
       .toBeGreaterThan(sequenceBeforeNextDue);
 
