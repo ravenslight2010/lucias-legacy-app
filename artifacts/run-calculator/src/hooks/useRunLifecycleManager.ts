@@ -111,6 +111,12 @@ export function useRunLifecycleManager(deps: {
     (waitForAdoption && (deps.operationalAdoptionInFlightRef?.current ?? 0) > 0) ||
     (deps.operationalIntentBlocksLifecycle?.(runId) ?? false) ||
     (deps.syncWritePending?.() ?? false);
+  const clearPendingControlForRun = (runId: string) => {
+    if (deps.foregroundRunControlIntentRef.current?.runId !== runId) return;
+    deps.foregroundRunControlIntentRef.current = null;
+    deps.setPendingForegroundRunControl(null);
+    deps.setAutoTrackBlocked(false);
+  };
   const canonicalRevision = () => deps.operationalCanonicalRevisionRef?.current ?? 0;
   const queueForegroundRunControl = (
     action: ForegroundRunControlIntent["action"],
@@ -187,6 +193,11 @@ export function useRunLifecycleManager(deps: {
       if (deferredLifecycleTimerRef.current !== null) {
         window.clearTimeout(deferredLifecycleTimerRef.current);
         deferredLifecycleTimerRef.current = null;
+      }
+      if (deps.foregroundRunControlIntentRef.current?.runId === runId) {
+        // Keep the internal control fence until End resolves; clear only its
+        // now-superseded visual request while the terminal action is waiting.
+        deps.setPendingForegroundRunControl(null);
       }
     }
     deferredLifecycleRef.current = { runId, action };
@@ -746,6 +757,7 @@ export function useRunLifecycleManager(deps: {
     // Validate the captured owner before any fence can defer this action.
     // Otherwise a retry against A can accidentally become a queued Stop for B.
     if (expectedRunId && activeRun?.id !== expectedRunId) {
+      clearPendingControlForRun(expectedRunId);
       deps.showForegroundRecoveryNotice("outcome", "Stop was not applied because the displayed run changed elsewhere. No other run was stopped.");
       return;
     }
@@ -780,10 +792,19 @@ export function useRunLifecycleManager(deps: {
       // snapshot when the operator presses Stop. Do not drop that command;
       // replay it after the adoption so the visible run cannot remain active
       // merely because the first click raced the sync fence.
-      deferUntilAdoptionSettles(activeRun.id, "end");
+      const queued = deferUntilAdoptionSettles(activeRun.id, "end");
+      deps.showForegroundRecoveryNotice(
+        queued ? "recovering" : "outcome",
+        queued
+          ? "Stop requested. Waiting for the current run update to finish before applying it."
+          : "Stop was not queued because another run action is already waiting. Review the current run.",
+      );
       return;
     }
-    if (!activeRun?.startedAt || activeRun.endedAt) return;
+    if (!activeRun?.startedAt || activeRun.endedAt) {
+      if (activeRun) clearPendingControlForRun(activeRun.id);
+      return;
+    }
     deps.flushFormWrites();
     const values = deps.form.getValues();
     deps.saveRunValues(activeRun.id, values);
@@ -808,6 +829,9 @@ export function useRunLifecycleManager(deps: {
     deps.dayStateRef.current = next;
     deps.setDayState(next);
     deps.saveDayState(next);
+    // End is terminal for this run. Retire a superseded same-run Pause/Resume
+    // only after the deferred Stop has actually passed its safety fences.
+    clearPendingControlForRun(activeRun.id);
     void deps.reportRunInsightsAfterFinalize(runs.filter((run) => run.id === activeRun.id), runs, deps.getRunInsightsSignal());
     if (nextIndex !== index) {
       const nextRun = base.runs[nextIndex];

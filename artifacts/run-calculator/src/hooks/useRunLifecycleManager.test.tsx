@@ -624,8 +624,44 @@ describe("useRunLifecycleManager", () => {
         "recovering",
         "Stop requested. Waiting for the selected run to finish loading.",
       );
+      expect(deps.foregroundRunControlIntentRef.current).toEqual({
+        action: "resume", runId: "a",
+      });
+      expect(deps.setPendingForegroundRunControl).toHaveBeenLastCalledWith(null);
+      expect(deps.setAutoTrackBlocked).toHaveBeenLastCalledWith(true);
 
       deps.formHandoffRef.current = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(35); });
+
+      expect(spies.queue).toHaveBeenCalledTimes(1);
+      expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+        runId: "a", action: "lifecycle", lifecycle: "end",
+      }));
+      expect(deps.dayStateRef.current.runs[0].endedAt).toBeTruthy();
+      expect(deps.dayStateRef.current.runs[0].pausedAt).toBeUndefined();
+      expect(deps.foregroundRunControlIntentRef.current).toBeNull();
+      expect(deps.setAutoTrackBlocked).toHaveBeenLastCalledWith(false);
+    } finally { unmount(); vi.useRealTimers(); }
+  });
+
+  it("retains Stop when a deferred same-run Resume is still awaiting adoption", async () => {
+    vi.useFakeTimers();
+    const { deps, spies } = setup(day([run("a", { startedAt: 10, pausedAt: 20 })]));
+    deps.formHandoffRef.current = true;
+    deps.operationalAdoptionInFlightRef = { current: 1 };
+    const { result, unmount } = renderHook(() => useRunLifecycleManager(deps));
+    try {
+      act(() => result.current.resumeRun());
+      deps.formHandoffRef.current = false;
+      act(() => result.current.endRun("a"));
+
+      expect(spies.queue).not.toHaveBeenCalled();
+      expect(deps.showForegroundRecoveryNotice).toHaveBeenLastCalledWith(
+        "recovering",
+        "Stop requested. Waiting for the current run update to finish before applying it.",
+      );
+
+      deps.operationalAdoptionInFlightRef.current = 0;
       await act(async () => { await vi.advanceTimersByTimeAsync(35); });
 
       expect(spies.queue).toHaveBeenCalledTimes(1);
