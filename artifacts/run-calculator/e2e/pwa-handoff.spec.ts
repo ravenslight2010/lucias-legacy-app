@@ -20,7 +20,6 @@
 
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
-import { observeAcknowledgedNavigationWrites } from "./webkit-acknowledged-navigation-writes";
 import { observeWebKitExitReads } from "./webkit-exit-reads";
 import * as XLSX from "xlsx";
 import { execFile } from "node:child_process";
@@ -2808,9 +2807,6 @@ test.describe("PWA update handoff", () => {
     const browserEngine = test.info().project.name.toLowerCase().includes("webkit")
       ? "webkit"
       : "chromium";
-    const acknowledgedNavigationWrites = await observeAcknowledgedNavigationWrites(
-      page, browserEngine, successfulSyncOrigins, pageErrors,
-    );
     const exitReads = await observeWebKitExitReads(page, browserEngine, pageErrors, (error) => error.message);
     page.on("request", (request) => {
       const url = new URL(request.url());
@@ -2862,8 +2858,7 @@ test.describe("PWA update handoff", () => {
           page.url(),
         );
         if (path) classifiedWebKitBackgroundPaths.push(path);
-        else if (!acknowledgedNavigationWrites.recordIfCandidate(error)
-          && !exitReads.recordIfCandidate(error)) pageErrors.push(error.message);
+        else if (!exitReads.recordIfCandidate(error)) pageErrors.push(error.message);
       } else {
         pageErrors.push(error.message);
       }
@@ -3059,7 +3054,6 @@ test.describe("PWA update handoff", () => {
       });
       await page.waitForTimeout(500);
       expect(server.sessionRecoveryRequests().intentPosts).toBe(2);
-      classifiedWebKitBackgroundPaths.push(...acknowledgedNavigationWrites.consumeAcknowledged());
       classifiedWebKitBackgroundPaths.push(...exitReads.consumeConfirmed());
       await test.info().attach("webkit-exit-fetch-evidence.json", {
         body: JSON.stringify(exitReads.summary()), contentType: "application/json",

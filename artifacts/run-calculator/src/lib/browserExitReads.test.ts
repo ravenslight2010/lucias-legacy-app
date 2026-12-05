@@ -21,7 +21,7 @@ const error = () => Object.assign(
 const context = (): ExitReadContext => ({
   intent: { id: 1, doc: "old", url, method: "GET", leaving: true, at: 1_012 },
   document: { id: "old", origin, createdAt: 900, leftAt: 1_010, committedAt: 1_020 },
-  at: 1_015, overflowed: false, consumed: new Set(),
+  at: 1_015, overflowed: false, nonReadObserved: false, consumed: new Set(),
   reads: [{
     id: 1, doc: "new", url, method: "GET", leaving: false, at: 1_025,
     docCreatedAt: 1_020, completedAt: 1_030, status: 200,
@@ -68,6 +68,7 @@ it("rejects missing, failed, same-document, earlier-document or unrelated read r
   }
   expect(consumeConfirmedExitRead(error(), "webkit", { ...context(), reads: [] })).toBeNull();
   expect(consumeConfirmedExitRead(error(), "webkit", { ...context(), overflowed: true })).toBeNull();
+  expect(consumeConfirmedExitRead(error(), "webkit", { ...context(), nonReadObserved: true })).toBeNull();
 });
 
 it("retains ordinary exceptions, other engines, queries and unknown routes", () => {
@@ -100,6 +101,9 @@ it("preserves fetch arguments, response objects and original rejection reasons w
   const write = { method: "PUT", body: "private-body-value", keepalive: true };
   expect(await target.fetch("/api/sync/today?epoch=0", write)).toBe(response);
   expect(original).toHaveBeenLastCalledWith("/api/sync/today?epoch=0", write);
+  const catalogWrite = Promise.resolve(response);
+  original.mockReturnValueOnce(catalogWrite);
+  expect(target.fetch("/api/merged-away", { method: "PUT", body: "private-body-value" })).toBe(catalogWrite);
   const failure = new Error("original failure");
   original.mockRejectedValueOnce(failure);
   await expect(target.fetch("/api/merged-away")).rejects.toBe(failure);
@@ -108,6 +112,7 @@ it("preserves fetch arguments, response objects and original rejection reasons w
   expect(metadata).not.toContain("private-header-value");
   expect(metadata).toContain('"kind":"write-start"');
   expect(metadata).toContain('"kind":"rejected"');
+  expect(metadata).toContain('"kind":"other-intent"');
 });
 
 async function observerFixture() {
@@ -194,6 +199,17 @@ it("cannot remove an error after evidence overflow even with a successful fresh 
   peer.send({ kind: "document", doc: "new" });
   peer.send({ kind: "intent", doc: "new", id: 1, url, method: "GET", leaving: false });
   peer.send({ kind: "result", doc: "new", id: 1, url, status: 200 });
+  expect(peer.observer.consumeConfirmed()).toEqual([]);
+  expect(peer.errors).toHaveLength(1);
+});
+
+it("never borrows a GET's evidence after another HTTP method used the same URL", async () => {
+  const peer = await observerFixture();
+  peer.send({ kind: "other-intent", doc: "old", id: 2, url, method: "PUT" });
+  peer.send({ kind: "intent", doc: "old", id: 3, url, method: "GET", leaving: true });
+  const failure = error();
+  if (!peer.observer.recordIfCandidate(failure)) peer.errors.push(failure.message);
+  expect(peer.errors).toHaveLength(1);
   expect(peer.observer.consumeConfirmed()).toEqual([]);
   expect(peer.errors).toHaveLength(1);
 });

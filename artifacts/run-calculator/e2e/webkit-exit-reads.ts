@@ -8,13 +8,13 @@ type Intent = { id: number; doc: string; url: string; method: string; leaving: b
 type Read = Intent & { status: number; completedAt: number; docCreatedAt: number };
 export type ExitReadContext = {
   intent: Intent; document: Document; at: number; reads: Read[];
-  overflowed: boolean; consumed: Set<Intent>;
+  overflowed: boolean; nonReadObserved: boolean; consumed: Set<Intent>;
 };
 
 /** Exact post-exit GET intent plus an actual successful read in a later document. */
 export function consumeConfirmedExitRead(error: Error, engine: string, context: ExitReadContext) {
   const { intent, document, at } = context;
-  if (context.overflowed || intent.method !== "GET" || !intent.leaving
+  if (context.overflowed || context.nonReadObserved || intent.method !== "GET" || !intent.leaving
     || intent.doc !== document.id || document.leftAt === null || document.committedAt === null
     || intent.at < document.leftAt || at < intent.at || at > document.committedAt
     || at - document.leftAt > 2_000 || context.consumed.has(intent)) return null;
@@ -65,9 +65,15 @@ export function installExitFetchProbe(options: { marker: string; readPaths: stri
         method = rawMethod.toUpperCase();
       }
     } catch { /* Delegate invalid/unrecognized inputs without changing their failure. */ }
-    const read = url && method === "GET" && paths.has(url.pathname) && !url.search;
+    const catalog = url && paths.has(url.pathname) && !url.search;
+    const read = catalog && method === "GET";
+    const other = catalog && method !== "GET";
     const write = url && method === "PUT" && url.pathname === "/api/sync/today";
-    if (!url || url.origin !== origin || url.username || url.password || (!read && !write)) {
+    if (!url || url.origin !== origin || url.username || url.password || (!read && !write && !other)) {
+      return Reflect.apply(original, this, args);
+    }
+    if (other && !["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].includes(method ?? "")) {
+      emit({ kind: "overflow" });
       return Reflect.apply(original, this, args);
     }
     if (++sequence > 256) {
@@ -76,8 +82,14 @@ export function installExitFetchProbe(options: { marker: string; readPaths: stri
     }
     const metadata = {
       id: sequence, method, leaving, path: url.pathname,
-      ...(read ? { url: url.href } : { keepalive: args[1]?.keepalive === true }),
+      ...(catalog ? { url: url.href } : { keepalive: args[1]?.keepalive === true }),
     };
+    if (other) {
+      // The native diagnostic has no method. Never borrow a GET's evidence
+      // when the same document also attempted a write at that exact URL.
+      emit({ kind: "other-intent", ...metadata });
+      return Reflect.apply(original, this, args);
+    }
     emit({ kind: read ? "intent" : "write-start", ...metadata });
     const reject = (error: unknown): never => {
       emit({ kind: read ? "rejected" : "write-rejected", ...metadata });
@@ -102,6 +114,7 @@ export async function observeWebKitExitReads(
   const latest = new Map<string, Intent>();
   const pending = new Map<string, Intent>();
   const reads = new Map<string, Read>();
+  const nonReads = new Set<string>();
   const consumed = new Set<Intent>();
   const candidates: { error: Error; context: ExitReadContext; text: string }[] = [];
   const evidence: { path: string; confirmed: boolean; freshReads: number }[] = [];
@@ -116,11 +129,12 @@ export async function observeWebKitExitReads(
       const intent = latest.get(url.href);
       const document = intent && documents.get(intent.doc);
       if (!intent || !document || intent.doc !== current || !intent.leaving
+        || nonReads.has(`${intent.doc}:${intent.url}`)
         || document.leftAt === null || document.committedAt !== null) return false;
       const text = format(error);
       errors.push(text); // Fail closed if final evidence collection is omitted.
       candidates.push({
-        error, text, context: { intent, document, at: Date.now(), reads: [], overflowed, consumed },
+        error, text, context: { intent, document, at: Date.now(), reads: [], overflowed, nonReadObserved: false, consumed },
       });
       return true;
     },
@@ -130,6 +144,7 @@ export async function observeWebKitExitReads(
         const available = [...reads.values()];
         const path = consumeConfirmedExitRead(candidate.error, engine, {
           ...candidate.context, reads: available, overflowed,
+          nonReadObserved: nonReads.has(`${candidate.context.intent.doc}:${candidate.context.intent.url}`),
         });
         evidence.push({ path: new URL(candidate.context.intent.url).pathname, confirmed: !!path, freshReads: available.length });
         if (!path) continue;
@@ -139,7 +154,7 @@ export async function observeWebKitExitReads(
       }
       return classified;
     },
-    summary: () => ({ overflowed, documents: documents.size, pending: pending.size, evidence }),
+    summary: () => ({ overflowed, documents: documents.size, pending: pending.size, otherMethods: nonReads.size, evidence }),
   };
   if (engine !== "webkit") return observer;
   let documentNavigation: BrowserRequest | null = null;
@@ -181,8 +196,18 @@ export async function observeWebKitExitReads(
       if (!document) throw new Error("Unknown document");
       if (data.kind === "leave") { document.leftAt ??= now; return; }
       if (typeof data.kind === "string" && data.kind.startsWith("write-")) return;
-      if (!Number.isInteger(data.id) || typeof data.url !== "string" || data.url.length > 1_024) throw new Error("Invalid request evidence");
+      if (!Number.isInteger(data.id) || Number(data.id) < 1 || Number(data.id) > 256
+        || typeof data.url !== "string" || data.url.length > 1_024) throw new Error("Invalid request evidence");
       const key = `${data.doc}:${data.id}`;
+      if (data.kind === "other-intent") {
+        const url = new URL(data.url);
+        if (url.origin !== document.origin || url.search || url.username || url.password
+          || !READ_PATHS.includes(url.pathname)
+          || !["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].includes(String(data.method))
+          || nonReads.size >= 64) throw new Error("Invalid non-read evidence");
+        nonReads.add(`${data.doc}:${url.href}`);
+        return;
+      }
       if (data.kind === "intent") {
         if (data.doc !== current) return;
         const url = new URL(data.url);

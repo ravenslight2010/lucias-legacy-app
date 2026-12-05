@@ -29,9 +29,9 @@ A zero-claim worker beat alone does not prove missing work, and a bootstrap advi
 
 Native WebKit fetch diagnostics do not identify the request method. Treat a sync-path error as a possible write, not automatically as a cancelled read.
 
-**Why:** A final PUT can receive HTTP 200 during document exit while WebKit loses the reply; it can start after beforeunload but before the navigation-request snapshot.
+**Why:** Exit-time fetch attempts can fail without appearing in the browser request stream. A nearby HTTP 200 at the same URL does not establish which attempt produced a methodless native error.
 
-**How to apply:** Retain errors by default. Excuse an exit-write diagnostic only with real document-exit ownership, the exact observed request, and an independent successful server acknowledgement. Never cancel durable writes just to remove a browser diagnostic.
+**How to apply:** Keep online write diagnostics as failures unless that same attempt is uniquely identified and independently acknowledged; URL and timing alone are insufficient. Never cancel durable writes just to remove a diagnostic. Read-only exceptions must also fail closed if another HTTP method used the same URL.
 
 PostgreSQL JSON object order is not evidence of a local edit. Also distinguish an absent versioned configuration register from the form's populated defaults.
 
