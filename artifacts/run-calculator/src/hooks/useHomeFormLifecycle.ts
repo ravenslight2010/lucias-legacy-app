@@ -72,7 +72,7 @@ export function prepareHomeFormWrite(
   let addedId = false;
   for (const field of RECIPE_ROW_FIELDS) {
     if (!Array.isArray(before[field]) || !Array.isArray(comparable[field])) {
-      return { values: submitted, catalogBackfillOnly: false };
+      continue;
     }
     if (before[field].length !== comparable[field].length) continue;
     comparable[field].forEach((row, index) => {
@@ -82,16 +82,23 @@ export function prepareHomeFormWrite(
       }
     });
   }
-  if (!addedId || !deepEqual(before, comparable)) {
-    return { values: submitted, catalogBackfillOnly: false };
+  const catalogBackfillOnly = addedId && deepEqual(before, comparable);
+  // A delayed form save owns its actual field edits, not the entire old
+  // render. Preserve canonical recipe rows/counters that changed while this
+  // write waited, including when an operator edit accompanies ID enrichment.
+  let values = structuredClone(latest);
+  for (const field of new Set([...Object.keys(before), ...Object.keys(comparable)])) {
+    const key = field as keyof FormValues;
+    if (!deepEqual(before[key], comparable[key])) {
+      values = { ...values, [key]: structuredClone(submitted[key]) };
+    }
   }
 
   // A canonical recipe edit can land during the debounce. Add IDs only to
   // rows that still match the captured baseline; never restore its quantities,
   // names, order or run counters over a newer snapshot.
-  const values = structuredClone(latest);
   for (const field of RECIPE_ROW_FIELDS) {
-    if (!Array.isArray(values[field])) continue;
+    if (!Array.isArray(before[field]) || !Array.isArray(submitted[field]) || !Array.isArray(values[field])) continue;
     if (before[field].length !== values[field].length) continue;
     submitted[field].forEach((row, index) => {
       const current = values[field][index];
@@ -104,7 +111,7 @@ export function prepareHomeFormWrite(
       }
     });
   }
-  return { values, catalogBackfillOnly: true };
+  return { values, catalogBackfillOnly };
 }
 
 export function clearSeededFlagForAutosave(

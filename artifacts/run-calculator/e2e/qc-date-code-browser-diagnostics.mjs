@@ -21,3 +21,18 @@ export function isBackgroundWebKitNetworkDiagnostic(
     return false;
   }
 }
+
+/** WebKit can block pagehide telemetry before emitting a request event. */
+export function consumeWebKitUnloadTelemetryDiagnostic(error, engine, context) {
+  if (context.now < context.pageHiddenAt || context.now - context.pageHiddenAt > 2_000
+    || !context.successfulOrigins.has(context.origin)) return null;
+  if (!isBackgroundWebKitNetworkDiagnostic(
+    error, engine, ["/api/incidents", "/api/field-checks/observations"],
+  )) return null;
+  const protocol = error.name.slice("Fetch API cannot load ".length);
+  const suffix = " due to access control checks.";
+  const url = new URL(`${protocol}:/${error.message.slice(0, -suffix.length)}`);
+  if (url.origin !== context.origin || !context.paths.has(url.pathname)) return null;
+  context.paths.delete(url.pathname);
+  return url.pathname;
+}

@@ -8,4 +8,5 @@
 - [Grouped dependency updates](grouped-dependency-updates.md) — integrate grouped upgrades on current main and recheck bundle budgets plus cross-platform tests before merging.
 - [Hidden worktree file serving](hidden-worktree-serving.md) — Express absolute sendFile paths fail under hidden worktrees; use an explicit root and relative filename.
 - [Sync mutation evidence](sync-mutation-evidence.md) — response-cache misses and identical database writes are not canonical content changes; compare authoritative fingerprints.
+- [Browser test commands](browser-test-invocation.md) — put spec paths before the variadic project option; otherwise Playwright can interpret files as extra project names.
 - [PWA activation and navigation](pwa-activation-navigation.md) — installed workers and registration.waiting can differ briefly; helper completion is not activation or permission to reload.

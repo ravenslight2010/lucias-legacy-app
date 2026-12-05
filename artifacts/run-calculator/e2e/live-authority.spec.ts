@@ -10,6 +10,7 @@ import {
 import { signUpAndHandleOnboarding } from "./onboarding";
 import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
 import { cancelledDocumentMessage } from "./breakPlanningEvidence";
+import { observeWebKitUnloadTelemetry } from "./webkit-unload-diagnostics";
 import {
   capturedManualRequest,
   installManualFetchGate,
@@ -228,6 +229,7 @@ async function addSanitizedDiagnostics(
   const inFlight = new Set<Request>();
   const navigationPaths = new Set<string>();
   const successfulOrigins = new Set<string>();
+  let consumeUnloadDiagnostic: (error: Error) => string | null = () => null;
   let navigationAt = -Infinity;
   page.on("request", (request) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
@@ -240,6 +242,11 @@ async function addSanitizedDiagnostics(
   page.on("requestfinished", (request) => inFlight.delete(request));
   page.on("requestfailed", (request) => inFlight.delete(request));
   page.on("pageerror", (error) => {
+    const unloadPath = consumeUnloadDiagnostic(error);
+    if (unloadPath) {
+      controlledOffline?.paths.push(`recorded-unload:${unloadPath}`);
+      return;
+    }
     const cancelledPath = Date.now() - navigationAt <= 2_000
       ? cancelledDocumentMessage({
         webkit: browserEngine === "webkit",
@@ -280,6 +287,7 @@ async function addSanitizedDiagnostics(
       try { errors.push(`http-${response.status()} ${new URL(response.url()).pathname}`); } catch {}
     }
   });
+  consumeUnloadDiagnostic = await observeWebKitUnloadTelemetry(page, browserEngine, successfulOrigins);
 }
 
 test.afterAll(async () => {

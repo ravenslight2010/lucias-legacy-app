@@ -953,6 +953,53 @@ describe("server auto-track claim builders", () => {
       .toMatchObject({ from: 46, to: 47 });
   });
 
+  it.each([false, true])("adopts the accepted post-correction deadline despite old worker ownership (held: %s)", (packagingHeld) => {
+    const source = {
+      ...payload({ freezerTime: 0, casesOnCurrentSkid: 46 }),
+      packagingProgress: { [RUN]: {
+        skidsCompleted: 0, casesOnCurrentSkid: 46,
+        correctionGeneration: 2, manualOverrideUntil: NOW - 1_000,
+      } },
+      autoTrackCoordination: { version: 1, runs: { [RUN]: {
+        case: { generation: `${RUN}:1`, sequence: 1, nextDueAt: NOW, acceptedEventId: "client:resumed:1", updatedAt: NOW - 10 },
+      } } },
+      autoTrackServerState: { wallClockBookkeeping: { [RUN]: {
+        lifecycleGeneration: `${RUN}:1`, caseNextDueMs: NOW - 12_000,
+        serverSequences: { case: 5 }, packagingHeld,
+        appliedPackagingCorrectionGeneration: 1, appliedPackagingOverrideUntil: 0,
+        lastExpectedCases: 46, formResetSkipped: true,
+      } } },
+    };
+    const plan = buildWallClockServerClaims(source, NOW)!;
+    const claim = plan.claims.find((item) => item.channel === "case");
+    expect(claim?.sequence).toBe(2);
+    expect(claim?.mutations.find((mutation) => mutation.field === "casesOnCurrentSkid"))
+      .toMatchObject({ from: 46, to: 47 });
+    expect(applyAutoTrackClaim(source, claim!, NOW).outcome).toBe("accepted");
+  });
+
+  it("does not adopt a pre-hold client deadline when a correction expires", () => {
+    const source = {
+      ...payload({ freezerTime: 0, casesOnCurrentSkid: 46 }),
+      packagingProgress: { [RUN]: {
+        skidsCompleted: 0, casesOnCurrentSkid: 46,
+        correctionGeneration: 2, manualOverrideUntil: NOW - 1_000,
+      } },
+      autoTrackCoordination: { version: 1, runs: { [RUN]: {
+        case: { generation: `${RUN}:1`, sequence: 1, nextDueAt: NOW - 12_000, acceptedEventId: "client:before-hold", updatedAt: NOW - 2_000 },
+      } } },
+      autoTrackServerState: { wallClockBookkeeping: { [RUN]: {
+        lifecycleGeneration: `${RUN}:1`, caseNextDueMs: NOW - 12_000,
+        serverSequences: { case: 5 }, packagingHeld: true,
+        appliedPackagingCorrectionGeneration: 1, appliedPackagingOverrideUntil: 0,
+        lastExpectedCases: 46, formResetSkipped: true,
+      } } },
+    };
+    const plan = buildWallClockServerClaims(source, NOW)!;
+    expect(plan.claims.find((item) => item.channel === "case")).toBeUndefined();
+    expect(plan.bookkeeping.caseNextDueMs).toBeGreaterThan(NOW);
+  });
+
   it("rearms persisted timers when the lifecycle generation changes", () => {
     const source = payload({ freezerTime: 0 });
     (source.dayState.runs[0] as Record<string, unknown>).metaUpdatedAt = 2;

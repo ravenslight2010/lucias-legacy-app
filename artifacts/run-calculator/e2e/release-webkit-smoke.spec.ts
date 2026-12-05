@@ -18,6 +18,7 @@ import {
 } from "./isolation";
 import { dismissOnboardingIfPresent, signUpAndHandleOnboarding } from "./onboarding";
 import { cancelledDocumentMessage } from "./breakPlanningEvidence";
+import { observeWebKitUnloadTelemetry } from "./webkit-unload-diagnostics";
 
 // The canonical sync fixtures and route-based recovery checks require live
 // network responses. Service-worker behavior has its own dedicated PWA lane.
@@ -42,6 +43,7 @@ test.beforeEach(async ({ page, browserName }) => {
   const inFlight = new Set<Request>();
   const navigationPaths = new Set<string>();
   const successfulOrigins = new Set<string>();
+  let consumeUnloadDiagnostic: (error: Error) => string | null = () => null;
   let navigationAt = -Infinity;
   runtimeErrors.set(page, errors);
   backgroundNetworkDiagnostics.set(page, diagnostics);
@@ -60,6 +62,11 @@ test.beforeEach(async ({ page, browserName }) => {
   });
   page.on("pageerror", (error) => {
     const text = `${error.name}: ${error.message}`;
+    const unloadPath = consumeUnloadDiagnostic(error);
+    if (unloadPath) {
+      diagnostics.push(`recorded unload telemetry diagnostic: ${unloadPath}`);
+      return;
+    }
     // Only classify a known old-document path that was actually in flight at
     // navigation, on an origin with successful responses. Uncorrelated online
     // failures and real exceptions still fail, and lifecycle/save assertions
@@ -77,6 +84,7 @@ test.beforeEach(async ({ page, browserName }) => {
     }
     else errors.push(text);
   });
+  consumeUnloadDiagnostic = await observeWebKitUnloadTelemetry(page, browserName, successfulOrigins);
 });
 
 test.afterEach(async ({ page }, testInfo) => {

@@ -9,7 +9,8 @@
 
 import { expect, test, type Browser, type Page, type Route, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
-import { DEFAULT_VALUES } from "../src/types";
+import { DEFAULT_VALUES, type DayBreaks } from "../src/types";
+import { defaultDayBreaks } from "../src/dayTimeline";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
 import {
   DEFAULT_MANAGER_CAPABILITIES,
@@ -260,6 +261,8 @@ type SyncPayload = {
     date: string;
     runs: Array<Record<string, unknown>>;
     currentIndex: number;
+    breaks?: DayBreaks;
+    breaksUpdatedAt?: number;
   };
   deletedItems?: { runs?: string[] };
   runValues: Record<string, Record<string, unknown>>;
@@ -531,6 +534,22 @@ async function expectFirstBaselineAdopted(
   });
 }
 
+async function writeAfterBaselineAdoption(peer: Page, runId: string): Promise<void> {
+  // Recovery can correctly drain as a no-op when its payload already matches
+  // the acknowledged baseline. Exercise a real edit instead of depending on a
+  // phantom bootstrap form write to produce network traffic.
+  const acknowledged = peer.waitForResponse((response) => {
+    if (!response.url().includes("/api/sync/today")
+      || response.request().method() !== "PUT" || !response.ok()) return false;
+    const body = response.request().postDataJSON() as { payload?: SyncPayload };
+    return body.payload?.runValues?.[runId]?.casesNeeded === 31;
+  });
+  await peer.getByTestId("tab-run").click();
+  await peer.getByTestId("input-casesNeeded").fill("31");
+  await peer.getByTestId("input-casesNeeded").blur();
+  await acknowledged;
+}
+
 async function attachFirstBaselineEvidence(
   testInfo: TestInfo,
   peer: Page,
@@ -564,7 +583,7 @@ async function attachFirstBaselineEvidence(
 test.describe("first daily baseline adoption", () => {
   test.use({ serviceWorkers: "block" });
 
-  test("server's first daily baseline replaces stale local day state before recovery push", async ({
+  test("server's first daily baseline replaces stale local day state before the first real edit", async ({
     page,
   }, testInfo) => {
     const username = uid();
@@ -599,9 +618,10 @@ test.describe("first daily baseline adoption", () => {
         brand: "Wake",
         flavor: "Convergence",
       }));
+      await writeAfterBaselineAdoption(client.peer, canonicalRunId);
       await expect.poll(() => client.pushes.length, {
         timeout: 10_000,
-        message: "the queued startup recovery write should resume after baseline adoption",
+        message: "the first real edit should sync after baseline adoption",
       }).toBeGreaterThan(0);
       for (const push of client.pushes) {
         expect(push.localRunIds).toContain(canonicalRunId);
@@ -611,6 +631,7 @@ test.describe("first daily baseline adoption", () => {
         expect(push.baselineAcknowledged).toBe(true);
       }
       const canonical = await getToday(client.peer);
+      expect(canonical.runValues?.[canonicalRunId]).toMatchObject({ casesNeeded: 31 });
       expect((canonical.dayState as SyncPayload["dayState"]).runs)
         .toContainEqual(expect.objectContaining({
           id: canonicalRunId,
@@ -753,9 +774,10 @@ test.describe("first daily baseline adoption", () => {
         "Sync connected",
         { timeout: 20_000 },
       );
+      await writeAfterBaselineAdoption(client.peer, canonicalRunId);
       await expect.poll(() => client.pushes.length, {
         timeout: 10_000,
-        message: "the reconnect recovery write should resume after baseline adoption",
+        message: "the first real edit should sync after reconnect baseline adoption",
       }).toBeGreaterThan(0);
       for (const push of client.pushes) {
         expect(push.localRunIds).toContain(canonicalRunId);
@@ -764,6 +786,7 @@ test.describe("first daily baseline adoption", () => {
         expect(push.outgoingRunIds).not.toContain(staleRunId);
       }
       const canonical = await getToday(client.peer);
+      expect(canonical.runValues?.[canonicalRunId]).toMatchObject({ casesNeeded: 31 });
       expect((canonical.dayState as SyncPayload["dayState"]).runs.map((run) => run.id))
         .toContain(canonicalRunId);
       expect((canonical.dayState as SyncPayload["dayState"]).runs.map((run) => run.id))
@@ -1707,6 +1730,11 @@ test(
 
     const runId = `server-wins-${Date.now()}`;
     const initial = seededPayload(runId);
+    // Seed the same versioned disabled schedule the form serializes. Omitting
+    // this register makes the queued form add a second, unstamped break intent
+    // instead of exercising this fixture's single cases-needed conflict.
+    initial.dayState.breaks = defaultDayBreaks();
+    initial.dayState.breaksUpdatedAt = Date.now();
     initial.runValues[runId] = {
       ...DEFAULT_VALUES,
       casesNeeded: 24,
@@ -1734,6 +1762,7 @@ test(
     // Advance the canonical server field without notifying this intentionally
     // stale tab. Its next real UI write must receive the server's fallback.
     const current = await getToday(page) as unknown as SyncPayload;
+    expect(current.dayState.breaks).toEqual(initial.dayState.breaks);
     const serverUpdate = structuredClone(current);
     serverUpdate.syncVersion = 1;
     serverUpdate.completeness = "complete";

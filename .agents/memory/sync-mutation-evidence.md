@@ -8,3 +8,21 @@ Recovery integrity checks must compare authoritative canonical documents or fing
 **Why:** A response-cache miss can return a full document without changing saved content. Conversely, the storage layer can write an identical document. Treating either signal alone as a content mutation gave misleading regression results.
 
 **How to apply:** Keep cache and storage outcomes as diagnostics. For a read-mostly peer recovery, compare its acknowledged canonical fingerprints with the active editor's acknowledged documents. Do not ignore version stamps merely because visible form values match; phantom stamps can affect lost-update protection.
+
+Delayed form saves own only their changed fields, not their entire captured render.
+
+**Why:** Two browsers repeatedly restored old recipe weights over an acknowledged manager edit when an unrelated delayed form write republished its whole snapshot.
+
+**How to apply:** Rebase the captured baseline-to-edit field delta onto the latest durable values. Treat catalog ID enrichment separately, including when it accompanies a genuine counter edit, so it cannot restore stale quantities.
+
+Claim sequences measure accepted claims, not physical case totals, and browser coordination and worker bookkeeping are not independent counters to add.
+
+**Why:** A delayed browser can legitimately coalesce multiple elapsed case intervals into one claim. Summing the two sequence views double-counts server-owned claims and can hide an ownership handoff error.
+
+**How to apply:** Inspect accepted mutations, generation identity, and physical deadlines before changing an expected counter. Keep controlled one-interval, duplicate-beat, correction-hold, and reload assertions exact; distinguish a late worker adopting a correction from a genuine duplicated increment.
+
+PostgreSQL JSON object order is not evidence of a local edit. Also distinguish an absent versioned configuration register from the form's populated defaults.
+
+**Why:** Identical break schedules and identical clocks returned with different object key order, producing an extra stale-base conflict. Separately, a sparse baseline that omits the schedule makes the form's disabled defaults an additional unstamped intent.
+
+**How to apply:** Compare JSON objects by values while preserving array order and clock ownership. A single-field recovery fixture must seed the versioned configuration represented by the form; do not loosen its conflict count or discard real register changes to compensate.

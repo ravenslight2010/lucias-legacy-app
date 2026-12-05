@@ -788,7 +788,7 @@ test.describe("phone layout smoke", () => {
       // The dialog's own hit targets were checked above. Its intentional
       // backdrop must not count as covering controls behind the modal.
       await assertPhoneLayout(page, "setup/manage surface", { skipModalOverlayCoverage: true });
-      await assertKeyboardReachable(page, "setup/manage surface", 12);
+      await assertKeyboardReachable(page, "setup/manage surface", 12, manageDialog);
 
       // Exercise the manager's setup editor navigation without saving anything.
       // These tabs are present for the first signed-up manager and expose the

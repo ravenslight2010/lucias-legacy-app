@@ -42,7 +42,7 @@ type Payload = {
   runValues?: Record<string, Record<string, unknown>>;
   runValuesUpdatedAt?: Record<string, number>;
   autoTrackCoordination?: { runs?: Record<string, Record<string, {
-    generation?: string; sequence?: number; acceptedEventId?: string; nextDueAt?: number;
+    generation?: string; sequence?: number; acceptedEventId?: string; nextDueAt?: number; updatedAt?: number;
   }>> };
   packagingProgress?: Record<string, Record<string, unknown>>;
   autoTrackServerState?: {
@@ -580,20 +580,33 @@ export function buildWallClockServerClaims(
     bookkeeping.caseClaimRetry = false;
     bookkeeping.formResetSkipped = true;
   }
+  // A correction invalidates the old case owner even when lifecycle generation
+  // is unchanged. Its private sequence must not block a newly accepted client.
+  if (correctionChanged) serverSequences.case = 0;
   const canonicalCase = coordination?.case;
   if (
     !caseSuppressed
-    && !correctionChanged
-    && old.packagingHeld !== true
     && number(serverSequences.case) === 0
+    && timing.caseMs > 0
     && canonicalCase?.generation === plan.generation
     && number(canonicalCase.sequence) > 0
     && number(canonicalCase.nextDueAt) > 0
+    // Only a register accepted after the hold can replace the fresh arm.
+    // Never replay an old pre-hold deadline when a correction expires.
+    && number(canonicalCase.updatedAt) >= overrideUntil
   ) {
     // The first worker takeover must start at the accepted client's next
     // deadline. A private arm can predate that claim; using it would replay
     // already-counted intervals as a multi-case catch-up under one new claim.
     bookkeeping.caseNextDueMs = number(canonicalCase.nextDueAt);
+    if (correctionChanged || old.packagingHeld === true) {
+      // The client already established the corrected baseline. Preserve only
+      // intervals since its accepted deadline, not pre-hold output or the
+      // worker's newly seeded "now" baseline that would erase a due interval.
+      const dueIntervals = Math.max(0,
+        Math.floor((nowMs - bookkeeping.caseNextDueMs) / timing.caseMs) + 1);
+      bookkeeping.lastExpectedCases = Math.max(0, expectedCasesRaw - dueIntervals);
+    }
   }
   const tick = tickWallClock({
     bookkeeping, nowMs, timing, runStatus, drainActive, packagingDrainActive,

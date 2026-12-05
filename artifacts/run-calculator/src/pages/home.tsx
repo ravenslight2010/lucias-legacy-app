@@ -4573,65 +4573,6 @@ export default function Home() {
   const [showManageDialog, setShowManageDialog] = useState(false);
   const manageDialogRef = useRef<HTMLDivElement | null>(null);
   const manageDialogReturnFocusRef = useRef<HTMLElement | null>(null);
-  const manageDialogFocusables = useCallback((dialog: HTMLElement) =>
-    Array.from(dialog.querySelectorAll<HTMLElement>(
-      'a[href], button, input, select, textarea, [tabindex]',
-    )).filter((element) =>
-      element.tabIndex >= 0
-      && !element.matches(":disabled")
-      && !element.closest('[aria-hidden="true"], [inert], [hidden]')
-      && element.getClientRects().length > 0
-      && window.getComputedStyle(element).visibility !== "hidden",
-    ), []);
-  useEffect(() => {
-    if (!showManageDialog) return;
-    const dialog = manageDialogRef.current;
-    if (!dialog) return;
-    (manageDialogFocusables(dialog)[0] ?? dialog).focus();
-    const trapTab = (event: KeyboardEvent) => {
-      if (event.key !== "Tab") return;
-      const active = document.activeElement;
-      const activeDialog = active instanceof Element
-        ? active.closest<HTMLElement>('[role="dialog"][aria-modal="true"]')
-        : null;
-      // A nested modal owns its own keyboard focus while it is open.
-      if (activeDialog && activeDialog !== dialog) return;
-      const focusables = manageDialogFocusables(dialog);
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (!first || !last) {
-        event.preventDefault();
-        dialog.focus();
-        return;
-      }
-      if (!dialog.contains(active)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first).focus();
-      } else if (event.shiftKey && active === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && active === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    const keepFocusInside = (event: FocusEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element) || dialog.contains(target)) return;
-      const targetDialog = target.closest<HTMLElement>('[role="dialog"][aria-modal="true"]');
-      const targetPopup = target.closest(
-        '[role="menu"], [role="listbox"], [role="tree"], [role="grid"], [data-radix-popper-content-wrapper]',
-      );
-      if ((targetDialog && targetDialog !== dialog) || targetPopup) return;
-      (manageDialogFocusables(dialog)[0] ?? dialog).focus();
-    };
-    document.addEventListener("keydown", trapTab, true);
-    document.addEventListener("focusin", keepFocusInside, true);
-    return () => {
-      document.removeEventListener("keydown", trapTab, true);
-      document.removeEventListener("focusin", keepFocusInside, true);
-    };
-  }, [manageDialogFocusables, showManageDialog]);
   const [manageCategory, setManageCategory] = useState("brands");
   const [manageBrandFilter, setManageBrandFilter] = useState("");
   const [manageInput, setManageInput] = useState("");
