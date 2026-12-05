@@ -28,7 +28,9 @@ test("one automatic orchestrator runs all gates on pull requests and main", () =
   assert.match(source, /pull_request:/);
   assert.match(source, /push:\s*\n\s+branches: \[main\]/);
   assert.match(source, /schedule:/);
-  assert.match(source, /needs: \[workspace, security, browser, mobile\]/);
+  assert.match(source, /needs: \[workspace, security, browser, mobile, api-load\]/);
+  assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
+  assert.match(read("api-load-workload.yml"), /workflow_call:/);
   assert.match(source, /if: always\(\)/);
   assert.match(source, /READINESS_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
   assert.match(source, /run: node scripts\/src\/automated-readiness\.mjs/);

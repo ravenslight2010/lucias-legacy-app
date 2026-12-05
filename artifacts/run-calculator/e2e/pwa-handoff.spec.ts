@@ -18,7 +18,7 @@
  *   pnpm --filter @workspace/run-calculator run test:pwa-handoff
  */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
 import * as XLSX from "xlsx";
 import { execFile } from "node:child_process";
@@ -2789,15 +2789,53 @@ test.describe("PWA update handoff", () => {
     const pageErrors: string[] = [];
     const expectedExternalFontErrors: string[] = [];
     const classifiedWebKitBackgroundPaths: string[] = [];
+    const inFlightSyncRequests = new Set<Request>();
+    const navigationSyncOrigins = new Set<string>();
+    const successfulSyncOrigins = new Set<string>();
+    let navigationAt = -Infinity;
     let offlineBoundaryActive = false;
     const browserEngine = test.info().project.name.toLowerCase().includes("webkit")
       ? "webkit"
       : "chromium";
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+        navigationAt = Date.now();
+        navigationSyncOrigins.clear();
+        for (const pending of inFlightSyncRequests) {
+          if (new URL(pending.url()).origin === url.origin) {
+            navigationSyncOrigins.add(url.origin);
+          }
+        }
+      }
+      if (url.pathname === "/api/sync/today") inFlightSyncRequests.add(request);
+    });
+    page.on("requestfinished", (request) => inFlightSyncRequests.delete(request));
+    page.on("requestfailed", (request) => inFlightSyncRequests.delete(request));
+    page.on("response", (response) => {
+      const url = new URL(response.url());
+      if (response.ok() && url.pathname === "/api/sync/today") {
+        successfulSyncOrigins.add(url.origin);
+      }
+    });
     page.on("pageerror", (error) => {
       if (error.message.includes("fonts.googleapis.com/css2")) {
         expectedExternalFontErrors.push(error.message);
       } else if (browserEngine === "webkit") {
-        const path = expectedWebKitIncidentDiagnosticPath(
+        const origin = new URL(page.url()).origin;
+        // The trace records an old sync fetch being cancelled 40 ms after
+        // reload. Require a pending request at navigation, a previously
+        // successful exact origin, the exact sync path, and a two-second
+        // window. Consume it once; unrelated online failures still fail.
+        const oldDocumentPath = Date.now() - navigationAt <= 2_000
+          && navigationSyncOrigins.has(origin)
+          && successfulSyncOrigins.has(origin)
+          ? expectedWebKitIncidentDiagnosticPath(
+            error, browserEngine, ["/api/sync/today"], page.url(),
+          )
+          : null;
+        if (oldDocumentPath) navigationSyncOrigins.delete(origin);
+        const path = oldDocumentPath ?? expectedWebKitIncidentDiagnosticPath(
           error,
           browserEngine,
           // WebKit also emits a pageerror for a fetch interrupted by this
