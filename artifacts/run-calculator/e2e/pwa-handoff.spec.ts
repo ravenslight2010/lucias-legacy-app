@@ -52,7 +52,7 @@ function expectedWebKitIncidentDiagnosticPath(
   allowedPaths: readonly string[] = ["/api/incidents"],
   expectedOrigin?: string,
 ): string | null {
-  if (!isBackgroundWebKitNetworkDiagnostic(error, browserEngine)) return null;
+  if (!isBackgroundWebKitNetworkDiagnostic(error, browserEngine, allowedPaths)) return null;
   const suffix = " due to access control checks.";
   if (!error.message.endsWith(suffix)) return null;
   const protocol = error.name.slice("Fetch API cannot load ".length);
@@ -1237,11 +1237,11 @@ async function openHealthyControlledHome(
   await expect(activeRun
     ? page.getByRole("button", { name: "STOP RUN", exact: true })
     : page.getByTestId("button-start-run")).toBeVisible();
-  await expect(page.getByRole("button", { name: "More", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^More(?: —|$)/ })).toBeVisible();
 }
 
 async function openAppUpdateDialog(page: Page) {
-  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: /^More(?: —|$)/ }).click();
   await page.getByTestId("menu-app-updates").click();
   const dialog = page.getByRole("dialog", { name: "App updates" });
   await expect(dialog).toBeVisible();
@@ -2171,9 +2171,21 @@ test.describe("PWA update handoff", () => {
 
       heldWrite.release();
       releaseHeldSyncWrite = undefined;
-      await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "new", {
-        timeout: 30_000,
-      });
+      try {
+        await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "new", {
+          timeout: 30_000,
+        });
+      } catch (error) {
+        const diagnostic = await page.evaluate(async () => {
+          const registration = await navigator.serviceWorker.getRegistration();
+          return {
+            active: registration?.active?.state, waiting: registration?.waiting?.state,
+            installing: registration?.installing?.state,
+            events: JSON.parse(sessionStorage.getItem("run-calc:pwa-update-diagnostics:v1") ?? "[]"),
+          };
+        });
+        throw new Error(`Pending-sync update not confirmed: ${JSON.stringify(diagnostic)}`, { cause: error });
+      }
       await expect(page.getByText(/Run 2 of 2/)).toBeVisible();
       await waitForBuildIdentity(page);
       expect(server.sessionRecoveryRequests().acceptedWrites).toBeGreaterThan(0);
@@ -2789,9 +2801,12 @@ test.describe("PWA update handoff", () => {
           error,
           browserEngine,
           // WebKit also emits a pageerror for a fetch interrupted by this
-          // deliberate offline boundary. Do not classify online sync failures.
+          // deliberate offline/reconnect interval. Do not classify other
+          // online sync failures.
           offlineBoundaryActive ? ["/api/incidents", "/api/sync/today"] : ["/api/incidents"],
-          server.baseUrl,
+          // The WebKit fixture upgrades its HTTP backing server to a trusted
+          // HTTPS browser origin; compare with that actual page origin.
+          page.url(),
         );
         if (path) classifiedWebKitBackgroundPaths.push(path);
         else pageErrors.push(error.message);
