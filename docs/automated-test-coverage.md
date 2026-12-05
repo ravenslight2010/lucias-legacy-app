@@ -11,7 +11,7 @@ selectors, or authentication fixtures into this app.
 ## One automatic result, full underlying coverage
 
 `readiness.yml` runs on every pull request, every push to `main`, weekday
-schedules, and manual dispatch. It calls four reusable workflows and waits for
+schedules, and manual dispatch. It calls five reusable workflows and waits for
 all of them. The **Legacy automated readiness result** check fails unless every
 required workflow succeeds. Missing, skipped, cancelled and unknown job results
 are **BLOCKED**, never PASS. Failed jobs are FAIL.
@@ -24,6 +24,14 @@ create a complete readiness result. Configure the named result as a required
 branch-protection check separately; this PR does not change repository settings.
 
 ## Coverage map
+
+The complete V1/V2 source-file comparison and newly adapted planning scenarios
+are documented in [V1/V2 test transfer](testing/v1-v2-test-transfer.md).
+It distinguishes existing native coverage from incompatible tests rather
+than treating copied filenames as passing evidence.
+The [individual missing-V1 review](testing/v1-missing-test-review.md) corrects
+the initial 43-file classification using the archive's actual upstream
+baseline, including restored shared-builder and tooling tests.
 
 | Area | Existing suites retained / new coverage | GitHub workflow |
 | --- | --- | --- |

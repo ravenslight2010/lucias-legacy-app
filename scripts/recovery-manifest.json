@@ -1,0 +1,350 @@
+{
+  "version": 1,
+  "description": "Only the 43 individually reviewed V1 test candidates; DIFFERENT is an explicit omission, not a passing test or complete app recovery.",
+  "entries": [
+    {
+      "id": "v1-test-1",
+      "feature": "artifacts/api-server/src/routes/ai.route.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/ai.route.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-2",
+      "feature": "artifacts/api-server/src/routes/aiAsk.route.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiAsk.route.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-3",
+      "feature": "artifacts/api-server/src/routes/aiAsk.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiAsk.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-4",
+      "feature": "artifacts/api-server/src/routes/aiCommand.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiCommand.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-5",
+      "feature": "artifacts/api-server/src/routes/aiCostLimit.route.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiCostLimit.route.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-6",
+      "feature": "artifacts/api-server/src/routes/aiFillMissing.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiFillMissing.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-7",
+      "feature": "artifacts/api-server/src/routes/aiForecast.route.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiForecast.route.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-8",
+      "feature": "artifacts/api-server/src/routes/aiForecast.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiForecast.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-9",
+      "feature": "artifacts/api-server/src/routes/aiForecastVerify.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiForecastVerify.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-10",
+      "feature": "artifacts/api-server/src/routes/aiMixAssistant.route.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiMixAssistant.route.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-11",
+      "feature": "artifacts/api-server/src/routes/aiMixAssistant.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiMixAssistant.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-12",
+      "feature": "artifacts/api-server/src/routes/aiOptimize.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiOptimize.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-13",
+      "feature": "artifacts/api-server/src/routes/aiProactive.integration.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiProactive.integration.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-14",
+      "feature": "artifacts/api-server/src/routes/aiProactive.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiProactive.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-15",
+      "feature": "artifacts/api-server/src/routes/aiRecipeAssistant.route.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiRecipeAssistant.route.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-16",
+      "feature": "artifacts/api-server/src/routes/aiRecipeAssistant.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiRecipeAssistant.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-17",
+      "feature": "artifacts/api-server/src/routes/aiStream.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiStream.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-18",
+      "feature": "artifacts/api-server/src/routes/aiSuggestMerges.integration.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiSuggestMerges.integration.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-19",
+      "feature": "artifacts/api-server/src/routes/aiSuggestMerges.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/aiSuggestMerges.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-20",
+      "feature": "artifacts/api-server/src/routes/forecastAccuracy.route.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/forecastAccuracy.route.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-21",
+      "feature": "artifacts/api-server/src/routes/forecastAccuracy.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/forecastAccuracy.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-22",
+      "feature": "artifacts/api-server/src/routes/incidentsRecurrence.test.ts",
+      "files": [
+        "artifacts/api-server/src/routes/incidentsRecurrence.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-23",
+      "feature": "artifacts/run-calculator/src/aiOptimize.test.ts",
+      "files": [
+        "artifacts/run-calculator/src/aiOptimize.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-24",
+      "feature": "artifacts/run-calculator/src/aiReview.test.ts",
+      "files": [
+        "artifacts/run-calculator/src/aiReview.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-25",
+      "feature": "artifacts/run-calculator/src/components/ProactiveAlertBanner.test.tsx",
+      "files": [
+        "artifacts/run-calculator/src/components/ProactiveAlertBanner.test.tsx"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-26",
+      "feature": "artifacts/run-calculator/src/formResolver.test.tsx",
+      "files": [
+        "artifacts/run-calculator/src/formResolver.test.tsx"
+      ],
+      "intentionalDifference": "different-source-lineage: Neither the resolver nor its tests exists at the archive's pinned upstream baseline or initial snapshot. The supplied reference branch has a separate formResolver implementation. Restoring it would change current form validation, not recover a dropped archive test. This is a lineage difference, not proof the test is invalid."
+    },
+    {
+      "id": "v1-test-27",
+      "feature": "artifacts/run-calculator/src/recipeAssistApply.test.tsx",
+      "files": [
+        "artifacts/run-calculator/src/recipeAssistApply.test.tsx"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-28",
+      "feature": "artifacts/run-calculator/src/recipeAssistContext.test.ts",
+      "files": [
+        "artifacts/run-calculator/src/recipeAssistContext.test.ts",
+        "lib/recipe-apply/src/index.ts"
+      ]
+    },
+    {
+      "id": "v1-test-29",
+      "feature": "artifacts/run-calculator/src/voiceCommandDispatch.test.ts",
+      "files": [
+        "artifacts/run-calculator/src/voiceCommandDispatch.test.ts"
+      ],
+      "intentionalDifference": "retired-v1-feature: Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "id": "v1-test-30",
+      "feature": "lib/api-spec/check-generated.test.sh",
+      "files": [
+        "lib/api-spec/check-generated.test.sh"
+      ],
+      "intentionalDifference": "requires-omitted-tooling: Tests isolated Orval regeneration, including concurrent runs and stale-output failure. The archive omitted lib/api-spec, its OpenAPI/toolchain configuration and package, while retaining generated consumers. Restoring generator coverage requires that complete compatible toolchain, not just this shell file."
+    },
+    {
+      "id": "v1-test-31",
+      "feature": "lib/corpus-harness/src/corpus.test.ts",
+      "files": [
+        "lib/corpus-harness/src/corpus.test.ts"
+      ],
+      "intentionalDifference": "requires-omitted-tooling: Tests real customer source-library files and snapshots. SOURCE.md and README explicitly exclude customer workbooks and bundled reconciliation evidence. Existing synthetic parser tests remain valid, but they are not a replacement for private-corpus qualification."
+    },
+    {
+      "id": "v1-test-32",
+      "feature": "scripts/src/capability-catalog.test.mjs",
+      "files": [
+        "scripts/src/capability-catalog.test.mjs"
+      ],
+      "intentionalDifference": "different-source-lineage: This cross-version feature-catalog generator is in the reference branch, not the pinned V1 baseline or archive. Its catalog inputs and generator are absent; it is not a runtime V1 regression suite."
+    },
+    {
+      "id": "v1-test-33",
+      "feature": "scripts/src/check-model-version-bump.test.sh",
+      "files": [
+        "scripts/src/check-model-version-bump.test.mjs",
+        "scripts/src/check-model-version-bump.mjs"
+      ]
+    },
+    {
+      "id": "v1-test-34",
+      "feature": "scripts/src/check-shell-inventory.test.sh",
+      "files": [
+        "scripts/src/check-shell-inventory.test.sh"
+      ],
+      "intentionalDifference": "requires-omitted-tooling: Tests the upstream scripts/package.json shellcheck inventory. That package and guard were omitted from the archive. This is a restorable tooling candidate, not an unsupported V1 runtime feature; it requires defining the archive's own maintained shell inventory."
+    },
+    {
+      "id": "v1-test-35",
+      "feature": "scripts/src/check-workflows.test.sh",
+      "files": [
+        "scripts/src/check-workflows.test.sh"
+      ],
+      "intentionalDifference": "requires-omitted-tooling: Tests upstream actionlint pins, release workflows and .replit workflow topology absent from the standalone archive. The legacy repository has native ci-workflows tests for its actual five-gate topology. Copying upstream configuration expectations would enforce the wrong pipelines."
+    },
+    {
+      "id": "v1-test-36",
+      "feature": "scripts/src/compare-source-audit.test.mts",
+      "files": [
+        "scripts/src/compare-source-audit.test.mts"
+      ],
+      "intentionalDifference": "requires-omitted-tooling: Combines synthetic parser assertions with actual source-library workbooks and retained source-comparison report contracts. The comparison/capture tool and evidence are omitted from this public archive. Synthetic importer suites remain; this exact source-audit test needs separately scoped tooling/private inputs."
+    },
+    {
+      "id": "v1-test-37",
+      "feature": "scripts/src/push-main.test.sh",
+      "files": [
+        "scripts/src/push-main.test.sh"
+      ],
+      "intentionalDifference": "requires-omitted-tooling: Tests the upstream direct-to-main commit/signature/push wrapper. The wrapper and its policy configuration are absent from the archive. Installing it would add a new delivery path, not merely archive test coverage; this transfer continues to use a PR."
+    },
+    {
+      "id": "v1-test-38",
+      "feature": "scripts/src/recovery-audit.test.mts",
+      "files": [
+        "scripts/src/recovery-audit.test.mts",
+        "scripts/src/recovery-audit.mts"
+      ]
+    },
+    {
+      "id": "v1-test-39",
+      "feature": "scripts/src/release-concurrency-stress.test.mts",
+      "files": [
+        "scripts/src/release-concurrency-stress.test.mts"
+      ],
+      "intentionalDifference": "requires-omitted-tooling: Requires the omitted release-check runner, capacity calibration and multi-process stage protocol. The archive's actual disposable workload and CI job tests are retained. Restoring the original test requires the release-runner subsystem."
+    },
+    {
+      "id": "v1-test-40",
+      "feature": "scripts/src/release-evidence.test.mts",
+      "files": [
+        "scripts/src/release-evidence.test.mts"
+      ],
+      "intentionalDifference": "requires-omitted-tooling: Requires the omitted release-check stage runner and V2 browser-failure helper. The archive explicitly excludes V2. These source report-format assertions cannot execute by copying the test alone; the legacy readiness evaluator has its own coverage."
+    },
+    {
+      "id": "v1-test-41",
+      "feature": "scripts/src/release-resume.integration.test.mts",
+      "files": [
+        "scripts/src/release-resume.integration.test.mts"
+      ],
+      "intentionalDifference": "requires-omitted-tooling: Executes the omitted release-check runner, checkpoints, shard budgets and resume artifacts in child processes. It needs the complete upstream release-stage contract. The legacy five-workflow readiness gate is a different, independently tested implementation."
+    },
+    {
+      "id": "v1-test-42",
+      "feature": "scripts/src/skill-catalog.test.mts",
+      "files": [
+        "scripts/src/skill-catalog.test.mts"
+      ],
+      "intentionalDifference": "requires-omitted-tooling: Requires the omitted upstream skill-catalog scanner and platform skill-root conventions. It checks agent tooling, not V1 app behavior. Restoring it requires defining this standalone repository's own skill roots and policy."
+    },
+    {
+      "id": "v1-test-43",
+      "feature": "scripts/src/v2-artifact-release-check.test.mjs",
+      "files": [
+        "scripts/src/v2-artifact-release-check.test.mjs"
+      ],
+      "intentionalDifference": "different-source-lineage: Tests the V2 artifact publishing gate. It is absent from the pinned V1 baseline and archive; bringing it back requires V2 manifests/build outputs expressly outside this V1-only repository."
+    }
+  ]
+}
