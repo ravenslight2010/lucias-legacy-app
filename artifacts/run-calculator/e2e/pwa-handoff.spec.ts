@@ -343,6 +343,7 @@ async function startVersionedServer(
     lifecycleSnapshot?: boolean;
     preHomeSafetyTimeout?: boolean;
     fieldCheckObservations?: boolean;
+    masterDataBootstrap?: boolean;
     completeHomeFixture?: boolean;
     initialUserId?: string;
   } = {},
@@ -698,6 +699,22 @@ async function startVersionedServer(
         }).end(JSON.stringify({
           accepted: fieldCheckObservations.at(-1)?.observations.length ?? 0,
           duplicate: 0,
+        }));
+        return;
+      }
+      if (
+        options.masterDataBootstrap
+        && requestPath === "api/master-data/bootstrap"
+        && request.method === "GET"
+      ) {
+        response.writeHead(200, {
+          "content-type": "application/json; charset=utf-8",
+        }).end(JSON.stringify({
+          ingredients: [],
+          doughRecipes: [],
+          sauceRecipes: [],
+          cheeseRecipes: [],
+          mixes: [],
         }));
         return;
       }
@@ -4468,6 +4485,7 @@ test.describe("PWA update handoff", () => {
         sessionRecovery: true,
         sessionRecoveryIntentOutbox: true,
         fieldCheckObservations: true,
+        masterDataBootstrap: true,
         initialUserId: "pwa-session-manager",
       },
     );
@@ -4565,6 +4583,12 @@ test.describe("PWA update handoff", () => {
       await page.locator("#password").fill("disposable-fixture");
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page.getByTestId("auth-screen")).toHaveCount(0);
+      const recoveredBootstrapStatus = await page.evaluate(async () => {
+        const response = await fetch("/api/master-data/bootstrap");
+        await response.json();
+        return response.status;
+      });
+      expect(recoveredBootstrapStatus).toBe(200);
       await expect.poll(() => server.fieldCheckObservations()
         .flatMap((batch) => batch.observations)
         .some((item) =>

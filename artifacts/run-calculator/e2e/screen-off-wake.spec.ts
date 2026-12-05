@@ -4066,6 +4066,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       generationMatchesState?: boolean;
       baseUpdatedAtMatchesServer?: boolean;
     }> = [];
+    const caseClaimResponseTasks: Promise<void>[] = [];
+    const pendingCaseClaimRequests = new Set<Request>();
+    let pendingCaseClaimResponseReads = 0;
     const manualSectionRequests: Array<{ section?: string; operation?: string }> = [];
     const manualSectionResponses: Array<{
       status: number;
@@ -4096,57 +4099,71 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       if (pathname !== "/api/sync/auto-track/claim") return;
       try {
         const body = request.postDataJSON() as { claim?: { channel?: string } };
-        autoTrackClaimChannels.push(body.claim?.channel ?? "unknown");
+        const channel = body.claim?.channel ?? "unknown";
+        autoTrackClaimChannels.push(channel);
+        if (channel === "case") pendingCaseClaimRequests.add(request);
       } catch {
         autoTrackClaimChannels.push("unreadable");
       }
     });
-    page.on("response", async (response) => {
+    page.on("response", (response) => {
       const request = response.request();
       if (
         request.method() !== "POST"
         || new URL(response.url()).pathname !== "/api/sync/auto-track/claim"
       ) return;
-      try {
-        const body = request.postDataJSON() as {
-          claim?: {
-            channel?: string;
-            runId?: string;
-            sequence?: number;
-            dueAt?: number;
-            generation?: string;
-            baseUpdatedAt?: number;
-            mutations?: Array<{ field?: unknown; from?: unknown; to?: unknown }>;
+      if (!pendingCaseClaimRequests.delete(request)) return;
+      pendingCaseClaimResponseReads += 1;
+      const task = (async () => {
+        try {
+          const body = request.postDataJSON() as {
+            claim?: {
+              channel?: string;
+              runId?: string;
+              sequence?: number;
+              dueAt?: number;
+              generation?: string;
+              baseUpdatedAt?: number;
+              mutations?: Array<{ field?: unknown; from?: unknown; to?: unknown }>;
+            };
           };
-        };
-        if (body.claim?.channel !== "case") return;
-        const result = await response.json() as {
-          outcome?: string;
-          state?: { generation?: string; sequence?: number; nextDueAt?: number };
-          data?: { runValuesUpdatedAt?: Record<string, number> };
-        };
-        const serverRunValuesUpdatedAt = body.claim.runId
-          ? Number(result.data?.runValuesUpdatedAt?.[body.claim.runId])
-          : Number.NaN;
-        caseClaimResponses.push({
-          receivedAt: Date.now(),
-          status: response.status(),
-          runId: body.claim.runId,
-          caseCounters: caseMutationEvidence(body.claim.mutations ?? [], 48),
-          outcome: result.outcome,
-          claimSequence: body.claim.sequence,
-          claimDueAt: body.claim.dueAt,
-          stateSequence: result.state?.sequence,
-          stateNextDueAt: result.state?.nextDueAt,
-          generationMatchesState: result.state?.generation === body.claim.generation,
-          baseUpdatedAtMatchesServer: Number.isFinite(serverRunValuesUpdatedAt)
-            && Math.abs(serverRunValuesUpdatedAt - Number(body.claim.baseUpdatedAt)) < 0.0001,
-        });
-      } catch {
-        caseClaimResponses.push({
-          receivedAt: Date.now(),
-          status: response.status(),
-        });
+          if (body.claim?.channel !== "case") return;
+          const result = await response.json() as {
+            outcome?: string;
+            state?: { generation?: string; sequence?: number; nextDueAt?: number };
+            data?: { runValuesUpdatedAt?: Record<string, number> };
+          };
+          const serverRunValuesUpdatedAt = body.claim.runId
+            ? Number(result.data?.runValuesUpdatedAt?.[body.claim.runId])
+            : Number.NaN;
+          caseClaimResponses.push({
+            receivedAt: Date.now(),
+            status: response.status(),
+            runId: body.claim.runId,
+            caseCounters: caseMutationEvidence(body.claim.mutations ?? [], 48),
+            outcome: result.outcome,
+            claimSequence: body.claim.sequence,
+            claimDueAt: body.claim.dueAt,
+            stateSequence: result.state?.sequence,
+            stateNextDueAt: result.state?.nextDueAt,
+            generationMatchesState: result.state?.generation === body.claim.generation,
+            baseUpdatedAtMatchesServer: Number.isFinite(serverRunValuesUpdatedAt)
+              && Math.abs(serverRunValuesUpdatedAt - Number(body.claim.baseUpdatedAt)) < 0.0001,
+          });
+        } catch {
+          caseClaimResponses.push({
+            receivedAt: Date.now(),
+            status: response.status(),
+          });
+        }
+      })();
+      caseClaimResponseTasks.push(task.finally(() => {
+        pendingCaseClaimResponseReads -= 1;
+      }));
+    });
+    page.on("requestfailed", (request) => {
+      if (new URL(request.url()).pathname === "/api/sync/auto-track/claim") {
+        pendingCaseClaimRequests.delete(request);
       }
     });
     page.on("response", (response) => {
@@ -4884,63 +4901,104 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       throw error;
     }
     await stopFollowingRealDateNow(page);
-    const afterSecondClientClaim = await readAfterDueBeat();
+    const afterNextDueClaim = await readAfterDueBeat();
+    await expect.poll(
+      () => pendingCaseClaimRequests.size + pendingCaseClaimResponseReads,
+      {
+        timeout: 5_000,
+        message: "case claim requests should settle before assigning their owners",
+      },
+    ).toBe(0);
+    await Promise.all(caseClaimResponseTasks);
     const acceptedNextClaims =
-      Number(afterSecondClientClaim.coordination?.sequence ?? 0)
+      Number(afterNextDueClaim.coordination?.sequence ?? 0)
       - sequenceBeforeNextDue;
-    expect(afterSecondClientClaim.coordination?.generation)
+    expect(afterNextDueClaim.coordination?.generation)
       .toBe(afterDuplicateTick.coordination?.generation);
     const nextArmIntervals = caseIntervalsBetweenCanonicalArms(
       Number(afterDuplicateTick.coordination?.nextDueAt),
-      Number(afterSecondClientClaim.coordination?.nextDueAt),
+      Number(afterNextDueClaim.coordination?.nextDueAt),
       casePeriodMs,
     );
     expect(acceptedNextClaims).toBeGreaterThan(0);
     expect(acceptedNextClaims).toBeLessThanOrEqual(nextArmIntervals);
-    // Foreground recovery can re-arm a client's timer without producing a case.
-    // Unlike the server catch-up above, that deadline gap is only a rate bound.
-    // Require an unbroken chain of accepted paired client mutations from the
-    // corrected canonical total, with no intervening server-owned case claim.
-    expect(afterDuplicateTick.book?.serverSequences?.case).toBeGreaterThan(0);
-    expect(afterSecondClientClaim.book?.serverSequences?.case)
-      .toBe(afterDuplicateTick.book?.serverSequences?.case);
+    // Either the resumed client or the server worker can own the next due case.
+    // Account for both owners, and keep the final physical progress within the
+    // number of canonical intervals so a duplicate still fails.
+    const startingServerSequence = Number(afterDuplicateTick.book?.serverSequences?.case ?? 0);
+    const endingServerSequence = Number(afterNextDueClaim.book?.serverSequences?.case ?? 0);
+    expect(endingServerSequence).toBeGreaterThanOrEqual(startingServerSequence);
+    expect(endingServerSequence)
+      .toBeLessThanOrEqual(Number(afterNextDueClaim.coordination?.sequence ?? 0));
     const nextAcceptedCaseClaims = () => caseClaimResponses.filter((claim) =>
       claim.runId === canonicalRunId
       && claim.status === 200 && claim.outcome === "accepted"
       && Number(claim.claimSequence) > sequenceBeforeNextDue
-      && Number(claim.claimSequence) <= Number(afterSecondClientClaim.coordination?.sequence),
+      && Number(claim.claimSequence) <= Number(afterNextDueClaim.coordination?.sequence),
     ).sort((left, right) => Number(left.claimSequence) - Number(right.claimSequence));
-    await expect.poll(() => nextAcceptedCaseClaims().length).toBe(acceptedNextClaims);
     const acceptedCaseEvidence = nextAcceptedCaseClaims();
-    expect(acceptedCaseEvidence.map((claim) => claim.claimSequence)).toEqual(
-      Array.from({ length: acceptedNextClaims }, (_, index) => sequenceBeforeNextDue + index + 1),
+    expect(new Set(acceptedCaseEvidence.map((claim) => claim.claimSequence)).size)
+      .toBe(acceptedCaseEvidence.length);
+    const nextSequenceNumbers = Array.from(
+      { length: acceptedNextClaims },
+      (_, index) => sequenceBeforeNextDue + index + 1,
     );
+    const acceptedClientSequences = new Set(
+      acceptedCaseEvidence.map((claim) => Number(claim.claimSequence)),
+    );
+    expect([...acceptedClientSequences].every((sequence) => nextSequenceNumbers.includes(sequence)))
+      .toBe(true);
+    const acceptedServerSequences = nextSequenceNumbers.filter(
+      (sequence) => !acceptedClientSequences.has(sequence),
+    );
+    const acceptedServerClaims = acceptedServerSequences.length;
+    expect(endingServerSequence)
+      .toBe(acceptedServerSequences.at(-1) ?? startingServerSequence);
     let expectedNextTotal = totalAfterRecovery;
+    let serverOwnedCases = 0;
+    let clientProducedCases = 0;
     for (const claim of acceptedCaseEvidence) {
       expect(claim.generationMatchesState).toBe(true);
       expect(claim.stateSequence).toBe(claim.claimSequence);
-      expect(claim.caseCounters?.fromTotal).toBe(expectedNextTotal);
+      const fromTotal = Number(claim.caseCounters?.fromTotal);
+      const toTotal = Number(claim.caseCounters?.toTotal);
+      const serverProgressBeforeClient = fromTotal - expectedNextTotal;
+      expect(serverProgressBeforeClient).toBeGreaterThanOrEqual(0);
+      if (serverProgressBeforeClient > 0) expect(acceptedServerClaims).toBeGreaterThan(0);
       expect(claim.caseCounters?.delta).toBeGreaterThan(0);
-      expectedNextTotal = claim.caseCounters!.toTotal;
+      expect(toTotal - fromTotal).toBe(claim.caseCounters?.delta);
+      serverOwnedCases += serverProgressBeforeClient;
+      clientProducedCases += claim.caseCounters!.delta;
+      expectedNextTotal = toTotal;
     }
-    const acceptedNextCases = expectedNextTotal - totalAfterRecovery;
+    const totalAfterNextDue = totalCases(afterNextDueClaim.progress);
+    const serverProgressAfterClient = totalAfterNextDue - expectedNextTotal;
+    expect(serverProgressAfterClient).toBeGreaterThanOrEqual(0);
+    serverOwnedCases += serverProgressAfterClient;
+    const acceptedNextCases = totalAfterNextDue - totalAfterRecovery;
+    expect(acceptedNextCases).toBe(clientProducedCases + serverOwnedCases);
+    if (acceptedServerClaims === 0) expect(serverOwnedCases).toBe(0);
+    else expect(serverOwnedCases).toBeGreaterThan(0);
+    expect(serverOwnedCases).toBeLessThanOrEqual(nextArmIntervals);
     expect(acceptedNextCases).toBeGreaterThan(0);
     expect(acceptedNextCases).toBeLessThanOrEqual(nextArmIntervals);
     expect(
-      totalCases(afterSecondClientClaim.progress),
+      totalAfterNextDue,
       JSON.stringify({
         totalAfterRecovery,
-        totalAfterNextClaim: totalCases(afterSecondClientClaim.progress),
+        totalAfterNextClaim: totalAfterNextDue,
         firstClaimDueAt: clientCaseClaim?.claimDueAt,
         sequenceBeforeNextDue,
-        nextSequence: afterSecondClientClaim.coordination?.sequence,
+        nextSequence: afterNextDueClaim.coordination?.sequence,
         nextArmIntervals,
         acceptedNextCases,
-        actualCoordinationSequence: afterSecondClientClaim.coordination?.sequence,
-        serverCaseSequence: afterSecondClientClaim.book?.serverSequences?.case,
+        clientProducedCases,
+        serverOwnedCases,
+        actualCoordinationSequence: afterNextDueClaim.coordination?.sequence,
+        serverCaseSequence: afterNextDueClaim.book?.serverSequences?.case,
       }),
-    ).toBe(expectedNextTotal);
-    expect(afterSecondClientClaim.coordination?.sequence)
+    ).toBe(totalAfterRecovery + acceptedNextCases);
+    expect(afterNextDueClaim.coordination?.sequence)
       .toBeGreaterThan(sequenceBeforeNextDue);
 
     const finalCanonicalProgress = await page.evaluate(async ({ runId, today }) => {

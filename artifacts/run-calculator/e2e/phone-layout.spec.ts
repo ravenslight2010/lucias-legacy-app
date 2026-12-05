@@ -1080,6 +1080,28 @@ test.describe("phone layout smoke", () => {
       await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible({
         timeout: 20_000,
       });
+      // A Pause is intentionally deferred while the live-run snapshot or its
+      // lifecycle receipt is still being adopted. This test covers Floor Mode
+      // controls, so wait for that prerequisite to settle before exercising
+      // Pause rather than racing the in-flight start update.
+      const syncStatus = page.getByTestId("sync-status-button");
+      await expect(syncStatus).toHaveAttribute(
+        "aria-label",
+        "Sync status: Synchronized",
+        { timeout: 20_000 },
+      );
+      await syncStatus.click();
+      const syncPanel = page.locator("div.absolute.top-9");
+      const pendingWrites = syncPanel.getByText("Pending writes", { exact: true })
+        .locator("xpath=following-sibling::strong[1]");
+      const offlineActions = syncPanel.getByText("Offline actions", { exact: true })
+        .locator("xpath=following-sibling::strong[1]");
+      const operationalBaseline = syncPanel.getByText("Operational baseline", { exact: true })
+        .locator("xpath=following-sibling::strong[1]");
+      await expect(pendingWrites).toHaveText("0");
+      await expect(offlineActions).toHaveText("0 active");
+      await expect(operationalBaseline).toContainText(/^Confirmed/);
+      await syncStatus.click();
       await assertRunActionTouchTarget(
         page,
         page.getByRole("button", { name: /^stop run$/i }),
