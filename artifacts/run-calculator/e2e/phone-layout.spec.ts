@@ -1093,11 +1093,11 @@ test.describe("phone layout smoke", () => {
       await syncStatus.click();
       const syncPanel = page.locator("div.absolute.top-9");
       const pendingWrites = syncPanel.getByText("Pending writes", { exact: true })
-        .locator("..").locator("strong");
+        .locator("xpath=following-sibling::strong");
       const offlineActions = syncPanel.getByText("Offline actions", { exact: true })
-        .locator("..").locator("strong");
+        .locator("xpath=following-sibling::strong");
       const operationalBaseline = syncPanel.getByText("Operational baseline", { exact: true })
-        .locator("..").locator("strong");
+        .locator("xpath=following-sibling::strong");
       await expect(pendingWrites).toHaveText("0");
       await expect(offlineActions).toHaveText("0 active");
       await expect(operationalBaseline).toContainText(/^Confirmed/);
