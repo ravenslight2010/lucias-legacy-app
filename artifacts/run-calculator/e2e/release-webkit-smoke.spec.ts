@@ -531,6 +531,12 @@ test("earlier transfer: settings keyboard containment restores focus after Escap
   await seedPendingRun(page);
   await promoteToManager(username);
   await page.reload({ waitUntil: "domcontentloaded" });
+  const bootstrapStatus = await page.evaluate(async () => {
+    const response = await fetch("/api/master-data/bootstrap");
+    await response.json();
+    return response.status;
+  });
+  expect(bootstrapStatus).toBe(200);
   // Manager attention counts legitimately extend this button's accessible name.
   const opener = page.getByRole("button", { name: /^More(?: —|$)/ });
   await opener.click();
