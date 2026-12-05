@@ -1163,6 +1163,7 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
   let failedPulls = 0;
   let peerPulls = 0;
   let peerWrites = 0;
+  let lastOwnerCanonical: SyncPayload | undefined;
   let holdPeerSyncStream = false;
   const heldPeerSyncStreamRequests: Array<() => void> = [];
   type PeerWritePhase = "warmup" | "foreground-recovery" | "unclassified";
@@ -1172,11 +1173,14 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     phase: PeerWritePhase;
     requestedCasesNeeded?: number;
     canonicalCasesNeeded?: number;
+    changedRunFields?: string[];
+    changedTopLevelFields?: string[];
   };
   let peerWritePhase: Exclude<PeerWritePhase, "unclassified"> = "warmup";
   let peerPutActivityAt = Date.now();
   let peerPutResponsesPending = 0;
   const peerPutPhaseByRequest = new WeakMap<object, Exclude<PeerWritePhase, "unclassified">>();
+  const peerPutDifferences = new WeakMap<object, Pick<PeerPutOutcome, "changedRunFields" | "changedTopLevelFields">>();
   const peerPutOutcomes: PeerPutOutcome[] = [];
   await page.route("**/api/sync/today**", async (route) => {
     if (injectedDelayMs) await new Promise((resolve) => setTimeout(resolve, injectedDelayMs));
@@ -1189,6 +1193,15 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       peerWrites++;
       peerPutActivityAt = Date.now();
       peerPutPhaseByRequest.set(request, peerWritePhase);
+      const payload = (request.postDataJSON() as { payload?: SyncPayload }).payload;
+      const values = payload?.runValues?.[runId] ?? {};
+      const baselineValues = lastOwnerCanonical?.runValues?.[runId] ?? {};
+      peerPutDifferences.set(request, {
+        changedRunFields: Object.keys(values).filter((key) =>
+          JSON.stringify(values[key as keyof typeof values]) !== JSON.stringify(baselineValues[key as keyof typeof baselineValues])),
+        changedTopLevelFields: Object.keys(payload ?? {}).filter((key) =>
+          JSON.stringify(payload?.[key as keyof SyncPayload]) !== JSON.stringify(lastOwnerCanonical?.[key as keyof SyncPayload])),
+      });
     }
     if (request.method() === "GET" && timeoutNextPull) {
       timeoutNextPull = false;
@@ -1237,6 +1250,7 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
         status: response.status(),
         unchanged,
         phase,
+        ...peerPutDifferences.get(request),
         requestedCasesNeeded,
         canonicalCasesNeeded: responseData?.runValues?.[runId]?.casesNeeded,
       });
@@ -1267,6 +1281,7 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       await page.getByTestId("input-casesNeeded").fill(String(value));
       const response = await ack;
       const canonical = await response.json() as { data?: SyncPayload };
+      lastOwnerCanonical = canonical.data;
       expect(canonical.data?.runValues?.[runId]?.casesNeeded).toBe(value);
       const ackMs = Date.now() - start;
       await expect(peer.getByTestId("input-casesNeeded")).toHaveValue(String(value), { timeout: 10_000 });
@@ -1299,7 +1314,9 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       const value = 61 + sample;
       const ack = page.waitForResponse((response) => isWriteFor(response, value));
       await page.getByTestId("input-casesNeeded").fill(String(value));
-      await (await ack).finished();
+      const ownerResponse = await ack;
+      lastOwnerCanonical = (await ownerResponse.json() as { data?: SyncPayload }).data;
+      await ownerResponse.finished();
       failNextPull = sample === 1;
       timeoutNextPull = sample === 4;
       const startedAt = Date.now();
@@ -1330,8 +1347,9 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     { timeout: 10_000 }).toBe(true);
     const recoveryPutOutcomes = peerPutOutcomes
       .filter((outcome) => outcome.phase === "foreground-recovery");
-    await expect(page.getByTestId("input-casesNeeded")).toHaveValue("64");
-    await expect(peer.getByTestId("input-casesNeeded")).toHaveValue("64");
+    const finalWakeValue = String(60 + wakeCount);
+    await expect(page.getByTestId("input-casesNeeded")).toHaveValue(finalWakeValue);
+    await expect(peer.getByTestId("input-casesNeeded")).toHaveValue(finalWakeValue);
     const stageMeasurements = await page.evaluate((date) =>
       JSON.parse(localStorage.getItem(`run-calc-sync-measurements:${date}`) ?? "[]"), today());
     // Measurements are fixed numeric fields; never attach cookies or payloads.

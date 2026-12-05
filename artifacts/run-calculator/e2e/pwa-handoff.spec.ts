@@ -49,6 +49,8 @@ const packageRoot =
 function expectedWebKitIncidentDiagnosticPath(
   error: Error,
   browserEngine: string,
+  allowedPaths: readonly string[] = ["/api/incidents"],
+  expectedOrigin?: string,
 ): string | null {
   if (!isBackgroundWebKitNetworkDiagnostic(error, browserEngine)) return null;
   const suffix = " due to access control checks.";
@@ -58,7 +60,8 @@ function expectedWebKitIncidentDiagnosticPath(
     const parsed = new URL(
       `${protocol}:/${error.message.slice(0, -suffix.length)}`,
     );
-    return parsed.pathname === "/api/incidents" ? parsed.pathname : null;
+    if (expectedOrigin && parsed.origin !== new URL(expectedOrigin).origin) return null;
+    return allowedPaths.includes(parsed.pathname) ? parsed.pathname : null;
   } catch {
     return null;
   }
@@ -2774,6 +2777,7 @@ test.describe("PWA update handoff", () => {
     const pageErrors: string[] = [];
     const expectedExternalFontErrors: string[] = [];
     const classifiedWebKitBackgroundPaths: string[] = [];
+    let offlineBoundaryActive = false;
     const browserEngine = test.info().project.name.toLowerCase().includes("webkit")
       ? "webkit"
       : "chromium";
@@ -2781,7 +2785,14 @@ test.describe("PWA update handoff", () => {
       if (error.message.includes("fonts.googleapis.com/css2")) {
         expectedExternalFontErrors.push(error.message);
       } else if (browserEngine === "webkit") {
-        const path = expectedWebKitIncidentDiagnosticPath(error, browserEngine);
+        const path = expectedWebKitIncidentDiagnosticPath(
+          error,
+          browserEngine,
+          // WebKit also emits a pageerror for a fetch interrupted by this
+          // deliberate offline boundary. Do not classify online sync failures.
+          offlineBoundaryActive ? ["/api/incidents", "/api/sync/today"] : ["/api/incidents"],
+          server.baseUrl,
+        );
         if (path) classifiedWebKitBackgroundPaths.push(path);
         else pageErrors.push(error.message);
       } else {
@@ -2837,6 +2848,7 @@ test.describe("PWA update handoff", () => {
       await expect(page.getByRole("button", { name: "STOP RUN" })).toBeVisible();
       await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
 
+      offlineBoundaryActive = true;
       await page.context().setOffline(true);
       await page.getByRole("button", { name: /PAUSE RUN/i }).click();
       await expect.poll(() => page.evaluate(() => {
@@ -2859,6 +2871,7 @@ test.describe("PWA update handoff", () => {
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
 
       await expect.poll(() => server.sessionRecoveryRequests().permissionDenied).toBe(1);
+      offlineBoundaryActive = false;
       const blockedIntentId = server.sessionRecoveryRequests().intentRequestIds[0];
       expect(blockedIntentId).toBeTruthy();
       await expect.poll(() => page.evaluate((id) => {
