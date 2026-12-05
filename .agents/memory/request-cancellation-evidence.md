@@ -17,3 +17,15 @@ of the synchronization state machine.
 never suppress all AbortErrors, infer success from an unfinished request, or
 classify a deadline as cleanup. Preserve real network, timeout, and write failures.
 Historical incident records do not prove a failure has recurred after a fix.
+
+Cancel in-flight document reads at navigation intent, but do not permanently
+close the document read scope until the document actually leaves.
+
+**Why:** A cancelled navigation need not emit `pageshow`; closing the whole scope
+at `beforeunload` would leave a still-active page unable to read again. Waiting
+until page disposal to cancel an existing read can instead produce WebKit's
+methodless native transport diagnostic.
+
+**How to apply:** Keep per-request cancellation separate from document lifetime.
+Classify only an explicitly owned read cleanup as expected, retain deadlines and
+unclassified cancellations, and never attach the document scope to durable writes.

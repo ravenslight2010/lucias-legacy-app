@@ -21,6 +21,12 @@ An optimistic display does not prove the rendered record has adopted the acknowl
 
 **How to apply:** Sequence inline edits through acknowledgement and retain the newer own canonical version across render lag. Never turn a foreign stale-write rejection into an automatic overwrite; retain the draft for an explicit reviewed retry.
 
+The live-form edit fence starts when a local edit is recognized, not when its delayed durable save completes.
+
+**Why:** An old acknowledgement reset a newly selected applicator during the debounce window; that reset was then republished as a fresh edit.
+
+**How to apply:** Protect pending UI intent immediately while keeping version stamps at the actual durability boundary. Explicit canonical rejection/rebase adoption must retain its authority.
+
 Claim sequences measure accepted claims, not physical case totals, and browser coordination and worker bookkeeping are not independent counters to add.
 
 **Why:** A delayed browser can legitimately coalesce multiple elapsed case intervals into one claim. Summing the two sequence views double-counts server-owned claims and can hide an ownership handoff error.

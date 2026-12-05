@@ -117,6 +117,8 @@ function isLifecycleRead(url: string, method: string): boolean {
   return [
     "/api/sync/operational-intents/cursor",
     "/api/reports/operational-view",
+    "/api/factory-data",
+    "/api/factory-data/operational",
   ].includes(safePath(url));
 }
 

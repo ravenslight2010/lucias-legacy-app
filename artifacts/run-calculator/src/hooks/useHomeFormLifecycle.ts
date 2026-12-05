@@ -270,6 +270,11 @@ export function useHomeFormLifecycle({
       form.getValues(),
     )) return;
 
+    // Protect the live form as soon as a local edit is recognized. Waiting for
+    // the durable debounce leaves a window in which an older acknowledgement
+    // can reset the selection and then be mistaken for another operator edit.
+    // This is only the UI quiet-window fence, not a canonical version stamp.
+    lastLocalEditRef.current = Date.now();
     const capturedRun = { ...run };
     const capturedValues = structuredClone(values);
     const writeKey = `${persistenceScope}:${runId}`;

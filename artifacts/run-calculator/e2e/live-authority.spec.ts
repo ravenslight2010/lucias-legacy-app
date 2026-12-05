@@ -564,8 +564,23 @@ test("server-authoritative live controls converge across two accounts, stale/off
     // Offline lifecycle command stays visibly unconfirmed; reload is attempted
     // only under the browser's installed PWA cache, then canonical state wins.
     await pageA.getByTestId("tab-run").click();
+    const resumeBeforeOffline = pageA.waitForResponse((response) => {
+      if (!response.url().includes("/api/sync/operational-intents")
+        || response.request().method() !== "POST") return false;
+      return response.request().postDataJSON()?.intent?.action === "resume";
+    });
     await pageA.getByTestId("resume-run").click();
+    const resumeAcknowledgement = await resumeBeforeOffline;
+    expect(resumeAcknowledgement.status()).toBe(200);
+    expect((await resumeAcknowledgement.json()).outcome).toBe("accepted");
     await expect.poll(async () => Boolean((await canonical(pageA, date)).dayState.runs[0]?.pausedAt)).toBe(false);
+    // A server-side resume can be visible before this browser finishes adopting
+    // its receipt. Start the offline test only after the real outbox is settled,
+    // rather than exercising an uncommitted deferred Pause behind that adoption.
+    await pageA.getByTestId("sync-status-button").click();
+    await expect(pageA.getByText("Offline actions", { exact: true })
+      .locator("xpath=following-sibling::strong[1]")).toHaveText(/^0 active(?:\s*·.*)?$/);
+    await pageA.getByTestId("sync-status-button").click();
     controlledOffline.active = true;
     await a.context.setOffline(true);
     await pageA.getByRole("button", { name: /PAUSE RUN/i }).click();
