@@ -18,7 +18,7 @@
     "test:api:unit": "pnpm --filter @workspace/api-server exec vitest run src/lib/auth.test.ts src/lib/aiJsonRetry.test.ts src/lib/dataHealsCatalog.test.ts src/lib/logger.test.ts",
     "test:web:boundaries": "pnpm --filter @workspace/run-calculator run test:deferred-home-boundary",
     "test:readiness": "node --test scripts/src/automated-readiness.test.mjs scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs scripts/src/legacy-ci-guards.test.mjs",
-    "test:transfer-audit": "node --test scripts/src/earlier-transfer-audit.test.mjs",
+    "test:transfer-audit": "node --test scripts/src/earlier-transfer-audit.test.mjs scripts/src/v1-v2-test-inventory.test.mjs",
     "test": "pnpm run test:readiness && pnpm run test:transfer-audit && pnpm run test:build-identity && pnpm run test:api:unit && pnpm run test:web:boundaries"
   },
   "devDependencies": {
