@@ -1226,6 +1226,13 @@ test.describe("accessibility smoke", () => {
         await page.getByRole("dialog", { name: `Break ${slot} placement`, exact: true }).getByRole("option", { name: label, exact: true }).click();
       }
     };
+    // Keep the synthetic clock break outside the seeded run window regardless
+    // of when CI executes. If the offset crosses midnight, the same-day time
+    // is already past and the planner places it at the current cursor.
+    const breakTwoTime = await page.evaluate(() => {
+      const time = new Date(Date.now() + 6 * 60 * 60_000);
+      return `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}`;
+    });
     for (const slot of [1, 2, 3]) {
       const trigger = editor.getByLabel(`Break ${slot} placement`, { exact: true });
       const touch = await trigger.evaluate(node => node.tagName === "BUTTON");
@@ -1296,7 +1303,7 @@ test.describe("accessibility smoke", () => {
         await runControl.selectOption({ index: 1 });
       }
       await choose(slot, "at-time", "At a clock time");
-      await editor.getByLabel(`Break ${slot} time`).fill("23:00");
+      await editor.getByLabel(`Break ${slot} time`).fill(breakTwoTime);
       await choose(slot, "off", "Not scheduled");
       await expect(editor.getByLabel(`Break ${slot} time`)).toBeDisabled();
       await choose(slot, "after-run", "After a run");
@@ -1337,7 +1344,7 @@ test.describe("accessibility smoke", () => {
       await expect(reopened.getByLabel("Break 2 placement", { exact: true })).toHaveValue("at-time");
       await expect(reopened.getByLabel("Break 3 placement", { exact: true })).toHaveValue("off");
     }
-    await expect(reopened.getByLabel("Break 2 time")).toHaveValue("23:00");
+    await expect(reopened.getByLabel("Break 2 time")).toHaveValue(breakTwoTime);
     await expect.poll(() => reopened.getByTestId("schedule-break-preview").innerText()).toBe(preview);
     await choose(1, "off", "Not scheduled");
     await reopened.getByRole("button", { name: "Cancel", exact: true }).click();
