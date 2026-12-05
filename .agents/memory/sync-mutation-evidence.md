@@ -74,3 +74,9 @@ Receiving unchanged deletion metadata is not a new edit. Real local delete/re-ad
 **Why:** Two tabs can repeatedly re-save identical tombstones after each other's canonical snapshots, keeping pending writes nonzero even while every request succeeds.
 
 **How to apply:** Keep lifecycle/write fences enforced, compare metadata by values before notifying the write-through hook, and preserve immediate delivery for genuinely newer local stamps.
+
+Ordinary form autosave owns actual changes between observed form snapshots, not every difference between an old form and newer durable canonical data. Command-owned timer anchors and correction metadata are never ordinary edits.
+
+**Why:** Canonical adoption can precede an awaited profile-to-form refresh. Treating the temporarily unchanged form as an edit both re-published old recipe quantities and repeatedly restamped a server-confirmed batch anchor, keeping the write queue busy.
+
+**How to apply:** Coalesce genuinely changed fields across the durable delay, preserve unrelated newer canonical values, and retire adopted or undone edits. Keep the original form values as the edit baseline so ingredient-ID enrichment cannot restore old quantities over a newer recipe. Preserve explicit correction commands and all lifecycle fences.

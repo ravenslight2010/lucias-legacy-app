@@ -55,23 +55,30 @@ export async function installManualFetchGate(page: Page): Promise<void> {
         };
         try {
           const response = await original(input, init);
-          let json: unknown;
-          let jsonReadError: string | undefined;
-          try {
-            json = await response.clone().json();
-          } catch (error) {
-            jsonReadError = error instanceof Error ? error.name : "ResponseBodyParseError";
-          }
-          gate.result = {
-            request: identity,
-            response: {
-              status: response.status,
-              ok: response.ok,
-              path: response.url ? new URL(response.url).pathname : url.pathname,
-              json,
-              ...(jsonReadError ? { jsonReadError } : {}),
-            },
-          };
+          // Hand the original response back immediately. Waiting for a tee's
+          // diagnostic branch before the app can consume its branch can stall
+          // WebKit, even after the complete HTTP 409 reached the browser.
+          // The existing result fence still requires the actual cloned JSON;
+          // this does not replace it with an inferred status or acknowledgement.
+          void (async () => {
+            let json: unknown;
+            let jsonReadError: string | undefined;
+            try {
+              json = await response.clone().json();
+            } catch (error) {
+              jsonReadError = error instanceof Error ? error.name : "ResponseBodyParseError";
+            }
+            gate.result = {
+              request: identity,
+              response: {
+                status: response.status,
+                ok: response.ok,
+                path: response.url ? new URL(response.url).pathname : url.pathname,
+                json,
+                ...(jsonReadError ? { jsonReadError } : {}),
+              },
+            };
+          })();
           return response;
         } catch (error) {
           gate.result = {

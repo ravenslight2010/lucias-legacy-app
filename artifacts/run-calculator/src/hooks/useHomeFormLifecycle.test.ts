@@ -53,6 +53,27 @@ describe("Home form lifecycle fences", () => {
     const cleared = { ...DEFAULT_VALUES, casesNeeded: 20, app1BatchesMade: undefined };
     expect(shouldAutosaveHomeForm(stored, cleared, "run-a", "run-a", false)).toBe(true);
   });
+
+  it.each([
+    "app1BatchAnchorNetSec", "app1BatchCorrectionGeneration",
+    "pep1StockAnchorNetSec", "pep1StockCorrectionGeneration",
+  ] as const)("does not restamp a confirmed runtime metadata change as a form edit: %s", (field) => {
+    const watched = { ...DEFAULT_VALUES, casesNeeded: 120, [field]: 1 };
+    const confirmed = { ...watched, [field]: 6 };
+    expect(shouldAutosaveHomeForm(confirmed, watched, "run-a", "run-a", false)).toBe(false);
+    expect(shouldAutosaveHomeForm(
+      confirmed, { ...watched, casesNeeded: 121 }, "run-a", "run-a", false,
+    )).toBe(true);
+  });
+
+  it("preserves confirmed timing metadata alongside an ordinary setup edit", () => {
+    const before = { ...DEFAULT_VALUES, casesNeeded: 120, app1BatchAnchorNetSec: 1 };
+    const watched = { ...before, casesNeeded: 121 };
+    const latest = { ...before, app1BatchAnchorNetSec: 6 };
+    expect(prepareHomeFormWrite(latest, watched, latest).values).toEqual({
+      ...latest, casesNeeded: 121,
+    });
+  });
 });
 
 describe("catalog backfill versus shared recipe edits", () => {
