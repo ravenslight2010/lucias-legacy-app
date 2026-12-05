@@ -1,0 +1,53 @@
+name: Legacy automated readiness
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "30 7 * * 1-5"
+
+# Reusable jobs cannot acquire permissions their caller did not grant.
+# CodeQL needs security-events:write. Fork PR tokens stay read-only on GitHub.
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+  security-events: write
+
+concurrency:
+  group: legacy-readiness-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workspace:
+    uses: ./.github/workflows/ci.yml
+  security:
+    uses: ./.github/workflows/security.yml
+  browser:
+    uses: ./.github/workflows/playwright.yml
+  mobile:
+    uses: ./.github/workflows/mobile-platforms.yml
+  summary:
+    name: Legacy automated readiness result
+    if: always()
+    needs: [workspace, security, browser, mobile]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the tested revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Test readiness reporting
+        run: node --test scripts/src/automated-readiness.test.mjs
+      - name: Report every required result
+        if: ${{ !cancelled() }}
+        env:
+          READINESS_RESULTS: ${{ toJSON(needs) }}
+        run: node scripts/src/automated-readiness.mjs

@@ -12,10 +12,45 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
     assert.doesNotMatch(source, /pull_request_target/);
     assert.match(source, /permissions:\s*\n\s+contents: read/);
     for (const match of source.matchAll(/uses:\s+([^\s#]+)/g)) {
+      if (/^\.\/\.github\/workflows\/[a-z-]+\.yml$/.test(match[1])) {
+        assert.equal(name, "readiness.yml", "Only the readiness orchestrator may call local workflows");
+        assert.ok(readdirSync(workflowDirectory).includes(match[1].split("/").at(-1)));
+        continue;
+      }
       assert.match(match[1], /@[a-f0-9]{40}$/, `${name}: unpinned action`);
     }
     assert.doesNotMatch(source, /continue-on-error:\s*true/);
   }
+});
+
+test("one automatic orchestrator runs all gates on pull requests and main", () => {
+  const source = read("readiness.yml");
+  assert.match(source, /pull_request:/);
+  assert.match(source, /push:\s*\n\s+branches: \[main\]/);
+  assert.match(source, /schedule:/);
+  assert.match(source, /needs: \[workspace, security, browser, mobile\]/);
+  assert.match(source, /if: always\(\)/);
+  assert.match(source, /READINESS_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
+  assert.match(source, /run: node scripts\/src\/automated-readiness\.mjs/);
+  for (const name of ["ci.yml", "security.yml", "playwright.yml", "mobile-platforms.yml"]) {
+    assert.ok(source.includes(`uses: ./.github/workflows/${name}`));
+    assert.match(read(name), /workflow_call:/);
+    assert.doesNotMatch(read(name), /^  (?:pull_request|push|schedule):/m, "Do not duplicate expensive automatic runs");
+  }
+});
+
+test("Firefox runs the isolated authenticated lifecycle and reconnect scenarios", () => {
+  const source = read("playwright.yml");
+  assert.match(source, /lane: firefox, config: firefox/);
+  assert.match(source, /playwright install --with-deps chromium webkit firefox/);
+  const config = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.firefox.config.ts", import.meta.url,
+  ), "utf8");
+  assert.match(config, /testMatch: "release-webkit-smoke.spec.ts"/);
+  assert.match(config, /releaseBrowserWebServers\(\)/);
+  assert.match(config, /Desktop Firefox/);
+  assert.match(config, /width: 390/);
+  assert.match(config, /retries: 0/);
 });
 
 test("browser shards retain independent database services and failure artifacts", () => {

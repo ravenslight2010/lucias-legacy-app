@@ -1,0 +1,89 @@
+# Legacy automatic test coverage
+
+## Correct repository and delivery
+
+This document applies to **ravenslight2010/lucias-legacy-app**, the V1 React/Vite
+calculator and Express API archive. Neither `Lucias-Production-Assisstant`
+nor `Production-assistant-v3` is this application. Their tests and green checks
+are not evidence for this repository. Do not copy their incompatible schemas,
+selectors, or authentication fixtures into this app.
+
+## One automatic result, full underlying coverage
+
+`readiness.yml` runs on every pull request, every push to `main`, weekday
+schedules, and manual dispatch. It calls four reusable workflows and waits for
+all of them. The **Legacy automated readiness result** check fails unless every
+required workflow succeeds. Missing, skipped, cancelled and unknown job results
+are **BLOCKED**, never PASS. Failed jobs are FAIL.
+
+All required results belong to the same workflow revision and run attempt;
+there is no API polling, previous-commit green-status reuse, external service,
+production credential, or self-hosted runner. Reusable workflows also support
+manual dispatch for focused diagnosis. Triggering them separately does not
+create a complete readiness result. Configure the named result as a required
+branch-protection check separately; this PR does not change repository settings.
+
+## Coverage map
+
+| Area | Existing suites retained / new coverage | GitHub workflow |
+| --- | --- | --- |
+| Build and source identity | API/web production builds, identity tests, workspace declaration/type checks | `ci.yml` |
+| Shared domain logic | Every shared package with a test command, live calculation, inventory, matching and aliases | `ci.yml` |
+| Importers | Available synthetic spec, dough/sauce, cheese, premix, shipping, schedule and reconciliation unit tests; API/import persistence tests | `ci.yml` |
+| Import review and application | Audited import, Import Gold, review/dialogs, authority checks and ordinary importer browser specs | `playwright.yml` |
+| Database and auth | Disposable PostgreSQL API integration tests, role boundaries, session/security tests | `ci.yml` |
+| Sync and data loss | Dedicated server convergence tests plus browser recovery, lifecycle and authority lanes | Both CI and Playwright |
+| Browser engines | Full Chromium shards; focused authenticated WebKit journeys; **new Firefox desktop/narrow lifecycle and reconnect journeys** | `playwright.yml` |
+| Responsive/accessibility | Existing phone, tablet, keyboard/axe, calendar, reduced-motion, recipe-picker and related browser tests | `playwright.yml` |
+| PWA and mobile web | Offline/update/account handoff and macOS WebKit PWA emulation | Playwright and `mobile-platforms.yml` |
+| Security | Credential-pattern tests/scan, dependency audit/review, extended CodeQL, production CSP browser checks | `security.yml`, Playwright |
+| Portable behavior | Linux database-backed full workspace and Windows portable units/build/type checks | `ci.yml` |
+| Gate integrity | **New** missing/cancelled/failed/malformed-result regression tests, safe reporting and orchestrator wiring guards | `pnpm test:readiness`, final summary |
+
+Tests already present in the archive are retained rather than replaced by the
+smaller set written for the unrelated application. The new Firefox lane reuses
+the real authenticated lifecycle/reconnect/report tests rather than mocking
+those app behaviors. Narrow Firefox is responsive desktop-engine emulation,
+not a claim of physical Firefox Android support.
+
+## What PASS does and does not mean
+
+PASS means the configured automatic jobs succeeded. Some private-fixture or
+environment-dependent cases intentionally report skipped in their own test
+reports. Aggregate workflow status cannot certify that every individual test
+executed. Inspect retained test reports for exact passed/skipped counts.
+
+- Private source workbooks/corpus are not in this public archive; available
+  synthetic and regression fixtures still run. Never publish private customer
+  workbooks merely to make CI green.
+- Physical Android/iOS tests require isolated device endpoints and explicit
+  manual dispatch. They are not required by the automatic result.
+- The Docker/Caddy deployment harness and optional mockup sandbox require files
+  intentionally omitted from the archive.
+- Browser emulation is not physical-device evidence. Axe and keyboard checks
+  are not a full WCAG audit.
+- CI is not sustained production load testing, a production data audit,
+  backup/recovery qualification, or release approval.
+- Existing failing tests remain failures. This gate does not skip, retry away,
+  auto-rebaseline or change assertions to create a green result.
+
+## Maintaining coverage
+
+For any behavior change, update the closest library/API/browser regression in
+the same PR. Prefer one source-of-truth test; add a browser case only for a real
+UI, navigation, persistence or engine boundary. New focused configs must be
+connected to GitHub or documented as environment-dependent; adding a config
+alone is not automatic coverage. Update this table and the workflow contract
+tests when changing required gates. Do not raise timeouts, hide failing tests,
+replace private expectations with parser output, or accept image baselines
+without review simply to make checks pass.
+
+Quick local gate verification:
+
+```sh
+pnpm test:readiness
+```
+
+The full run remains GitHub-hosted: each Linux database job owns its disposable
+PostgreSQL service. Never point destructive browser/API fixtures at a live
+database.

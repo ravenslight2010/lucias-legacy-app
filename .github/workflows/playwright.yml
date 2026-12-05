@@ -1,12 +1,8 @@
 name: Playwright
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
-  schedule:
-    - cron: "30 7 * * 1-5"
 
 permissions:
   contents: read
@@ -33,6 +29,7 @@ jobs:
           - { lane: accessibility, config: a11y }
           - { lane: sync-recovery, config: sync-convergence }
           - { lane: webkit, config: webkit }
+          - { lane: firefox, config: firefox }
           - { lane: pwa, config: pwa }
           - { lane: calendar, config: calendar }
           - { lane: reduced-motion, config: reduced-motion }
@@ -98,8 +95,8 @@ jobs:
       - name: Initialize disposable test database
         run: pnpm --filter @workspace/db run push
         shell: bash
-      - name: Install Chromium and WebKit
-        run: pnpm --filter @workspace/run-calculator exec playwright install --with-deps chromium webkit
+      - name: Install browser engines
+        run: pnpm --filter @workspace/run-calculator exec playwright install --with-deps chromium webkit firefox
         shell: bash
       - name: Set the Playwright Chromium executable
         working-directory: artifacts/run-calculator

@@ -1,12 +1,8 @@
 name: Security and dependencies
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
-  schedule:
-    - cron: "15 8 * * 1"
 
 permissions:
   contents: read
