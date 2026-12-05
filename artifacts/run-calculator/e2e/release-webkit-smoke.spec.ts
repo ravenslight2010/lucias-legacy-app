@@ -7,6 +7,7 @@
  */
 
 import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { Client } from "pg";
 import {
   AuthorizedBrowserFixtures,
@@ -28,7 +29,20 @@ const API_BASE =
   ?? process.env.PLAYWRIGHT_BASE_URL
   ?? `https://${process.env.REPLIT_DEV_DOMAIN}`;
 const testUsernames = new Set<string>();
+const runtimeErrors = new WeakMap<Page, string[]>();
 let authorizedFixtures: AuthorizedBrowserFixtures | undefined;
+
+// The shared fixture in the earlier transfer failed journeys on uncaught
+// exceptions. Apply the same rule to these real legacy browser contracts.
+test.beforeEach(async ({ page }) => {
+  const errors: string[] = [];
+  runtimeErrors.set(page, errors);
+  page.on("pageerror", (error) => errors.push(`${error.name}: ${error.message}`));
+});
+
+test.afterEach(async ({ page }) => {
+  expect(runtimeErrors.get(page) ?? [], "Uncaught browser exceptions").toEqual([]);
+});
 
 test.afterEach(async ({ page }, testInfo) => {
   if (testInfo.status === testInfo.expectedStatus) return;
@@ -381,4 +395,100 @@ test("manager can preview an authoritative operational report", async ({ page })
   ).toBe(200);
   await expect(report.getByText("CONFIRMED CANONICAL REPORT", { exact: true })).toBeVisible();
   await expect(report.getByText("Report ready. Statistics are authoritative and deterministic.", { exact: true })).toBeVisible();
+});
+
+test("earlier transfer: station workspaces fit six widths and expose named controls", async ({ page }) => {
+  test.setTimeout(180_000); // 36 authenticated station/viewport combinations.
+  const username = uniqueTestId("e2e_transfer_widths");
+  testUsernames.add(username);
+  await signUp(page, username);
+  await seedPendingRun(page);
+  await promoteToManager(username);
+  await page.reload({ waitUntil: "domcontentloaded" });
+
+  for (const width of [320, 360, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    for (const station of ["run", "dough", "sauce", "frontline", "packaging", "warehouse"]) {
+      await test.step(`${station} at ${width}px`, async () => {
+        const tab = page.getByTestId(`tab-${station}`);
+        await tab.click();
+        await expect(tab).toHaveAttribute("data-state", "active");
+        await expect(page.locator('[role="tabpanel"][data-state="active"]')).toBeVisible();
+        const dimensions = await page.evaluate(() => ({
+          viewport: innerWidth,
+          document: document.documentElement.scrollWidth,
+        }));
+        expect(dimensions.document, `${station} at ${width}px`).toBeLessThanOrEqual(dimensions.viewport + 1);
+        // Use computed accessibility semantics instead of guessing names from
+        // textContent; native inputs and multi-ID labels need real name rules.
+        const result = await new AxeBuilder({ page })
+          .withRules(["button-name", "label", "select-name"])
+          .analyze();
+        expect(result.violations.map((violation) => ({
+          id: violation.id, targets: violation.nodes.map((node) => node.target),
+        })), `${station} at ${width}px`).toEqual([]);
+      });
+    }
+  }
+});
+
+test("earlier transfer: settings keyboard containment restores focus after Escape", async ({ page }) => {
+  const username = uniqueTestId("e2e_transfer_keyboard");
+  testUsernames.add(username);
+  await signUp(page, username);
+  await seedPendingRun(page);
+  await promoteToManager(username);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const opener = page.getByRole("button", { name: "More", exact: true });
+  await opener.click();
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Manage Lists & Settings" });
+  await expect(dialog).toBeVisible();
+  const controls = dialog.locator("button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex='0']")
+    .filter({ visible: true });
+  expect(await controls.count()).toBeGreaterThan(0);
+  await controls.last().focus();
+  await page.keyboard.press("Tab");
+  await expect.poll(() => dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  await controls.first().focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect.poll(() => dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+  await expect(opener).toBeFocused();
+});
+
+test("earlier transfer: reconnect adopts peer values without stale autosave overwrite", async ({ page, context }) => {
+  const username = uniqueTestId("e2e_transfer_peer");
+  testUsernames.add(username);
+  await signUp(page, username);
+  const runId = await seedPendingRun(page);
+  const appUrl = page.url();
+  const cookie = (await context.cookies(appUrl)).find((value) => value.name === "rc_auth");
+  expect(cookie).toBeTruthy();
+  await context.setOffline(true);
+  const stamp = Date.now() + 1000;
+  try {
+    if (!authorizedFixtures || !cookie) throw new Error("Transfer fixture was not initialized");
+    await authorizedFixtures.seedTodaySync({
+      token: cookie.value, senderId: `peer:${runId}`, date: today(),
+      payload: {
+        dayState: {
+          runs: [{ id: runId, brand: "WebKit", flavor: "Release Smoke", seeded: false, metaUpdatedAt: stamp }],
+          currentIndex: 0, currentRunId: runId, date: today(), resetAt: 0,
+        },
+        runValues: { [runId]: { casesNeeded: 47, pizzasPerCase: 12 } },
+        runValuesUpdatedAt: { [runId]: stamp },
+        syncVersion: 1, completeness: "complete",
+      },
+    });
+  } finally {
+    await context.setOffline(false);
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByTestId("input-casesNeeded")).toHaveValue("47", { timeout: 25_000 });
+  await expect(page.locator('[title="Sync connected"]')).toBeVisible();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("input-casesNeeded")).toHaveValue("47");
+  await expect.poll(async () => (await selectedRun(page)).id).toBe(runId);
 });

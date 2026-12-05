@@ -53,6 +53,27 @@ test("Firefox runs the isolated authenticated lifecycle and reconnect scenarios"
   assert.match(config, /retries: 0/);
 });
 
+test("earlier responsive, focus, peer-recovery and runtime-error ports run automatically", () => {
+  assert.match(read("playwright.yml"), /lane: legacy-transfer, config: legacy-transfer/);
+  assert.match(read("playwright.yml"), /legacy-ci-guards\.mjs -- pnpm exec playwright test/);
+  assert.match(read("security.yml"), /node scripts\/src\/legacy-ci-guards\.mjs/);
+  const config = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.legacy-transfer.config.ts", import.meta.url,
+  ), "utf8");
+  assert.match(config, /testMatch: "release-webkit-smoke.spec.ts"/);
+  assert.match(config, /grep: \/earlier transfer:\//);
+  const source = readFileSync(new URL(
+    "../../artifacts/run-calculator/e2e/release-webkit-smoke.spec.ts", import.meta.url,
+  ), "utf8");
+  assert.match(source, /page\.on\("pageerror"/);
+  assert.match(source, /"Uncaught browser exceptions"/);
+  for (const title of [
+    "station workspaces fit six widths and expose named controls",
+    "settings keyboard containment restores focus after Escape",
+    "reconnect adopts peer values without stale autosave overwrite",
+  ]) assert.ok(source.includes(`test("earlier transfer: ${title}"`));
+});
+
 test("mixed-engine configs cannot apply the Chromium executable to WebKit", () => {
   for (const name of ["phone", "reduced-motion"]) {
     const config = readFileSync(new URL(

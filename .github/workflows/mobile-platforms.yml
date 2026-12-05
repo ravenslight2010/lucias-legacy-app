@@ -34,7 +34,7 @@ jobs:
         shell: bash
       - name: Run PWA handoff in WebKit
         working-directory: artifacts/run-calculator
-        run: pnpm exec playwright test --config playwright.pwa.config.ts --project=webkit --project=phone-landscape-webkit --project=phone-webkit --reporter=list,html --trace=retain-on-failure
+        run: node ../../scripts/src/legacy-ci-guards.mjs -- pnpm exec playwright test --config playwright.pwa.config.ts --project=webkit --project=phone-landscape-webkit --project=phone-webkit --reporter=list,html --trace=retain-on-failure
         shell: bash
       - name: Upload WebKit evidence
         if: always()

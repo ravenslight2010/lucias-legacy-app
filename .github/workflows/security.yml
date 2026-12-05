@@ -23,6 +23,10 @@ jobs:
         run: node --test scripts/src/check-tracked-secrets.test.mjs
       - name: Scan tracked text files
         run: node scripts/src/check-tracked-secrets.mjs
+      - name: Test artifact and CI log guards
+        run: node --test scripts/src/legacy-ci-guards.test.mjs
+      - name: Reject retained private test inputs and sessions
+        run: node scripts/src/legacy-ci-guards.mjs
 
   dependency-audit:
     name: Dependency vulnerability audit

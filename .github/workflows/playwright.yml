@@ -30,6 +30,7 @@ jobs:
           - { lane: sync-recovery, config: sync-convergence }
           - { lane: webkit, config: webkit }
           - { lane: firefox, config: firefox }
+          - { lane: legacy-transfer, config: legacy-transfer }
           - { lane: pwa, config: pwa }
           - { lane: calendar, config: calendar }
           - { lane: reduced-motion, config: reduced-motion }
@@ -122,11 +123,11 @@ jobs:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/ci
         run: |
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
-            pnpm run test:e2e:home-opening-measurement
+            node ../../scripts/src/legacy-ci-guards.mjs -- pnpm run test:e2e:home-opening-measurement
           else
             args=(--config "playwright.${LANE_CONFIG}.config.ts" --reporter=list,html)
             if [[ -n "$LANE_SHARD" ]]; then args+=(--shard "$LANE_SHARD"); fi
-            pnpm exec playwright test "${args[@]}" --trace=retain-on-failure
+            node ../../scripts/src/legacy-ci-guards.mjs -- pnpm exec playwright test "${args[@]}" --trace=retain-on-failure
           fi
         shell: bash
       - name: Upload Playwright evidence

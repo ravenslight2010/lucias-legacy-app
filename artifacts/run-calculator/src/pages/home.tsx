@@ -4572,6 +4572,7 @@ export default function Home() {
   const mergeFormRef = useRef<HTMLDivElement | null>(null);
   const [showManageDialog, setShowManageDialog] = useState(false);
   const manageDialogRef = useRef<HTMLDivElement | null>(null);
+  const manageDialogReturnFocusRef = useRef<HTMLElement | null>(null);
   const manageDialogFocusables = useCallback((dialog: HTMLElement) =>
     Array.from(dialog.querySelectorAll<HTMLElement>(
       'a[href], button, input, select, textarea, [tabindex]',
@@ -13542,7 +13543,7 @@ export default function Home() {
     loadDataHealthWorkspace, loadFactoryResetCard, loadImportGoldApprovalsCard,
     loadImportGoldLabCard, loadImportGoldRetentionCard, loadImportHistoryPanel,
     loadMixedImportReviewQueue, loadMixReconcilePanel, loadSyncConflictStatsCard,
-    loadWorkbookWorkflow, manageDialogRef, mixedImportQueue, noteBreadcrumb,
+    loadWorkbookWorkflow, manageDialogRef, manageDialogReturnFocusRef, mixedImportQueue, noteBreadcrumb,
     openPendingDuplicateReview, pendingDuplicateReviewCount, propagateCheeseRecipeUpdates,
     putFactoryKey, queueBatchWeightChanges, recentlyIgnoredMerge, recordPerformance,
     refreshGuardedMasterData, resolveLegacyHistoryAfterReview, retryImporterFromHistory,
@@ -14485,7 +14486,12 @@ export default function Home() {
                 <DropdownMenuItem
                   onPointerEnter={preloadManagementEditors}
                   onFocus={preloadManagementEditors}
-                  onClick={() => { setManageInput(""); setPinChangeMsg(""); setShowManageDialog(true); }}
+                  onClick={() => {
+                    // A selected menu item unmounts; restore its persistent
+                    // trigger instead after the deferred Settings dialog closes.
+                    manageDialogReturnFocusRef.current = document.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+                    setManageInput(""); setPinChangeMsg(""); setShowManageDialog(true);
+                  }}
                 >
                   <ShieldCheck className="w-4 h-4 mr-2" /> Settings
                 </DropdownMenuItem>

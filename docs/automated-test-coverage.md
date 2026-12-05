@@ -40,6 +40,8 @@ branch-protection check separately; this PR does not change repository settings.
 | Portable behavior | Linux database-backed full workspace and Windows portable units/build/type checks | `ci.yml` |
 | Gate integrity | **New** missing/cancelled/failed/malformed-result regression tests, safe reporting and orchestrator wiring guards | `pnpm test:readiness`, final summary |
 | Bounded load/contention | **New automatic execution** of the existing five synthetic API workload regressions in a private temporary PostgreSQL cluster; retain only synthetic metrics | `ci.yml` Linux |
+| Earlier transfer closure | **New** six-width station/control audit, keyboard focus restoration, canonical peer reconnect, focused uncaught-error guard, retained-artifact and filtered-output tests | Chromium transfer, WebKit and Firefox lanes; security and Linux tests |
+| Transfer traceability | **New** source-pinned per-declaration dispositions and executable evidence validation, including mutation tests | `pnpm test:transfer-audit`, both workspace lanes |
 
 Tests already present in the archive are retained rather than replaced by the
 smaller set written for the unrelated application. The new Firefox lane reuses
@@ -58,6 +60,41 @@ authority in Playwright's Node workers and, for the opted-in Linux Actions
 job, the ephemeral runner's system trust store used by native WebKit. It keeps
 HTTPS validation enabled. No production CA, key, server or trust setting is
 changed.
+
+## Earlier additions compared individually
+
+See [the generated earlier-transfer audit](testing/earlier-transfer-audit.md)
+and its JSON companion. The comparison covers 82 added or modified test
+declaration sites between the pinned pre-transfer and final source revisions;
+unchanged tests in the unrelated app are not presented as newly transferred.
+Every row names its actual legacy evidence or explains why the exact
+architecture-specific test cannot apply.
+
+Important differences:
+
+- V1 intentionally retains offline edits. The other app's “all write controls
+  disabled and no queued writes” rule is not V1's contract. The compatible
+  port verifies that reconnect adopts a peer's canonical value, does not let
+  stale autosave overwrite it, and preserves it on reload.
+- V1's real manager dialog is Settings, not the other app's Add team member
+  dialog. The port checks forward/reverse keyboard containment, Escape and
+  restored opener focus on that actual dialog.
+- All six station tabs are checked at 320/360/390/768/1024/1440 px, with axe name
+  checks and document-level overflow assertions. Other-app-only standalone
+  pages are not invented in V1.
+- Uncaught page errors fail the shared release-smoke module's lifecycle,
+  reconnect, report and transfer cases. This is not claimed as an automatic
+  change to every historical spec.
+- The tested output filter is wired into Linux core test suites, browser jobs
+  and macOS PWA jobs; it preserves nonzero exits and filters both output
+  streams. It masks long opaque IDs as well as token-like values and known
+  synthetic fixture credentials. It is a best-effort log safeguard, not a
+  guarantee that browser artifacts contain no data. No workspace secrets are
+  enumerated or read by the filter.
+
+The new assertions exposed two unnamed icon-only Run controls at narrow
+widths and missing Settings opener-focus restoration. The same PR fixes those
+specific accessibility defects rather than excluding the failing assertions.
 
 ## What PASS does and does not mean
 

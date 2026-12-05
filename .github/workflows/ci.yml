@@ -61,21 +61,21 @@ jobs:
         shell: bash
       - name: Run repository checks
         run: |
-          pnpm test
+          node scripts/src/legacy-ci-guards.mjs -- pnpm test
           node --test scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs
           node --experimental-strip-types --test scripts/src/start-api-development.test.mts
         shell: bash
       - name: Run library tests
         if: ${{ !cancelled() }}
-        run: pnpm --filter "./lib/**" -r --workspace-concurrency=1 --if-present test
+        run: node scripts/src/legacy-ci-guards.mjs -- pnpm --filter "./lib/**" -r --workspace-concurrency=1 --if-present test
         shell: bash
       - name: Run API unit and database integration tests
         if: ${{ !cancelled() }}
-        run: pnpm --filter @workspace/api-server test
+        run: node scripts/src/legacy-ci-guards.mjs -- pnpm --filter @workspace/api-server test
         shell: bash
       - name: Run web unit tests without machine-specific timing gates
         if: ${{ !cancelled() }}
-        run: pnpm --filter @workspace/run-calculator exec vitest run
+        run: node scripts/src/legacy-ci-guards.mjs -- pnpm --filter @workspace/run-calculator exec vitest run
         shell: bash
       - name: Make PostgreSQL tools available for isolated workload tests
         if: ${{ !cancelled() }}

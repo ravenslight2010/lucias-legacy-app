@@ -33,6 +33,12 @@ the existing Chromium/WebKit coverage. See
 maintenance rules and explicit limits. This is automated regression evidence,
 not production release approval.
 
+The [earlier-test transfer audit](docs/testing/earlier-transfer-audit.md)
+accounts for each of the 82 added/changed declaration sites from the earlier
+work in the other Lucia repository. It identifies exact native evidence,
+compatible ports and explicit architectural exclusions instead of claiming
+all tests were copied or every historical assertion is equivalent.
+
 The Playwright workflow splits ordinary Chromium regressions into four shards,
 each with its own disposable PostgreSQL service, API, web process, and one
 browser worker. Independent matrix jobs run the phone, accessibility,
