@@ -85,11 +85,13 @@ test("keeps save/QC/unknown endpoints and other engine failures visible", () => 
 const syncPath = "/api/sync/today?today=2026-12-05&epoch=0";
 const closingWriteContext = () => ({
   now: 1_020, navigationAt: 1_000, committedAt: 1_050,
+  documentGeneration: 1,
   capturedBeforeCommit: true, originWasSuccessful: true, overflowed: false,
   origin: "http://127.0.0.1:12345",
   writes: [{
     url: `http://127.0.0.1:12345${syncPath}`,
     method: "PUT", startedAt: 1_010, status: 200,
+    documentGeneration: 1,
   }],
   consumedWrites: new Set(),
 });
@@ -128,6 +130,7 @@ test("never excuses missing, rejected or failed saves", () => {
 test("requires the exact URL, method and outgoing request interval", () => {
   for (const change of [
     { method: "GET" }, { startedAt: 999 }, { startedAt: 1_021 },
+    { documentGeneration: 0 },
     { url: `http://127.0.0.1:12345${syncPath}1` },
   ]) {
     const context = closingWriteContext();

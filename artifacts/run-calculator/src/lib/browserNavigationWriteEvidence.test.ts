@@ -131,3 +131,18 @@ it("also requires acknowledgement for writes already pending at the exit boundar
   peer.observer.consumeAcknowledged();
   expect(peer.errors).toEqual([]);
 });
+
+it("never borrows an orphaned acknowledgement from a previous document", async () => {
+  const peer = await fixture();
+  vi.setSystemTime(990);
+  peer.emit("request", peer.request);
+  peer.emit("framenavigated", peer.frame);
+  peer.boundary();
+  vi.setSystemTime(1_020);
+  peer.observer.recordIfCandidate(error());
+  vi.setSystemTime(1_030);
+  peer.emit("framenavigated", peer.frame);
+  peer.emit("response", { request: () => peer.request, status: () => 200 });
+  expect(peer.observer.consumeAcknowledged()).toEqual([]);
+  expect(peer.errors).toEqual([error().message]);
+});

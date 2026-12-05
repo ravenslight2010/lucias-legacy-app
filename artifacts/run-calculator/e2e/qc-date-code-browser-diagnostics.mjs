@@ -54,6 +54,7 @@ export function consumeAcknowledgedWebKitNavigationWriteDiagnostic(error, engine
   const url = new URL(`${protocol}:/${error.message.slice(0, -suffix.length)}`);
   if (url.origin !== context.origin) return null;
   const writes = context.writes.filter((write) => write.url === url.href
+    && write.documentGeneration === context.documentGeneration
     && (write.startedAt >= context.navigationAt || write.wasPendingAtBoundary === true)
     && write.startedAt <= context.now);
   if (!writes.length || writes.some((write) => write.method !== "PUT"

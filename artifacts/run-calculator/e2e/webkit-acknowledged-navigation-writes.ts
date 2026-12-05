@@ -8,8 +8,10 @@ import { observeWebKitUnloadTelemetry } from "./webkit-unload-diagnostics";
 type Write = {
   url: string; method: string; startedAt: number; status: number | null;
   wasPendingAtBoundary: boolean;
+  documentGeneration: number;
 };
 type ClosingDocument = {
+  documentGeneration: number;
   navigationAt: number;
   committedAt: number;
   origin: string;
@@ -29,11 +31,14 @@ export async function observeAcknowledgedNavigationWrites(
     consumeAcknowledged: () => classified,
   };
   let closing: ClosingDocument | null = null;
+  let documentGeneration = 0;
   const requests = new Map<Request, Write>();
   let captureOverflowed = false;
   const candidates: { error: Error; at: number; context: ClosingDocument }[] = [];
   page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame() && closing) {
+    if (frame !== page.mainFrame()) return;
+    documentGeneration += 1;
+    if (closing) {
       closing.committedAt = Date.now();
       closing = null;
     }
@@ -51,6 +56,7 @@ export async function observeAcknowledgedNavigationWrites(
     const write = {
       url: url.href, method: request.method(), startedAt: Date.now(), status: null,
       wasPendingAtBoundary: false,
+      documentGeneration,
     };
     if (closing && url.origin === closing.origin) closing.writes.push(write);
     requests.set(request, write);
@@ -64,10 +70,12 @@ export async function observeAcknowledgedNavigationWrites(
   page.on("requestfinished", (request) => requests.delete(request));
   page.on("requestfailed", (request) => requests.delete(request));
   await observeWebKitUnloadTelemetry(page, engine, successfulOrigins, ({ at, origin }) => {
-    const pending = [...requests.values()].filter((write) => new URL(write.url).origin === origin);
+    const pending = [...requests.values()].filter((write) =>
+      write.documentGeneration === documentGeneration && new URL(write.url).origin === origin,
+    );
     for (const write of pending) write.wasPendingAtBoundary = true;
     closing = {
-      navigationAt: at, committedAt: Infinity, origin,
+      documentGeneration, navigationAt: at, committedAt: Infinity, origin,
       originWasSuccessful: successfulOrigins.has(origin),
       overflowed: captureOverflowed || pending.length > 8,
       writes: pending.slice(0, 8), consumedWrites: new Set(),
