@@ -4066,6 +4066,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       generationMatchesState?: boolean;
       baseUpdatedAtMatchesServer?: boolean;
     }> = [];
+    const caseClaimResponseTasks: Promise<void>[] = [];
+    const pendingCaseClaimRequests = new Set<Request>();
+    let pendingCaseClaimResponseReads = 0;
     const manualSectionRequests: Array<{ section?: string; operation?: string }> = [];
     const manualSectionResponses: Array<{
       status: number;
@@ -4096,57 +4099,71 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       if (pathname !== "/api/sync/auto-track/claim") return;
       try {
         const body = request.postDataJSON() as { claim?: { channel?: string } };
-        autoTrackClaimChannels.push(body.claim?.channel ?? "unknown");
+        const channel = body.claim?.channel ?? "unknown";
+        autoTrackClaimChannels.push(channel);
+        if (channel === "case") pendingCaseClaimRequests.add(request);
       } catch {
         autoTrackClaimChannels.push("unreadable");
       }
     });
-    page.on("response", async (response) => {
+    page.on("response", (response) => {
       const request = response.request();
       if (
         request.method() !== "POST"
         || new URL(response.url()).pathname !== "/api/sync/auto-track/claim"
       ) return;
-      try {
-        const body = request.postDataJSON() as {
-          claim?: {
-            channel?: string;
-            runId?: string;
-            sequence?: number;
-            dueAt?: number;
-            generation?: string;
-            baseUpdatedAt?: number;
-            mutations?: Array<{ field?: unknown; from?: unknown; to?: unknown }>;
+      if (!pendingCaseClaimRequests.delete(request)) return;
+      pendingCaseClaimResponseReads += 1;
+      const task = (async () => {
+        try {
+          const body = request.postDataJSON() as {
+            claim?: {
+              channel?: string;
+              runId?: string;
+              sequence?: number;
+              dueAt?: number;
+              generation?: string;
+              baseUpdatedAt?: number;
+              mutations?: Array<{ field?: unknown; from?: unknown; to?: unknown }>;
+            };
           };
-        };
-        if (body.claim?.channel !== "case") return;
-        const result = await response.json() as {
-          outcome?: string;
-          state?: { generation?: string; sequence?: number; nextDueAt?: number };
-          data?: { runValuesUpdatedAt?: Record<string, number> };
-        };
-        const serverRunValuesUpdatedAt = body.claim.runId
-          ? Number(result.data?.runValuesUpdatedAt?.[body.claim.runId])
-          : Number.NaN;
-        caseClaimResponses.push({
-          receivedAt: Date.now(),
-          status: response.status(),
-          runId: body.claim.runId,
-          caseCounters: caseMutationEvidence(body.claim.mutations ?? [], 48),
-          outcome: result.outcome,
-          claimSequence: body.claim.sequence,
-          claimDueAt: body.claim.dueAt,
-          stateSequence: result.state?.sequence,
-          stateNextDueAt: result.state?.nextDueAt,
-          generationMatchesState: result.state?.generation === body.claim.generation,
-          baseUpdatedAtMatchesServer: Number.isFinite(serverRunValuesUpdatedAt)
-            && Math.abs(serverRunValuesUpdatedAt - Number(body.claim.baseUpdatedAt)) < 0.0001,
-        });
-      } catch {
-        caseClaimResponses.push({
-          receivedAt: Date.now(),
-          status: response.status(),
-        });
+          if (body.claim?.channel !== "case") return;
+          const result = await response.json() as {
+            outcome?: string;
+            state?: { generation?: string; sequence?: number; nextDueAt?: number };
+            data?: { runValuesUpdatedAt?: Record<string, number> };
+          };
+          const serverRunValuesUpdatedAt = body.claim.runId
+            ? Number(result.data?.runValuesUpdatedAt?.[body.claim.runId])
+            : Number.NaN;
+          caseClaimResponses.push({
+            receivedAt: Date.now(),
+            status: response.status(),
+            runId: body.claim.runId,
+            caseCounters: caseMutationEvidence(body.claim.mutations ?? [], 48),
+            outcome: result.outcome,
+            claimSequence: body.claim.sequence,
+            claimDueAt: body.claim.dueAt,
+            stateSequence: result.state?.sequence,
+            stateNextDueAt: result.state?.nextDueAt,
+            generationMatchesState: result.state?.generation === body.claim.generation,
+            baseUpdatedAtMatchesServer: Number.isFinite(serverRunValuesUpdatedAt)
+              && Math.abs(serverRunValuesUpdatedAt - Number(body.claim.baseUpdatedAt)) < 0.0001,
+          });
+        } catch {
+          caseClaimResponses.push({
+            receivedAt: Date.now(),
+            status: response.status(),
+          });
+        }
+      })();
+      caseClaimResponseTasks.push(task.finally(() => {
+        pendingCaseClaimResponseReads -= 1;
+      }));
+    });
+    page.on("requestfailed", (request) => {
+      if (new URL(request.url()).pathname === "/api/sync/auto-track/claim") {
+        pendingCaseClaimRequests.delete(request);
       }
     });
     page.on("response", (response) => {
@@ -4885,6 +4902,14 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     }
     await stopFollowingRealDateNow(page);
     const afterNextDueClaim = await readAfterDueBeat();
+    await expect.poll(
+      () => pendingCaseClaimRequests.size + pendingCaseClaimResponseReads,
+      {
+        timeout: 5_000,
+        message: "case claim requests should settle before assigning their owners",
+      },
+    ).toBe(0);
+    await Promise.all(caseClaimResponseTasks);
     const acceptedNextClaims =
       Number(afterNextDueClaim.coordination?.sequence ?? 0)
       - sequenceBeforeNextDue;
@@ -4911,9 +4936,6 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       && Number(claim.claimSequence) > sequenceBeforeNextDue
       && Number(claim.claimSequence) <= Number(afterNextDueClaim.coordination?.sequence),
     ).sort((left, right) => Number(left.claimSequence) - Number(right.claimSequence));
-    await expect.poll(
-      () => nextAcceptedCaseClaims().length + acceptedServerClaims,
-    ).toBe(acceptedNextClaims);
     const acceptedCaseEvidence = nextAcceptedCaseClaims();
     expect(new Set(acceptedCaseEvidence.map((claim) => claim.claimSequence)).size)
       .toBe(acceptedCaseEvidence.length);
