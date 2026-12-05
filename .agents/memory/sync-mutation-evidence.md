@@ -21,6 +21,12 @@ Claim sequences measure accepted claims, not physical case totals, and browser c
 
 **How to apply:** Inspect accepted mutations, generation identity, and physical deadlines before changing an expected counter. Keep controlled one-interval, duplicate-beat, correction-hold, and reload assertions exact; distinguish a late worker adopting a correction from a genuine duplicated increment.
 
+A zero-claim worker beat alone does not prove missing work, and a bootstrap advisory lease is not the persisted worker timer.
+
+**Why:** Manual stock corrections deliberately invalidate the old register until a visible client establishes current-generation ownership. Separately, a freshly rearmed worker can have a different phase from a run-start advisory schedule. Either can make a test's assumed worker claim invalid without losing canonical stock.
+
+**How to apply:** For a wake-alignment scenario that does not pin ownership, require an actual accepted current-generation claim from the legitimate owner and a canonical stock delta. For a worker-only scenario, establish valid worker ownership and retain its worker-only assertion; do not substitute client claims. Drive deterministic fixture beats from persisted arms rather than advisory deadlines.
+
 PostgreSQL JSON object order is not evidence of a local edit. Also distinguish an absent versioned configuration register from the form's populated defaults.
 
 **Why:** Identical break schedules and identical clocks returned with different object key order, producing an extra stale-base conflict. Separately, a sparse baseline that omits the schedule makes the form's disabled defaults an additional unstamped intent.

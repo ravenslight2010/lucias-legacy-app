@@ -23,7 +23,10 @@ export async function observeWebKitUnloadTelemetry(
   });
   const install = (tag: string) => {
     let reported = false;
-    const report = () => {
+    const report = (event: Event) => {
+      // Trace-only phase evidence. This distinct prefix must not rearm the
+      // single-use classifier or make another path an expected diagnostic.
+      console.debug(`${tag}:phase ${event.type}`);
       if (reported) return;
       reported = true;
       console.debug(`${tag} ${location.origin}`);

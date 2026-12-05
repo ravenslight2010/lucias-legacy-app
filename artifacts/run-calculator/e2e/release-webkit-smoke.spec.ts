@@ -19,6 +19,7 @@ import {
 import { dismissOnboardingIfPresent, signUpAndHandleOnboarding } from "./onboarding";
 import { cancelledDocumentMessage } from "./breakPlanningEvidence";
 import { observeWebKitUnloadTelemetry } from "./webkit-unload-diagnostics";
+import { observeWebKitResizeEvidence } from "./webkit-resize-observer-evidence";
 
 // The canonical sync fixtures and route-based recovery checks require live
 // network responses. Service-worker behavior has its own dedicated PWA lane.
@@ -33,11 +34,12 @@ const API_BASE =
 const testUsernames = new Set<string>();
 const runtimeErrors = new WeakMap<Page, string[]>();
 const backgroundNetworkDiagnostics = new WeakMap<Page, string[]>();
+const resizeObserverEvidence = new WeakMap<Page, string[]>();
 let authorizedFixtures: AuthorizedBrowserFixtures | undefined;
 
 // The shared fixture in the earlier transfer failed journeys on uncaught
 // exceptions. Apply the same rule to these real legacy browser contracts.
-test.beforeEach(async ({ page, browserName }) => {
+test.beforeEach(async ({ page, browserName }, testInfo) => {
   const errors: string[] = [];
   const diagnostics: string[] = [];
   const inFlight = new Set<Request>();
@@ -85,6 +87,9 @@ test.beforeEach(async ({ page, browserName }) => {
     else errors.push(text);
   });
   consumeUnloadDiagnostic = await observeWebKitUnloadTelemetry(page, browserName, successfulOrigins);
+  if (browserName === "webkit" && testInfo.title === "manager can preview an authoritative operational report") {
+    resizeObserverEvidence.set(page, await observeWebKitResizeEvidence(page));
+  }
 });
 
 test.afterEach(async ({ page }, testInfo) => {
@@ -92,6 +97,13 @@ test.afterEach(async ({ page }, testInfo) => {
   if (diagnostics.length > 0) {
     await testInfo.attach("webkit-background-network-diagnostics.json", {
       body: JSON.stringify({ diagnostics }),
+      contentType: "application/json",
+    });
+  }
+  const resizeEvidence = resizeObserverEvidence.get(page) ?? [];
+  if (resizeEvidence.length > 0) {
+    await testInfo.attach("webkit-resize-observer-evidence.json", {
+      body: JSON.stringify({ evidence: resizeEvidence }),
       contentType: "application/json",
     });
   }
@@ -418,6 +430,21 @@ test("manager can preview an authoritative operational report", async ({ page })
     `Operational view fixture returned ${operationalView.status()}: ${(await operationalView.text()).slice(0, 2_000)}`,
   ).toBe(200);
 
+  // Cover native keyboard selection as well as the pointer path below. The
+  // destination must mount after the floating menu relinquishes layout/focus.
+  await page.getByTitle("More").focus();
+  await page.keyboard.press("Enter");
+  const summaryItem = page.getByRole("menuitem", { name: "Summary", exact: true });
+  await expect(summaryItem).toBeVisible();
+  for (let index = 0; index < 20; index++) {
+    if (await summaryItem.evaluate((element) => element === document.activeElement)) break;
+    await page.keyboard.press("ArrowDown");
+  }
+  await expect(summaryItem).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(summaryItem).toBeHidden();
+  await expect(page.getByTestId("summary-tools-header")).toBeVisible();
+  await page.getByTestId("tab-run").click();
   await page.getByTitle("More").click();
   await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
   await expect(page.getByTestId("summary-tools-header")).toBeVisible();

@@ -26,6 +26,7 @@ import {
   useHomeFormIdentityFences,
   useHomeFormLifecycle,
 } from "../hooks/useHomeFormLifecycle";
+import { useMenuCloseNavigation } from "../hooks/useMenuCloseNavigation";
 import { useRunLifecycleManager } from "../hooks/useRunLifecycleManager";
 import { useScreenWakeLock } from "../hooks/useScreenWakeLock";
 import {
@@ -4300,6 +4301,8 @@ export default function Home() {
   // Combined per-user "Alerts & Floor Mode" settings panel (header menu).
   const [showAlertSettings, setShowAlertSettings] = useState(false);
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
+  const { queueNavigation: queueHeaderNavigation, navigateAfterMenuClose } =
+    useMenuCloseNavigation<string>(setActiveTab);
   const openAlertSettingsAfterMenuCloseRef = useRef(false);
   const {
     open: showAppUpdateDialog,
@@ -14324,6 +14327,9 @@ export default function Home() {
                 className="[&_[role=menuitem]]:min-h-[48px]"
                 onCloseAutoFocus={(event) => {
                   if (handleAppUpdateMenuCloseAutoFocus(event)) return;
+                  // Restore menu focus and release its resize observers/body
+                  // lock before mounting a differently sized tab.
+                  if (navigateAfterMenuClose()) return;
                   if (openAlertSettingsAfterMenuCloseRef.current) {
                     openAlertSettingsAfterMenuCloseRef.current = false;
                     event.preventDefault();
@@ -14358,53 +14364,53 @@ export default function Home() {
                     requestAppUpdateDialogAfterMenuClose(() => setHeaderMoreMenuOpen(false));
                   }}
                 />
-                <DropdownMenuItem onClick={() => setActiveTab("stoppages")}>
+                <DropdownMenuItem onSelect={() => queueHeaderNavigation("stoppages")}>
                   <OctagonX className="w-4 h-4 mr-2" /> Stoppages
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setActiveTab("summary")}>
+                <DropdownMenuItem onSelect={() => queueHeaderNavigation("summary")}>
                   <BarChart2 className="w-4 h-4 mr-2" /> Summary
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setActiveTab("setup")}>
+                <DropdownMenuItem onSelect={() => queueHeaderNavigation("setup")}>
                   <Settings className="w-4 h-4 mr-2" /> Setup
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onPointerEnter={preloadWarehouseInventorySurface}
                   onFocus={preloadWarehouseInventorySurface}
-                  onClick={() => setActiveTab("inventory")}
+                  onSelect={() => queueHeaderNavigation("inventory")}
                 >
                   <ClipboardList className="w-4 h-4 mr-2" /> Inventory
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setActiveTab("ai")}>
+                <DropdownMenuItem onSelect={() => queueHeaderNavigation("ai")}>
                   <Sparkles className="w-4 h-4 mr-2" /> Operations Insights
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setActiveTab("mixes")}>
+                <DropdownMenuItem onSelect={() => queueHeaderNavigation("mixes")}>
                   <Blend className="w-4 h-4 mr-2" /> Mix Plan
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setShowReportIssue(true)}>
                   <LifeBuoy className="w-4 h-4 mr-2" /> Report an issue
                 </DropdownMenuItem>
                 {canReviewIncidents && (
-                  <DropdownMenuItem onClick={() => setActiveTab("incidents")}>
+                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("incidents")}>
                     <LifeBuoy className="w-4 h-4 mr-2" /> Reported issues
                   </DropdownMenuItem>
                 )}
                 {isManager && (
-                  <DropdownMenuItem onClick={() => setActiveTab("summary")}>
+                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("summary")}>
                     <ClipboardList className="w-4 h-4 mr-2" /> Manager action queue
                   </DropdownMenuItem>
                 )}
                 {canAccessQcWorkflow && (
-                  <DropdownMenuItem onClick={() => setActiveTab("quality")}>
+                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("quality")}>
                     <ShieldCheck className="w-4 h-4 mr-2" /> QC workflows &amp; history
                   </DropdownMenuItem>
                 )}
                 {isManager && (
-                  <DropdownMenuItem onClick={() => setActiveTab("downtime")} data-testid="menu-downtime-trends">
+                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("downtime")} data-testid="menu-downtime-trends">
                     <TrendingDown className="w-4 h-4 mr-2" /> Downtime trends
                   </DropdownMenuItem>
                 )}
                 {(canManageStaff || canApproveResets) && (
-                  <DropdownMenuItem onClick={() => setActiveTab("staff")}>
+                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("staff")}>
                     <Users className="w-4 h-4 mr-2" /> Staff roster
                   </DropdownMenuItem>
                 )}

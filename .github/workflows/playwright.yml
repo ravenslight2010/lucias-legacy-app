@@ -21,14 +21,17 @@ jobs:
       max-parallel: 4
       matrix:
         include:
+          # Start native-engine and corrected-cadence coverage early. Preserve
+          # every lane and the existing concurrency limit.
+          - { lane: webkit, config: webkit }
+          - { lane: compatibility, config: compatibility }
+          - { lane: chromium-4, config: ci, shard: "4/4" }
           - { lane: chromium-1, config: ci, shard: "1/4" }
           - { lane: chromium-2, config: ci, shard: "2/4" }
           - { lane: chromium-3, config: ci, shard: "3/4" }
-          - { lane: chromium-4, config: ci, shard: "4/4" }
           - { lane: android-phone-emulation, config: phone }
           - { lane: accessibility, config: a11y }
           - { lane: sync-recovery, config: sync-convergence }
-          - { lane: webkit, config: webkit }
           - { lane: firefox, config: firefox }
           - { lane: legacy-transfer, config: legacy-transfer }
           - { lane: pwa, config: pwa }
@@ -42,7 +45,6 @@ jobs:
           - { lane: import-gold, config: import-gold }
           - { lane: home-opening, config: home-opening-measurement }
           - { lane: smoke, config: smoke }
-          - { lane: compatibility, config: compatibility }
           - { lane: field-checks, config: field-checks }
     services:
       postgres:

@@ -933,6 +933,7 @@ async function readLiveRunSnapshot(page: Page): Promise<{
     manualOverrideUntil: number;
   } | null;
   operationalProjection: LiveOperationalProjection;
+  serverBatchConsumptionDueAt: number | null;
   formDoughCounters: { trays: number; batches: number };
 }> {
   return page.evaluate(async () => {
@@ -961,6 +962,9 @@ async function readLiveRunSnapshot(page: Page): Promise<{
         manualOverrideUntil: number;
       }>;
       operationalProjection?: LiveOperationalProjection;
+      autoTrackServerState?: {
+        wallClockBookkeeping?: Record<string, { batchConsNextDueMs?: number }>;
+      };
       data?: { operationalProjection?: LiveOperationalProjection };
     };
     const runId =
@@ -976,6 +980,8 @@ async function readLiveRunSnapshot(page: Page): Promise<{
       packagingProgress: body.packagingProgress?.[runId] ?? null,
       operationalProjection:
         body.operationalProjection ?? body.data?.operationalProjection ?? null,
+      serverBatchConsumptionDueAt:
+        body.autoTrackServerState?.wallClockBookkeeping?.[runId]?.batchConsNextDueMs ?? null,
       formDoughCounters: {
         trays: Number(
           document.querySelector<HTMLInputElement>('input[name="traysOnLine"]')
@@ -2479,6 +2485,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     const rearmBeat = await mockDateNow(page, wakeAt, { rearm: true });
     const rearmedSchedule = rearmBeat.autoTrackSchedule as {
       atMs?: number;
+      generation?: string;
       entries?: Array<{
         channel?: string;
         dueAt?: number;
@@ -2603,18 +2610,57 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     expect(postWakeDough.batches).toBeGreaterThanOrEqual(0);
     expect(postWakeDough.batches).toBeLessThanOrEqual(beforeWakeBatches);
 
-    // Advance to the server's next edited-speed batch-consumption boundary.
-    // The fixture has shared recipe data, so a hard-coded tray/batch interval
-    // would not necessarily be due after 4.1 seconds.
-    const nextVisibleIntervalAt = Math.max(
-      wakeAt + 1,
-      nextBatchConsumption.dueAt + 1,
-    );
-    const beforeVisibleBatchStock = Number(
-      (await readLiveRunSnapshot(page)).values.batchesReady,
-    );
+    // The bootstrap schedule is advisory until a canonical claim exists.
+    // Its run-start phase is not necessarily the freshly rearmed worker's
+    // phase. Exercise exactly the persisted worker deadline, not a guessed
+    // interval or an earlier advisory lease.
+    const beforeVisibleSnapshot = await readLiveRunSnapshot(page);
+    const workerBatchDueAt = beforeVisibleSnapshot.serverBatchConsumptionDueAt;
+    expect(workerBatchDueAt).toEqual(expect.any(Number));
+    if (typeof workerBatchDueAt !== "number" || !Number.isFinite(workerBatchDueAt)) {
+      throw new Error("rearmed worker is missing its batch-consumption deadline");
+    }
+    expect(workerBatchDueAt).toBeGreaterThan(wakeAt);
+    const nextVisibleIntervalAt = workerBatchDueAt + 1;
+    const beforeVisibleBatchStock = Number(beforeVisibleSnapshot.values.batchesReady);
     expect(beforeVisibleBatchStock).toBeGreaterThan(0);
-    const cadenceBeat = await mockDateNow(page, nextVisibleIntervalAt);
+    // Let the controlled server beat own this interval. Advancing the browser
+    // first would allow its timer to win during mockDateNow's debounce wait.
+    const cadenceBeat = await tickServerWithoutAdvancingBrowserClock(
+      page, nextVisibleIntervalAt,
+    ) as Awaited<ReturnType<typeof mockDateNow>>;
+    let acceptedClientBatchClaims = 0;
+    if (!(Number(cadenceBeat.operationalProjection?.counters?.batchesReady) < beforeVisibleBatchStock)) {
+      // Manual stock corrections can leave a deliberately invalidated register.
+      // The worker must not bypass it: the visible client establishes the next
+      // current-generation claim. Require its actual canonical acknowledgement,
+      // rather than assuming the fixture worker owns every visible interval.
+      expect(rearmedSchedule?.generation).toEqual(expect.any(String));
+      const clientBatchClaim = page.waitForResponse(async (response) => {
+        if (
+          response.request().method() !== "POST"
+          || new URL(response.url()).pathname !== "/api/sync/auto-track/claim"
+          || response.status() !== 200
+        ) return false;
+        const claim = response.request().postDataJSON()?.claim as {
+          channel?: string; runId?: string; generation?: string;
+        } | undefined;
+        if (
+          claim?.channel !== "batch-consume"
+          || claim.runId !== beforeVisibleSnapshot.runId
+          || claim.generation !== rearmedSchedule?.generation
+        ) return false;
+        const body = await response.json() as { outcome?: string };
+        return body.outcome === "accepted";
+      }, { timeout: 10_000 });
+      await Promise.all([
+        clientBatchClaim,
+        mockDateNow(page, nextVisibleIntervalAt, { tick: false }),
+      ]);
+      acceptedClientBatchClaims = 1;
+    } else {
+      await mockDateNow(page, nextVisibleIntervalAt, { tick: false });
+    }
     const cadenceEntries = (
       cadenceBeat.autoTrackSchedule as {
         entries?: Array<{
@@ -2631,15 +2677,17 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       nextDueAt,
     }));
     expect(
-      cadenceBeat.accepted ?? 0,
+      (cadenceBeat.accepted ?? 0) + acceptedClientBatchClaims,
       `edited-speed cadence beat accepted no canonical claim; `
-      + `builtClaims=${cadenceBeat.builtClaims}; outcomes=${JSON.stringify(cadenceBeat.outcomes)}; `
+      + `builtClaims=${cadenceBeat.builtClaims}; clientBatchClaims=${acceptedClientBatchClaims}; `
+      + `outcomes=${JSON.stringify(cadenceBeat.outcomes)}; `
       + `schedule=${JSON.stringify(cadenceEntries)}`,
     ).toBeGreaterThan(0);
+    const canonicalCadenceSnapshot = await readLiveRunSnapshot(page);
     const authoritativeTrays =
-      cadenceBeat.operationalProjection?.counters?.traysOnLine;
+      canonicalCadenceSnapshot.operationalProjection?.counters?.traysOnLine;
     const authoritativeBatches =
-      cadenceBeat.operationalProjection?.counters?.batchesReady;
+      canonicalCadenceSnapshot.operationalProjection?.counters?.batchesReady;
     expect(authoritativeTrays).toEqual(expect.any(Number));
     expect(authoritativeBatches).toEqual(expect.any(Number));
     // Prove that this simulated edited-speed interval consumed stock, not
@@ -2665,7 +2713,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       }
     };
     page.on("request", recordWakeClaim);
-    // The fixture tick above accepts a simulated visible interval, but the
+    // The acknowledged claim above accepts a simulated visible interval, but the
     // canonical projection deliberately keeps its server timestamp on wall
     // time. Do not wait for wall time to catch up with the synthetic client
     // clock or rewind the page clock before waking; keep the browser timeline

@@ -36,6 +36,8 @@ describe("WebKit unload observation", () => {
     listener({ type: () => "debug", text: () => "fixture-unload http://127.0.0.1:18084" });
     expect(consume(diagnostic)).toBe("/api/incidents");
     expect(consume(diagnostic)).toBeNull();
+    listener({ type: () => "debug", text: () => "fixture-unload:phase pagehide" });
+    expect(consume(diagnostic)).toBeNull();
   });
 
   it("never changes another browser engine's error handling", async () => {
