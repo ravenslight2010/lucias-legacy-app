@@ -1490,6 +1490,7 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     const values = scenario.values(recipeName);
 
     await scenario.seed(fixtures, account, recipeName, recipeId, brand, flavor);
+    await fixtures.seedFactoryDirectoryBrands(account, { [brand]: [flavor] });
     await fixtures.seedBrandProfile(account, {
       brand,
       flavor,
@@ -1833,6 +1834,7 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       originalBrand,
       originalFlavor,
     );
+    await fixtures.seedFactoryDirectoryBrands(account, { [originalBrand]: [originalFlavor] });
     await fixtures.seedBrandProfile(account, {
       brand: originalBrand,
       flavor: originalFlavor,
