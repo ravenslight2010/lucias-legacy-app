@@ -20,6 +20,7 @@ import { dismissOnboardingIfPresent, signUpAndHandleOnboarding } from "./onboard
 import { cancelledDocumentMessage } from "./breakPlanningEvidence";
 import { observeWebKitUnloadTelemetry } from "./webkit-unload-diagnostics";
 import { observeWebKitResizeEvidence } from "./webkit-resize-observer-evidence";
+import { observeWebKitExitReads } from "./webkit-exit-reads";
 
 // The canonical sync fixtures and route-based recovery checks require live
 // network responses. Service-worker behavior has its own dedicated PWA lane.
@@ -35,6 +36,7 @@ const testUsernames = new Set<string>();
 const runtimeErrors = new WeakMap<Page, string[]>();
 const backgroundNetworkDiagnostics = new WeakMap<Page, string[]>();
 const resizeObserverEvidence = new WeakMap<Page, string[]>();
+const exitReadEvidence = new WeakMap<Page, Awaited<ReturnType<typeof observeWebKitExitReads>>>();
 let authorizedFixtures: AuthorizedBrowserFixtures | undefined;
 
 // The shared fixture in the earlier transfer failed journeys on uncaught
@@ -47,6 +49,8 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
   const successfulOrigins = new Set<string>();
   let consumeUnloadDiagnostic: (error: Error) => string | null = () => null;
   let navigationAt = -Infinity;
+  const exitReads = await observeWebKitExitReads(page, browserName, errors);
+  exitReadEvidence.set(page, exitReads);
   runtimeErrors.set(page, errors);
   backgroundNetworkDiagnostics.set(page, diagnostics);
   page.on("request", (request) => {
@@ -84,7 +88,7 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
       navigationPaths.delete(cancelledPath);
       diagnostics.push(`cancelled old-document diagnostic: ${cancelledPath}`);
     }
-    else errors.push(text);
+    else if (!exitReads.recordIfCandidate(error)) errors.push(text);
   });
   consumeUnloadDiagnostic = await observeWebKitUnloadTelemetry(page, browserName, successfulOrigins);
   if (browserName === "webkit" && testInfo.title === "manager can preview an authoritative operational report") {
@@ -94,6 +98,13 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
 
 test.afterEach(async ({ page }, testInfo) => {
   const diagnostics = backgroundNetworkDiagnostics.get(page) ?? [];
+  const exitReads = exitReadEvidence.get(page);
+  diagnostics.push(...(exitReads?.consumeConfirmed() ?? []).map((path) => `confirmed exiting-document read: ${path}`));
+  if (exitReads) {
+    await testInfo.attach("webkit-exit-read-evidence.json", {
+      body: JSON.stringify(exitReads.summary()), contentType: "application/json",
+    });
+  }
   if (diagnostics.length > 0) {
     await testInfo.attach("webkit-background-network-diagnostics.json", {
       body: JSON.stringify({ diagnostics }),

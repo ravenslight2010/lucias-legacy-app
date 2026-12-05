@@ -858,6 +858,8 @@ describe("useHomeSyncCoordination", () => {
     expect(url).toContain("/api/sync/today?today=");
     expect(url).toContain("&epoch=7");
     expect(init.method).toBe("PUT");
+    expect(init.keepalive).toBe(true);
+    expect(init.signal.aborted).toBe(false);
     expect(JSON.parse(init.body)).toEqual({
       senderId: "client-a",
       payload,
