@@ -904,8 +904,24 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     return Math.abs(visible - canonical);
   }, { timeout: 8_000 }).toBeLessThan(0.005);
 
+  // Acknowledge the pause before the manual correction so a due server-owned
+  // stock tick cannot race the correction's canonical baseline.
+  await page.getByTestId("tab-run").click();
+  await page.getByRole("button", { name: /pause.?run/i }).click();
+  await expect(page.getByRole("button", { name: /resume.?run/i })).toBeVisible();
+  await expect.poll(readCanonicalPausedAt, { timeout: 8_000 }).toBeGreaterThan(0);
+  await page.getByTestId("tab-frontline").click();
+  await expect.poll(async () => {
+    const [visible, canonical] = await Promise.all([
+      readApp1BatchesOnLine(),
+      readCanonicalStock(),
+    ]);
+    return Math.abs(visible - canonical);
+  }, { timeout: 8_000 }).toBeLessThan(0.005);
+
   // A manual correction removes one batch unit without changing the completed
-  // run's production counters.
+  // run's production counters. The acknowledged pause makes the snapshot used
+  // for this correction stable against server-owned production ticks.
   const beforeCorrection = await readCanonicalApp1Values();
   const stockBeforeCorrection = beforeCorrection.app1StockLbs;
   const batchWeightBeforeCorrection = beforeCorrection.effectiveBatchWeightLbs;
@@ -977,16 +993,11 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     throw error;
   }
 
-  await page.getByTestId("tab-run").click();
-  await page.getByRole("button", { name: /pause.?run/i }).click();
-  await expect(page.getByRole("button", { name: /resume.?run/i })).toBeVisible();
-  await expect.poll(readCanonicalPausedAt, { timeout: 8_000 }).toBeGreaterThan(0);
-  // An automatic claim already due while the run was still active may settle
-  // before the pause acknowledgement. Compare the paused tick with the stock
-  // at the acknowledged pause, not with the earlier manual correction value.
-  const stockAtPause = await readCanonicalStock();
+  // A server tick while paused must leave the corrected canonical stock alone.
+  const stockAfterPausedCorrection = await readCanonicalStock();
   await runAuthoritativeAutoTrackTick(page, Date.now());
-  await expect.poll(readCanonicalStock).toBeCloseTo(stockAtPause, 2);
+  await expect.poll(readCanonicalStock).toBeCloseTo(stockAfterPausedCorrection, 2);
+  await page.getByTestId("tab-run").click();
   const resumeEvidenceStart = lifecycleNetworkEvidence.length;
   await page.getByRole("button", { name: /resume.?run/i }).click();
   try {
