@@ -39,12 +39,25 @@ branch-protection check separately; this PR does not change repository settings.
 | Security | Credential-pattern tests/scan, dependency audit/review, extended CodeQL, production CSP browser checks | `security.yml`, Playwright |
 | Portable behavior | Linux database-backed full workspace and Windows portable units/build/type checks | `ci.yml` |
 | Gate integrity | **New** missing/cancelled/failed/malformed-result regression tests, safe reporting and orchestrator wiring guards | `pnpm test:readiness`, final summary |
+| Bounded load/contention | **New automatic execution** of the existing five synthetic API workload regressions in a private temporary PostgreSQL cluster; retain only synthetic metrics | `ci.yml` Linux |
 
 Tests already present in the archive are retained rather than replaced by the
 smaller set written for the unrelated application. The new Firefox lane reuses
 the real authenticated lifecycle/reconnect/report tests rather than mocking
 those app behaviors. Narrow Firefox is responsive desktop-engine emulation,
 not a claim of physical Firefox Android support.
+
+The phone and reduced-motion mixed-engine configs also stop passing the
+Chromium executable to WebKit through their global launch options. Regression
+guards keep those executable overrides engine-specific. Previously the hosted
+WebKit jobs could actually try to launch Chromium as WebKit and fail before
+the intended tests ran.
+
+The CSP harness also explicitly trusts its generated disposable certificate
+authority in Playwright's Node workers and, for the opted-in Linux Actions
+job, the ephemeral runner's system trust store used by native WebKit. It keeps
+HTTPS validation enabled. No production CA, key, server or trust setting is
+changed.
 
 ## What PASS does and does not mean
 

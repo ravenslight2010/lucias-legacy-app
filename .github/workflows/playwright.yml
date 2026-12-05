@@ -118,6 +118,7 @@ jobs:
           LANE_CONFIG: ${{ matrix.config }}
           LANE_SHARD: ${{ matrix.shard }}
           LIVE_AUTHORITY_CASE: ${{ matrix.authority }}
+          CSP_TRUST_DISPOSABLE_CA: ${{ matrix.config == 'csp-production' && '1' || '0' }}
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/ci
         run: |
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then

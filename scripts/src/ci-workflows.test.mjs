@@ -53,6 +53,42 @@ test("Firefox runs the isolated authenticated lifecycle and reconnect scenarios"
   assert.match(config, /retries: 0/);
 });
 
+test("mixed-engine configs cannot apply the Chromium executable to WebKit", () => {
+  for (const name of ["phone", "reduced-motion"]) {
+    const config = readFileSync(new URL(
+      `../../artifacts/run-calculator/playwright.${name}.config.ts`, import.meta.url,
+    ), "utf8");
+    const globalUse = config.slice(config.indexOf("  use: {"), config.indexOf("  projects: ["));
+    assert.doesNotMatch(globalUse, /executablePath/, `${name}: global binary overrides every engine`);
+    assert.match(config.slice(config.indexOf("  projects: [")), /PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH/);
+    assert.match(config, /webkitLaunchOptions\(\)/);
+  }
+});
+
+test("bounded workload coverage owns an isolated database and retains only synthetic metrics", () => {
+  const source = read("ci.yml");
+  assert.match(source, /pg_config --bindir/);
+  assert.match(source, /run: node scripts\/src\/run-api-load-workload\.mjs/);
+  assert.match(source, /path: generated-artifacts\/api-load-workload\/metrics\.json/);
+  const runner = readFileSync(new URL("./run-api-load-workload.mjs", import.meta.url), "utf8");
+  assert.match(runner, /Refusing to run the API workload test in a production environment/);
+  assert.match(runner, /API_LOAD_TEST_DISPOSABLE_DB: "1"/);
+  assert.match(runner, /await stopPostgres\(\)/);
+});
+
+test("CSP tests trust their disposable CA without disabling TLS validation", () => {
+  const config = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.csp-production.config.ts", import.meta.url,
+  ), "utf8");
+  assert.match(config, /process\.env\.NODE_EXTRA_CA_CERTS = trustedBundlePath/);
+  assert.match(config, /process\.env\.CSP_TRUST_DISPOSABLE_CA === "1"/);
+  assert.match(config, /process\.env\.GITHUB_ACTIONS !== "true"/);
+  assert.match(config, /process\.platform !== "linux"/);
+  assert.match(config, /ignoreHTTPSErrors: false/);
+  assert.doesNotMatch(config, /NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']0/);
+  assert.match(read("playwright.yml"), /matrix\.config == 'csp-production' && '1' \|\| '0'/);
+});
+
 test("browser shards retain independent database services and failure artifacts", () => {
   const source = read("playwright.yml");
   for (let n = 1; n <= 4; n++) assert.ok(source.includes(`shard: "${n}/4"`));
