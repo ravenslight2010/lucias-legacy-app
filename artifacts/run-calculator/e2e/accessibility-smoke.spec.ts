@@ -543,7 +543,7 @@ async function seedPendingRun(page: Page): Promise<string> {
   return runId;
 }
 
-async function seedBreakSchedule(completeInputs = false): Promise<{
+async function seedBreakSchedule(page: Page, completeInputs = false): Promise<{
   runIds: [string, string];
   deletedRunId: string;
 }> {
@@ -551,6 +551,14 @@ async function seedBreakSchedule(completeInputs = false): Promise<{
   if (!process.env.DATABASE_URL) {
     throw new Error("DATABASE_URL must be configured for break scheduling browser tests.");
   }
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("run-calc")) localStorage.removeItem(key);
+    }
+  });
+  // Stop the old document's stream and writers before replacing its canonical
+  // day. Otherwise signup/bootstrap can republish the old day over this seed.
+  await page.goto("about:blank");
   const nowDate = new Date();
   const date = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, "0")}-${String(nowDate.getDate()).padStart(2, "0")}`;
   const runIds: [string, string] = [
@@ -939,12 +947,7 @@ test.describe("accessibility smoke", () => {
   }) => {
     test.setTimeout(120_000);
     await signUp(page);
-    await seedBreakSchedule();
-    await page.evaluate(() => {
-      for (const key of Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))) {
-        if (key?.startsWith("run-calc")) localStorage.removeItem(key);
-      }
-    });
+    await seedBreakSchedule(page);
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
 
@@ -1100,14 +1103,9 @@ test.describe("accessibility smoke", () => {
       if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
     });
     await signUp(page);
-    await seedBreakSchedule(true);
+    await seedBreakSchedule(page, true);
     await page.clock.setFixedTime(new Date());
-    await page.evaluate(() => {
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith("run-calc")) localStorage.removeItem(key);
-      }
-    });
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     // Start diagnostics after signup/bootstrap and the fixture-backed reload so
     // expected pre-auth 401s are not misclassified as failures in this journey.
@@ -1466,13 +1464,8 @@ test.describe("accessibility smoke", () => {
 
   test("break planning enlarged-text keyboard controls", async ({ page }) => {
     await signUp(page);
-    await seedBreakSchedule();
-    await page.evaluate(() => {
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith("run-calc")) localStorage.removeItem(key);
-      }
-    });
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await seedBreakSchedule(page);
+    await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("32px");
@@ -1528,13 +1521,8 @@ test.describe("accessibility smoke", () => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 412, height: 915 });
     await signUp(page);
-    await seedBreakSchedule();
-    await page.evaluate(() => {
-      for (const key of Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))) {
-        if (key?.startsWith("run-calc")) localStorage.removeItem(key);
-      }
-    });
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await seedBreakSchedule(page);
+    await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
 
     const openScheduleEditor = async (): Promise<Locator> => {
@@ -1615,12 +1603,7 @@ test.describe("accessibility smoke", () => {
   }) => {
     test.setTimeout(120_000);
     await signUp(page, "supervisor");
-    await seedBreakSchedule();
-    await page.evaluate(() => {
-      for (const key of Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))) {
-        if (key?.startsWith("run-calc")) localStorage.removeItem(key);
-      }
-    });
+    await seedBreakSchedule(page);
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
 

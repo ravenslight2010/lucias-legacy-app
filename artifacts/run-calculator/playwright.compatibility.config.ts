@@ -49,15 +49,15 @@ export default defineConfig({
     // spec's afterEach hook creates a masked screenshot for the safe reporter.
     screenshot: "off",
     video: "off",
-    launchOptions: {
-      executablePath: resolveChromiumExecutable(),
-    },
   },
   projects: [
     {
       name: "desktop-chromium",
       testMatch: ["cross-device-smoke.spec.ts", "report-issue-confirmation.spec.ts", "import-gold-lab-responsive.spec.ts"],
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        launchOptions: { executablePath: resolveChromiumExecutable() },
+      },
     },
     {
       name: "phone-chromium",
@@ -65,6 +65,7 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 390, height: 844 },
+        launchOptions: { executablePath: resolveChromiumExecutable() },
       },
     },
     {
@@ -73,6 +74,7 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 768, height: 1024 },
+        launchOptions: { executablePath: resolveChromiumExecutable() },
       },
     },
     {
@@ -81,6 +83,7 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 1024, height: 768 },
+        launchOptions: { executablePath: resolveChromiumExecutable() },
       },
     },
     {

@@ -5,8 +5,22 @@ import {
   releaseBrowserWebServers,
 } from "./playwright.release-servers";
 
+// Exercise a configured but unavailable private evaluator without depending
+// on a developer's machine or accidentally calling a real provider.
+const localServers = releaseBrowserWebServers();
+const webServers = Array.isArray(localServers) ? localServers : localServers ? [localServers] : [];
+const isolatedScorerEnvironment = process.env.IMPORT_GOLD_LOCAL_LIVE === "true"
+  ? {}
+  : {
+      IMPORT_GOLD_LOCAL_ENABLED: "true",
+      IMPORT_GOLD_LOCAL_BASE_URL: "http://127.0.0.1:1/v1",
+    };
+
 export default defineConfig({
-  webServer: releaseBrowserWebServers(),
+  webServer: webServers.map((server) => ({
+    ...server,
+    env: { ...server.env, ...isolatedScorerEnvironment },
+  })),
   testDir: "./e2e",
   testMatch: "import-gold-apply.spec.ts",
   timeout: 180_000,

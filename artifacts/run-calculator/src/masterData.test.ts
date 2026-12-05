@@ -10,6 +10,7 @@ import {
   resetMasterDataTransportCache,
   setMasterDataSlice,
   shouldRefreshMasterData,
+  useMasterDataSlice,
   MASTER_DATA_QUERY_KEY,
 } from "./masterData";
 import { useIngredients } from "./hooks/useIngredients";
@@ -119,6 +120,37 @@ describe("master-data bootstrap loading", () => {
       },
     });
     expect(unchangedResult).toEqual(initial);
+  });
+
+  it("loads explicit workflow demand before startup jitter without duplicating the request", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.9);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify(bootstrapBody)),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    function Consumer({ immediate }: { immediate: boolean }) {
+      const query = useMasterDataSlice("ingredients", { immediate });
+      return createElement("output", null, query.data?.length ?? 0);
+    }
+    const tree = (immediate: boolean) => createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(MasterDataPolling, null, createElement(Consumer, { immediate })),
+    );
+    const view = render(tree(false));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    view.rerender(tree(true));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(MASTER_DATA_QUERY_KEY)).toMatchObject({
+      ingredients: [expect.objectContaining({ id: "i1" })],
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
   it("uses one observer without interval polling and refreshes once on resume", async () => {

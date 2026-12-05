@@ -110,9 +110,21 @@ if (process.env.NODE_ENV === "production") {
     }));
     // SPA catch-all: any non-API, non-asset request serves index.html so client-side
     // routing works. Must come AFTER the /api router so API routes are never shadowed.
-    app.get("/{*splat}", (req: Request, res: Response) => {
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      const pathname = req.path;
+      const isApiPath = pathname === "/api" || pathname.startsWith("/api/");
+      if (
+        (req.method !== "GET" && req.method !== "HEAD") ||
+        isApiPath ||
+        path.extname(pathname)
+      ) {
+        next();
+        return;
+      }
       res.setHeader("Cache-Control", "no-store");
-      res.sendFile(path.join(WEB_DIST, "index.html"));
+      res.sendFile("index.html", { root: WEB_DIST }, (error) => {
+        if (error && !res.headersSent) next(error);
+      });
     });
   }
 }

@@ -251,8 +251,13 @@ describe("calculator performance diagnostics", () => {
   });
 
   it.each([
+    ["/api/sync/today?today=private&snapshot=private", "GET", true],
     ["/api/sync/operational-intents/cursor?after=0", "GET", true],
     ["/api/reports/operational-view?date=private", "GET", true],
+    ["/api/factory-data", "GET", true],
+    ["/api/factory-data/operational", "GET", true],
+    ["/api/factory-data", "PUT", false],
+    ["/api/factory-data/operational", "POST", false],
     ["/api/sync/today", "PUT", false],
     ["/api/sync/operational-intents/cursor", "POST", false],
     ["/api/inventory", "GET", false],
@@ -276,7 +281,32 @@ describe("calculator performance diagnostics", () => {
     }
   });
 
-  it("does not turn an expired read deadline into expected cleanup", async () => {
+  it.each(["/api/factory-data", "/api/factory-data/operational"])(
+    "keeps an unclassified directory-read cancellation visible: %s", async (url) => {
+      const listener = vi.fn();
+      const controller = new AbortController();
+      window.addEventListener("app:api-failure", listener);
+      vi.stubGlobal("fetch", vi.fn((_url, init) => new Promise<Response>((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
+      })));
+      try {
+        const request = fetchWithDiagnostics(url, { signal: controller.signal });
+        controller.abort();
+        await expect(request).rejects.toMatchObject({ name: "AbortError" });
+        const detail = (listener.mock.calls[0]?.[0] as CustomEvent).detail;
+        expect(detail.requestOutcome).toBe("cancelled");
+        expect(detail.cancellationClassification).toBeUndefined();
+      } finally {
+        window.removeEventListener("app:api-failure", listener);
+      }
+    },
+  );
+
+  it.each([
+    "/api/sync/operational-intents/cursor",
+    "/api/factory-data",
+    "/api/factory-data/operational",
+  ])("does not turn an expired read deadline into expected cleanup: %s", async (url) => {
     const listener = vi.fn();
     window.addEventListener("app:api-failure", listener);
     const controller = new AbortController();
@@ -284,7 +314,7 @@ describe("calculator performance diagnostics", () => {
     abortExpectedReadLifecycle(controller);
     vi.stubGlobal("fetch", vi.fn(async () => { throw controller.signal.reason; }));
     try {
-      await expect(fetchWithDiagnostics("/api/sync/operational-intents/cursor", {
+      await expect(fetchWithDiagnostics(url, {
         signal: controller.signal,
       })).rejects.toMatchObject({ name: "TimeoutError" });
       expect((listener.mock.calls[0]?.[0] as CustomEvent).detail).toMatchObject({ requestOutcome: "timeout" });

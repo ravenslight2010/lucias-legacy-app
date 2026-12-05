@@ -345,6 +345,7 @@ export class AuthorizedBrowserFixtures {
   private readonly usernames = new Set<string>();
   private readonly roleNames = new Set<string>();
   private readonly profileKeys = new Set<string>();
+  private readonly factoryDirectoryCleanups: (() => Promise<void>)[] = [];
   private readonly syncDates = new Set<string>();
   private readonly cheeseRecipeIds = new Set<string>();
   private readonly doughRecipeIds = new Set<string>();
@@ -567,6 +568,72 @@ export class AuthorizedBrowserFixtures {
     return freshMasterDataSeedHeaders(this.request, `${this.apiBase}/api/${collection}`, {
       Cookie: `rc_auth=${token}`,
     });
+  }
+
+  /** Register newly owned fixture brands in the actual directory, not daily sync. */
+  async seedFactoryDirectoryBrands(
+    account: Pick<AuthorizedTestAccount, "token">,
+    owned: Record<string, string[]>,
+  ): Promise<void> {
+    await this.start();
+    const normalize = (name: string) => name.trim().toLowerCase();
+    const ownedNames = new Set(Object.keys(owned).map(normalize));
+    if (ownedNames.has("") || ownedNames.size !== Object.keys(owned).length) {
+      throw new Error("Factory fixture brands must be nonempty and distinct");
+    }
+    const read = async () => {
+      const response = await this.request.get(`${this.apiBase}/api/factory-data`, {
+        headers: await this.masterDataSeedHeaders(account.token, "factory-data"),
+      });
+      if (!response.ok()) throw new Error(`Factory fixture directory read failed: ${await responseFailure(response)}`);
+      const body = await response.json() as { data?: Record<string, { value?: unknown }> };
+      if (!body.data || typeof body.data !== "object" || Array.isArray(body.data)) {
+        throw new Error("Factory fixture directory response was invalid");
+      }
+      const brands = body.data["run-calc-brands"]?.value ?? [];
+      const rawFlavors = body.data["run-calc-brand-flavors"]?.value ?? {};
+      if (!Array.isArray(brands) || !brands.every((name) => typeof name === "string")
+        || !rawFlavors || typeof rawFlavors !== "object" || Array.isArray(rawFlavors)) {
+        throw new Error("Factory fixture directory values were invalid");
+      }
+      const flavors: Record<string, string[]> = {};
+      for (const [brand, names] of Object.entries(rawFlavors)) {
+        if (!Array.isArray(names) || !names.every((name) => typeof name === "string")) {
+          throw new Error("Factory fixture flavor directory was invalid");
+        }
+        flavors[brand] = names;
+      }
+      return { brands: brands as string[], flavors };
+    };
+    const initial = await read();
+    if ([...initial.brands, ...Object.keys(initial.flavors)].some((name) => ownedNames.has(normalize(name)))) {
+      throw new Error("Factory fixture cannot take ownership of an existing brand");
+    }
+    const write = async (remove: boolean) => {
+      const current = remove ? await read() : initial;
+      const brands = remove
+        ? current.brands.filter((name) => !ownedNames.has(normalize(name)))
+        : [...current.brands, ...Object.keys(owned)];
+      const flavors = { ...current.flavors };
+      if (remove) {
+        for (const brand of Object.keys(flavors)) {
+          if (ownedNames.has(normalize(brand))) delete flavors[brand];
+        }
+      } else Object.assign(flavors, owned);
+      for (const [key, value] of [
+        ["run-calc-brands", brands], ["run-calc-brand-flavors", flavors],
+      ] as const) {
+        const response = await this.request.put(`${this.apiBase}/api/factory-data`, {
+          headers: await this.masterDataSeedHeaders(account.token, "factory-data"),
+          data: { key, value },
+        });
+        if (!response.ok()) throw new Error(`Factory fixture directory write failed: ${await responseFailure(response)}`);
+      }
+    };
+    // Register before either write so partial setup failures also clean up.
+    // Cleanup rereads current values and removes only our unique brand names.
+    this.factoryDirectoryCleanups.push(() => write(true));
+    await write(false);
   }
 
   async seedBrandProfile(
@@ -906,6 +973,9 @@ export class AuthorizedBrowserFixtures {
     for (const id of options.sauceRecipeIds ?? []) this.sauceRecipeIds.add(id);
     for (const id of options.mixIds ?? []) this.mixIds.add(id);
     const errors: unknown[] = [];
+    for (const cleanup of this.factoryDirectoryCleanups.splice(0).reverse()) {
+      await cleanup().catch((error) => errors.push(error));
+    }
     await this.removeBrandProfiles().catch((error) => errors.push(error));
     await this.removeTodaySync().catch((error) => errors.push(error));
     await this.removeCheeseRecipes().catch((error) => errors.push(error));

@@ -4,3 +4,9 @@
 - [Live sync stream reconnect](sse-reconnect.md) — stream recovery rules; never force server-owned flags locally (caused an endless re-push loop).
 - [Phone Home opening measurement](home-opening-measurement.md) — opening time follows early download bytes; how to run the measurement/browser suites locally.
 - [Request cancellation evidence](request-cancellation-evidence.md) — short aborts can be view cleanup, not failed saves; keep unknown cancellations and deadlines visible.
+- [Windows path aliases](windows-path-aliases.md) — short-name temporary roots and tool-reported long paths can identify the same physical directory.
+- [Grouped dependency updates](grouped-dependency-updates.md) — integrate grouped upgrades on current main and recheck bundle budgets plus cross-platform tests before merging.
+- [Hidden worktree file serving](hidden-worktree-serving.md) — Express absolute sendFile paths fail under hidden worktrees; use an explicit root and relative filename.
+- [Sync mutation evidence](sync-mutation-evidence.md) — response-cache misses and identical database writes are not canonical content changes; compare authoritative fingerprints.
+- [Browser test commands](browser-test-invocation.md) — put specs before projects and use disjoint output trees for parallel browser runs.
+- [PWA activation and navigation](pwa-activation-navigation.md) — installed workers and registration.waiting can differ briefly; helper completion is not activation or permission to reload.

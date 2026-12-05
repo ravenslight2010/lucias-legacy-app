@@ -788,7 +788,7 @@ test.describe("phone layout smoke", () => {
       // The dialog's own hit targets were checked above. Its intentional
       // backdrop must not count as covering controls behind the modal.
       await assertPhoneLayout(page, "setup/manage surface", { skipModalOverlayCoverage: true });
-      await assertKeyboardReachable(page, "setup/manage surface", 12);
+      await assertKeyboardReachable(page, "setup/manage surface", 12, manageDialog);
 
       // Exercise the manager's setup editor navigation without saving anything.
       // These tabs are present for the first signed-up manager and expose the
@@ -933,7 +933,7 @@ test.describe("phone layout smoke", () => {
     });
   }
 
-  test("expanded update details never cover Run or bottom tabs and QC owns the allergen footprint", async ({
+  test("update dialog fits each viewport and restores navigation; QC owns the allergen footprint", async ({
     page,
     playwright,
   }, testInfo) => {
@@ -970,11 +970,6 @@ test.describe("phone layout smoke", () => {
       await page.waitForLoadState("domcontentloaded");
       await page.setViewportSize({ width: 320, height: 740 });
 
-      const updateDetailsButton = page.getByTestId("button-app-update-details");
-      await expect(updateDetailsButton).toBeVisible();
-      await updateDetailsButton.click();
-      await expect(page.getByTestId("app-update-details")).toBeVisible();
-
       const responsiveViewports = [
         { name: "320px phone portrait", width: 320, height: 740 },
         { name: "phone landscape", width: 568, height: 320 },
@@ -985,20 +980,32 @@ test.describe("phone layout smoke", () => {
 
       for (const viewport of responsiveViewports) {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
-        await expect(page.getByTestId("app-update-control"), viewport.name).toBeVisible();
-        if (await updateDetailsButton.getAttribute("aria-expanded") !== "true") {
-          await updateDetailsButton.click();
-        }
-        await expect(page.getByTestId("app-update-details"), viewport.name).toBeVisible();
+        const more = page.getByRole("button", { name: "More", exact: true });
+        await expect(more, viewport.name).toBeVisible();
+        await more.click();
+        const updates = page.getByTestId("menu-app-updates");
+        await expect(updates, viewport.name).toBeVisible();
+        await updates.click();
+        const updateDialog = page.getByRole("dialog", { name: "App updates" });
+        await expect(updateDialog, viewport.name).toBeVisible();
+        await expect.poll(() => updateDialog.evaluate((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.left >= -1 && rect.top >= -1
+            && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1
+            && element.scrollWidth <= element.clientWidth + 1;
+        }), { message: `${viewport.name}: enlarged update dialog must fit the viewport` }).toBe(true);
+        // Update details now use a modal, not a persistent floating panel.
+        // Closing it must restore focus and unobstructed primary navigation.
+        await page.keyboard.press("Escape");
+        await expect(updateDialog).toBeHidden();
+        await expect(more).toBeFocused();
 
         for (const tabName of PRIMARY_TABS) {
           const tab = page.locator(`[data-testid="${tabName}"]`);
           await expect(tab, `${viewport.name}: ${tabName}`).toBeVisible();
-          const hitAndOverlap = await page.evaluate((selector) => {
-            const update = document.querySelector('[data-testid="app-update-control"]');
+          const hitResult = await page.evaluate((selector) => {
             const tabElement = document.querySelector(selector);
-            if (!update || !tabElement) return { hit: false, overlaps: true };
-            const updateRect = update.getBoundingClientRect();
+            if (!tabElement) return { hit: false };
             const tabRect = tabElement.getBoundingClientRect();
             const target = document.elementFromPoint(
               tabRect.left + tabRect.width / 2,
@@ -1006,16 +1013,6 @@ test.describe("phone layout smoke", () => {
             );
             return {
               hit: target === tabElement || tabElement.contains(target),
-              overlaps: updateRect.left < tabRect.right
-                && updateRect.right > tabRect.left
-                && updateRect.top < tabRect.bottom
-                && updateRect.bottom > tabRect.top,
-              updateRect: {
-                top: updateRect.top,
-                bottom: updateRect.bottom,
-                height: updateRect.height,
-                maxHeight: getComputedStyle(update).maxHeight,
-              },
               tabRect: {
                 top: tabRect.top,
                 bottom: tabRect.bottom,
@@ -1023,11 +1020,7 @@ test.describe("phone layout smoke", () => {
               },
             };
           }, `[data-testid="${tabName}"]`);
-          expect(hitAndOverlap.hit, `${viewport.name}: ${tabName} center must receive pointer input`).toBe(true);
-          expect(
-            hitAndOverlap.overlaps,
-            `${viewport.name}: update panel must not overlap ${tabName}; geometry=${JSON.stringify(hitAndOverlap)}`,
-          ).toBe(false);
+          expect(hitResult.hit, `${viewport.name}: ${tabName} center must receive pointer input`).toBe(true);
         }
 
         await page.locator('[data-testid="tab-run"]').click();
@@ -1044,9 +1037,6 @@ test.describe("phone layout smoke", () => {
       }
 
       await page.setViewportSize({ width: 568, height: 320 });
-      if (await updateDetailsButton.getAttribute("aria-expanded") !== "true") {
-        await updateDetailsButton.click();
-      }
       await page.getByTitle("More").click();
       await page.getByRole("menuitem", { name: "QC workflows & history", exact: true }).click();
       await expect(page.getByTestId("qc-run-allergen-footprint")).toBeVisible();
