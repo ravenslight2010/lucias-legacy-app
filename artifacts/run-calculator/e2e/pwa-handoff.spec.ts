@@ -263,9 +263,13 @@ async function startOldBuildThenTriggerStaleAssetFailure(
     // Let WebKit activate the first worker while signed out, before pausing
     // session recovery. The callback can then establish the authenticated
     // session for a controlled-old-build reload without blocking SW install.
+    // Hold the old lazy chunk too: this reload can request it before the test
+    // publishes the new build, which would otherwise cache the old response
+    // and prevent the intended stale-asset recovery path from running.
     await beforeStaleAssetFailure?.();
     const previousSessionRequests = server.sessionRecoveryRequests().me;
     server.holdNextSessionResponse();
+    server.holdStaleAssetResponse();
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect.poll(() => server.sessionRecoveryRequests().me)
       .toBeGreaterThan(previousSessionRequests);
@@ -280,6 +284,11 @@ async function startOldBuildThenTriggerStaleAssetFailure(
   server.publish("new");
   server.armStaleAssetFailure();
   server.releaseHeldSessionResponse();
+  if (holdSessionAfterWorkerActivation) {
+    await expect.poll(() => server.heldStaleAssetRequests(), { timeout: 20_000 })
+      .toBeGreaterThan(0);
+    server.releaseHeldStaleAssetResponse();
+  }
   await expect.poll(() => server.staleAssetRequestCount()).toBe(1);
   await expect(page.getByRole("button", { name: "Update and reload" })).toBeVisible({
     timeout: 20_000,
@@ -344,6 +353,9 @@ async function startVersionedServer(
   let staleAssetFailureArmed = false;
   let staleAssetFailureTriggered = false;
   let staleAssetRequestCount = 0;
+  let staleAssetResponsePause: Promise<void> | undefined;
+  let releaseStaleAssetResponse: (() => void) | undefined;
+  let staleAssetRequestsHeld = 0;
   let sessionValid = true;
   let snapshotHasActiveRun = !options.safeSessionSnapshot;
   let lifecycleSnapshot: Record<string, unknown> | undefined;
@@ -1040,6 +1052,15 @@ async function startVersionedServer(
         return;
       }
 
+      if (
+        staleAssetResponsePause
+        && staleHomeChunk
+        && requestPath === `assets/${staleHomeChunk}`
+      ) {
+        staleAssetRequestsHeld += 1;
+        await staleAssetResponsePause;
+      }
+
       const root = versionDirs[
         requestPath === "app-build.json" && reportedBuildIdentity ? reportedBuildIdentity : currentVersion
       ];
@@ -1135,6 +1156,20 @@ async function startVersionedServer(
     armStaleAssetFailure() {
       staleAssetFailureArmed = true;
     },
+    holdStaleAssetResponse() {
+      staleAssetRequestsHeld = 0;
+      staleAssetResponsePause = new Promise<void>((resolve) => {
+        releaseStaleAssetResponse = resolve;
+      });
+    },
+    heldStaleAssetRequests() {
+      return staleAssetRequestsHeld;
+    },
+    releaseHeldStaleAssetResponse() {
+      releaseStaleAssetResponse?.();
+      releaseStaleAssetResponse = undefined;
+      staleAssetResponsePause = undefined;
+    },
     staleAssetRequestCount() {
       return staleAssetRequestCount;
     },
@@ -1227,6 +1262,7 @@ async function startVersionedServer(
       // pending after an assertion failure.
       releaseIntentAuthResponse?.();
       releaseSessionResponses?.();
+      releaseStaleAssetResponse?.();
       for (const stream of sessionEventStreams) stream.destroy();
       sessionEventStreams.clear();
       server.closeAllConnections?.();
