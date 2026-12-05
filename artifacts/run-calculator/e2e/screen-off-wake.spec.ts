@@ -4902,9 +4902,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // number of canonical intervals so a duplicate still fails.
     const startingServerSequence = Number(afterDuplicateTick.book?.serverSequences?.case ?? 0);
     const endingServerSequence = Number(afterNextDueClaim.book?.serverSequences?.case ?? 0);
-    const acceptedServerClaims = endingServerSequence - startingServerSequence;
-    expect(acceptedServerClaims).toBeGreaterThanOrEqual(0);
-    expect(acceptedServerClaims).toBeLessThanOrEqual(acceptedNextClaims);
+    expect(endingServerSequence).toBeGreaterThanOrEqual(startingServerSequence);
+    expect(endingServerSequence)
+      .toBeLessThanOrEqual(Number(afterNextDueClaim.coordination?.sequence ?? 0));
     const nextAcceptedCaseClaims = () => caseClaimResponses.filter((claim) =>
       claim.runId === canonicalRunId
       && claim.status === 200 && claim.outcome === "accepted"
@@ -4917,6 +4917,21 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     const acceptedCaseEvidence = nextAcceptedCaseClaims();
     expect(new Set(acceptedCaseEvidence.map((claim) => claim.claimSequence)).size)
       .toBe(acceptedCaseEvidence.length);
+    const nextSequenceNumbers = Array.from(
+      { length: acceptedNextClaims },
+      (_, index) => sequenceBeforeNextDue + index + 1,
+    );
+    const acceptedClientSequences = new Set(
+      acceptedCaseEvidence.map((claim) => Number(claim.claimSequence)),
+    );
+    expect([...acceptedClientSequences].every((sequence) => nextSequenceNumbers.includes(sequence)))
+      .toBe(true);
+    const acceptedServerSequences = nextSequenceNumbers.filter(
+      (sequence) => !acceptedClientSequences.has(sequence),
+    );
+    const acceptedServerClaims = acceptedServerSequences.length;
+    expect(endingServerSequence)
+      .toBe(acceptedServerSequences.at(-1) ?? startingServerSequence);
     let expectedNextTotal = totalAfterRecovery;
     let serverOwnedCases = 0;
     let clientProducedCases = 0;
