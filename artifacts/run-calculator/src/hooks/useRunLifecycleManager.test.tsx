@@ -609,6 +609,34 @@ describe("useRunLifecycleManager", () => {
     } finally { unmount(); vi.useRealTimers(); }
   });
 
+  it("lets Stop supersede a deferred same-run Resume during form handoff", async () => {
+    vi.useFakeTimers();
+    const { deps, spies } = setup(day([run("a", { startedAt: 10, pausedAt: 20 })]));
+    deps.formHandoffRef.current = true;
+    const { result, unmount } = renderHook(() => useRunLifecycleManager(deps));
+    try {
+      act(() => result.current.resumeRun());
+      expect(spies.queue).not.toHaveBeenCalled();
+
+      act(() => result.current.endRun("a"));
+      expect(spies.queue).not.toHaveBeenCalled();
+      expect(deps.showForegroundRecoveryNotice).toHaveBeenLastCalledWith(
+        "recovering",
+        "Stop requested. Waiting for the selected run to finish loading.",
+      );
+
+      deps.formHandoffRef.current = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(35); });
+
+      expect(spies.queue).toHaveBeenCalledTimes(1);
+      expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+        runId: "a", action: "lifecycle", lifecycle: "end",
+      }));
+      expect(deps.dayStateRef.current.runs[0].endedAt).toBeTruthy();
+      expect(deps.dayStateRef.current.runs[0].pausedAt).toBeUndefined();
+    } finally { unmount(); vi.useRealTimers(); }
+  });
+
   it("does not retarget a Stop to another run when its expected owner changed", async () => {
     vi.useFakeTimers();
     const { deps, spies, syncPending } = setup(day([

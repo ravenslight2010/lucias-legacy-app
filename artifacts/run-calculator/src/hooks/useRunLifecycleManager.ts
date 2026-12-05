@@ -174,8 +174,20 @@ export function useRunLifecycleManager(deps: {
   ): boolean => {
     if (!lifecycleMountedRef.current) return false;
     if (deferredLifecycleRef.current) {
-      return deferredLifecycleRef.current.runId === runId
-        && deferredLifecycleRef.current.action === action;
+      const deferred = deferredLifecycleRef.current;
+      if (deferred.runId === runId && deferred.action === action) return true;
+      // A later explicit Stop supersedes a Pause/Resume already waiting for
+      // this same run. Never let an older control occupy the one deferred
+      // lifecycle slot and silently discard the operator's terminal action.
+      if (
+        deferred.runId !== runId
+        || action !== "end"
+        || (deferred.action !== "pause" && deferred.action !== "resume")
+      ) return false;
+      if (deferredLifecycleTimerRef.current !== null) {
+        window.clearTimeout(deferredLifecycleTimerRef.current);
+        deferredLifecycleTimerRef.current = null;
+      }
     }
     deferredLifecycleRef.current = { runId, action };
     const poll = () => {
