@@ -94,7 +94,7 @@ export function capture(sourceDirectory) {
   const targetFiles = new Set(git(root, "ls-tree", "-r", "--name-only", targetRevision).trim().split("\n"));
   const sourceContents = revisionFiles(sourceDirectory, sourceRevision, files);
   const targetContents = revisionFiles(root, targetRevision, files.filter(filename => targetFiles.has(filename)));
-  return {
+  const inventory = {
     schemaVersion: 1, sourceRepository: sourceRepo, sourceRevision,
     targetBaseRevision: git(root, "rev-parse", targetRevision).trim(),
     scope: "Tracked JS/TS, SQL and shell app test files; excludes Python platform-tool benchmarks, temporary V3 checkouts, snapshots, fixtures and generated assets. Presence is not a passing result or assertion-level equivalence.",
@@ -117,6 +117,21 @@ export function capture(sourceDirectory) {
       };
     }),
   };
+  const reviewFilename = path.join(root, "docs/testing/v1-missing-test-review.json");
+  if (existsSync(reviewFilename)) {
+    const review = JSON.parse(readFileSync(reviewFilename, "utf8"));
+    for (const entry of inventory.entries) {
+      const individual = review.entries.find(candidate => candidate.source === entry.source);
+      if (!individual) continue;
+      Object.assign(entry, {
+        status: individual.status,
+        reason: individual.reason,
+        evidence: individual.evidence.filter(filename => /\.(test|spec)\./.test(filename)),
+        individualReview: "docs/testing/v1-missing-test-review.json",
+      });
+    }
+  }
+  return inventory;
 }
 
 export function validate(inventory, directory = root) {
@@ -126,14 +141,15 @@ export function validate(inventory, directory = root) {
     throw new Error("Unexpected inventory identity, source revision or file count");
   }
   const seen = new Set();
-  const statuses = new Set(["retained-identical", "retained-version-differs", "adapted-scenarios", "architecture-specific", "not-directly-transferable"]);
+  const statuses = new Set(["retained-identical", "retained-version-differs", "adapted-scenarios", "architecture-specific",
+    "restored-v1-tests", "retired-v1-feature", "requires-omitted-tooling", "different-source-lineage"]);
   for (const entry of inventory.entries) {
     if (!testPath.test(entry.source) || entry.source.split("/").includes("..") || seen.has(entry.source)
       || !/^[a-f0-9]{64}$/.test(entry.sourceSha256) || !statuses.has(entry.status) || !entry.reason
       || entry.sourceUrl !== `https://github.com/${sourceRepo}/blob/${sourceRevision}/${entry.source}`
       || !Array.isArray(entry.evidence)) throw new Error(`Invalid inventory entry: ${entry.source}`);
     seen.add(entry.source);
-    if ((entry.status.startsWith("retained-") || entry.status === "adapted-scenarios") && !entry.evidence.length) {
+    if ((entry.status.startsWith("retained-") || entry.status === "adapted-scenarios" || entry.status === "restored-v1-tests") && !entry.evidence.length) {
       throw new Error(`Missing executable evidence: ${entry.source}`);
     }
     if (entry.status.startsWith("retained-") && !/^[a-f0-9]{64}$/.test(entry.targetBaseSha256)) {
@@ -143,7 +159,7 @@ export function validate(inventory, directory = root) {
       if (!testPath.test(evidence) || evidence.split("/").includes("..") || !existsSync(path.join(directory, evidence))) {
         throw new Error(`Stale executable evidence: ${evidence}`);
       }
-      if (entry.status === "adapted-scenarios" && !staticTitles(readFileSync(path.join(directory, evidence), "utf8"), evidence).length) {
+      if ((entry.status === "adapted-scenarios" || entry.status === "restored-v1-tests") && !staticTitles(readFileSync(path.join(directory, evidence), "utf8"), evidence).length) {
         throw new Error(`Adapted evidence has no executable test declarations: ${evidence}`);
       }
     }

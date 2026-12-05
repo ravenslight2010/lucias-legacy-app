@@ -397,33 +397,37 @@
       "source": "artifacts/api-server/src/routes/ai.route.test.ts",
       "sourceSha256": "bb4fddfd12aaeca7559e8fb12d441b6bf60a5cb22a130f162814bcf34fec1843",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/ai.route.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiAsk.route.test.ts",
       "sourceSha256": "a5229876ae96ef8e1a976fc97e8553b92ff132c20e2e254238321237177d03d6",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiAsk.route.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiAsk.test.ts",
       "sourceSha256": "31fe6ea4113f50761d949c972a20c82681fd2afd1696e516dc60aea5aba1ce8c",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiAsk.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiCommand.test.ts",
       "sourceSha256": "b0d6c1220bb908ddc6e83f4da7975b49e2a9c1d83928b640fc81af0c21504418",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiCommand.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiCorrections.integration.test.ts",
@@ -443,41 +447,46 @@
       "source": "artifacts/api-server/src/routes/aiCostLimit.route.test.ts",
       "sourceSha256": "ee33d409e716b8332ef22f004ea161d7f5890b9a5d7eca3fcba81706f32dfd70",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiCostLimit.route.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiFillMissing.test.ts",
       "sourceSha256": "a5d39e28da7f01dce728df9d924fada6fcfc9afd4ec3491a65338a2ec25a5ab5",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiFillMissing.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiForecast.route.test.ts",
       "sourceSha256": "213fd87289b5e669e5bd51e0723914396c88dcf78a114f3f426e287025011a40",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiForecast.route.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiForecast.test.ts",
       "sourceSha256": "56a5bce410217554c398dcd5f91ebc6f1b6bbd15ea9fc6f8ce2b38b7c25e8ccf",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiForecast.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiForecastVerify.test.ts",
       "sourceSha256": "fb6a39b3e62613d5149e7416d08f30d6117a1f0dd75cc4813402abb9063e6bf8",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiForecastVerify.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiJsonRetry.route.test.ts",
@@ -567,17 +576,19 @@
       "source": "artifacts/api-server/src/routes/aiMixAssistant.route.test.ts",
       "sourceSha256": "d3432d3e21a9fc026a160f07e35604fb66b3b0be47151f3ad2fbd7c62bc0a1a2",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiMixAssistant.route.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiMixAssistant.test.ts",
       "sourceSha256": "63579f7dfcfe1015ac686a83d396f46a12b4c3cd5f26344dfe9d3a0f7f51b329",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiMixAssistant.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiMixReconcile.test.ts",
@@ -595,9 +606,10 @@
       "source": "artifacts/api-server/src/routes/aiOptimize.test.ts",
       "sourceSha256": "ff9ebc112763170e17230f77bf396248264eddb92ce3e4467b00807e1e199e6a",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiOptimize.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiParseSpecSheet.route.test.ts",
@@ -627,57 +639,64 @@
       "source": "artifacts/api-server/src/routes/aiProactive.integration.test.ts",
       "sourceSha256": "cb55072fb4a3673c85ce1427fcc393c095eab78fc16e48a6844093fb180e57bb",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiProactive.integration.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiProactive.test.ts",
       "sourceSha256": "c0e5923829277fea3e7f0aedff1b06c36968eae57dc5d2d1f0e635843e37c31c",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiProactive.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiRecipeAssistant.route.test.ts",
       "sourceSha256": "9929053d5fe83d8094c479f3210eeee39ed3d7e1d52d76d6224ed47b697ade48",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiRecipeAssistant.route.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiRecipeAssistant.test.ts",
       "sourceSha256": "2571be3315613e6a51e9f70ee145685e392c0e8e51f4650356c27868a7713f5e",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiRecipeAssistant.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiStream.test.ts",
       "sourceSha256": "a08db7bde042b3da97e4b950c3c1558bb3d15f5c0c4e90132a460008fa0d9e58",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiStream.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiSuggestMerges.integration.test.ts",
       "sourceSha256": "8c18de57f8bff76a5bc35e518faec9c5ee8a52a91c11f22dd69bedd41a3e346d",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiSuggestMerges.integration.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/aiSuggestMerges.test.ts",
       "sourceSha256": "5e365ecb156343f918c72bf7745dd4f9d14f164bd741b6cef1e642111e7409ee",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiSuggestMerges.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/auditLogs.test.ts",
@@ -877,17 +896,19 @@
       "source": "artifacts/api-server/src/routes/forecastAccuracy.route.test.ts",
       "sourceSha256": "45192cc93ddf0136924fbec3f5a28bd3970fd8abc8f179fb56da330f42b53a32",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/forecastAccuracy.route.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/forecastAccuracy.test.ts",
       "sourceSha256": "b08e12c8dda7f69af94bbd6fbbef412ef99880a51c2605b44e4af73178e6c211",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/forecastAccuracy.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/forgotPasswordRateLimit.integration.test.ts",
@@ -999,9 +1020,10 @@
       "source": "artifacts/api-server/src/routes/incidentsRecurrence.test.ts",
       "sourceSha256": "516c2900fbd96ce7ba173ceb7d0427db8e2f888c8ba9d075300c3949f7705b81",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/incidentsRecurrence.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/api-server/src/routes/inventory.integration.test.ts",
@@ -1788,17 +1810,19 @@
       "source": "artifacts/run-calculator/src/aiOptimize.test.ts",
       "sourceSha256": "dd2df584f0dfae36aeff02b42101def484fd5958cf06b214df238d1d36c01632",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/aiOptimize.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/run-calculator/src/aiReview.test.ts",
       "sourceSha256": "23925a3b02f93d8ccb03dbb4a3fe7aa3cd5f8a098dde8dd7627b454674322ff8",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/aiReview.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/run-calculator/src/allergen.test.ts",
@@ -2139,9 +2163,10 @@
       "source": "artifacts/run-calculator/src/components/ProactiveAlertBanner.test.tsx",
       "sourceSha256": "3f65f4770be0c55f4cd6f611b37b3280c3d1ad91c218ee1ca92ed6558c8762cb",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/components/ProactiveAlertBanner.test.tsx",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/run-calculator/src/components/__tests__/BrandFlavorSelectors.test.tsx",
@@ -2612,9 +2637,10 @@
       "source": "artifacts/run-calculator/src/formResolver.test.tsx",
       "sourceSha256": "5481bfc8eeecf003d8a5ee61e399c88604948ebd6acf3d3653910735cec25f70",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/formResolver.test.tsx",
-      "status": "not-directly-transferable",
+      "status": "different-source-lineage",
       "evidence": [],
-      "reason": "Imports a form resolver absent from this revision. Legacy form behavior has native component/form tests, not this newer resolver contract."
+      "reason": "Neither the resolver nor its tests exists at the archive's pinned upstream baseline or initial snapshot. The supplied reference branch has a separate formResolver implementation. Restoring it would change current form validation, not recover a dropped archive test. This is a lineage difference, not proof the test is invalid.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/run-calculator/src/freezerDomainIsolation.test.ts",
@@ -3598,17 +3624,21 @@
       "source": "artifacts/run-calculator/src/recipeAssistApply.test.tsx",
       "sourceSha256": "2d96286dfe32b1c376988e7edcadfca9e1213a94557305ae8a2d3cf3556a8eba",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/recipeAssistApply.test.tsx",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/run-calculator/src/recipeAssistContext.test.ts",
       "sourceSha256": "6e4227af21c089a4ef10a051af2f3fb6b4b7f6f685bca34b016897b7ad143bb4",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/recipeAssistContext.test.ts",
-      "status": "not-directly-transferable",
-      "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "status": "restored-v1-tests",
+      "evidence": [
+        "artifacts/run-calculator/src/recipeAssistContext.test.ts"
+      ],
+      "reason": "The old assistant UI and tests were retired together, but buildRecipeAssistContext remains. The archived shared implementation is byte-identical to the pinned upstream baseline. Restored all six source cases without reviving the assistant UI.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/run-calculator/src/recipeGuideImport.commit.test.ts",
@@ -4509,9 +4539,10 @@
       "source": "artifacts/run-calculator/src/voiceCommandDispatch.test.ts",
       "sourceSha256": "639bb26151bfd8610edadbb1877f002d9c504a6b6a82bdc09c8fa68f78cca47c",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/voiceCommandDispatch.test.ts",
-      "status": "not-directly-transferable",
+      "status": "retired-v1-feature",
       "evidence": [],
-      "reason": "The exact AI feature, client helper or route under test is absent from this legacy revision. Existing supported legacy AI/import routes retain their native tests; adding this file would require restoring product functionality."
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "artifacts/run-calculator/src/warehouseCoverage.test.ts",
@@ -4579,9 +4610,10 @@
       "source": "lib/api-spec/check-generated.test.sh",
       "sourceSha256": "f385944511c05e579a01ee770d67ac3df964bd733af8ae1d7c54f3ae79f9a3e4",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/lib/api-spec/check-generated.test.sh",
-      "status": "not-directly-transferable",
+      "status": "requires-omitted-tooling",
       "evidence": [],
-      "reason": "Targets a source-repository-only generator, recovery/release tool, capability catalog, shell policy or V2 artifact. The required implementation is absent here; do not add a non-executable test or change the app's delivery policy."
+      "reason": "Tests isolated Orval regeneration, including concurrent runs and stale-output failure. The archive omitted lib/api-spec, its OpenAPI/toolchain configuration and package, while retaining generated consumers. Restoring generator coverage requires that complete compatible toolchain, not just this shell file.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "lib/api-zod/src/generated.contract.test.ts",
@@ -4652,9 +4684,10 @@
       "source": "lib/corpus-harness/src/corpus.test.ts",
       "sourceSha256": "3c9e81bbf27c07660e32de193a5937a931a648f48ebe3faa8f028f8a3546f2ca",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/lib/corpus-harness/src/corpus.test.ts",
-      "status": "not-directly-transferable",
+      "status": "requires-omitted-tooling",
       "evidence": [],
-      "reason": "Depends on a source-library corpus/harness absent from this archive. Private customer workbooks must not be copied into this public test transfer."
+      "reason": "Tests real customer source-library files and snapshots. SOURCE.md and README explicitly exclude customer workbooks and bundled reconciliation evidence. Existing synthetic parser tests remain valid, but they are not a replacement for private-corpus qualification.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "lib/day-summary/src/index.test.ts",
@@ -5448,97 +5481,113 @@
       "source": "scripts/src/capability-catalog.test.mjs",
       "sourceSha256": "3d76e2a463c647d700ccf485e1ceb20655711a23e344a92d9070cc971381b45b",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/capability-catalog.test.mjs",
-      "status": "not-directly-transferable",
+      "status": "different-source-lineage",
       "evidence": [],
-      "reason": "Targets a source-repository-only generator, recovery/release tool, capability catalog, shell policy or V2 artifact. The required implementation is absent here; do not add a non-executable test or change the app's delivery policy."
+      "reason": "This cross-version feature-catalog generator is in the reference branch, not the pinned V1 baseline or archive. Its catalog inputs and generator are absent; it is not a runtime V1 regression suite.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "scripts/src/check-model-version-bump.test.sh",
       "sourceSha256": "d41649df0bf285f433631970ab72bf8815b20577760268b6dc0214096d16a246",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/check-model-version-bump.test.sh",
-      "status": "not-directly-transferable",
-      "evidence": [],
-      "reason": "Targets a source-repository-only generator, recovery/release tool, capability catalog, shell policy or V2 artifact. The required implementation is absent here; do not add a non-executable test or change the app's delivery policy."
+      "status": "restored-v1-tests",
+      "evidence": [
+        "scripts/src/check-model-version-bump.test.mjs"
+      ],
+      "reason": "The archive omitted the script package, not an obsolete importer requirement. Adapted the four original shell acceptance cases to a Node guard that reads the actual shared SPEC_IMPORT_PARSE_VERSION alias. Added primary/backup model, comment, literal-version, unreadable-version and bad-revision cases. Its tests run automatically; invoking the guard on a proposed code diff remains explicit.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "scripts/src/check-shell-inventory.test.sh",
       "sourceSha256": "e86066d9b1d0bb4023bb417ce5ed09dedbc64f8c715ccec76a1376e01f879bab",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/check-shell-inventory.test.sh",
-      "status": "not-directly-transferable",
+      "status": "requires-omitted-tooling",
       "evidence": [],
-      "reason": "Targets a source-repository-only generator, recovery/release tool, capability catalog, shell policy or V2 artifact. The required implementation is absent here; do not add a non-executable test or change the app's delivery policy."
+      "reason": "Tests the upstream scripts/package.json shellcheck inventory. That package and guard were omitted from the archive. This is a restorable tooling candidate, not an unsupported V1 runtime feature; it requires defining the archive's own maintained shell inventory.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "scripts/src/check-workflows.test.sh",
       "sourceSha256": "e40d5f3d4dd25a528e06e69c1f4a53445751eb14fec5b229d11050c20f4eb08d",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/check-workflows.test.sh",
-      "status": "not-directly-transferable",
+      "status": "requires-omitted-tooling",
       "evidence": [],
-      "reason": "Targets a source-repository-only generator, recovery/release tool, capability catalog, shell policy or V2 artifact. The required implementation is absent here; do not add a non-executable test or change the app's delivery policy."
+      "reason": "Tests upstream actionlint pins, release workflows and .replit workflow topology absent from the standalone archive. The legacy repository has native ci-workflows tests for its actual five-gate topology. Copying upstream configuration expectations would enforce the wrong pipelines.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "scripts/src/compare-source-audit.test.mts",
       "sourceSha256": "29ce3b2eb7a2b3530e55158fa6a7f1762e21a7ca99dd07d0c195abc5c9d79e45",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/compare-source-audit.test.mts",
-      "status": "not-directly-transferable",
+      "status": "requires-omitted-tooling",
       "evidence": [],
-      "reason": "Targets a source-repository-only generator, recovery/release tool, capability catalog, shell policy or V2 artifact. The required implementation is absent here; do not add a non-executable test or change the app's delivery policy."
+      "reason": "Combines synthetic parser assertions with actual source-library workbooks and retained source-comparison report contracts. The comparison/capture tool and evidence are omitted from this public archive. Synthetic importer suites remain; this exact source-audit test needs separately scoped tooling/private inputs.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "scripts/src/push-main.test.sh",
       "sourceSha256": "cdff8f0015acd7d8db5d830470113e011a97717850b7857cc16a7ffa89a42f36",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/push-main.test.sh",
-      "status": "not-directly-transferable",
+      "status": "requires-omitted-tooling",
       "evidence": [],
-      "reason": "Targets a source-repository-only generator, recovery/release tool, capability catalog, shell policy or V2 artifact. The required implementation is absent here; do not add a non-executable test or change the app's delivery policy."
+      "reason": "Tests the upstream direct-to-main commit/signature/push wrapper. The wrapper and its policy configuration are absent from the archive. Installing it would add a new delivery path, not merely archive test coverage; this transfer continues to use a PR.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "scripts/src/recovery-audit.test.mts",
       "sourceSha256": "a134fd78c13e483c28cbce7ca33d94778fbc249c367f246bd9ae55be048c8c58",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/recovery-audit.test.mts",
-      "status": "not-directly-transferable",
-      "evidence": [],
-      "reason": "Targets a source-repository-only generator, recovery/release tool, capability catalog, shell policy or V2 artifact. The required implementation is absent here; do not add a non-executable test or change the app's delivery policy."
+      "status": "restored-v1-tests",
+      "evidence": [
+        "scripts/src/recovery-audit.test.mts"
+      ],
+      "reason": "A portable omitted V1 tool and its pass/missing/intentional-difference assertions were recovered. Added explicit Node test registration, duplicate-id and repository-path checks. It now audits this exact reviewed candidate manifest, not the upstream app's unrelated feature manifest.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "scripts/src/release-concurrency-stress.test.mts",
       "sourceSha256": "4fefd949050a3f61c6e83ad928320318106d776e52c761bacf4951cb4af5e64b",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/release-concurrency-stress.test.mts",
-      "status": "not-directly-transferable",
+      "status": "requires-omitted-tooling",
       "evidence": [],
-      "reason": "Targets a source-repository-only generator, recovery/release tool, capability catalog, shell policy or V2 artifact. The required implementation is absent here; do not add a non-executable test or change the app's delivery policy."
+      "reason": "Requires the omitted release-check runner, capacity calibration and multi-process stage protocol. The archive's actual disposable workload and CI job tests are retained. Restoring the original test requires the release-runner subsystem.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "scripts/src/release-evidence.test.mts",
       "sourceSha256": "186f94dc4e7da4693c40b38063f42ac4a5d3aeb8a83e3ade976c2d6245fc7a9e",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/release-evidence.test.mts",
-      "status": "not-directly-transferable",
+      "status": "requires-omitted-tooling",
       "evidence": [],
-      "reason": "Targets a source-repository-only generator, recovery/release tool, capability catalog, shell policy or V2 artifact. The required implementation is absent here; do not add a non-executable test or change the app's delivery policy."
+      "reason": "Requires the omitted release-check stage runner and V2 browser-failure helper. The archive explicitly excludes V2. These source report-format assertions cannot execute by copying the test alone; the legacy readiness evaluator has its own coverage.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "scripts/src/release-resume.integration.test.mts",
       "sourceSha256": "50783f6f1f5d31eeabf891c41bc6c3d8b319166aa4e60e45249bc7140b39a414",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/release-resume.integration.test.mts",
-      "status": "not-directly-transferable",
+      "status": "requires-omitted-tooling",
       "evidence": [],
-      "reason": "Targets a source-repository-only generator, recovery/release tool, capability catalog, shell policy or V2 artifact. The required implementation is absent here; do not add a non-executable test or change the app's delivery policy."
+      "reason": "Executes the omitted release-check runner, checkpoints, shard budgets and resume artifacts in child processes. It needs the complete upstream release-stage contract. The legacy five-workflow readiness gate is a different, independently tested implementation.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "scripts/src/skill-catalog.test.mts",
       "sourceSha256": "9166860a6102a336bb4b8c2b8bb052c845f7d9024a211a5f0a9630fcf68b9028",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/skill-catalog.test.mts",
-      "status": "not-directly-transferable",
+      "status": "requires-omitted-tooling",
       "evidence": [],
-      "reason": "Targets a source-repository-only generator, recovery/release tool, capability catalog, shell policy or V2 artifact. The required implementation is absent here; do not add a non-executable test or change the app's delivery policy."
+      "reason": "Requires the omitted upstream skill-catalog scanner and platform skill-root conventions. It checks agent tooling, not V1 app behavior. Restoring it requires defining this standalone repository's own skill roots and policy.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "scripts/src/v2-artifact-release-check.test.mjs",
       "sourceSha256": "64d7b6b1efb2afd2f1766f025b76614df4e0cc4e9fe2ba9edf4d1d4273fee20a",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/v2-artifact-release-check.test.mjs",
-      "status": "not-directly-transferable",
+      "status": "different-source-lineage",
       "evidence": [],
-      "reason": "Targets a source-repository-only generator, recovery/release tool, capability catalog, shell policy or V2 artifact. The required implementation is absent here; do not add a non-executable test or change the app's delivery policy."
+      "reason": "Tests the V2 artifact publishing gate. It is absent from the pinned V1 baseline and archive; bringing it back requires V2 manifests/build outputs expressly outside this V1-only repository.",
+      "individualReview": "docs/testing/v1-missing-test-review.json"
     },
     {
       "source": "v2/core/cutover-transform.test.mjs",

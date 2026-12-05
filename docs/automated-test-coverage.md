@@ -29,6 +29,9 @@ The complete V1/V2 source-file comparison and newly adapted planning scenarios
 are documented in [V1/V2 test transfer](testing/v1-v2-test-transfer.md).
 It distinguishes existing native coverage from incompatible tests rather
 than treating copied filenames as passing evidence.
+The [individual missing-V1 review](testing/v1-missing-test-review.md) corrects
+the initial 43-file classification using the archive's actual upstream
+baseline, including restored shared-builder and tooling tests.
 
 | Area | Existing suites retained / new coverage | GitHub workflow |
 | --- | --- | --- |

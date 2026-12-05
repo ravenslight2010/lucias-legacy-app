@@ -26,8 +26,16 @@ Python platform-tool benchmarks and private workbooks are excluded. These are
 | Retained, identical | 186 | Already present byte-for-byte; not duplicated |
 | Retained, version differs | 227 | Same-path native suite exists, but assertions/implementation may differ |
 | Adapted V2 scenarios | 3 | Specific compatible scenarios executed against actual V1 code |
-| V1 tests not directly transferable | 43 | Missing feature/tool or unavailable private-corpus dependency |
+| Restored/adapted V1 suites | 3 | Retained recipe builder and two useful omitted tooling suites |
+| V1 features explicitly retired upstream | 27 | Verified removal commits precede the archive baseline |
+| V1 tooling/private-input dependencies | 10 | Legitimate candidates requiring omitted infrastructure; not passing or inherently invalid |
+| Different reference lineage | 3 | Feature/tool absent from the archive's actual pinned baseline |
 | V2 architecture-specific | 62 | Requires V2-only schema, commands, workers, setup model or offline policy |
+
+The original blanket classification of 43 missing V1 files was corrected after
+[individual historical investigation](v1-missing-test-review.md).
+The archive is pinned to `Production-run-calculator`'s V1 baseline, not to the
+different `Replit-v2-main` reference lineage used for the initial inventory.
 
 **Presence is not equivalence.** For changed native files, static source test
 titles absent from the same target file are listed for inspection. Renamed
@@ -79,10 +87,13 @@ profile and recipe setup, planning/math, inventory, API/auth/roles, sync,
 database integration, browser lifecycle, PWA, accessibility and operational
 tests. Their normal package and browser discovery remains in place.
 
-The 43 missing source files are not all missing V1 app coverage: many refer to
-removed AI endpoints/helpers or source-repository-only release tooling.
-Restoring those implementations is product work, not a legitimate test-only
-copy. The inventory states the limitation for every file.
+The 43 initially missing source files were investigated individually against
+the archive's actual upstream baseline and initial snapshot, not dismissed on
+missing imports. Three suites were restored or adapted: six retained recipe
+builder cases, nine parse-version guard cases, and two recovery-audit cases.
+The other 40 have individual source/history evidence and explicit limitations.
+Ten require omitted infrastructure or private inputs; their tests are **not**
+declared inherently incompatible or counted as passing.
 
 V2 SQL and API suites cannot run against V1's unrelated tables, Express routes
 and synchronization model. Similarly, V1 intentionally queues offline edits;
