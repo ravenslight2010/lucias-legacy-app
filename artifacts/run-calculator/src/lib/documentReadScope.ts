@@ -1,3 +1,5 @@
+export const EXPECTED_READ_LIFECYCLE_ABORT_REASON = "Read cancelled by its lifecycle owner";
+
 /** Own background reads for a document, never writes or keepalive saves. */
 export function createDocumentReadScope(target: EventTarget | null) {
   let controller = new AbortController();

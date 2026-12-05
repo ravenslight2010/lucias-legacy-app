@@ -2,6 +2,7 @@
 import vm from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Page } from "@playwright/test";
+import { EXPECTED_READ_LIFECYCLE_ABORT_REASON } from "./documentReadScope";
 import {
   consumeConfirmedExitRead, installExitFetchProbe, observeWebKitExitReads,
   type ExitReadContext,
@@ -32,6 +33,53 @@ it("requires an exact exiting-document GET and a successful later-document read"
   const proof = context();
   expect(consumeConfirmedExitRead(error(), "webkit", proof)).toBe("/api/merged-away");
   expect(consumeConfirmedExitRead(error(), "webkit", proof)).toBeNull();
+});
+
+it("requires a proven owned abort at the exit boundary for a read that started earlier", () => {
+  const proof = context();
+  Object.assign(proof.intent, { at: 1_005, leaving: false, lifecycleAbortAt: 1_012 });
+  expect(consumeConfirmedExitRead(error(), "webkit", proof)).toBe("/api/merged-away");
+  for (const change of [
+    { lifecycleAbortAt: undefined }, { lifecycleAbortAt: 1_009 }, { lifecycleAbortAt: 1_016 },
+    { at: 1_011 }, { method: "PUT" }, { leaving: true },
+  ]) {
+    const invalid = context();
+    Object.assign(invalid.intent, { at: 1_005, leaving: false, lifecycleAbortAt: 1_012 }, change);
+    expect(consumeConfirmedExitRead(error(), "webkit", invalid)).toBeNull();
+  }
+  const missingFreshRead = context();
+  Object.assign(missingFreshRead.intent, { at: 1_005, leaving: false, lifecycleAbortAt: 1_012 });
+  missingFreshRead.reads = [];
+  expect(consumeConfirmedExitRead(error(), "webkit", missingFreshRead)).toBeNull();
+});
+
+it("records only bounded cancellation ownership and preserves successful response identity", async () => {
+  const response = { status: 200 };
+  const original = vi.fn().mockResolvedValue(response);
+  const debug = vi.fn();
+  const target = Object.assign(new EventTarget(), { fetch: original, top: undefined as unknown });
+  target.top = target;
+  const sandbox = vm.createContext({
+    window: target, location: { origin, href: `${origin}/` }, performance: { timeOrigin: 1000 },
+    console: { debug }, URL, Request, AbortSignal,
+  });
+  vm.runInContext(`(${installExitFetchProbe.toString()})(${JSON.stringify({
+    marker: "probe", readPaths: ["/api/merged-away"], lifecycleAbortReason: EXPECTED_READ_LIFECYCLE_ABORT_REASON,
+  })})`, sandbox);
+  const owned = new AbortController();
+  const unknown = new AbortController();
+  const init = { signal: owned.signal };
+  expect(await target.fetch("/api/merged-away", init)).toBe(response);
+  expect(original).toHaveBeenLastCalledWith("/api/merged-away", init);
+  await target.fetch("/api/merged-away", { signal: unknown.signal });
+  target.dispatchEvent(new Event("beforeunload"));
+  owned.abort(new DOMException(EXPECTED_READ_LIFECYCLE_ABORT_REASON, "AbortError"));
+  unknown.abort();
+  const cancellations = debug.mock.calls.map(([text]) => JSON.parse(text.slice("probe ".length)))
+    .filter((record) => record.kind === "lifecycle-abort");
+  expect(cancellations.map((record) => [record.id, record.leaving, record.owned]))
+    .toEqual([[1, true, true], [2, true, false]]);
+  expect(JSON.stringify(cancellations)).not.toContain(EXPECTED_READ_LIFECYCLE_ABORT_REASON);
 });
 
 it.each(["/api/master-data/bootstrap", "/api/factory-data/operational", "/api/qc/import-review-badges"])(
@@ -141,7 +189,7 @@ it("preserves fetch arguments, response objects and original rejection reasons w
   expect(metadata).toContain('"kind":"other-intent"');
 });
 
-async function observerFixture() {
+async function observerFixture(preExit = false) {
   vi.useFakeTimers();
   vi.setSystemTime(1_000);
   const on = vi.fn();
@@ -156,10 +204,14 @@ async function observerFixture() {
   const send = (value: Record<string, unknown>) =>
     listener({ type: () => "debug", text: () => `exit-probe ${JSON.stringify({ origin, ...value })}` });
   send({ kind: "document", doc: "old" });
+  if (preExit) {
+    vi.setSystemTime(1_005);
+    send({ kind: "intent", doc: "old", id: 1, url, method: "GET", leaving: false });
+  }
   vi.setSystemTime(1_010);
   send({ kind: "leave", doc: "old" });
   vi.setSystemTime(1_012);
-  send({ kind: "intent", doc: "old", id: 1, url, method: "GET", leaving: true });
+  if (!preExit) send({ kind: "intent", doc: "old", id: 1, url, method: "GET", leaving: true });
   vi.setSystemTime(1_015);
   const sameDocumentNavigation = () => on.mock.calls.find(([event]) => event === "framenavigated")![1](frame);
   const commit = () => {
@@ -168,6 +220,23 @@ async function observerFixture() {
   };
   return { observer, errors, send, commit, sameDocumentNavigation };
 }
+
+it.each([true, false])("retains an in-flight exit diagnostic unless ownership and fresh-read proof both hold (%s)", async (owned) => {
+  const peer = await observerFixture(true);
+  peer.send({ kind: "lifecycle-abort", doc: "old", id: 1, url, method: "GET", leaving: true, owned });
+  expect(peer.observer.recordIfCandidate(error())).toBe(owned);
+  if (!owned) return;
+  expect(peer.errors).toHaveLength(1);
+  vi.setSystemTime(1_020);
+  peer.commit();
+  peer.send({ kind: "document", doc: "new" });
+  vi.setSystemTime(1_025);
+  peer.send({ kind: "intent", doc: "new", id: 1, url, method: "GET", leaving: false });
+  vi.setSystemTime(1_030);
+  peer.send({ kind: "result", doc: "new", id: 1, url, status: 200 });
+  expect(peer.observer.consumeConfirmed()).toEqual(["/api/merged-away"]);
+  expect(peer.errors).toEqual([]);
+});
 
 it("fails closed until a later document actually completes the same read", async () => {
   const peer = await observerFixture();

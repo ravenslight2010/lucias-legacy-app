@@ -28,6 +28,9 @@ methodless native transport diagnostic.
 An old async configuration pass can also begin its next read after navigation
 has already cancelled the preceding request; guarding only active fetches misses
 that continuation.
+Even a correctly owned abort can emit a methodless native WebKit warning. A
+probe installed after app startup cannot prove its method if modules already
+captured the original fetch.
 
 **How to apply:** Keep per-request cancellation separate from document lifetime.
 Classify only an explicitly owned read cleanup as expected, retain deadlines and
@@ -37,3 +40,7 @@ a late canonical body must not be adopted after the document has left.
 Capture one navigation generation for the whole async read pass and check it
 before each subsequent read. A cancelled navigation may start a fresh pass,
 but must not revive the invalidated one.
+Install browser probes before app startup. An in-flight native exit warning
+needs the exact GET, explicit read-owner cancellation during real navigation,
+and the same successful read in a later document; URL/timing alone must never
+hide a write, unknown abort, or active-document failure.

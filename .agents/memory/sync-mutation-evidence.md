@@ -68,3 +68,9 @@ PostgreSQL JSON object order is not evidence of a local edit. Also distinguish a
 **Why:** Identical break schedules and identical clocks returned with different object key order, producing an extra stale-base conflict. Separately, a sparse baseline that omits the schedule makes the form's disabled defaults an additional unstamped intent.
 
 **How to apply:** Compare JSON objects by values while preserving array order and clock ownership. A single-field recovery fixture must seed the versioned configuration represented by the form; do not loosen its conflict count or discard real register changes to compensate.
+
+Receiving unchanged deletion metadata is not a new edit. Real local delete/re-add stamps must enter the durable queue at mutation time, not depend on a later sync echo.
+
+**Why:** Two tabs can repeatedly re-save identical tombstones after each other's canonical snapshots, keeping pending writes nonzero even while every request succeeds.
+
+**How to apply:** Keep lifecycle/write fences enforced, compare metadata by values before notifying the write-through hook, and preserve immediate delivery for genuinely newer local stamps.

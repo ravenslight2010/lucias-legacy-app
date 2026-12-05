@@ -58,9 +58,12 @@ async function register(
   baseURL: string,
   username: string,
   viewport: { width: number; height: number },
+  preparePage: (page: Page) => Promise<void>,
 ): Promise<FixturePage> {
   const context = await browser.newContext({ baseURL, viewport, timezoneId: "America/Chicago" });
   const page = await context.newPage();
+  // Diagnostics must wrap fetch before application modules capture it.
+  await preparePage(page);
   await signUpAndHandleOnboarding(page, username, PASSWORD, {
     signupCode: process.env.STAFF_SIGNUP_CODE ?? "",
   });
@@ -187,12 +190,13 @@ async function signUpAndPromote(
   viewport: { width: number; height: number },
   date: string,
   runIds: [string, string],
+  preparePage: (page: Page, peer: boolean) => Promise<void>,
 ): Promise<{ a: FixturePage; b: FixturePage }> {
   const aName = `live_auth_mgr_${nanoid(12)}`;
   const bName = `live_auth_peer_${nanoid(12)}`;
   usernames.add(aName);
   usernames.add(bName);
-  const a = await register(browser, baseURL, aName, viewport);
+  const a = await register(browser, baseURL, aName, viewport, (page) => preparePage(page, false));
   const db = new Client({ connectionString: requireIsolatedTestDatabase("live authority manager fixture") });
   try {
     await db.connect();
@@ -214,7 +218,7 @@ async function signUpAndPromote(
   });
   expect(aRole, "only the synthetic fixture account receives manager role").toBe("manager");
 
-  const b = await register(browser, baseURL, bName, viewport);
+  const b = await register(browser, baseURL, bName, viewport, (page) => preparePage(page, true));
   await seedPendingRuns([a.page, b.page], date, runIds);
   await Promise.all([
     a.page.reload({ waitUntil: "domcontentloaded" }),
@@ -237,10 +241,11 @@ async function addSanitizedDiagnostics(
   consoleErrorCounts: { value: number },
   browserEngine: string,
   controlledOffline?: { active: boolean; paths: string[] },
+  preinstalledExitReads?: Awaited<ReturnType<typeof observeWebKitExitReads>>,
 ): Promise<Awaited<ReturnType<typeof observeWebKitExitReads>>> {
   const inFlight = new Set<Request>();
   let candidateId = 0;
-  const exitReads = await observeWebKitExitReads(
+  const exitReads = preinstalledExitReads ?? await observeWebKitExitReads(
     page, browserEngine, errors, () => `pageerror:unconfirmed-exit-read-${++candidateId}`,
   );
   const navigationPaths = new Set<string>();
@@ -335,13 +340,27 @@ test("server-authoritative live controls converge across two accounts, stale/off
   let b: FixturePage | undefined;
 
   try {
-    const accounts = await signUpAndPromote(browser, baseURL!, viewport, date, runIds);
+    const probes = new Map<Page, Awaited<ReturnType<typeof observeWebKitExitReads>>>();
+    const accounts = await signUpAndPromote(browser, baseURL!, viewport, date, runIds, async (page) => {
+      let candidateId = 0;
+      probes.set(page, await observeWebKitExitReads(
+        page, browserName, errors, () => `pageerror:unconfirmed-exit-read-${++candidateId}`,
+      ));
+    });
     a = accounts.a;
     b = accounts.b;
-    const diagnosticA = await addSanitizedDiagnostics(a.page, errors, consoleErrorCounts, browserName, controlledOffline);
-    const diagnosticB = await addSanitizedDiagnostics(b.page, errors, consoleErrorCounts, browserName, {
-      active: false, paths: controlledOffline.paths,
-    });
+    const probeA = probes.get(a.page);
+    const probeB = probes.get(b.page);
+    if (!probeA || !probeB) throw new Error("Fixture probes were not installed before navigation");
+    // Assert the same post-fixture journey as before; only the transparent
+    // fetch probe must precede module initialization to prove old read intent.
+    const diagnosticA = await addSanitizedDiagnostics(
+      a.page, errors, consoleErrorCounts, browserName, controlledOffline, probeA,
+    );
+    const diagnosticB = await addSanitizedDiagnostics(
+      b.page, errors, consoleErrorCounts, browserName,
+      { active: false, paths: controlledOffline.paths }, probeB,
+    );
     const pageA = a.page;
     const pageB = b.page;
 

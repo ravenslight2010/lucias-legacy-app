@@ -1,4 +1,5 @@
 import { prepareMasterDataEpochRequest, masterDataEpochReadReceipt } from "./masterDataEpoch";
+import { EXPECTED_READ_LIFECYCLE_ABORT_REASON } from "./lib/documentReadScope";
 
 const MAX_ENTRIES = 40;
 const SLOW_TRANSITION_MS = 250;
@@ -102,7 +103,7 @@ const expectedReadLifecycleAbortSignals = new WeakSet<AbortSignal>();
 export function abortExpectedReadLifecycle(controller: AbortController): void {
   if (controller.signal.aborted) return;
   expectedReadLifecycleAbortSignals.add(controller.signal);
-  controller.abort();
+  controller.abort(new DOMException(EXPECTED_READ_LIFECYCLE_ABORT_REASON, "AbortError"));
 }
 
 export function isExpectedLifecycleCancellation(detail: ApiFailureEvent): boolean {

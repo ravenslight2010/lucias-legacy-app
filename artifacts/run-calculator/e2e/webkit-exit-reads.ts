@@ -1,6 +1,7 @@
 import type { Page, Request as BrowserRequest } from "@playwright/test";
 import { uniqueTestId } from "./isolation";
 import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
+import { EXPECTED_READ_LIFECYCLE_ABORT_REASON } from "../src/lib/documentReadScope";
 
 const READ_PATHS = [
   "/api/merged-away", "/api/die-types", "/api/supervisor-pin",
@@ -8,19 +9,26 @@ const READ_PATHS = [
   "/api/qc/import-review-badges",
 ];
 type Document = { id: string; origin: string; createdAt: number; leftAt: number | null; committedAt: number | null };
-type Intent = { id: number; doc: string; url: string; method: string; leaving: boolean; at: number };
+type Intent = {
+  id: number; doc: string; url: string; method: string; leaving: boolean; at: number;
+  lifecycleAbortAt?: number;
+};
 type Read = Intent & { status: number; completedAt: number; docCreatedAt: number };
 export type ExitReadContext = {
   intent: Intent; document: Document; at: number; reads: Read[];
   overflowed: boolean; nonReadObserved: boolean; consumed: Set<Intent>;
 };
 
-/** Exact post-exit GET intent plus an actual successful read in a later document. */
+/** Proven exiting GET (or owned in-flight abort) plus a successful later-document read. */
 export function consumeConfirmedExitRead(error: Error, engine: string, context: ExitReadContext) {
   const { intent, document, at } = context;
-  if (context.overflowed || context.nonReadObserved || intent.method !== "GET" || !intent.leaving
+  const startedDuringExit = intent.leaving && document.leftAt !== null && intent.at >= document.leftAt;
+  const ownedExitAbort = !intent.leaving && document.leftAt !== null && intent.at <= document.leftAt
+    && intent.lifecycleAbortAt !== undefined && intent.lifecycleAbortAt >= document.leftAt
+    && intent.lifecycleAbortAt <= at;
+  if (context.overflowed || context.nonReadObserved || intent.method !== "GET" || (!startedDuringExit && !ownedExitAbort)
     || intent.doc !== document.id || document.leftAt === null || document.committedAt === null
-    || intent.at < document.leftAt || at < intent.at || at > document.committedAt
+    || at < intent.at || at > document.committedAt
     || at - document.leftAt > 2_000 || context.consumed.has(intent)) return null;
   if (!isBackgroundWebKitNetworkDiagnostic(error, engine, READ_PATHS)) return null;
   const protocol = error.name.slice("Fetch API cannot load ".length);
@@ -37,7 +45,7 @@ export function consumeConfirmedExitRead(error: Error, engine: string, context: 
 }
 
 /** Preserve arguments, response objects and rejection reasons; never inspect bodies. */
-export function installExitFetchProbe(options: { marker: string; readPaths: string[] }) {
+export function installExitFetchProbe(options: { marker: string; readPaths: string[]; lifecycleAbortReason?: string }) {
   if (window.top !== window) return;
   const doc = `${performance.timeOrigin}:${Math.random().toString(36).slice(2)}`;
   const origin = location.origin;
@@ -95,6 +103,22 @@ export function installExitFetchProbe(options: { marker: string; readPaths: stri
       return Reflect.apply(original, this, args);
     }
     emit({ kind: read ? "intent" : "write-start", ...metadata });
+    if (read) {
+      const input = args[0];
+      const signal = args[1]?.signal
+        ?? (typeof Request !== "undefined" && input instanceof Request ? input.signal : null);
+      if (typeof AbortSignal !== "undefined" && signal instanceof AbortSignal) {
+        const reportAbort = () => emit({
+          ...metadata, kind: "lifecycle-abort", leaving,
+          owned: !!options.lifecycleAbortReason && signal.reason?.name === "AbortError"
+            && signal.reason?.message === options.lifecycleAbortReason,
+        });
+        // Keep the listener through body consumption, not just headers.
+        // The signal owns it and becomes collectible with the finished read.
+        if (signal.aborted) reportAbort();
+        else signal.addEventListener("abort", reportAbort, { once: true });
+      }
+    }
     const reject = (error: unknown): never => {
       emit({ kind: read ? "rejected" : "write-rejected", ...metadata });
       throw error;
@@ -132,7 +156,7 @@ export async function observeWebKitExitReads(
       const url = new URL(`${protocol}:/${error.message.slice(0, -" due to access control checks.".length)}`);
       const intent = latest.get(url.href);
       const document = intent && documents.get(intent.doc);
-      if (!intent || !document || intent.doc !== current || !intent.leaving
+      if (!intent || !document || intent.doc !== current || (!intent.leaving && intent.lifecycleAbortAt === undefined)
         || nonReads.has(`${intent.doc}:${intent.url}`)
         || document.leftAt === null || document.committedAt !== null) return false;
       const text = format(error);
@@ -221,6 +245,15 @@ export async function observeWebKitExitReads(
         const intent = { id: Number(data.id), doc: data.doc, url: url.href, method: "GET", leaving: data.leaving, at: now };
         latest.set(url.href, intent);
         pending.set(key, intent);
+      } else if (data.kind === "lifecycle-abort") {
+        if (data.method !== "GET" || typeof data.leaving !== "boolean" || typeof data.owned !== "boolean") {
+          throw new Error("Invalid read cancellation evidence");
+        }
+        const intent = latest.get(data.url);
+        if (intent?.doc === data.doc && intent.id === Number(data.id)
+          && data.leaving && data.owned && document.leftAt !== null) {
+          intent.lifecycleAbortAt = now;
+        }
       } else if (data.kind === "result" || data.kind === "rejected") {
         const intent = pending.get(key);
         if (!intent) return;
@@ -232,7 +265,7 @@ export async function observeWebKitExitReads(
       }
     } catch { overflowed = true; }
   });
-  const options = { marker, readPaths: READ_PATHS };
+  const options = { marker, readPaths: READ_PATHS, lifecycleAbortReason: EXPECTED_READ_LIFECYCLE_ABORT_REASON };
   await page.addInitScript(installExitFetchProbe, options);
   await page.evaluate(installExitFetchProbe, options);
   return observer;
