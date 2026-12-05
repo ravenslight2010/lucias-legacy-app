@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Request as BrowserRequest } from "@playwright/test";
 import { uniqueTestId } from "./isolation";
 import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
 
@@ -142,8 +142,17 @@ export async function observeWebKitExitReads(
     summary: () => ({ overflowed, documents: documents.size, pending: pending.size, evidence }),
   };
   if (engine !== "webkit") return observer;
+  let documentNavigation: BrowserRequest | null = null;
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documentNavigation = request;
+  });
+  page.on("requestfailed", (request) => {
+    if (request === documentNavigation) documentNavigation = null;
+  });
   page.on("framenavigated", (frame) => {
-    if (frame !== page.mainFrame()) return;
+    // History/hash changes also emit framenavigated, but do not replace a document.
+    if (frame !== page.mainFrame() || !documentNavigation) return;
+    documentNavigation = null;
     const previous = documents.get(current);
     if (previous) previous.committedAt = Date.now();
     current = ""; // A late console message cannot keep the old document active.

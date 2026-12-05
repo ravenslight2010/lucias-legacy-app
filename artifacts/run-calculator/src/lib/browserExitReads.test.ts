@@ -130,8 +130,12 @@ async function observerFixture() {
   vi.setSystemTime(1_012);
   send({ kind: "intent", doc: "old", id: 1, url, method: "GET", leaving: true });
   vi.setSystemTime(1_015);
-  const commit = () => on.mock.calls.find(([event]) => event === "framenavigated")![1](frame);
-  return { observer, errors, send, commit };
+  const sameDocumentNavigation = () => on.mock.calls.find(([event]) => event === "framenavigated")![1](frame);
+  const commit = () => {
+    on.mock.calls.find(([event]) => event === "request")![1]({ isNavigationRequest: () => true, frame: () => frame });
+    sameDocumentNavigation();
+  };
+  return { observer, errors, send, commit, sameDocumentNavigation };
 }
 
 it("fails closed until a later document actually completes the same read", async () => {
@@ -173,6 +177,13 @@ it("closes the old document at real navigation even before new console metadata 
   const peer = await observerFixture();
   peer.commit();
   expect(peer.observer.recordIfCandidate(error())).toBe(false);
+});
+
+it("does not confuse client-side history navigation with a replacement document", async () => {
+  const peer = await observerFixture();
+  peer.sameDocumentNavigation();
+  expect(peer.observer.recordIfCandidate(error())).toBe(true);
+  expect(peer.errors).toHaveLength(1);
 });
 
 it("cannot remove an error after evidence overflow even with a successful fresh read", async () => {
