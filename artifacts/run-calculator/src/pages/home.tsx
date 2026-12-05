@@ -14489,7 +14489,7 @@ export default function Home() {
                   onClick={() => {
                     // A selected menu item unmounts; restore its persistent
                     // trigger instead after the deferred Settings dialog closes.
-                    manageDialogReturnFocusRef.current = document.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+                    manageDialogReturnFocusRef.current = managerAttentionTriggerRef.current;
                     setManageInput(""); setPinChangeMsg(""); setShowManageDialog(true);
                   }}
                 >

@@ -21,3 +21,15 @@ test("never excludes QC requests, unexpected JS failures, external origins or an
   assert.equal(classified({ ...diagnostic("/api/me"), message: "/example.com/api/me due to access control checks." }, "webkit"), false);
   assert.equal(classified(diagnostic("/api/me"), "chromium"), false);
 });
+
+test("requires an explicit path allowance for a controlled offline sync diagnostic", () => {
+  const error = diagnostic("/api/sync/today?today=2026-12-05&epoch=0");
+  assert.equal(classified(error, "webkit"), false);
+  assert.equal(classified(error, "webkit", ["/api/incidents", "/api/sync/today"]), true);
+  assert.equal(classified(error, "chromium", ["/api/sync/today"]), false);
+  assert.equal(classified(diagnostic("/api/sync/today-extra"), "webkit", ["/api/sync/today"]), false);
+  assert.equal(classified({
+    ...error,
+    message: "/example.com/api/sync/today due to access control checks.",
+  }, "webkit", ["/api/sync/today"]), false);
+});

@@ -42,7 +42,7 @@ type Payload = {
   runValues?: Record<string, Record<string, unknown>>;
   runValuesUpdatedAt?: Record<string, number>;
   autoTrackCoordination?: { runs?: Record<string, Record<string, {
-    generation?: string; sequence?: number; acceptedEventId?: string;
+    generation?: string; sequence?: number; acceptedEventId?: string; nextDueAt?: number;
   }>> };
   packagingProgress?: Record<string, Record<string, unknown>>;
   autoTrackServerState?: {
@@ -579,6 +579,21 @@ export function buildWallClockServerClaims(
     bookkeeping.caseNextDueMs = Math.max(nowMs, overrideUntil) + timing.caseMs;
     bookkeeping.caseClaimRetry = false;
     bookkeeping.formResetSkipped = true;
+  }
+  const canonicalCase = coordination?.case;
+  if (
+    !caseSuppressed
+    && !correctionChanged
+    && old.packagingHeld !== true
+    && number(serverSequences.case) === 0
+    && canonicalCase?.generation === plan.generation
+    && number(canonicalCase.sequence) > 0
+    && number(canonicalCase.nextDueAt) > 0
+  ) {
+    // The first worker takeover must start at the accepted client's next
+    // deadline. A private arm can predate that claim; using it would replay
+    // already-counted intervals as a multi-case catch-up under one new claim.
+    bookkeeping.caseNextDueMs = number(canonicalCase.nextDueAt);
   }
   const tick = tickWallClock({
     bookkeeping, nowMs, timing, runStatus, drainActive, packagingDrainActive,

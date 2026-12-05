@@ -45,6 +45,25 @@ describe("VisibleTabScheduler", () => {
     scheduler.stop();
   });
 
+  it("does not debounce away a second real hide/show cycle inside 500ms", async () => {
+    const wake = vi.fn();
+    const scheduler = new VisibleTabScheduler();
+    scheduler.register({ id: "wake", runOnForeground: true, foregroundPriority: true, order: 0, run: wake });
+    scheduler.start();
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wake).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(100);
+    setHidden(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    setHidden(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wake).toHaveBeenCalledTimes(2);
+    scheduler.stop();
+  });
+
   it("does not suppress a real wake when the wall clock moves backward", async () => {
     const wake = vi.fn();
     const scheduler = new VisibleTabScheduler();

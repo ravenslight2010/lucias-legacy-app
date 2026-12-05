@@ -2046,7 +2046,7 @@ export default function SpecImportDialog({
                     <AlertTriangle className="h-4 w-4" />
                     <span className="text-sm font-medium">Note from the parser</span>
                   </div>
-                  <p className="mt-1 text-sm text-amber-700">{prepared.note}</p>
+                  <p className="mt-1 text-sm text-foreground">{prepared.note}</p>
                 </div>
               )}
 

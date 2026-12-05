@@ -920,6 +920,39 @@ describe("server auto-track claim builders", () => {
     expect(continued.claims.find((item) => item.channel === "case")?.sequence).toBe(3);
   });
 
+  it("does not replay a stale private case arm before the accepted client deadline", () => {
+    const source = {
+      ...payload({ freezerTime: 0, casesOnCurrentSkid: 46 }),
+      autoTrackCoordination: { version: 1, runs: { [RUN]: {
+        case: { generation: `${RUN}:1`, sequence: 1, nextDueAt: NOW + 6_000, acceptedEventId: "client:case:1", updatedAt: NOW - 10 },
+      } } },
+      autoTrackServerState: { wallClockBookkeeping: { [RUN]: {
+        lifecycleGeneration: `${RUN}:1`, caseNextDueMs: NOW - 12_000,
+        lastExpectedCases: 46, formResetSkipped: true,
+      } } },
+    };
+    const plan = buildWallClockServerClaims(source, NOW)!;
+    expect(plan.claims.find((claim) => claim.channel === "case")).toBeUndefined();
+    expect(plan.bookkeeping.caseNextDueMs).toBe(NOW + 6_000);
+  });
+
+  it("counts only the new due interval when taking over from a client case claim", () => {
+    const source = {
+      ...payload({ freezerTime: 0, casesOnCurrentSkid: 46 }),
+      autoTrackCoordination: { version: 1, runs: { [RUN]: {
+        case: { generation: `${RUN}:1`, sequence: 1, nextDueAt: NOW, acceptedEventId: "client:case:1", updatedAt: NOW - 10 },
+      } } },
+      autoTrackServerState: { wallClockBookkeeping: { [RUN]: {
+        lifecycleGeneration: `${RUN}:1`, caseNextDueMs: NOW - 12_000,
+        lastExpectedCases: 46, formResetSkipped: true,
+      } } },
+    };
+    const claim = buildWallClockServerClaims(source, NOW)!.claims.find((item) => item.channel === "case")!;
+    expect(claim.sequence).toBe(2);
+    expect(claim.mutations.find((mutation) => mutation.field === "casesOnCurrentSkid"))
+      .toMatchObject({ from: 46, to: 47 });
+  });
+
   it("rearms persisted timers when the lifecycle generation changes", () => {
     const source = payload({ freezerTime: 0 });
     (source.dayState.runs[0] as Record<string, unknown>).metaUpdatedAt = 2;

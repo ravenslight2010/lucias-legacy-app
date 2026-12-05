@@ -1159,29 +1159,58 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
   let injectedDelayMs = 0;
   let failNextPull = false;
   let timeoutNextPull = false;
+  let timeoutWindowUntil = 0;
   let timedOutPulls = 0;
   let failedPulls = 0;
   let peerPulls = 0;
   let peerWrites = 0;
   let lastOwnerCanonical: SyncPayload | undefined;
+  const ownerSnapshotIds = new Set<string>();
+  const ownerPutOutcomes: Array<{
+    at: number; snapshotId?: string; requestedRunStamp?: number; canonicalRunStamp?: number; casesNeeded?: number;
+  }> = [];
+  page.on("response", (response) => {
+    if (!response.url().includes("/api/sync/today") || response.request().method() !== "PUT") return;
+    void response.json().then((body: { data?: SyncPayload; snapshotId?: string }) => {
+      const request = response.request().postDataJSON() as { payload?: SyncPayload };
+      ownerPutOutcomes.push({
+        at: Date.now(), snapshotId: body.snapshotId,
+        requestedRunStamp: request.payload?.runValuesUpdatedAt?.[runId],
+        canonicalRunStamp: body.data?.runValuesUpdatedAt?.[runId],
+        casesNeeded: body.data?.runValues?.[runId]?.casesNeeded,
+      });
+    }).catch(() => {});
+  });
   let holdPeerSyncStream = false;
   const heldPeerSyncStreamRequests: Array<() => void> = [];
   type PeerWritePhase = "warmup" | "foreground-recovery" | "unclassified";
   type PeerPutOutcome = {
     status: number;
     unchanged: boolean;
+    canonicalOutcome?: string;
+    snapshotId?: string;
     phase: PeerWritePhase;
     requestedCasesNeeded?: number;
     canonicalCasesNeeded?: number;
     changedRunFields?: string[];
     changedTopLevelFields?: string[];
+    changedDayFields?: string[];
+    changedRunMetaFields?: string[];
+    ownerRunStamp?: number;
+    requestedRunStamp?: number;
+    canonicalRunStamp?: number;
   };
   let peerWritePhase: Exclude<PeerWritePhase, "unclassified"> = "warmup";
   let peerPutActivityAt = Date.now();
   let peerPutResponsesPending = 0;
   const peerPutPhaseByRequest = new WeakMap<object, Exclude<PeerWritePhase, "unclassified">>();
-  const peerPutDifferences = new WeakMap<object, Pick<PeerPutOutcome, "changedRunFields" | "changedTopLevelFields">>();
+  const peerPutDifferences = new WeakMap<object, Pick<PeerPutOutcome, "changedRunFields" | "changedTopLevelFields" | "changedDayFields" | "changedRunMetaFields" | "ownerRunStamp" | "requestedRunStamp">>();
   const peerPutOutcomes: PeerPutOutcome[] = [];
+  const waitForPeerQuiet = () => expect.poll(() =>
+    Date.now() - peerPutActivityAt >= 1_500
+    && peerPutResponsesPending === 0
+    && peerPutOutcomes.length === peerWrites,
+  { timeout: 10_000 }).toBe(true);
   await page.route("**/api/sync/today**", async (route) => {
     if (injectedDelayMs) await new Promise((resolve) => setTimeout(resolve, injectedDelayMs));
     await route.continue();
@@ -1196,19 +1225,31 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       const payload = (request.postDataJSON() as { payload?: SyncPayload }).payload;
       const values = payload?.runValues?.[runId] ?? {};
       const baselineValues = lastOwnerCanonical?.runValues?.[runId] ?? {};
+      const runMeta = payload?.dayState?.runs?.find((run) => run.id === runId);
+      const baselineRunMeta = lastOwnerCanonical?.dayState?.runs?.find((run) => run.id === runId);
       peerPutDifferences.set(request, {
-        changedRunFields: Object.keys(values).filter((key) =>
+        ownerRunStamp: lastOwnerCanonical?.runValuesUpdatedAt?.[runId],
+        requestedRunStamp: payload?.runValuesUpdatedAt?.[runId],
+        changedRunFields: Object.keys({ ...baselineValues, ...values }).filter((key) =>
           JSON.stringify(values[key as keyof typeof values]) !== JSON.stringify(baselineValues[key as keyof typeof baselineValues])),
         changedTopLevelFields: Object.keys(payload ?? {}).filter((key) =>
           JSON.stringify(payload?.[key as keyof SyncPayload]) !== JSON.stringify(lastOwnerCanonical?.[key as keyof SyncPayload])),
+        changedDayFields: Object.keys(payload?.dayState ?? {}).filter((key) =>
+          JSON.stringify(payload?.dayState?.[key as keyof SyncPayload["dayState"]]) !== JSON.stringify(lastOwnerCanonical?.dayState?.[key as keyof SyncPayload["dayState"]])),
+        changedRunMetaFields: Object.keys(runMeta ?? {}).filter((key) =>
+          JSON.stringify(runMeta?.[key as keyof NonNullable<typeof runMeta>]) !== JSON.stringify(baselineRunMeta?.[key as keyof NonNullable<typeof baselineRunMeta>])),
       });
     }
     if (request.method() === "GET" && timeoutNextPull) {
       timeoutNextPull = false;
       timedOutPulls++;
-      // Retain the fixture route beyond the existing 10s CLIENT deadline.
-      // The next request is not stalled, so canonical recovery can succeed.
-      await new Promise((resolve) => setTimeout(resolve, 11_000));
+      timeoutWindowUntil = Date.now() + 11_000;
+    }
+    if (request.method() === "GET" && timeoutWindowUntil > Date.now()) {
+      // Isolate the existing 10s client deadline from independent canonical
+      // reads too. Letting a parallel read return immediately would correctly
+      // update the UI, but would invalidate this deliberate-outage scenario.
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, timeoutWindowUntil - Date.now())));
       await route.abort().catch(() => {});
     } else if (request.method() === "GET" && failNextPull) {
       failNextPull = false;
@@ -1249,10 +1290,14 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       peerPutOutcomes.push({
         status: response.status(),
         unchanged,
+        canonicalOutcome: response.headers()["x-sync-convergence"] ?? "missing",
+        snapshotId: typeof body === "object" && body !== null && "snapshotId" in body
+          && typeof body.snapshotId === "string" ? body.snapshotId : undefined,
         phase,
         ...peerPutDifferences.get(request),
         requestedCasesNeeded,
         canonicalCasesNeeded: responseData?.runValues?.[runId]?.casesNeeded,
+        canonicalRunStamp: responseData?.runValuesUpdatedAt?.[runId],
       });
     }).catch(() => peerPutOutcomes.push({
       status: response.status(),
@@ -1295,9 +1340,13 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       });
     }
     injectedDelayMs = 0;
+    await waitForPeerQuiet();
     peerWritePhase = "foreground-recovery";
     const wakeCount = testInfo.project.name === "desktop-chromium" ? 5 : 4;
     for (let sample = 0; sample < wakeCount; sample++) {
+      // A prior no-op write acknowledgement can also carry a valid canonical
+      // response. Settle the preceding sample before starting a new outage.
+      if (sample > 0) await waitForPeerQuiet();
       // Prevent a freshly reconnected SSE stream from winning the race against
       // the HTTP foreground-recovery path this measurement is isolating.
       holdPeerSyncStream = true;
@@ -1315,7 +1364,10 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       const ack = page.waitForResponse((response) => isWriteFor(response, value));
       await page.getByTestId("input-casesNeeded").fill(String(value));
       const ownerResponse = await ack;
-      lastOwnerCanonical = (await ownerResponse.json() as { data?: SyncPayload }).data;
+      const ownerBody = await ownerResponse.json() as { data?: SyncPayload; snapshotId?: string };
+      lastOwnerCanonical = ownerBody.data;
+      expect(ownerBody.snapshotId, "the active editor must receive a canonical fingerprint").toEqual(expect.any(String));
+      ownerSnapshotIds.add(ownerBody.snapshotId!);
       await ownerResponse.finished();
       failNextPull = sample === 1;
       timeoutNextPull = sample === 4;
@@ -1340,11 +1392,7 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       releasePeerSyncStream();
       wakeSamples.push({ durationMs: Date.now() - startedAt, condition: sample === 4 ? "one-client-timeout-then-retry" : sample === 1 ? "one-503-then-retry" : "healthy-duplicate-wake" });
     }
-    await expect.poll(() =>
-      Date.now() - peerPutActivityAt >= 1_500
-      && peerPutResponsesPending === 0
-      && peerPutOutcomes.length === peerWrites,
-    { timeout: 10_000 }).toBe(true);
+    await waitForPeerQuiet();
     const recoveryPutOutcomes = peerPutOutcomes
       .filter((outcome) => outcome.phase === "foreground-recovery");
     const finalWakeValue = String(60 + wakeCount);
@@ -1355,7 +1403,7 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     // Measurements are fixed numeric fields; never attach cookies or payloads.
     const evidence = { environment: "isolated-browser", project: testInfo.project.name,
       network: "loopback, 0/40ms injected request delay, no bandwidth cap",
-      samples, wakeSamples, serverTiming: timings, stageMeasurements, failedPulls, peerPulls, peerWrites, timedOutPulls, peerPutOutcomes, browserSignals };
+      samples, wakeSamples, serverTiming: timings, stageMeasurements, failedPulls, peerPulls, peerWrites, timedOutPulls, ownerPutOutcomes, peerPutOutcomes, browserSignals };
     console.info(`sync-browser-latency ${JSON.stringify(evidence)}`);
     await testInfo.attach("sync-latency.json", { body: JSON.stringify(evidence), contentType: "application/json" });
     await testInfo.attach("authenticated-peer-converged.png", {
@@ -1370,7 +1418,13 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     expect(peerWrites).toBeLessThan(20);
     expect(peerPutOutcomes).toHaveLength(peerWrites);
     expect(peerPutOutcomes.every((outcome) => outcome.status === 200 && outcome.phase !== "unclassified")).toBe(true);
-    expect(recoveryPutOutcomes.every((outcome) => outcome.unchanged)).toBe(true);
+    // `unchanged` compares the request's cached baseSnapshotId, not canonical
+    // content before/after the write. The storage header also reports writes
+    // of identical documents. Require the actual returned canonical fingerprint
+    // to match an editor-acknowledged document, including all metadata. A stale
+    // response cache is allowed; a recovery-created document is not.
+    expect(recoveryPutOutcomes.every((outcome) =>
+      typeof outcome.snapshotId === "string" && ownerSnapshotIds.has(outcome.snapshotId))).toBe(true);
   } finally {
     releasePeerSyncStream();
     await peerContext.close();

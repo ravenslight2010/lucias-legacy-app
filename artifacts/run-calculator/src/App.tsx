@@ -244,6 +244,7 @@ function HomeGate() {
 function AppRoutes() {
   return (
     <TooltipProvider>
+      <AppUpdateFallbackGate />
       <Switch>
         <Route path="/" component={HomeGate} />
         <Route path="/sign-in" component={SignInPage} />
@@ -252,7 +253,6 @@ function AppRoutes() {
         <Route path="/forgot-password" component={ForgotPasswordPage} />
         <Route component={NotFound} />
       </Switch>
-      <AppUpdateFallbackGate />
       <Toaster />
     </TooltipProvider>
   );

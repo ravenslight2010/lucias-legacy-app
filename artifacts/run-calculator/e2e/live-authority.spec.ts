@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page, type Request } from "@playwright/test";
 import { Client } from "pg";
 import { randomBytes } from "node:crypto";
 import { DEFAULT_VALUES } from "../src/types";
@@ -8,6 +8,8 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { signUpAndHandleOnboarding } from "./onboarding";
+import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
+import { cancelledDocumentMessage } from "./breakPlanningEvidence";
 import {
   capturedManualRequest,
   installManualFetchGate,
@@ -220,8 +222,50 @@ async function addSanitizedDiagnostics(
   page: Page,
   errors: string[],
   consoleErrorCounts: { value: number },
+  browserEngine: string,
+  controlledOffline?: { active: boolean; paths: string[] },
 ): Promise<void> {
+  const inFlight = new Set<Request>();
+  const navigationPaths = new Set<string>();
+  const successfulOrigins = new Set<string>();
+  let navigationAt = -Infinity;
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      navigationPaths.clear();
+      navigationAt = Date.now();
+      for (const pending of inFlight) navigationPaths.add(new URL(pending.url()).pathname);
+    }
+    if (new URL(request.url()).pathname.startsWith("/api/")) inFlight.add(request);
+  });
+  page.on("requestfinished", (request) => inFlight.delete(request));
+  page.on("requestfailed", (request) => inFlight.delete(request));
   page.on("pageerror", (error) => {
+    const cancelledPath = Date.now() - navigationAt <= 2_000
+      ? cancelledDocumentMessage({
+        webkit: browserEngine === "webkit",
+        text: `${error.name}: ${error.message}`,
+        successfulOrigins, navigationPaths, duringReload: false,
+      }) : undefined;
+    if (cancelledPath && ["/api/incidents", "/api/field-checks/observations"].includes(cancelledPath)) {
+      navigationPaths.delete(cancelledPath);
+      controlledOffline?.paths.push(`old-document:${cancelledPath}`);
+      return;
+    }
+    if (controlledOffline?.active && isBackgroundWebKitNetworkDiagnostic(
+      error, browserEngine, ["/api/incidents", "/api/field-checks/observations"],
+    )) {
+      try {
+        const suffix = " due to access control checks.";
+        const protocol = error.name.slice("Fetch API cannot load ".length);
+        const diagnostic = new URL(`${protocol}:/${error.message.slice(0, -suffix.length)}`);
+        if (diagnostic.origin === new URL(page.url()).origin) {
+          // WPE projects these source-network messages as pageerror during
+          // this page's deliberate outage. Keep their paths as evidence.
+          controlledOffline.paths.push(diagnostic.pathname);
+          return;
+        }
+      } catch {}
+    }
     const name = SAFE_PAGE_ERROR_NAMES.has(error.name) ? error.name : "Other";
     errors.push(`pageerror:${name}`);
   });
@@ -231,6 +275,7 @@ async function addSanitizedDiagnostics(
     if (message.type() === "error") consoleErrorCounts.value += 1;
   });
   page.on("response", (response) => {
+    if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
     if (response.status() >= 500) {
       try { errors.push(`http-${response.status()} ${new URL(response.url()).pathname}`); } catch {}
     }
@@ -251,6 +296,7 @@ test.afterAll(async () => {
 
 test("server-authoritative live controls converge across two accounts, stale/offline recovery and run switch", async ({
   browser,
+  browserName,
   baseURL,
 }, testInfo) => {
   const viewport = testInfo.project.use.viewport as { width: number; height: number };
@@ -258,6 +304,7 @@ test("server-authoritative live controls converge across two accounts, stale/off
   const runIds: [string, string] = [uniqueTestId("authority-primary"), uniqueTestId("authority-selection")];
   const errors: string[] = [];
   const consoleErrorCounts = { value: 0 };
+  const controlledOffline = { active: false, paths: [] as string[] };
   let a: FixturePage | undefined;
   let b: FixturePage | undefined;
 
@@ -265,8 +312,10 @@ test("server-authoritative live controls converge across two accounts, stale/off
     const accounts = await signUpAndPromote(browser, baseURL!, viewport, date, runIds);
     a = accounts.a;
     b = accounts.b;
-    await addSanitizedDiagnostics(a.page, errors, consoleErrorCounts);
-    await addSanitizedDiagnostics(b.page, errors, consoleErrorCounts);
+    await addSanitizedDiagnostics(a.page, errors, consoleErrorCounts, browserName, controlledOffline);
+    await addSanitizedDiagnostics(b.page, errors, consoleErrorCounts, browserName, {
+      active: false, paths: controlledOffline.paths,
+    });
     const pageA = a.page;
     const pageB = b.page;
 
@@ -489,6 +538,7 @@ test("server-authoritative live controls converge across two accounts, stale/off
     // Offline lifecycle command stays visibly unconfirmed; reload is attempted
     // only under the browser's installed PWA cache, then canonical state wins.
     await pageA.getByTestId("tab-run").click();
+    controlledOffline.active = true;
     await a.context.setOffline(true);
     await pageA.getByRole("button", { name: /PAUSE RUN/i }).click();
     await pageA.getByTestId("sync-status-button").click();
@@ -508,6 +558,7 @@ test("server-authoritative live controls converge across two accounts, stale/off
     await expect.poll(async () => (await canonical(pageB, date)).dayState.runs[0]?.pausedAt, {
       timeout: 30_000,
     }).toBeTruthy();
+    controlledOffline.active = false;
     const afterReconnect = await canonical(pageB, date);
     expect(afterReconnect.dayState.runs[0]?.pausedAt).toBeTruthy();
     await pageA.getByTestId("resume-run").click();
@@ -535,6 +586,7 @@ test("server-authoritative live controls converge across two accounts, stale/off
         staleManualStatus: rejectedManual!.status(),
         serverRevision: afterReconnect.canonicalRevision ?? null,
         consoleErrorCount: consoleErrorCounts.value,
+        offlineWebKitNetworkDiagnostics: controlledOffline.paths,
       }),
       contentType: "application/json",
     });

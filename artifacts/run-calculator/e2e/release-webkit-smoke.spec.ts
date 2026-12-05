@@ -6,7 +6,7 @@
  * reconnect recovery, and a manager's authoritative report preview.
  */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { Client } from "pg";
 import {
@@ -17,6 +17,7 @@ import {
   DEFAULT_MANAGER_CAPABILITIES,
 } from "./isolation";
 import { dismissOnboardingIfPresent, signUpAndHandleOnboarding } from "./onboarding";
+import { cancelledDocumentMessage } from "./breakPlanningEvidence";
 
 // The canonical sync fixtures and route-based recovery checks require live
 // network responses. Service-worker behavior has its own dedicated PWA lane.
@@ -30,17 +31,62 @@ const API_BASE =
   ?? `https://${process.env.REPLIT_DEV_DOMAIN}`;
 const testUsernames = new Set<string>();
 const runtimeErrors = new WeakMap<Page, string[]>();
+const backgroundNetworkDiagnostics = new WeakMap<Page, string[]>();
 let authorizedFixtures: AuthorizedBrowserFixtures | undefined;
 
 // The shared fixture in the earlier transfer failed journeys on uncaught
 // exceptions. Apply the same rule to these real legacy browser contracts.
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, browserName }) => {
   const errors: string[] = [];
+  const diagnostics: string[] = [];
+  const inFlight = new Set<Request>();
+  const navigationPaths = new Set<string>();
+  const successfulOrigins = new Set<string>();
+  let navigationAt = -Infinity;
   runtimeErrors.set(page, errors);
-  page.on("pageerror", (error) => errors.push(`${error.name}: ${error.message}`));
+  backgroundNetworkDiagnostics.set(page, diagnostics);
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      navigationPaths.clear();
+      navigationAt = Date.now();
+      for (const pending of inFlight) navigationPaths.add(new URL(pending.url()).pathname);
+    }
+    if (new URL(request.url()).pathname.startsWith("/api/")) inFlight.add(request);
+  });
+  page.on("requestfinished", (request) => inFlight.delete(request));
+  page.on("requestfailed", (request) => inFlight.delete(request));
+  page.on("response", (response) => {
+    if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
+  });
+  page.on("pageerror", (error) => {
+    const text = `${error.name}: ${error.message}`;
+    // Only classify a known old-document path that was actually in flight at
+    // navigation, on an origin with successful responses. Uncorrelated online
+    // failures and real exceptions still fail, and lifecycle/save assertions
+    // independently verify their canonical responses.
+    const cancelledPath = Date.now() - navigationAt <= 2_000 ? cancelledDocumentMessage({
+      webkit: browserName === "webkit",
+      text,
+      successfulOrigins,
+      navigationPaths,
+      duringReload: false,
+    }) : undefined;
+    if (cancelledPath) {
+      navigationPaths.delete(cancelledPath);
+      diagnostics.push(`cancelled old-document diagnostic: ${cancelledPath}`);
+    }
+    else errors.push(text);
+  });
 });
 
-test.afterEach(async ({ page }) => {
+test.afterEach(async ({ page }, testInfo) => {
+  const diagnostics = backgroundNetworkDiagnostics.get(page) ?? [];
+  if (diagnostics.length > 0) {
+    await testInfo.attach("webkit-background-network-diagnostics.json", {
+      body: JSON.stringify({ diagnostics }),
+      contentType: "application/json",
+    });
+  }
   expect(runtimeErrors.get(page) ?? [], "Uncaught browser exceptions").toEqual([]);
 });
 
@@ -439,7 +485,8 @@ test("earlier transfer: settings keyboard containment restores focus after Escap
   await seedPendingRun(page);
   await promoteToManager(username);
   await page.reload({ waitUntil: "domcontentloaded" });
-  const opener = page.getByRole("button", { name: "More", exact: true });
+  // Manager attention counts legitimately extend this button's accessible name.
+  const opener = page.getByRole("button", { name: /^More(?: —|$)/ });
   await opener.click();
   await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Manage Lists & Settings" });

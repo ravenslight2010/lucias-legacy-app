@@ -34,10 +34,17 @@ export function shouldAutosaveHomeForm(
   currentRunId: string,
   handoffInProgress: boolean,
   readOnly = false,
+  currentFormValues: FormValues = incoming,
 ): boolean {
   return !readOnly
     && formRunId === currentRunId
     && !handoffInProgress
+    // A canonical reset can advance RHF before React commits its previous
+    // watch emission. That stale emission is not a new operator edit.
+    && deepEqual(
+      JSON.parse(JSON.stringify(incoming)),
+      JSON.parse(JSON.stringify(currentFormValues)),
+    )
     // Registered optional controls can add own properties with value undefined.
     // Browser persistence omits those properties. Comparing the raw watch
     // object with its JSON round-trip would otherwise invent another edit on
@@ -253,6 +260,7 @@ export function useHomeFormLifecycle({
       runId,
       fences.formHandoffRef.current,
       readOnly,
+      form.getValues(),
     )) return;
 
     const capturedRun = { ...run };

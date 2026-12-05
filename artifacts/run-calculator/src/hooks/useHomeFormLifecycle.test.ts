@@ -21,6 +21,18 @@ describe("Home form lifecycle fences", () => {
     expect(shouldAutosaveHomeForm(DEFAULT_VALUES, changed, "run-a", "run-a", false, true)).toBe(false);
   });
 
+  it("rejects a stale watch emission after canonical recovery advances the live form", () => {
+    const previousWatch = { ...DEFAULT_VALUES, casesNeeded: 63 };
+    const recovered = { ...DEFAULT_VALUES, casesNeeded: 64 };
+    expect(shouldAutosaveHomeForm(
+      recovered, previousWatch, "run-a", "run-a", false, false, recovered,
+    )).toBe(false);
+    const edited = { ...recovered, casesNeeded: 65 };
+    expect(shouldAutosaveHomeForm(
+      recovered, edited, "run-a", "run-a", false, false, edited,
+    )).toBe(true);
+  });
+
   it("does not invent an edit when registered optional controls are undefined", () => {
     const watched = { ...DEFAULT_VALUES, app1BatchesMade: undefined, skidsCompleted: undefined };
     const persisted = JSON.parse(JSON.stringify(watched));

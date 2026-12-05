@@ -2935,6 +2935,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         batchesReady: 2,
       });
 
+    // The successful-recovery notice dismisses after six seconds. Establish
+    // a fresh acknowledged boundary instead of depending on the startup
+    // notice surviving all of the preceding setup and server acknowledgements.
+    await simulateScreenOff(page);
+    await simulateOnlineWake(page);
     const recoveryStatus = page.getByTestId("foreground-recovery-status");
     await expect(recoveryStatus).toBeVisible({ timeout: 15_000 });
     const ackBeforeOffline = Number(
@@ -4739,11 +4744,29 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     );
     const sequenceBeforeNextDue =
       Number(afterDuplicateTick.coordination?.sequence ?? 0);
-    await expect
-      .poll(async () => Number((await readAfterDueBeat()).coordination?.sequence ?? 0), {
-        timeout: nextClaimWaitMs,
-      })
-      .toBeGreaterThan(sequenceBeforeNextDue);
+    try {
+      await expect
+        .poll(async () => Number((await readAfterDueBeat()).coordination?.sequence ?? 0), {
+          timeout: nextClaimWaitMs,
+        })
+        .toBeGreaterThan(sequenceBeforeNextDue);
+    } catch (error) {
+      console.error("[paired-packaging next-claim diagnostic]", JSON.stringify({
+        nextClientCaseDueMs,
+        duplicateTickServerTimeMs,
+        nextCanonicalDueDelayMs,
+        nextClaimWaitMs,
+        sequenceBeforeNextDue,
+        recentCaseClaims: caseClaimResponses.slice(-6),
+        browser: await page.evaluate(() => ({
+          nowMs: Date.now(),
+          hidden: document.hidden,
+          recoveryState: document.querySelector("[data-foreground-recovery-state]")
+            ?.getAttribute("data-foreground-recovery-state") ?? "dismissed",
+        })),
+      }));
+      throw error;
+    }
     const afterSecondClientClaim = await readAfterDueBeat();
     const expectedNextCatchUpCases =
       Number(afterSecondClientClaim.coordination?.sequence ?? 0)
