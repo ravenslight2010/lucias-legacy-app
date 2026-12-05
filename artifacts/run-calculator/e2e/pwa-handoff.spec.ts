@@ -199,41 +199,49 @@ async function buildTwoVersionFixture() {
   }
 }
 
+async function recordServiceWorkerLifecycle(page: Page) {
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    const traceKey = "__pwa_recovery_worker_lifecycle";
+    const record = (entry: { kind: string; state?: string }) => {
+      const entries = JSON.parse(localStorage.getItem(traceKey) ?? "[]") as typeof entry[];
+      entries.push(entry);
+      localStorage.setItem(traceKey, JSON.stringify(entries));
+    };
+    let installingWorker: ServiceWorker | null = null;
+    const watchInstallingWorker = () => {
+      const worker = registration.installing;
+      if (!worker || worker === installingWorker) return;
+      installingWorker = worker;
+      record({ kind: "installing", state: worker.state });
+      worker.addEventListener("statechange", () => {
+        record({ kind: "worker-state", state: worker.state });
+      });
+    };
+    registration.addEventListener("updatefound", watchInstallingWorker);
+    watchInstallingWorker();
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      record({ kind: "controllerchange" });
+    });
+  });
+}
+
 async function startOldBuildThenTriggerStaleAssetFailure(
   page: import("@playwright/test").Page,
   server: Awaited<ReturnType<typeof startVersionedServer>>,
   staleHomeChunk: string,
   beforeStaleAssetFailure?: () => Promise<void>,
   trackWorkerLifecycle = true,
+  holdSessionAfterWorkerActivation = false,
 ) {
-  server.holdNextSessionResponse();
+  if (!holdSessionAfterWorkerActivation) server.holdNextSessionResponse();
   await page.goto(server.baseUrl, { waitUntil: "domcontentloaded" });
   await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "old");
   await page.waitForFunction(async () => {
     const registration = await navigator.serviceWorker.ready;
     return registration.active?.state === "activated";
   });
-  await page.evaluate(async ({ missingHomeChunk, trackWorkerLifecycle }) => {
-    const registration = await navigator.serviceWorker.ready;
-    if (trackWorkerLifecycle) {
-      const traceKey = "__pwa_recovery_worker_lifecycle";
-      const record = (entry: { kind: string; state?: string }) => {
-        const entries = JSON.parse(localStorage.getItem(traceKey) ?? "[]") as typeof entry[];
-        entries.push(entry);
-        localStorage.setItem(traceKey, JSON.stringify(entries));
-      };
-      registration.addEventListener("updatefound", () => {
-        const worker = registration.installing;
-        if (!worker) return;
-        record({ kind: "installing", state: worker.state });
-        worker.addEventListener("statechange", () => {
-          record({ kind: "worker-state", state: worker.state });
-        });
-      });
-      navigator.serviceWorker.addEventListener("controllerchange", () => {
-        record({ kind: "controllerchange" });
-      });
-    }
+  await page.evaluate(async ({ missingHomeChunk }) => {
     // The stale Home chunk is deliberately absent from the network's new
     // version. Remove only this cached old response so the request reaches the
     // versioned server instead of being masked by the installed worker cache.
@@ -246,9 +254,29 @@ async function startOldBuildThenTriggerStaleAssetFailure(
         }
       }
     }
-  }, { missingHomeChunk: staleHomeChunk, trackWorkerLifecycle });
+  }, { missingHomeChunk: staleHomeChunk });
+  if (trackWorkerLifecycle && !holdSessionAfterWorkerActivation) {
+    await recordServiceWorkerLifecycle(page);
+  }
 
-  await beforeStaleAssetFailure?.();
+  if (holdSessionAfterWorkerActivation) {
+    // Let WebKit activate the first worker while signed out, before pausing
+    // session recovery. The callback can then establish the authenticated
+    // session for a controlled-old-build reload without blocking SW install.
+    await beforeStaleAssetFailure?.();
+    const previousSessionRequests = server.sessionRecoveryRequests().me;
+    server.holdNextSessionResponse();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(() => server.sessionRecoveryRequests().me)
+      .toBeGreaterThan(previousSessionRequests);
+    await page.waitForFunction(() =>
+      Boolean(navigator.serviceWorker.controller),
+    );
+    if (trackWorkerLifecycle) await recordServiceWorkerLifecycle(page);
+  } else {
+    await beforeStaleAssetFailure?.();
+  }
+
   server.publish("new");
   server.armStaleAssetFailure();
   server.releaseHeldSessionResponse();
@@ -4584,13 +4612,6 @@ test.describe("PWA update handoff", () => {
     );
 
     try {
-      await page.context().addCookies([{
-        name: "rc_auth",
-        value: "disposable-fixture-session",
-        url: server.baseUrl,
-        httpOnly: true,
-        sameSite: "Lax",
-      }]);
       await page.addInitScript(() => {
         // Model manual recovery through activity, not by inventing an active
         // server run that the explicit update would now correctly refuse.
@@ -4611,6 +4632,15 @@ test.describe("PWA update handoff", () => {
         page,
         server,
         fixture.staleHomeChunk,
+        async () => page.context().addCookies([{
+          name: "rc_auth",
+          value: "disposable-fixture-session",
+          url: server.baseUrl,
+          httpOnly: true,
+          sameSite: "Lax",
+        }]),
+        true,
+        true,
       );
       await expect.poll(() => server.sessionRecoveryRequests().acceptedMeResponses)
         .toBeGreaterThan(0);

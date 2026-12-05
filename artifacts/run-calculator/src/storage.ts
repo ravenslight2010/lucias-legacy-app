@@ -1222,6 +1222,32 @@ export function mergeProfileIntoOpenForm(
   return out;
 }
 
+/**
+ * Apply a profile refresh without replacing profile-owned fields that changed
+ * in the open form while the refresh was waiting on async work.
+ */
+export function mergeProfileIntoOpenFormPreservingConcurrentEdits(
+  current: FormValues,
+  profile: FormValues,
+  formAtRefreshStart: FormValues,
+): FormValues {
+  const merged = mergeProfileIntoOpenForm(current, profile);
+  const excluded = new Set<string>([
+    ...PROFILE_EXCLUDED_FIELDS,
+    "brand",
+    "flavor",
+  ]);
+  let out = merged;
+  for (const field of Object.keys(DEFAULT_VALUES) as (keyof FormValues)[]) {
+    if (excluded.has(field)) continue;
+    if (deepEqual(formAtRefreshStart[field], current[field])) continue;
+    if (deepEqual(out[field], current[field])) continue;
+    if (out === current) out = { ...current };
+    (out as Record<string, unknown>)[field] = current[field];
+  }
+  return out;
+}
+
 /** Shared recipe/profile refreshes stop permanently at the first Start. */
 export function isRunRecipeRefreshEligible(
   run: Pick<RunMeta, "startedAt" | "pausedAt" | "endedAt"> | undefined,
