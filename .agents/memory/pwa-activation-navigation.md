@@ -18,3 +18,9 @@ A delivered activation message can still stall inside Chromium. Its old-worker s
 **Why:** Chromium issue https://issues.chromium.org/40747492 documents this distinction, including cases where DevTools force activation works while the production message path does not. Assuming a missing listener in that situation leads to the wrong fix.
 
 **How to apply:** Distinguish message delivery from browser lifecycle progress. Keep real activation and next-document identity checks; DevTools forcing is diagnostic evidence, not a valid passing handoff. Do not extend release-test deadlines to conceal the stall.
+
+An announced ready phase is not proof that discovery has finished releasing its operation ownership.
+
+**Why:** An explicit update request in the ready-notification window was discarded while discovery still owned the busy flag, leaving the button apparently unresponsive.
+
+**How to apply:** Join the active discovery promise before deciding whether to accept a manual request, regardless of its published phase. Preserve cancellation, single-handoff ownership and all work-safety checks.

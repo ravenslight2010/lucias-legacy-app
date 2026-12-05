@@ -34,6 +34,32 @@ it("requires an exact exiting-document GET and a successful later-document read"
   expect(consumeConfirmedExitRead(error(), "webkit", proof)).toBeNull();
 });
 
+it.each(["/api/master-data/bootstrap", "/api/factory-data/operational", "/api/qc/import-review-badges"])(
+  "requires the same strict document and method proof for %s",
+  (path) => {
+    const makeProof = () => {
+      const proof = context();
+      proof.intent.url = `${origin}${path}`;
+      proof.reads[0].url = `${origin}${path}`;
+      return proof;
+    };
+    const diagnostic = () => Object.assign(
+      new Error(`/127.0.0.1:12345${path} due to access control checks.`),
+      { name: "Fetch API cannot load http" },
+    );
+    expect(consumeConfirmedExitRead(diagnostic(), "webkit", makeProof())).toBe(path);
+    const active = makeProof();
+    active.intent.leaving = false;
+    expect(consumeConfirmedExitRead(diagnostic(), "webkit", active)).toBeNull();
+    const write = makeProof();
+    write.nonReadObserved = true;
+    expect(consumeConfirmedExitRead(diagnostic(), "webkit", write)).toBeNull();
+    const failedRecovery = makeProof();
+    failedRecovery.reads[0].status = 503;
+    expect(consumeConfirmedExitRead(diagnostic(), "webkit", failedRecovery)).toBeNull();
+  },
+);
+
 it("never ignores active-page errors, writes, mismatched documents or stale exit windows", () => {
   for (const change of [
     { method: "PUT" }, { leaving: false }, { doc: "other" }, { at: 1_009 },

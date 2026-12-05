@@ -21,6 +21,7 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
 import { observeWebKitExitReads } from "./webkit-exit-reads";
+import { observeWebKitUnloadTelemetry } from "./webkit-unload-diagnostics";
 import * as XLSX from "xlsx";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -4380,9 +4381,22 @@ test.describe("PWA update handoff", () => {
 
   test("keeps offline field-check evidence with its live or sandbox account", async ({
     page,
+    browserName,
   }) => {
     const pageErrors: string[] = [];
-    page.on("pageerror", (error) => pageErrors.push(error.message));
+    const successfulOrigins = new Set<string>();
+    page.on("response", (response) => {
+      if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
+    });
+    const exitReads = await observeWebKitExitReads(page, browserName, pageErrors, (error) => error.message);
+    const consumeUnload = await observeWebKitUnloadTelemetry(page, browserName, successfulOrigins);
+    const recordedExitDiagnostics: string[] = [];
+    page.on("pageerror", (error) => {
+      if (exitReads.recordIfCandidate(error)) return;
+      const telemetry = consumeUnload(error);
+      if (telemetry) { recordedExitDiagnostics.push(telemetry); return; }
+      pageErrors.push(error.message);
+    });
     const server = await startVersionedServer(
       { old: fixture.oldDir, new: fixture.newDir },
       undefined,
@@ -4496,6 +4510,11 @@ test.describe("PWA update handoff", () => {
       expect(server.fieldCheckRequests().some((request) =>
         request.userId === "pwa-session-manager" && !request.sandbox && request.status === 202,
       )).toBe(true);
+      recordedExitDiagnostics.push(...exitReads.consumeConfirmed());
+      await test.info().attach("account-handoff-exit-diagnostics.json", {
+        body: JSON.stringify({ recordedExitDiagnostics, reads: exitReads.summary() }),
+        contentType: "application/json",
+      });
       expect(pageErrors).toEqual([]);
       expect(server.fixtureErrors()).toEqual([]);
     } finally {

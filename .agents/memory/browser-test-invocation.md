@@ -14,3 +14,9 @@ An inherited Playwright configuration does not retain its original file's direct
 **Why:** A generated configuration outside the frontend package interpreted `.ts` as CommonJS and resolved inherited server commands from the generated directory.
 
 **How to apply:** When a temporary configuration must live outside the package, use an explicit ESM extension and absolute test directories and server working directories.
+
+Parallel browser runs need disjoint output directories, not parent/child output trees.
+
+**Why:** One Playwright run cleaned the parent results directory while another run was retaining its failure evidence underneath it. Separate fixture servers and build directories did not isolate the test reports.
+
+**How to apply:** Give concurrent focused runs independent output roots. Do not infer that a failed run produced no trace until checking whether another runner cleaned its destination.

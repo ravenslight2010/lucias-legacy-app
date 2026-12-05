@@ -197,7 +197,9 @@ export function createUpdateCoordinator(options: {
     // Discovery is not a reason to drop an explicit button press. Await the
     // shared check, then re-evaluate both cancellation and the safety gates.
     // An update already awaiting that check resumes first and owns the handoff.
-    if (busy && state.phase === "checking" && activeCheck) await activeCheck;
+    // The ready notification is published before the check's finally clears
+    // busy. A request in that window must await the same check, not disappear.
+    if (busy && activeCheck) await activeCheck;
     if (generation !== manualRequestGeneration) return;
     if (busy || waitingForSafe) return;
     if (state.phase === "deferred" && state.target === running) {

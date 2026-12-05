@@ -15,6 +15,12 @@ Delayed form saves own only their changed fields, not their entire captured rend
 
 **How to apply:** Rebase the captured baseline-to-edit field delta onto the latest durable values. Treat catalog ID enrichment separately, including when it accompanies a genuine counter edit, so it cannot restore stale quantities.
 
+An optimistic display does not prove the rendered record has adopted the acknowledged write version.
+
+**Why:** A rapid second mix-amount edit carried the old version after the first save succeeded, so the server correctly rejected it as stale.
+
+**How to apply:** Sequence inline edits through acknowledgement and retain the newer own canonical version across render lag. Never turn a foreign stale-write rejection into an automatic overwrite; retain the draft for an explicit reviewed retry.
+
 Claim sequences measure accepted claims, not physical case totals, and browser coordination and worker bookkeeping are not independent counters to add.
 
 **Why:** A delayed browser can legitimately coalesce multiple elapsed case intervals into one claim. Summing the two sequence views double-counts server-owned claims and can hide an ownership handoff error.

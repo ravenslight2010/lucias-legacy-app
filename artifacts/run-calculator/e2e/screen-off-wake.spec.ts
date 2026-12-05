@@ -57,6 +57,7 @@ import {
   type Request,
   type Response,
 } from "@playwright/test";
+import { caseIntervalsBetweenCanonicalArms } from "./case-interval-evidence";
 import { consumeForegroundRecoveryResponse } from "../src/foregroundRecoveryResponse";
 import {
   computeCasesInFreezer,
@@ -4535,7 +4536,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           }>;
         };
         autoTrackCoordination?: {
-          runs?: Record<string, Record<string, { sequence?: number; nextDueAt?: number }>>;
+          runs?: Record<string, Record<string, { generation?: string; sequence?: number; nextDueAt?: number }>>;
         };
       };
       return {
@@ -4682,13 +4683,24 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       }));
       throw error;
     }
+    await stopFollowingRealDateNow(page);
     const afterServerClaim = await readAfterDueBeat();
     // Either the client or the delayed server worker can own this due case.
-    // Count canonical sequence advances, not browser requests, so a valid
-    // server takeover cannot be mistaken for a missing client claim.
-    const expectedCatchUpCases =
+    // A delayed accepted claim can coalesce multiple elapsed case intervals.
+    // Keep the exact physical total tied to the same-generation canonical
+    // timer arm, independently of request count and observed case totals.
+    const acceptedRecoveryClaims =
       Number(afterServerClaim.coordination?.sequence ?? 0)
       - Number(beforeServerClaim.coordination?.sequence ?? 0);
+    expect(beforeServerClaim.coordination?.generation).toBeTruthy();
+    expect(afterServerClaim.coordination?.generation).toBe(beforeServerClaim.coordination?.generation);
+    const expectedCatchUpCases = caseIntervalsBetweenCanonicalArms(
+      Number(beforeServerClaim.coordination?.nextDueAt),
+      Number(afterServerClaim.coordination?.nextDueAt),
+      casePeriodMs,
+    );
+    expect(acceptedRecoveryClaims).toBeGreaterThan(0);
+    expect(acceptedRecoveryClaims).toBeLessThanOrEqual(expectedCatchUpCases);
     const totalAfterRecovery = totalCases(afterServerClaim.progress);
     const firstTickDiagnostics = {
       workerRecoveryOffsetFromWakeMs: workerRecoveryAtMs - firstWakeNowMs,
@@ -4767,6 +4779,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     expect(totalCases(afterDuplicateTick.progress)).toBe(totalAfterRecovery);
     expect(afterDuplicateTick.coordination?.sequence)
       .toBe(afterServerClaim.coordination?.sequence);
+    expect(afterDuplicateTick.coordination?.nextDueAt)
+      .toBe(afterServerClaim.coordination?.nextDueAt);
+    expect(afterDuplicateTick.coordination?.generation)
+      .toBe(afterServerClaim.coordination?.generation);
     expect(caseRequestCount()).toBe(clientCaseRequestCountAfterRecovery);
 
     const nextClientCaseDueMs = Math.max(
@@ -4815,10 +4831,20 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       }));
       throw error;
     }
+    await stopFollowingRealDateNow(page);
     const afterSecondClientClaim = await readAfterDueBeat();
-    const expectedNextCatchUpCases =
+    const acceptedNextClaims =
       Number(afterSecondClientClaim.coordination?.sequence ?? 0)
       - sequenceBeforeNextDue;
+    expect(afterSecondClientClaim.coordination?.generation)
+      .toBe(afterDuplicateTick.coordination?.generation);
+    const expectedNextCatchUpCases = caseIntervalsBetweenCanonicalArms(
+      Number(afterDuplicateTick.coordination?.nextDueAt),
+      Number(afterSecondClientClaim.coordination?.nextDueAt),
+      casePeriodMs,
+    );
+    expect(acceptedNextClaims).toBeGreaterThan(0);
+    expect(acceptedNextClaims).toBeLessThanOrEqual(expectedNextCatchUpCases);
     expect(
       totalCases(afterSecondClientClaim.progress),
       JSON.stringify({

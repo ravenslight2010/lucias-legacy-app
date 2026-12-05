@@ -2,7 +2,11 @@ import type { Page, Request as BrowserRequest } from "@playwright/test";
 import { uniqueTestId } from "./isolation";
 import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
 
-const READ_PATHS = ["/api/merged-away", "/api/die-types", "/api/supervisor-pin"];
+const READ_PATHS = [
+  "/api/merged-away", "/api/die-types", "/api/supervisor-pin",
+  "/api/master-data/bootstrap", "/api/factory-data/operational",
+  "/api/qc/import-review-badges",
+];
 type Document = { id: string; origin: string; createdAt: number; leftAt: number | null; committedAt: number | null };
 type Intent = { id: number; doc: string; url: string; method: string; leaving: boolean; at: number };
 type Read = Intent & { status: number; completedAt: number; docCreatedAt: number };
