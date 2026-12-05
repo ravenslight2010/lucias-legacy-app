@@ -33,6 +33,12 @@ Timer deadline advances are not interchangeable with produced case counts across
 
 **How to apply:** Separate server catch-up interval evidence from client continuation. For a client continuation, verify every accepted paired mutation forms a contiguous chain from the corrected canonical total, no server case claim intervenes, the delta stays within elapsed cadence, and the exact resulting total survives reload.
 
+Validate a deferred run control's original owner before any fence can defer it again.
+
+**Why:** A Stop captured for one run could be requeued for the newly selected run when that run had pending writes. A Stop during form loading could also disappear before reaching the existing deferral logic.
+
+**How to apply:** Capture the displayed run identity in the button callback and retain it through form loading, adoption and write fences. Cancel with visible feedback if selection changes; never reinterpret the old action as a new command for the selected run.
+
 Claim sequences measure accepted claims, not physical case totals, and browser coordination and worker bookkeeping are not independent counters to add.
 
 **Why:** A delayed browser can legitimately coalesce multiple elapsed case intervals into one claim. Summing the two sequence views double-counts server-owned claims and can hide an ownership handoff error.

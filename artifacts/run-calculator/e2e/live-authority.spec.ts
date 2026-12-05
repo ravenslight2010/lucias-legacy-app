@@ -81,6 +81,17 @@ async function canonical(page: Page, date: string): Promise<Canonical> {
   return await response.json() as Canonical;
 }
 
+async function waitForSettledRunWrites(page: Page): Promise<void> {
+  const status = page.getByTestId("sync-status-button");
+  await status.click();
+  await expect(page.getByText("Pending writes", { exact: true })
+    .locator("xpath=following-sibling::strong[1]")).toHaveText("0");
+  await expect(page.getByText("Offline actions", { exact: true })
+    .locator("xpath=following-sibling::strong[1]")).toHaveText(/^0 active(?:\s*·.*)?$/);
+  await status.click();
+  await expect(status).toHaveAttribute("aria-expanded", "false");
+}
+
 async function seedPendingRuns(
   pages: Page[],
   date: string,
@@ -574,13 +585,9 @@ test("server-authoritative live controls converge across two accounts, stale/off
     expect(resumeAcknowledgement.status()).toBe(200);
     expect((await resumeAcknowledgement.json()).outcome).toBe("accepted");
     await expect.poll(async () => Boolean((await canonical(pageA, date)).dayState.runs[0]?.pausedAt)).toBe(false);
-    // A server-side resume can be visible before this browser finishes adopting
-    // its receipt. Start the offline test only after the real outbox is settled,
-    // rather than exercising an uncommitted deferred Pause behind that adoption.
-    await pageA.getByTestId("sync-status-button").click();
-    await expect(pageA.getByText("Offline actions", { exact: true })
-      .locator("xpath=following-sibling::strong[1]")).toHaveText(/^0 active(?:\s*·.*)?$/);
-    await pageA.getByTestId("sync-status-button").click();
+    // The operational receipt can precede its associated snapshot write.
+    // Settle both queues before testing an unrelated offline interruption.
+    await waitForSettledRunWrites(pageA);
     controlledOffline.active = true;
     await a.context.setOffline(true);
     await pageA.getByRole("button", { name: /PAUSE RUN/i }).click();
@@ -588,6 +595,8 @@ test("server-authoritative live controls converge across two accounts, stale/off
     await expect(pageA.getByText(/Your local change is retained on this device\. It is not shared until the server acknowledges it\./i))
       .toBeVisible();
     await expect(pageA.getByText("Offline actions", { exact: true })).toBeVisible();
+    await expect(pageA.getByText("Offline actions", { exact: true })
+      .locator("xpath=following-sibling::strong[1]")).toHaveText(/^1 active(?:\s*·.*)?$/);
     await expect.poll(async () => (await canonical(pageB, date)).dayState.runs[0]?.pausedAt)
       .toBeFalsy();
     await pageA.getByTestId("sync-status-button").click();
@@ -607,11 +616,34 @@ test("server-authoritative live controls converge across two accounts, stale/off
     await pageA.getByTestId("resume-run").click();
     await expect.poll(async () => (await canonical(pageA, date)).dayState.runs[0]?.pausedAt)
       .toBeFalsy();
+    await waitForSettledRunWrites(pageA);
 
     // End through the user control to validate the existing Freeze drain view.
-    await pageA.getByRole("button", { name: /STOP RUN/i }).click();
-    const confirmComplete = pageA.getByTestId("floor-confirm-complete-run");
-    if (await confirmComplete.isVisible().catch(() => false)) await confirmComplete.click();
+    const endRequested = pageA.waitForRequest((request) => {
+      if (request.method() !== "POST"
+        || new URL(request.url()).pathname !== "/api/sync/operational-intents") return false;
+      try {
+        const intent = request.postDataJSON()?.intent;
+        return intent?.runId === afterReconnect.dayState.runs[0]?.id
+          && intent?.action === "lifecycle" && intent?.lifecycle === "end";
+      } catch { return false; }
+    }, { timeout: 5_000 });
+    const endAcknowledged = endRequested.then((request) => request.response());
+    const [endResponse] = await Promise.all([
+      endAcknowledged,
+      (async () => {
+        await pageA.getByRole("button", { name: /STOP RUN/i }).click();
+        const confirmComplete = pageA.getByTestId("floor-confirm-complete-run");
+        // The confirmation can mount after the click promise resolves.
+        const endPath = await Promise.race([
+          endRequested.then(() => "requested" as const),
+          confirmComplete.waitFor({ state: "visible", timeout: 5_000 }).then(() => "confirm" as const),
+        ]);
+        if (endPath === "confirm") await confirmComplete.click();
+      })(),
+    ]);
+    expect(endResponse?.status()).toBe(200);
+    expect((await endResponse!.json()).outcome).toBe("accepted");
     await pageA.getByTestId("tab-packaging").click();
     const drainDisplay = pageA.getByText(/Freeze Tunnel Draining|Freeze Tunnel Clear/i).first();
     await expect(drainDisplay).toBeVisible({ timeout: 15_000 });

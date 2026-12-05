@@ -731,7 +731,24 @@ export function useRunLifecycleManager(deps: {
     const base = deps.dayStateRef.current;
     const index = base.currentIndex;
     const activeRun = base.runs[index];
-    if (deps.formHandoffRef.current) return;
+    // Validate the captured owner before any fence can defer this action.
+    // Otherwise a retry against A can accidentally become a queued Stop for B.
+    if (expectedRunId && activeRun?.id !== expectedRunId) {
+      deps.showForegroundRecoveryNotice("outcome", "Stop was not applied because the displayed run changed elsewhere. No other run was stopped.");
+      return;
+    }
+    if (deps.formHandoffRef.current) {
+      if (activeRun?.startedAt && !activeRun.endedAt) {
+        const queued = deferUntilAdoptionSettles(activeRun.id, "end");
+        deps.showForegroundRecoveryNotice(
+          queued ? "recovering" : "outcome",
+          queued
+            ? "Stop requested. Waiting for the selected run to finish loading."
+            : "Stop was not queued because another run action is waiting. Review the run after recovery.",
+        );
+      }
+      return;
+    }
     // The foreground barrier owns tap queueing. Record a Stop against the
     // displayed run before a generic lifecycle/write fence can defer it behind
     // the same recovery barrier and leave the operator without feedback.
@@ -755,10 +772,6 @@ export function useRunLifecycleManager(deps: {
       return;
     }
     if (!activeRun?.startedAt || activeRun.endedAt) return;
-    if (expectedRunId && activeRun.id !== expectedRunId) {
-      deps.showForegroundRecoveryNotice("outcome", "Stop was not applied because the displayed run changed elsewhere. No other run was stopped.");
-      return;
-    }
     deps.flushFormWrites();
     const values = deps.form.getValues();
     deps.saveRunValues(activeRun.id, values);
