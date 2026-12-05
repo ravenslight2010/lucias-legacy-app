@@ -1750,11 +1750,11 @@ export default function SpecImportDialog({
               {step === 1 && removedProfiles.length > 0 && (
                 <div className="space-y-2">
                   <div className="rounded-md border border-amber-400/60 bg-amber-500/10 p-2.5">
-                    <div className="flex items-center gap-2 text-amber-700">
+                    <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
                       <AlertTriangle className="h-4 w-4 shrink-0" />
                       <span className="text-xs font-semibold">No longer in this workbook</span>
                     </div>
-                    <p className="mt-1 text-xs text-amber-700">
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
                       These profiles were in the previous import but aren't in the new file —
                       they may have been renamed or removed. Check any you'd like to delete.
                     </p>

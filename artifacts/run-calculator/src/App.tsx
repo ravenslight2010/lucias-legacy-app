@@ -272,11 +272,18 @@ function AppUpdateFallbackGate() {
 function AppUpdatePrompt({ children }: { children: ReactNode }) {
   const stopUpdateWatchRef = useRef<(() => void) | undefined>(undefined);
   const registrationRef = useRef<ServiceWorkerRegistration | undefined>(undefined);
+  const updateServiceWorkerRef = useRef<((reloadPage?: boolean) => Promise<void>) | undefined>(undefined);
   const [updateState, setUpdateState] = useState<UpdateState>({ phase: "unchecked", running: WEB_BUILD_ID });
   const coordinatorRef = useRef<ReturnType<typeof createUpdateCoordinator> | null>(null);
   if (!coordinatorRef.current) {
     coordinatorRef.current = createUpdateCoordinator({
       registration: () => registrationRef.current,
+      requestSkipWaiting: (worker) => {
+        const updateServiceWorker = updateServiceWorkerRef.current;
+        if (updateServiceWorker) return updateServiceWorker(false);
+        worker.postMessage({ type: "SKIP_WAITING" });
+        return undefined;
+      },
       safe: getAutomaticUpdateReloadSafety,
       subscribeSafe: subscribeAutomaticUpdateReloadSafety,
       reload: () => window.location.reload(),
@@ -341,12 +348,13 @@ function AppUpdatePrompt({ children }: { children: ReactNode }) {
     },
     [coordinator],
   );
-  useRegisterSW({
+  const { updateServiceWorker } = useRegisterSW({
     onRegisteredSW,
     // Detection is not permission to reload. The coordinator owns navigation.
     onNeedReload: () => { if (!import.meta.env.DEV) void coordinator.check(); },
     onRegisterError: () => { if (!import.meta.env.DEV) void coordinator.check(); },
   });
+  updateServiceWorkerRef.current = updateServiceWorker;
   const handleUpdateAndReload = useCallback(
     (canReload: () => boolean = getAutomaticUpdateReloadSafety, verifyBeforeReload?: () => Promise<boolean>) =>
       coordinator.update(canReload, verifyBeforeReload),

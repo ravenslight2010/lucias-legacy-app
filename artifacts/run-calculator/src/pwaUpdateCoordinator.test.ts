@@ -139,6 +139,21 @@ describe("data-safe update coordinator", () => {
     await vi.advanceTimersByTimeAsync(UPDATE_STAGE_TIMEOUT_MS);
     await assertion;
   });
+  it("uses the PWA update helper to activate an installed worker", async () => {
+    const worker = new EventTarget() as ServiceWorker;
+    Object.defineProperty(worker, "state", { configurable: true, value: "installed" });
+    const registration = { waiting: worker } as ServiceWorkerRegistration;
+    const requestSkipWaiting = vi.fn(async (target: ServiceWorker) => {
+      expect(target).toBe(worker);
+    });
+
+    const pending = prepareUpdatedWorker(registration, requestSkipWaiting);
+    expect(requestSkipWaiting).toHaveBeenCalledWith(worker);
+    Object.defineProperty(worker, "state", { configurable: true, value: "activated" });
+    worker.dispatchEvent(new Event("statechange"));
+
+    await pending;
+  });
   it("does not navigate if work starts while activation is pending", async () => {
     let safe = true;
     const worker = new EventTarget() as ServiceWorker;

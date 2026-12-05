@@ -531,17 +531,6 @@ export async function hydrateCompletedHistory(local: HistoryDay[], save: (days: 
       cursor = body.nextCursor;
     } while (cursor);
     if (scope !== activeScope || epoch !== identityGeneration) return;
-    let evidence: ApplicatorBatchEvidence[] | undefined;
-    try {
-      evidence = await fetchAllApplicatorEvidence();
-    } catch (error) {
-      applicatorEvidenceHydrationError = error instanceof Error ? error.message : "Applicator evidence history could not be loaded";
-    }
-    if (evidence) {
-      if (scope !== activeScope || epoch !== identityGeneration) return;
-      applicatorEvidenceHydrationError = null;
-      writeEvidence(evidence, scope);
-    }
     const merged = mergeCanonicalCompletedHistory(
       readScopedCache(scope),
       completedHistoryDays(records),
@@ -572,6 +561,19 @@ export async function hydrateCompletedHistory(local: HistoryDay[], save: (days: 
       historyStatus = "ready";
       save(loadCompletedHistoryForActiveScope());
       if (typeof window !== "undefined") window.dispatchEvent(new Event(COMPLETED_HISTORY_OUTBOX_EVENT));
+    }
+    // Completed runs must be visible independently of the optional evidence
+    // archive. A slow evidence read must not hold the history screen behind it.
+    let evidence: ApplicatorBatchEvidence[] | undefined;
+    try {
+      evidence = await fetchAllApplicatorEvidence();
+    } catch (error) {
+      applicatorEvidenceHydrationError = error instanceof Error ? error.message : "Applicator evidence history could not be loaded";
+      if (typeof window !== "undefined") window.dispatchEvent(new Event(APPLICATOR_EVIDENCE_EVENT));
+    }
+    if (evidence && scope === activeScope && epoch === identityGeneration) {
+      applicatorEvidenceHydrationError = null;
+      writeEvidence(evidence, scope);
     }
   } catch (error) {
     if (scope !== activeScope || epoch !== identityGeneration) return;

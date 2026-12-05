@@ -117,7 +117,7 @@ export type DataHealthWorkspace = {
     };
     cutoffs: { conversationBefore: string; thumbnailBefore: string; observationBefore: string };
   };
-  sourceReconciliation: {
+  sourceReconciliation?: {
     report: {
       path: string;
       sha256: string;

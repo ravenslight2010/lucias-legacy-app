@@ -1163,6 +1163,8 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
   let failedPulls = 0;
   let peerPulls = 0;
   let peerWrites = 0;
+  let holdPeerSyncStream = false;
+  const heldPeerSyncStreamRequests: Array<() => void> = [];
   type PeerWritePhase = "warmup" | "foreground-recovery" | "unclassified";
   type PeerPutOutcome = {
     status: number;
@@ -1201,6 +1203,16 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       await route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"Temporary fixture outage"}' });
     } else await route.continue();
   });
+  await peer.route("**/api/sync/events**", async (route) => {
+    if (holdPeerSyncStream) {
+      await new Promise<void>((resolve) => heldPeerSyncStreamRequests.push(resolve));
+    }
+    await route.continue();
+  });
+  const releasePeerSyncStream = () => {
+    holdPeerSyncStream = false;
+    for (const release of heldPeerSyncStreamRequests.splice(0)) release();
+  };
   peer.on("response", (response) => {
     if (!response.url().includes("/api/sync/today") || response.request().method() !== "PUT") return;
     const request = response.request();
@@ -1271,6 +1283,9 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     peerWritePhase = "foreground-recovery";
     const wakeCount = testInfo.project.name === "desktop-chromium" ? 5 : 4;
     for (let sample = 0; sample < wakeCount; sample++) {
+      // Prevent a freshly reconnected SSE stream from winning the race against
+      // the HTTP foreground-recovery path this measurement is isolating.
+      holdPeerSyncStream = true;
       await peer.evaluate(() => {
         // Playwright offline mode does not terminate existing SSE sockets.
         // Close the owned fixture streams so wake MUST adopt the HTTP row.
@@ -1305,6 +1320,7 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       await expect(peer.getByTestId("input-casesNeeded")).toHaveValue(String(value), { timeout: sample === 4 ? 18_000 : 12_000 });
       // A displayed value is not enough: the recovery owner must finish.
       await expect(peer.getByTestId("foreground-recovery-status")).toHaveAttribute("data-foreground-recovery-state", "outcome");
+      releasePeerSyncStream();
       wakeSamples.push({ durationMs: Date.now() - startedAt, condition: sample === 4 ? "one-client-timeout-then-retry" : sample === 1 ? "one-503-then-retry" : "healthy-duplicate-wake" });
     }
     await expect.poll(() =>
@@ -1338,6 +1354,7 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     expect(peerPutOutcomes.every((outcome) => outcome.status === 200 && outcome.phase !== "unclassified")).toBe(true);
     expect(recoveryPutOutcomes.every((outcome) => outcome.unchanged)).toBe(true);
   } finally {
+    releasePeerSyncStream();
     await peerContext.close();
   }
 });

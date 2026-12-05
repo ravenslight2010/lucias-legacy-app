@@ -46,6 +46,24 @@ const packageRoot =
   process.env.PWA_HANDOFF_PACKAGE_ROOT?.trim() ||
   path.resolve(import.meta.dirname, "..");
 
+function expectedWebKitIncidentDiagnosticPath(
+  error: Error,
+  browserEngine: string,
+): string | null {
+  if (!isBackgroundWebKitNetworkDiagnostic(error, browserEngine)) return null;
+  const suffix = " due to access control checks.";
+  if (!error.message.endsWith(suffix)) return null;
+  const protocol = error.name.slice("Fetch API cannot load ".length);
+  try {
+    const parsed = new URL(
+      `${protocol}:/${error.message.slice(0, -suffix.length)}`,
+    );
+    return parsed.pathname === "/api/incidents" ? parsed.pathname : null;
+  } catch {
+    return null;
+  }
+}
+
 type Version = "old" | "new";
 
 function mimeType(filePath: string) {
@@ -2598,9 +2616,17 @@ test.describe("PWA update handoff", () => {
   test("matches factory-data access to the active session capability", async ({ page }) => {
     const pageErrors: string[] = [];
     const expectedExternalFontErrors: string[] = [];
+    const classifiedWebKitBackgroundPaths: string[] = [];
+    const browserEngine = test.info().project.name.toLowerCase().includes("webkit")
+      ? "webkit"
+      : "chromium";
     page.on("pageerror", (error) => {
       if (error.message.includes("fonts.googleapis.com/css2")) {
         expectedExternalFontErrors.push(error.message);
+      } else if (browserEngine === "webkit") {
+        const path = expectedWebKitIncidentDiagnosticPath(error, browserEngine);
+        if (path) classifiedWebKitBackgroundPaths.push(path);
+        else pageErrors.push(error.message);
       } else {
         pageErrors.push(error.message);
       }
@@ -2727,6 +2753,16 @@ test.describe("PWA update handoff", () => {
       expect(expectedExternalFontErrors.every((message) =>
         message.includes("fonts.googleapis.com/css2?family=Inter"),
       )).toBe(true);
+      if (classifiedWebKitBackgroundPaths.length > 0) {
+        await test.info().attach("webkit-background-network-diagnostics.json", {
+          body: JSON.stringify({
+            project: test.info().project.name,
+            paths: classifiedWebKitBackgroundPaths,
+            note: "Classified by the existing WebKit network-diagnostic helper; this is not endpoint-success evidence.",
+          }, null, 2),
+          contentType: "application/json",
+        });
+      }
     } finally {
       await server.close();
     }
@@ -2744,22 +2780,10 @@ test.describe("PWA update handoff", () => {
     page.on("pageerror", (error) => {
       if (error.message.includes("fonts.googleapis.com/css2")) {
         expectedExternalFontErrors.push(error.message);
-      } else if (
-        browserEngine === "webkit"
-        && isBackgroundWebKitNetworkDiagnostic(error, browserEngine)
-      ) {
-        const suffix = " due to access control checks.";
-        const protocol = error.name.slice("Fetch API cannot load ".length);
-        try {
-          const parsed = new URL(`${protocol}:/${error.message.slice(0, -suffix.length)}`);
-          if (parsed.pathname === "/api/incidents") {
-            classifiedWebKitBackgroundPaths.push(parsed.pathname);
-          } else {
-            pageErrors.push(error.message);
-          }
-        } catch {
-          pageErrors.push(error.message);
-        }
+      } else if (browserEngine === "webkit") {
+        const path = expectedWebKitIncidentDiagnosticPath(error, browserEngine);
+        if (path) classifiedWebKitBackgroundPaths.push(path);
+        else pageErrors.push(error.message);
       } else {
         pageErrors.push(error.message);
       }
@@ -4673,9 +4697,34 @@ test.describe("PWA update handoff", () => {
       // document's startup probes, which is what this test exercises.
       server.failNextSessionProbesForTestTab("recovery", 2, "new");
       await page.getByRole("button", { name: "Update and reload" }).click();
-      await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "new", {
-        timeout: 20_000,
-      });
+      try {
+        await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "new", {
+          timeout: 20_000,
+        });
+      } catch (error) {
+        const diagnostic = await page.evaluate(async () => {
+          const registration = await navigator.serviceWorker.getRegistration();
+          const read = (storage: Storage, key: string) => {
+            try {
+              const value = JSON.parse(storage.getItem(key) ?? "[]");
+              return Array.isArray(value) ? value : [];
+            } catch {
+              return [];
+            }
+          };
+          return {
+            build: document.body.dataset.pwaSmokeBuild,
+            active: registration?.active?.state,
+            waiting: registration?.waiting?.state,
+            installing: registration?.installing?.state,
+            updateEvents: read(sessionStorage, "run-calc:pwa-update-diagnostics:v1"),
+            workerEvents: read(localStorage, "__pwa_recovery_worker_lifecycle"),
+          };
+        });
+        throw new Error(`Recovery handoff did not enter the updated build: ${JSON.stringify(diagnostic)}`, {
+          cause: error,
+        });
+      }
       await expect(page.getByTestId("auth-startup-retry")).toBeVisible({ timeout: 20_000 });
       await expect.poll(
         () => server.sessionRecoveryRequests().temporaryMeFailures,

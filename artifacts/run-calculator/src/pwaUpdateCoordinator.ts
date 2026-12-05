@@ -42,7 +42,10 @@ export async function fetchPublishedBuild(): Promise<string> {
 }
 
 /** Wait for activation, not update() resolution or installation. Never claim tabs. */
-export async function prepareUpdatedWorker(registration: ServiceWorkerRegistration): Promise<void> {
+export async function prepareUpdatedWorker(
+  registration: ServiceWorkerRegistration,
+  requestSkipWaiting?: (worker: ServiceWorker) => void | Promise<void>,
+): Promise<void> {
   // Do not wait on a hung discovery if an installed update already exists.
   if (!registration.waiting && !registration.installing) {
     await bounded(registration.update(), "discovery");
@@ -54,7 +57,20 @@ export async function prepareUpdatedWorker(registration: ServiceWorkerRegistrati
     const inspect = () => {
       if (worker.state === "activated") { cleanup(); resolve(); }
       else if (worker.state === "redundant") { cleanup(); reject(new Error("installation")); }
-      else if (worker.state === "installed") worker.postMessage({ type: "SKIP_WAITING" });
+      else if (worker.state === "installed") {
+        try {
+          const request = requestSkipWaiting
+            ? requestSkipWaiting(worker)
+            : worker.postMessage({ type: "SKIP_WAITING" });
+          void Promise.resolve(request).catch(() => {
+            // Keep activation bounded below; the state listener reports whether
+            // the browser actually activated the waiting worker.
+          });
+        } catch {
+          cleanup();
+          reject(new Error("activation"));
+        }
+      }
     };
     const timer = setTimeout(() => { cleanup(); reject(new Error("activation")); }, UPDATE_STAGE_TIMEOUT_MS);
     worker.addEventListener("statechange", inspect);
@@ -65,6 +81,7 @@ export async function prepareUpdatedWorker(registration: ServiceWorkerRegistrati
 
 export function createUpdateCoordinator(options: {
   registration: () => ServiceWorkerRegistration | undefined;
+  requestSkipWaiting?: (worker: ServiceWorker) => void | Promise<void>;
   safe: () => boolean;
   reload: () => void;
   changed: (state: UpdateState) => void;
@@ -116,7 +133,7 @@ export function createUpdateCoordinator(options: {
       const registration = options.registration() ??
         (typeof navigator.serviceWorker === "undefined" ? undefined :
           await bounded(navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL), "discovery"));
-      if (registration) await prepareUpdatedWorker(registration);
+      if (registration) await prepareUpdatedWorker(registration, options.requestSkipWaiting);
       // A second fresh check fences a release changing during installation.
       const target = await (options.identity ?? fetchPublishedBuild)();
       if (target !== state.target) throw new Error("identity-changed");

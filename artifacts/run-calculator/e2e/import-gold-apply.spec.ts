@@ -206,6 +206,7 @@ async function runSyntheticLocalScoringJourney(
       capabilities: DEFAULT_MANAGER_CAPABILITIES,
       onboardingSeen: true,
     });
+    await fixtures.assignManagerRole(account);
     accountToken = account.token;
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.context().addCookies([{
@@ -226,7 +227,9 @@ async function runSyntheticLocalScoringJourney(
     await expect(scoringSwitch).toBeChecked();
     await expect(lab.getByText(/App scoring access is enabled/)).toBeVisible();
     await expect(lab.getByText(
-      expectedScore === "scored" ? /configured; available/ : /configured; unavailable/,
+      expectedScore === "scored"
+        ? /Local evaluator: configured; available/
+        : /Local evaluator: configured; unavailable/,
     )).toBeVisible();
 
     const review = lab.getByTestId("import-gold-synthetic-review");
