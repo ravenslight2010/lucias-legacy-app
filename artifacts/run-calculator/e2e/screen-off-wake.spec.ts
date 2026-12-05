@@ -4872,7 +4872,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       nextClientCaseDueMs - duplicateTickServerTimeMs,
     );
     const nextClaimWaitMs = Math.min(
-      30_000,
+      // Server-owned Packaging deadlines can be more than 30 seconds away
+      // after a catch-up tick; allow the measured due time plus grace.
+      90_000,
       Math.max(15_000, nextCanonicalDueDelayMs + 5_000),
     );
     const sequenceBeforeNextDue =
