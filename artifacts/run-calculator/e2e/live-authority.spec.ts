@@ -613,7 +613,23 @@ test("server-authoritative live controls converge across two accounts, stale/off
     controlledOffline.active = false;
     const afterReconnect = await canonical(pageB, date);
     expect(afterReconnect.dayState.runs[0]?.pausedAt).toBeTruthy();
-    await pageA.getByTestId("resume-run").click();
+    // A peer seeing the Pause receipt does not mean A has finished adopting
+    // it. Settle A's own queues and recovery notice before the next independent
+    // pointer action; dismissing that notice otherwise moves Resume mid-click.
+    await waitForSettledRunWrites(pageA);
+    await expect(pageA.getByTestId("foreground-recovery-status")).toBeHidden();
+    const resumeAfterReconnect = pageA.waitForResponse((response) => {
+      if (response.request().method() !== "POST"
+        || new URL(response.url()).pathname !== "/api/sync/operational-intents") return false;
+      const intent = response.request().postDataJSON()?.intent;
+      return intent?.runId === afterReconnect.dayState.runs[0]?.id && intent?.action === "resume";
+    }, { timeout: 5_000 });
+    const [resumedResponse] = await Promise.all([
+      resumeAfterReconnect,
+      pageA.getByTestId("resume-run").click(),
+    ]);
+    expect(resumedResponse.status()).toBe(200);
+    expect((await resumedResponse.json()).outcome).toBe("accepted");
     await expect.poll(async () => (await canonical(pageA, date)).dayState.runs[0]?.pausedAt)
       .toBeFalsy();
     await waitForSettledRunWrites(pageA);

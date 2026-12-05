@@ -3001,9 +3001,10 @@ test(
       await moveRun.click();
       const moveDate = futureDay.getByTestId(`move-date-${fixture.futureRunId}`);
       await moveDate.fill(fixture.currentDate);
+      const confirmMove = moveDate.locator("..").getByRole("button", { name: "Move", exact: true });
 
       await page.route("**/api/sync/**", destinationFailureRoute);
-      await futureDay.getByRole("button", { name: "Move", exact: true }).last().click();
+      await confirmMove.click();
 
       const destinationWriteError = page.getByRole("alert")
         .filter({ hasText: "The move result is uncertain." });
@@ -3018,10 +3019,12 @@ test(
         fullPage: true,
       });
 
-      // The failed destination write leaves the same move controls active. A
-      // retry after the injected failure should now complete normally.
+      // The error renders before the canonical refresh and busy state settle.
+      // Scope the retry to the confirmation row: while it says "Moving…",
+      // an unscoped "Move" locator instead matches the row's toggle button.
       await page.unroute("**/api/sync/**", destinationFailureRoute);
-      await futureDay.getByRole("button", { name: "Move", exact: true }).last().click();
+      await expect(confirmMove).toBeEnabled();
+      await confirmMove.click();
       await expect(page.getByTestId("schedule-today-card")).toContainText("2 runs on today's plan");
       await expect(page.getByTestId(`schedule-day-${fixture.futureDate}`)).toHaveCount(0);
       expect(evidence.pageErrors).toEqual([]);

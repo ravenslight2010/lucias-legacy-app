@@ -18,16 +18,22 @@ never suppress all AbortErrors, infer success from an unfinished request, or
 classify a deadline as cleanup. Preserve real network, timeout, and write failures.
 Historical incident records do not prove a failure has recurred after a fix.
 
-Cancel in-flight document reads at navigation intent, but do not permanently
-close the document read scope until the document actually leaves.
+Invalidate existing document-read chains at navigation intent, but do not
+permanently close the document read scope until the document actually leaves.
 
 **Why:** A cancelled navigation need not emit `pageshow`; closing the whole scope
 at `beforeunload` would leave a still-active page unable to read again. Waiting
 until page disposal to cancel an existing read can instead produce WebKit's
 methodless native transport diagnostic.
+An old async configuration pass can also begin its next read after navigation
+has already cancelled the preceding request; guarding only active fetches misses
+that continuation.
 
 **How to apply:** Keep per-request cancellation separate from document lifetime.
 Classify only an explicitly owned read cleanup as expected, retain deadlines and
 unclassified cancellations, and never attach the document scope to durable writes.
 Keep ownership through response-body consumption as well as response headers;
 a late canonical body must not be adopted after the document has left.
+Capture one navigation generation for the whole async read pass and check it
+before each subsequent read. A cancelled navigation may start a fresh pass,
+but must not revive the invalidated one.

@@ -4,11 +4,21 @@ export function createDocumentReadScope(target: EventTarget | null) {
   const leave = () => controller.abort(
     new DOMException("Document left during background read", "AbortError"),
   );
+  const navigation = () => {
+    if (controller.signal.aborted) return;
+    // Invalidate continuations that began before navigation, including those
+    // currently awaiting a different read. New work still gets a fresh scope
+    // if the user cancels navigation; only pagehide retires the document.
+    const previous = controller;
+    controller = new AbortController();
+    previous.abort(new DOMException("Navigation superseded background read", "AbortError"));
+  };
   const resume = () => {
     if (controller.signal.aborted) controller = new AbortController();
   };
   target?.addEventListener("pagehide", leave);
   target?.addEventListener("pageshow", resume);
+  target?.addEventListener("beforeunload", navigation);
   return {
     signal() {
       const signal = controller.signal;
@@ -20,6 +30,7 @@ export function createDocumentReadScope(target: EventTarget | null) {
     dispose() {
       target?.removeEventListener("pagehide", leave);
       target?.removeEventListener("pageshow", resume);
+      target?.removeEventListener("beforeunload", navigation);
       leave();
     },
   };

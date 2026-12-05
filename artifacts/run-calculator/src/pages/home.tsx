@@ -181,6 +181,7 @@ import { buildProgressAwareTimelineRuns } from "../timelineProgress";
 import { fmtElapsed, fmtTime, fmtNum, fmtComma, fmtClock, fmtMins, fmtCountdownParts, computeSummaryStats, computeCheesePull, computeCheesePerPizzaOz, applyResumeToRun, sauceBarrelBreakdown, genId, todayStr, runLabel } from "../utils";
 import { normalizeScheduledDays, type ScheduledDay } from "../scheduledDays";
 import { FOREGROUND_RECOVERY_TIMEOUT_MS, fetchAndConsumeDocumentReadWithTimeout, fetchAndConsumeWithTimeout, fetchWithTimeout } from "../fetchWithTimeout";
+import { createDocumentReadScope } from "../lib/documentReadScope";
 import { deriveFrontlineNeedRows } from "../frontlineRows";
 import { buildMixRunSnapshotUpdates, isSharedRecipeRefreshEligible, mergePendingRunSnapshotUpdates, orchestrateSharedRecipeRefresh, runSharedRecipeRefresh, shouldPropagateNamedRecipeRows } from "../profileRecipeRefresh";
 import { clearActiveSubstitutions, setActiveSubstitutions, withTodaySubstitutions } from "../substitutionState";
@@ -7855,6 +7856,7 @@ export default function Home() {
   // SSE connection — receives updates from other clients
   useEffect(() => {
     let cancelled = false;
+    const configurationReads = createDocumentReadScope(window);
     let configurationGeneration = 0;
     const pendingConfigurationFamilies = new Set<
       "master-data" | "profiles" | "factory-data" | "die-types" | "supervisor-pin" | "name-links" | "merged-away"
@@ -7866,8 +7868,11 @@ export default function Home() {
     const reconcileConfigurationPass = async (
       families: ReadonlySet<"master-data" | "profiles" | "factory-data" | "die-types" | "supervisor-pin" | "name-links" | "merged-away">,
     ) => {
+      let documentSignal: AbortSignal;
+      try { documentSignal = configurationReads.signal(); }
+      catch { return; } // This document already left; never start another read.
       const generation = ++configurationGeneration;
-      const current = () => !cancelled && generation === configurationGeneration;
+      const current = () => !cancelled && !documentSignal.aborted && generation === configurationGeneration;
       if (families.has("master-data")) {
         await invalidateMasterDataBootstrap(cycleCountQc).catch(() => {});
         if (!current()) return;
@@ -8291,6 +8296,7 @@ export default function Home() {
       }
       syncPushTimingRef.current = null;
       syncPushQueueRef.current.reset();
+      configurationReads.dispose();
       disconnectSse();
     };
   }, []);
