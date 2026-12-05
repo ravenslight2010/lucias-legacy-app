@@ -29,10 +29,12 @@ jobs:
     uses: ./.github/workflows/playwright.yml
   mobile:
     uses: ./.github/workflows/mobile-platforms.yml
+  api-load:
+    uses: ./.github/workflows/api-load-workload.yml
   summary:
     name: Legacy automated readiness result
     if: always()
-    needs: [workspace, security, browser, mobile]
+    needs: [workspace, security, browser, mobile, api-load]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
