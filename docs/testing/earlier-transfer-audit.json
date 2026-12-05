@@ -1,0 +1,1065 @@
+{
+  "formatVersion": 1,
+  "sourceRepository": "https://github.com/ravenslight2010/Lucias-Production-Assisstant",
+  "before": "9e140aefabf652b793e21a8e4fc0a6cdffa1cbd8",
+  "after": "0c23b4ec6e4a42bfdcd41bfa85fd519f024e3f1f",
+  "declarationCount": 82,
+  "entries": [
+    {
+      "path": "test/browser/accessibility-smoke.spec.mjs",
+      "title": "login and production workspace expose named landmarks, controls and keyboard focus",
+      "line": 3,
+      "declarationSha256": "d2d036010ece3ee5af04edfe0d351f8acdd8415bc00c228e79f4a4498689e04f",
+      "fileSha256": "5d9a42a47f679251e9b879f3992a1563f55b0e7d9cdd185202a2d33ff644adb3",
+      "status": "ported",
+      "reason": "The native axe/keyboard suite already covers login semantics. The added station matrix now checks accessible control names on every station at all six source widths, without inventing the other app's landmark/navigation names.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/e2e/release-webkit-smoke.spec.ts",
+          "title": "earlier transfer: station workspaces fit six widths and expose named controls"
+        }
+      ]
+    },
+    {
+      "path": "test/browser/accessibility-smoke.spec.mjs",
+      "title": "account dialog supports keyboard navigation and restores focus to the opener",
+      "line": 36,
+      "declarationSha256": "9f6aa905d7c7f3c81352e54268d33cb122a819162021191097e2b0bf73f9cbfe",
+      "fileSha256": "5d9a42a47f679251e9b879f3992a1563f55b0e7d9cdd185202a2d33ff644adb3",
+      "status": "ported",
+      "reason": "V1 has no Add team member Account workspace dialog. Ported the applicable keyboard loop, Escape and opener-focus assertions to the real manager Settings dialog instead.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/e2e/release-webkit-smoke.spec.ts",
+          "title": "earlier transfer: settings keyboard containment restores focus after Escape"
+        }
+      ]
+    },
+    {
+      "path": "test/browser/imports-source.spec.mjs",
+      "title": "unfinished import decisions can be kept or explicitly discarded without changing the saved review",
+      "line": 64,
+      "declarationSha256": "2aa11d42d14ca39c3231cf06ab7916d029eaf05a086af75148ac3166501f0082",
+      "fileSha256": "282fc9c05386462f7ea8105920cfeb9454edde89a3ef3905b891cc9cc0880178",
+      "status": "not-applicable",
+      "reason": "This browser case addresses the other app's guided shared workspace, server-saved import-review paging, per-cell decisions or native revisioned Apply/Undo interface. V1's dedicated source-specific dialogs differ. Retained V1 audited-import/accessibility tests cover those actual dialogs; these exact selectors and transactional guarantees cannot be copied.",
+      "evidence": []
+    },
+    {
+      "path": "test/browser/imports-source.spec.mjs",
+      "title": "schedule replacement drafts survive worksheet and row paging changes and cancel without losing decisions",
+      "line": 361,
+      "declarationSha256": "31d12906d95331204376acb9d7e3641e239798aff33bcc890c35bbf6e9390376",
+      "fileSha256": "282fc9c05386462f7ea8105920cfeb9454edde89a3ef3905b891cc9cc0880178",
+      "status": "not-applicable",
+      "reason": "This browser case addresses the other app's guided shared workspace, server-saved import-review paging, per-cell decisions or native revisioned Apply/Undo interface. V1's dedicated source-specific dialogs differ. Retained V1 audited-import/accessibility tests cover those actual dialogs; these exact selectors and transactional guarantees cannot be copied.",
+      "evidence": []
+    },
+    {
+      "path": "test/browser/offline-reconnect.spec.mjs",
+      "title": "offline state blocks writes and reconnect refreshes canonical production values",
+      "line": 3,
+      "declarationSha256": "a9e6146c98e242d2af58c7c426fc52f19e34cbe7e5496d4f235b61755dd76d64",
+      "fileSha256": "9906a10fdee5cfcabc70260ab31712a06c41ff2ddc206be5b45d91569022a370",
+      "status": "adapted",
+      "reason": "V1 deliberately supports retained offline edits, unlike the other app's offline read-only contract. Do not assert that every write control is disabled or no intent is queued. Ported canonical peer-value adoption, no stale autosave overwrite and reload persistence using the actual V1 sync endpoint.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/e2e/release-webkit-smoke.spec.ts",
+          "title": "earlier transfer: reconnect adopts peer values without stale autosave overwrite"
+        }
+      ]
+    },
+    {
+      "path": "test/browser/responsive-surfaces.spec.mjs",
+      "title": "all manager workspaces remain within narrow, tablet and desktop viewports",
+      "line": 17,
+      "declarationSha256": "9738e3653eadca0e49a4f6e8e27a3f4ef2c4709dab9f482006b32ec9f451a48c",
+      "fileSha256": "5e2a649d18c8533c93c99432bdead4c07ae115e2110b8c2c5700c098d38fbac7",
+      "status": "ported",
+      "reason": "Ported the six widths and named-control/outer-overflow assertions to V1's six real station tabs. Catalog, Imports, History, Account and Specs are not equivalent standalone V1 workspaces; their native dialogs retain existing accessibility coverage.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/e2e/release-webkit-smoke.spec.ts",
+          "title": "earlier transfer: station workspaces fit six widths and expose named controls"
+        }
+      ]
+    },
+    {
+      "path": "test/ci.test.mjs",
+      "title": "GitHub verification keeps security, cross-browser and aggregate readiness checks automatic",
+      "line": 40,
+      "declarationSha256": "b40cc09813ce3652e0ae2ae55951bd364f68ab25ce0e354dd08df7636a556349",
+      "fileSha256": "e490a7f13d2a659c611e5f84ee8d88d1db61eb3ce726febcb065994fd14b0be9",
+      "status": "adapted",
+      "reason": "V1 already has extended CodeQL rather than the other app's Semgrep rule. Its orchestrator wiring checks require all four workflows, pinned actions, Firefox and isolated browser lanes; retaining that native scan avoids a redundant second SAST engine.",
+      "evidence": [
+        {
+          "path": "scripts/src/ci-workflows.test.mjs",
+          "title": "one automatic orchestrator runs all gates on pull requests and main"
+        }
+      ]
+    },
+    {
+      "path": "test/ci.test.mjs",
+      "title": "readiness reporting does not convert a missing browser run into a pass",
+      "line": 54,
+      "declarationSha256": "e250bd94399f26e7f62bd6c78aa84c57f644d754632ba752cda7b31b49cbcced",
+      "fileSha256": "e490a7f13d2a659c611e5f84ee8d88d1db61eb3ce726febcb065994fd14b0be9",
+      "status": "native-equivalent",
+      "reason": "The new legacy aggregate result independently blocks missing, cancelled, skipped or unknown required workflows; it does not borrow a successful browser status from another run.",
+      "evidence": [
+        {
+          "path": "scripts/src/automated-readiness.test.mjs",
+          "title": "every required job must succeed"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-case-map.test.mjs",
+      "title": "case-level import map accounts for each selected source declaration and links to real target scenario titles",
+      "line": 5,
+      "declarationSha256": "d807b3a4a421de5425224cbdc69c23c4b907ddf18d4c2ad6e6e1f9928f6f03ad",
+      "fileSha256": "15fa513fece1da9be6c210fe9a1a262d5cea302fdd2060d5d2ab72d0118afd14",
+      "status": "adapted",
+      "reason": "The earlier documentation tests validate source-to-other-app maps or that app's src/web module ownership, so their exact paths are inapplicable here. Replaced their applicable anti-false-parity and executable-evidence guarantees with this source-pinned, declaration-level legacy-destination audit and its mutation tests.",
+      "evidence": [
+        {
+          "path": "scripts/src/earlier-transfer-audit.test.mjs",
+          "title": "every earlier declaration has a source pin, reviewed disposition and live executable evidence"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-case-map.test.mjs",
+      "title": "production case map accounts for all selected declaration lines without treating adapted contracts as unchanged ports",
+      "line": 40,
+      "declarationSha256": "26d095b23073d81ef5bd23f58e0c70d05df2cc1d8cbd87495bb0574cdb5c52e4",
+      "fileSha256": "15fa513fece1da9be6c210fe9a1a262d5cea302fdd2060d5d2ab72d0118afd14",
+      "status": "adapted",
+      "reason": "The earlier documentation tests validate source-to-other-app maps or that app's src/web module ownership, so their exact paths are inapplicable here. Replaced their applicable anti-false-parity and executable-evidence guarantees with this source-pinned, declaration-level legacy-destination audit and its mutation tests.",
+      "evidence": [
+        {
+          "path": "scripts/src/earlier-transfer-audit.test.mjs",
+          "title": "every earlier declaration has a source pin, reviewed disposition and live executable evidence"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-case-map.test.mjs",
+      "title": "V1 profile case map retains every selected source declaration and points to native authority assertions",
+      "line": 78,
+      "declarationSha256": "375a8a9db2ee8cc3f1356999be39389cc2fcb5c8f90bec874169b3c07f15e50b",
+      "fileSha256": "15fa513fece1da9be6c210fe9a1a262d5cea302fdd2060d5d2ab72d0118afd14",
+      "status": "adapted",
+      "reason": "The earlier documentation tests validate source-to-other-app maps or that app's src/web module ownership, so their exact paths are inapplicable here. Replaced their applicable anti-false-parity and executable-evidence guarantees with this source-pinned, declaration-level legacy-destination audit and its mutation tests.",
+      "evidence": [
+        {
+          "path": "scripts/src/earlier-transfer-audit.test.mjs",
+          "title": "every earlier declaration has a source pin, reviewed disposition and live executable evidence"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-import-boundaries.test.mjs",
+      "title": "legacy blank-fill boundary preserves every deliberate falsy value and never changes either input",
+      "line": 19,
+      "declarationSha256": "38cfe833fce1549d0d592258084f0d48059156c2930a1d46dcdad31d2c9c6986",
+      "fileSha256": "a3c266feeb0472e59976c5d67fdac2384cac7db103b9b82cecdd4ebc2c1e5b8e",
+      "status": "adapted",
+      "reason": "V1 already distinguishes deliberate zero import values from unknown fields. Its native safety test protects that applicable boundary; the source case's recursive all-fields false/empty-string fill rules are not V1's field-specific default semantics.",
+      "evidence": [
+        {
+          "path": "lib/spec-import/src/importSafety.test.ts",
+          "title": "distinguishes links, creates and unknown fields without converting zero to missing"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-import-boundaries.test.mjs",
+      "title": "legacy linked names and exact decimal quantities survive reordered worksheets with original cell ownership",
+      "line": 38,
+      "declarationSha256": "986cf257a62fa94041342631b418d842202e9580ad0e605a5c94e5cbae7a3aa1",
+      "fileSha256": "a3c266feeb0472e59976c5d67fdac2384cac7db103b9b82cecdd4ebc2c1e5b8e",
+      "status": "adapted",
+      "reason": "Existing V1 premix tests prove exact native quantities and original cell coordinates without changing ordinary parser output. The other app's generic re-ordered worksheet ownership graph is not claimed as an identical legacy API.",
+      "evidence": [
+        {
+          "path": "lib/premix-import/src/index.test.ts",
+          "title": "parses a single-block tab with sheet-exact quantities"
+        },
+        {
+          "path": "lib/premix-import/src/index.test.ts",
+          "title": "attaches review-only sheet and cell coordinates without changing the ordinary parse result"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-import-boundaries.test.mjs",
+      "title": "an omitted workbook block is absent, not a deletion or an all-zero replacement proposal",
+      "line": 61,
+      "declarationSha256": "8ea496177cf33faa02b9990ced1cb8d46a87c886390c6dfb8e6a456bb6a4f241",
+      "fileSha256": "a3c266feeb0472e59976c5d67fdac2384cac7db103b9b82cecdd4ebc2c1e5b8e",
+      "status": "native-equivalent",
+      "reason": "V1's retained commit-merge regression proves omitted existing recipes survive import rather than being deleted or zeroed. This checks the native shared recipe-pool merge, not the other app's generic proposal schema.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/src/importerCommitAudit.test.ts",
+          "title": "preserves existing recipes that are NOT in the import (non-destructive)"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-import-boundaries.test.mjs",
+      "title": "explicit shipping multipacks are native case sizes but ambiguous expressions never become inferred counts",
+      "line": 77,
+      "declarationSha256": "3e4d5f083618dcd8f1ccd1e2b11ed85c2c24943d594a8c9a2a8ba26fd180b384",
+      "fileSha256": "a3c266feeb0472e59976c5d67fdac2384cac7db103b9b82cecdd4ebc2c1e5b8e",
+      "status": "adapted",
+      "reason": "The shared applicable rule is omit-don't-guess packaging counts. V1 already tests strictly numeric count mapping; the other app's explicit multipack-to-native-case parser does not exist and is not silently added.",
+      "evidence": [
+        {
+          "path": "lib/shipping-import/src/index.test.ts",
+          "title": "maps counts only when strictly numeric"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-import-boundaries.test.mjs",
+      "title": "cross-worksheet reviewed evidence retains formula flags, formatted decimals and literal leading zeroes",
+      "line": 99,
+      "declarationSha256": "1c9213736be9bab6ea6da8c46b8a696038d4c254fe819967b20017c446f9051b",
+      "fileSha256": "a3c266feeb0472e59976c5d67fdac2384cac7db103b9b82cecdd4ebc2c1e5b8e",
+      "status": "adapted",
+      "reason": "V1's actual source-review UI separately presents a formula and saved result and never fabricates an uncached result. These retained UI assertions are the applicable evidence; full CSV/TSV formatting and generic cross-worksheet coverage semantics are not asserted by them.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/src/components/__tests__/SpecImportDialog.steps.test.tsx",
+          "title": "shows a formula separately from its saved result"
+        },
+        {
+          "path": "artifacts/run-calculator/src/components/__tests__/SpecImportDialog.steps.test.tsx",
+          "title": "states when a formula has no saved result instead of showing a calculated value"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-import-boundaries.test.mjs",
+      "title": "schedule date and whole-case validation rejects legacy coercions before any write",
+      "line": 122,
+      "declarationSha256": "4f9bc78808994d215640b40aed8c826af61939a51d7ad435539da4b6d757e8bd",
+      "fileSha256": "a3c266feeb0472e59976c5d67fdac2384cac7db103b9b82cecdd4ebc2c1e5b8e",
+      "status": "adapted",
+      "reason": "V1's retained schedule tests prove ISO dates and per-section column validation. Its source-specific numeric policy is not the other app's universal strict-whole-case validator; do not claim identical fractional-case rejection behavior.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/src/importTemplates.test.ts",
+          "title": "round-trips ISO schedule dates and planned case counts"
+        },
+        {
+          "path": "lib/spec-import/src/importSafety.test.ts",
+          "title": "validates each schedule section using that section's column positions"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-inventory-demand.test.mjs",
+      "title": "`frozen inventory preserves ${unit} while the Mix Plan converts only reviewed component weights`",
+      "line": 19,
+      "declarationSha256": "137b9338b11d03a4601c184f01452a598111b7fc301bcf37288d26f5477559b2",
+      "fileSha256": "3af559d5468df05d9fd3755305211a2c899d6ca92d61bd2e30a131dd3025e264",
+      "status": "not-applicable",
+      "reason": "These assertions use the other application's frozen native-unit inventory requirements, FEFO reservation ledger, review holds and make-day schema. V1 uses pound-based recipe/inventory math and its own Mix Plan; introducing the other ledger/units/filter model would change the product rather than transfer a compatible test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-inventory-demand.test.mjs",
+      "title": "gross frozen inventory demand does not subtract packed output or add station startup allowances",
+      "line": 37,
+      "declarationSha256": "b384bab064b95a31ed69b8f7027e0dfb144bc42e8839586804b3a1cd8ecb9e47",
+      "fileSha256": "3af559d5468df05d9fd3755305211a2c899d6ca92d61bd2e30a131dd3025e264",
+      "status": "not-applicable",
+      "reason": "These assertions use the other application's frozen native-unit inventory requirements, FEFO reservation ledger, review holds and make-day schema. V1 uses pound-based recipe/inventory math and its own Mix Plan; introducing the other ledger/units/filter model would change the product rather than transfer a compatible test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-inventory-demand.test.mjs",
+      "title": "same-name inventory components are grouped only within their native station and unit",
+      "line": 51,
+      "declarationSha256": "373cb67d9d7a9c901c1c45b8cafae919a4f7b6ffdcf34ee4d57dfc7a10c53683",
+      "fileSha256": "3af559d5468df05d9fd3755305211a2c899d6ca92d61bd2e30a131dd3025e264",
+      "status": "not-applicable",
+      "reason": "These assertions use the other application's frozen native-unit inventory requirements, FEFO reservation ledger, review holds and make-day schema. V1 uses pound-based recipe/inventory math and its own Mix Plan; introducing the other ledger/units/filter model would change the product rather than transfer a compatible test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-inventory-demand.test.mjs",
+      "title": "percentage and unknown-yield inventory lines remain unresolved and cannot silently become zero pounds",
+      "line": 70,
+      "declarationSha256": "4690ee8640a8bb89fa357fd2b27d42d5e7162282c9d3926c5eac42c774f28b81",
+      "fileSha256": "3af559d5468df05d9fd3755305211a2c899d6ca92d61bd2e30a131dd3025e264",
+      "status": "not-applicable",
+      "reason": "These assertions use the other application's frozen native-unit inventory requirements, FEFO reservation ledger, review holds and make-day schema. V1 uses pound-based recipe/inventory math and its own Mix Plan; introducing the other ledger/units/filter model would change the product rather than transfer a compatible test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-inventory-demand.test.mjs",
+      "title": "FEFO allocation is stable across lot ordering and preserves expiry-day eligibility without reusing stock",
+      "line": 83,
+      "declarationSha256": "a2f071bd5c20c1c355febacf878818be48e4100e8d4e78c73a1e42d3b37af222",
+      "fileSha256": "3af559d5468df05d9fd3755305211a2c899d6ca92d61bd2e30a131dd3025e264",
+      "status": "adapted",
+      "reason": "V1's native FEFO ordering is already tested, but it does not expose the other application's frozen-run allocation ledger or expiry-day reservation contract. Preserve the actual V1 ordering assertion rather than importing absent allocation APIs.",
+      "evidence": [
+        {
+          "path": "lib/inventory-math/src/index.test.ts",
+          "title": "prioritizes lots used by today's runs above the rest, FEFO within each group"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-inventory-demand.test.mjs",
+      "title": "Mix Plan filters make-day windows, cancelled work and archived mixes before summing demand",
+      "line": 102,
+      "declarationSha256": "4791c80e861ce928ec8951cccdf9b37f365c2ed444f94eb7b2878250914bd443",
+      "fileSha256": "3af559d5468df05d9fd3755305211a2c899d6ca92d61bd2e30a131dd3025e264",
+      "status": "not-applicable",
+      "reason": "These assertions use the other application's frozen native-unit inventory requirements, FEFO reservation ledger, review holds and make-day schema. V1 uses pound-based recipe/inventory math and its own Mix Plan; introducing the other ledger/units/filter model would change the product rather than transfer a compatible test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-inventory.test.mjs",
+      "title": "retained source inventory has unique hashes, safe source links and real Lucia evidence destinations",
+      "line": 10,
+      "declarationSha256": "37e19ef6e449101c766da0b5656beff1d5a5e0151ce27cdb66e1ed7e7e026139",
+      "fileSha256": "a9a5b0ae69f11a987a38656cc831179262cd13507e2a743def69fe39b1b3aca4",
+      "status": "adapted",
+      "reason": "The earlier documentation tests validate source-to-other-app maps or that app's src/web module ownership, so their exact paths are inapplicable here. Replaced their applicable anti-false-parity and executable-evidence guarantees with this source-pinned, declaration-level legacy-destination audit and its mutation tests.",
+      "evidence": [
+        {
+          "path": "scripts/src/earlier-transfer-audit.test.mjs",
+          "title": "every earlier declaration has a source pin, reviewed disposition and live executable evidence"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-inventory.test.mjs",
+      "title": "inventory indexes tracked reference suites and dynamic definition sites without reading private/generated inputs",
+      "line": 38,
+      "declarationSha256": "80ff4e85bcfc052fc5cca494038c2d875e8620317192254283bab4c9a7a2b1fd",
+      "fileSha256": "a9a5b0ae69f11a987a38656cc831179262cd13507e2a743def69fe39b1b3aca4",
+      "status": "adapted",
+      "reason": "The earlier documentation tests validate source-to-other-app maps or that app's src/web module ownership, so their exact paths are inapplicable here. Replaced their applicable anti-false-parity and executable-evidence guarantees with this source-pinned, declaration-level legacy-destination audit and its mutation tests.",
+      "evidence": [
+        {
+          "path": "scripts/src/earlier-transfer-audit.test.mjs",
+          "title": "every earlier declaration has a source pin, reviewed disposition and live executable evidence"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-production-boundaries.test.mjs",
+      "title": "`legacy packaging ceilings preserve physical units across boundaries for ${pizzasPerCase} pizzas/case`",
+      "line": 10,
+      "declarationSha256": "7d00f53e75c52449c34979ab91ba2b0df90d4cccbe62254baa175ca9db462b37",
+      "fileSha256": "5784e55b6e5608971a720cd6896b3e2fa1fc4105da049cf5590cd2865b105149",
+      "status": "not-applicable",
+      "reason": "The exact native packaging/cadence/Chicago-production-day functions and setup fields tested here belong to the separate server-owned application. V1 retains its original calculation/date tests; its client-local day and packaging contracts must not be replaced with this app's different formulas or timezone policy.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-production-boundaries.test.mjs",
+      "title": "Chicago production-day boundaries are independent of a device or process timezone throughout the year",
+      "line": 30,
+      "declarationSha256": "cfa7f33db8285db19238e643182ba936a8449ce678292cc95958bec5cba147dd",
+      "fileSha256": "5784e55b6e5608971a720cd6896b3e2fa1fc4105da049cf5590cd2865b105149",
+      "status": "not-applicable",
+      "reason": "The exact native packaging/cadence/Chicago-production-day functions and setup fields tested here belong to the separate server-owned application. V1 retains its original calculation/date tests; its client-local day and packaging contracts must not be replaced with this app's different formulas or timezone policy.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-production-boundaries.test.mjs",
+      "title": "native pizza/case cadence has no factor-of-sixteen or fixed-twelve assumption",
+      "line": 39,
+      "declarationSha256": "0636cb085cd44263f7cea2a9dbf8f57511100ae4249172625e02ce3f565ccf89",
+      "fileSha256": "5784e55b6e5608971a720cd6896b3e2fa1fc4105da049cf5590cd2865b105149",
+      "status": "not-applicable",
+      "reason": "The exact native packaging/cadence/Chicago-production-day functions and setup fields tested here belong to the separate server-owned application. V1 retains its original calculation/date tests; its client-local day and packaging contracts must not be replaced with this app's different formulas or timezone policy.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-production-boundaries.test.mjs",
+      "title": "profile management is not an implicit grant to browse catalog, administer staff or write inventory",
+      "line": 49,
+      "declarationSha256": "19153794d3861108528692f73c4899f6154b193e655c5e789a92e88ed49a5e07",
+      "fileSha256": "5784e55b6e5608971a720cd6896b3e2fa1fc4105da049cf5590cd2865b105149",
+      "status": "adapted",
+      "reason": "V1 already retains the original capability distinction that inspired this adapted test. Native authority tests are the evidence; the other app's combined request classifier and independent route list are not portable.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/src/profileWriteAccess.test.ts",
+          "title": "a role with manage-staff but NOT manage-profiles may not write profiles"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-profile-authority.test.mjs",
+      "title": "a minimal manage-profiles custom role can save and archive setup without catalog, staff or inventory authority",
+      "line": 23,
+      "declarationSha256": "5c7a98d6213aab2524304a88effbae1e9b4bbf1674bdf262ff98d3d77a74f83c",
+      "fileSha256": "8797c23c41cdd8acd54d05e977f9de447b369294e680f9959657fcb99653c4fe",
+      "status": "adapted",
+      "reason": "The applicable manage-profiles capability separation is already asserted by V1's original unit and real API tests. The other app's eleven central mutation routes, archive commands and accepted receipts are not V1 APIs.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/src/profileWriteAccess.test.ts",
+          "title": "a custom role with manage-profiles but NOT manage-staff may write profiles"
+        },
+        {
+          "path": "artifacts/api-server/src/routes/brandProfiles.integration.test.ts",
+          "title": "rejects profile writes from a plain operator with 403 (manage-profiles gate)"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-profile-authority.test.mjs",
+      "title": "`profile writes cannot be inherited from ${capabilities[0] ?? 'an empty capability set'}`",
+      "line": 44,
+      "declarationSha256": "55ef7cfbc8459d1fbe09ce7227a609136f39445ec8c91131eb0b419c1d4b09df",
+      "fileSha256": "8797c23c41cdd8acd54d05e977f9de447b369294e680f9959657fcb99653c4fe",
+      "status": "adapted",
+      "reason": "The applicable manage-profiles capability separation is already asserted by V1's original unit and real API tests. The other app's eleven central mutation routes, archive commands and accepted receipts are not V1 APIs.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/src/profileWriteAccess.test.ts",
+          "title": "a custom role with manage-profiles but NOT manage-staff may write profiles"
+        },
+        {
+          "path": "artifacts/api-server/src/routes/brandProfiles.integration.test.ts",
+          "title": "rejects profile writes from a plain operator with 403 (manage-profiles gate)"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-profile-authority.test.mjs",
+      "title": "revoking manage-profiles blocks old-session writes and accepted receipt replay without losing the saved setup",
+      "line": 85,
+      "declarationSha256": "af3e4b16dcf00b836bd1bdd2eb5a57d5cd87f10f91f4dca12203083f18583ff9",
+      "fileSha256": "8797c23c41cdd8acd54d05e977f9de447b369294e680f9959657fcb99653c4fe",
+      "status": "not-applicable",
+      "reason": "This case relies on the other application's server revisioned product archive, accepted-receipt replay, or reviewed-source fill endpoint. V1 has different session/LWW/profile/fill contracts and no such endpoint; copying the assertions would require a product change, not a test transfer.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-profile-authority.test.mjs",
+      "title": "a stale setup draft cannot overwrite a newer save and a deliberate refreshed edit never rewrites frozen runs",
+      "line": 109,
+      "declarationSha256": "bd81648b768231057504e70f7694c5614176cdd74c5a1c86cedf47c3bb09231f",
+      "fileSha256": "8797c23c41cdd8acd54d05e977f9de447b369294e680f9959657fcb99653c4fe",
+      "status": "adapted",
+      "reason": "V1 protects stale autosave using LWW stamps and snapshot guards, not mandatory CAS revisions. Existing tests prove stale republish rejection and freeze all started production snapshots; explicit manager force-apply remains intentionally supported.",
+      "evidence": [
+        {
+          "path": "artifacts/api-server/src/routes/brandProfiles.integration.test.ts",
+          "title": "ignores an upsert carrying an OLDER stamp (stale republish)"
+        },
+        {
+          "path": "artifacts/run-calculator/src/profileSnapshotGuard.test.ts",
+          "title": "refreshes every shared recipe family for pending runs and freezes production snapshots"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-profile-authority.test.mjs",
+      "title": "archived server setup rejects stale resurrection and can only be restored with a current explicit revision",
+      "line": 138,
+      "declarationSha256": "2798a7710f248bc35faed942205bde12f0a92022d94fc5385e0d41611b769ba5",
+      "fileSha256": "8797c23c41cdd8acd54d05e977f9de447b369294e680f9959657fcb99653c4fe",
+      "status": "not-applicable",
+      "reason": "This case relies on the other application's server revisioned product archive, accepted-receipt replay, or reviewed-source fill endpoint. V1 has different session/LWW/profile/fill contracts and no such endpoint; copying the assertions would require a product change, not a test transfer.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-profile-authority.test.mjs",
+      "title": "reviewed source fill is a capability-gated proposal and cannot silently apply over a populated product",
+      "line": 157,
+      "declarationSha256": "77a941712a6de892af79185314c1c4958fc8df680ef732fc0c89003264e0ad74",
+      "fileSha256": "8797c23c41cdd8acd54d05e977f9de447b369294e680f9959657fcb99653c4fe",
+      "status": "not-applicable",
+      "reason": "This case relies on the other application's server revisioned product archive, accepted-receipt replay, or reviewed-source fill endpoint. V1 has different session/LWW/profile/fill contracts and no such endpoint; copying the assertions would require a product change, not a test transfer.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-profile-fill.test.mjs",
+      "title": "profile fill rejects non-record roots without altering either supplied value",
+      "line": 5,
+      "declarationSha256": "58793289d51dcf36d966619b54f206efc5e78edc18f6419bd9fd7698debaf08d",
+      "fileSha256": "0ad6c58c8b00ae614cbcf364a5a0792a361ad34c3da8463fa8e60aa3aa1e0dcf",
+      "status": "not-applicable",
+      "reason": "V1 does not expose the other app's recursive fillMissingSetup API or its 16 KiB/eight-level plain-record contract. V1 builds field-specific advisory proposals, where some zero values mean missing. Do not graft those unrelated schema limits or zero-is-deliberate semantics onto V1 just to port this test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-profile-fill.test.mjs",
+      "title": "profile fill blocks reserved prototype paths at both root and nested source levels",
+      "line": 12,
+      "declarationSha256": "916204c080a5f9d8ba3dd3468d2ed86852f5b3f342b4df128e68bbad941c5ef7",
+      "fileSha256": "0ad6c58c8b00ae614cbcf364a5a0792a361ad34c3da8463fa8e60aa3aa1e0dcf",
+      "status": "not-applicable",
+      "reason": "V1 does not expose the other app's recursive fillMissingSetup API or its 16 KiB/eight-level plain-record contract. V1 builds field-specific advisory proposals, where some zero values mean missing. Do not graft those unrelated schema limits or zero-is-deliberate semantics onto V1 just to port this test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-profile-fill.test.mjs",
+      "title": "profile fill enforces its byte budget on UTF-8 input rather than JavaScript character count",
+      "line": 24,
+      "declarationSha256": "d8aedbb4628a54891c0b4b2cc5d5320e157dc25beeaaaadebe41b44dee6e19b8",
+      "fileSha256": "0ad6c58c8b00ae614cbcf364a5a0792a361ad34c3da8463fa8e60aa3aa1e0dcf",
+      "status": "not-applicable",
+      "reason": "V1 does not expose the other app's recursive fillMissingSetup API or its 16 KiB/eight-level plain-record contract. V1 builds field-specific advisory proposals, where some zero values mean missing. Do not graft those unrelated schema limits or zero-is-deliberate semantics onto V1 just to port this test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-profile-fill.test.mjs",
+      "title": "profile fill bounds nested source traversal and retains conflicting scalar or object shapes",
+      "line": 36,
+      "declarationSha256": "5b5446dad29405ad668a6d29ec590ce4c671ee3867c9089dc472e7098e917914",
+      "fileSha256": "0ad6c58c8b00ae614cbcf364a5a0792a361ad34c3da8463fa8e60aa3aa1e0dcf",
+      "status": "not-applicable",
+      "reason": "V1 does not expose the other app's recursive fillMissingSetup API or its 16 KiB/eight-level plain-record contract. V1 builds field-specific advisory proposals, where some zero values mean missing. Do not graft those unrelated schema limits or zero-is-deliberate semantics onto V1 just to port this test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-source-roundtrip.test.mjs",
+      "title": "CSV BOM and CRLF preserve quoted Unicode names, native decimal text and leading zeroes across 100 rows",
+      "line": 24,
+      "declarationSha256": "d47d451f38eb7e337e638b96b7caa6f50dc1292db5232f58ca3d8bd38d8e681e",
+      "fileSha256": "1ec08d8ab22dd2dc9acb97995065973e253b4f41230eaa251e0bad56cc00e48e",
+      "status": "not-applicable",
+      "reason": "The tested universal CSV/TSV/XLSX readSource and validateImportPlan source-cell coverage APIs belong to the separate app. V1 has source-specific importers rather than this universal reader/coverage ledger, so its original workbook and template tests are retained without claiming these API-level assertions ran.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-source-roundtrip.test.mjs",
+      "title": "TSV BOM and CRLF preserve quoted tabs and commas without moving native quantities into another row",
+      "line": 28,
+      "declarationSha256": "13cb9eb4b182b257ab5061fa146f49c10ab824ee6e242fb4830f4026e8454d80",
+      "fileSha256": "1ec08d8ab22dd2dc9acb97995065973e253b4f41230eaa251e0bad56cc00e48e",
+      "status": "not-applicable",
+      "reason": "The tested universal CSV/TSV/XLSX readSource and validateImportPlan source-cell coverage APIs belong to the separate app. V1 has source-specific importers rather than this universal reader/coverage ledger, so its original workbook and template tests are retained without claiming these API-level assertions ran.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-source-roundtrip.test.mjs",
+      "title": "aggregate workbook text limits apply across worksheets even when each sheet and compressed file fit",
+      "line": 32,
+      "declarationSha256": "b5c58345c4a1a2693aa681298bbe9832583e573973758f0ad4a288eb093dc547",
+      "fileSha256": "1ec08d8ab22dd2dc9acb97995065973e253b4f41230eaa251e0bad56cc00e48e",
+      "status": "not-applicable",
+      "reason": "The tested universal CSV/TSV/XLSX readSource and validateImportPlan source-cell coverage APIs belong to the separate app. V1 has source-specific importers rather than this universal reader/coverage ledger, so its original workbook and template tests are retained without claiming these API-level assertions ran.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-source-roundtrip.test.mjs",
+      "title": "an uncached workbook formula stays explicitly unknown rather than becoming zero or being evaluated",
+      "line": 62,
+      "declarationSha256": "d45a79d6d2293da97632cbc203794aa91efa5b7ac25d8f799875d838d6cdbda6",
+      "fileSha256": "1ec08d8ab22dd2dc9acb97995065973e253b4f41230eaa251e0bad56cc00e48e",
+      "status": "adapted",
+      "reason": "V1's real source-review interface explicitly exposes a missing formula result and supports a manager-entered replacement without inventing source evidence. These are the applicable native checks; the other app's mandatory per-cell coverage ledger is not a V1 API.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/src/components/__tests__/SpecImportDialog.steps.test.tsx",
+          "title": "states when a formula has no saved result instead of showing a calculated value"
+        },
+        {
+          "path": "artifacts/run-calculator/src/components/__tests__/SpecImportDialog.warnings.test.tsx",
+          "title": "validates and applies a manager-entered value without adding source evidence"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-source-roundtrip.test.mjs",
+      "title": "an uncached formula cell still requires its own explicit source coverage decision",
+      "line": 70,
+      "declarationSha256": "02efdaaac291b9e159509c6477e335bb6ec0cc965aa0ab99b2f0d5e9563b7c23",
+      "fileSha256": "1ec08d8ab22dd2dc9acb97995065973e253b4f41230eaa251e0bad56cc00e48e",
+      "status": "adapted",
+      "reason": "V1's real source-review interface explicitly exposes a missing formula result and supports a manager-entered replacement without inventing source evidence. These are the applicable native checks; the other app's mandatory per-cell coverage ledger is not a V1 API.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/src/components/__tests__/SpecImportDialog.steps.test.tsx",
+          "title": "states when a formula has no saved result instead of showing a calculated value"
+        },
+        {
+          "path": "artifacts/run-calculator/src/components/__tests__/SpecImportDialog.warnings.test.tsx",
+          "title": "validates and applies a manager-entered value without adding source evidence"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-station-demand.test.mjs",
+      "title": "`station demand includes the explicit buffer exactly once at ${pizzasPerCase} pizzas/case`",
+      "line": 33,
+      "declarationSha256": "97c0c8bf7797a7b6dc7a4f86e0f6805ba2ba318778c25e927e3557468af11d89",
+      "fileSha256": "314cbc8a3d72190c202ed4ea9c4ddb4f258e8323c0257835f78b896d36e0b80b",
+      "status": "not-applicable",
+      "reason": "This declaration targets the separate app's explicit reviewed supply registers, native stock confirmations, holds, capacity, startup allowances or Chicago schedule projections. Those functions/data fields do not exist in the V1 archive; its retained live-calc/inventory/station tests remain authoritative. This row is not a parity or pass claim.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-station-demand.test.mjs",
+      "title": "`native station demand keeps ${register} independent of other applicators and lifetime made counts`",
+      "line": 54,
+      "declarationSha256": "1c1f69bb2c21e879cc7d200e21533687ae35c4f4b18b4628071854fa6ace5d15",
+      "fileSha256": "314cbc8a3d72190c202ed4ea9c4ddb4f258e8323c0257835f78b896d36e0b80b",
+      "status": "not-applicable",
+      "reason": "This declaration targets the separate app's explicit reviewed supply registers, native stock confirmations, holds, capacity, startup allowances or Chicago schedule projections. Those functions/data fields do not exist in the V1 archive; its retained live-calc/inventory/station tests remain authoritative. This row is not a parity or pass claim.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-station-demand.test.mjs",
+      "title": "fractional reviewed dough yields stay exact across whole-case batch boundaries",
+      "line": 76,
+      "declarationSha256": "6c53e30b942a2fc82936bac5030dc6187285fd1668408317d03bb9b060a671b7",
+      "fileSha256": "314cbc8a3d72190c202ed4ea9c4ddb4f258e8323c0257835f78b896d36e0b80b",
+      "status": "not-applicable",
+      "reason": "This declaration targets the separate app's explicit reviewed supply registers, native stock confirmations, holds, capacity, startup allowances or Chicago schedule projections. Those functions/data fields do not exist in the V1 archive; its retained live-calc/inventory/station tests remain authoritative. This row is not a parity or pass claim.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-station-demand.test.mjs",
+      "title": "zero-usage sauce and applicators add no startup loss, phantom demand or low-stock alert",
+      "line": 92,
+      "declarationSha256": "31bbfe6230c619352704480caae15a4c827e90968c55aa6d0fd72ebf30912834",
+      "fileSha256": "314cbc8a3d72190c202ed4ea9c4ddb4f258e8323c0257835f78b896d36e0b80b",
+      "status": "not-applicable",
+      "reason": "This declaration targets the separate app's explicit reviewed supply registers, native stock confirmations, holds, capacity, startup allowances or Chicago schedule projections. Those functions/data fields do not exist in the V1 archive; its retained live-calc/inventory/station tests remain authoritative. This row is not a parity or pass claim.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-station-demand.test.mjs",
+      "title": "remaining feed demand uses the live feed clock rather than packed cases or tunnel occupancy",
+      "line": 109,
+      "declarationSha256": "907ac00e27a38c1a72f55922f35c37fbaa5ae1d23fa748349fe6d6de6b7514f6",
+      "fileSha256": "314cbc8a3d72190c202ed4ea9c4ddb4f258e8323c0257835f78b896d36e0b80b",
+      "status": "not-applicable",
+      "reason": "This declaration targets the separate app's explicit reviewed supply registers, native stock confirmations, holds, capacity, startup allowances or Chicago schedule projections. Those functions/data fields do not exist in the V1 archive; its retained live-calc/inventory/station tests remain authoritative. This row is not a parity or pass claim.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-station-demand.test.mjs",
+      "title": "actual over-target output never creates negative remaining stock or fictitious skids",
+      "line": 127,
+      "declarationSha256": "6e23d678b22379682c1c2a002f7b640cb3b51d98b80d04a6454c75f4f020c202",
+      "fileSha256": "314cbc8a3d72190c202ed4ea9c4ddb4f258e8323c0257835f78b896d36e0b80b",
+      "status": "not-applicable",
+      "reason": "This declaration targets the separate app's explicit reviewed supply registers, native stock confirmations, holds, capacity, startup allowances or Chicago schedule projections. Those functions/data fields do not exist in the V1 archive; its retained live-calc/inventory/station tests remain authoritative. This row is not a parity or pass claim.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-station-demand.test.mjs",
+      "title": "mix capacity is distinct from recipe batches and never becomes automatically fabricated batch production",
+      "line": 146,
+      "declarationSha256": "26a40088690d4ddd4606513abb77ecb15dd4f83f21a8a5def8788660b968816d",
+      "fileSha256": "314cbc8a3d72190c202ed4ea9c4ddb4f258e8323c0257835f78b896d36e0b80b",
+      "status": "not-applicable",
+      "reason": "This declaration targets the separate app's explicit reviewed supply registers, native stock confirmations, holds, capacity, startup allowances or Chicago schedule projections. Those functions/data fields do not exist in the V1 archive; its retained live-calc/inventory/station tests remain authoritative. This row is not a parity or pass claim.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-station-demand.test.mjs",
+      "title": "packaging distinguishes unknown, explicitly zero and sufficient counted stock without treating estimates as counts",
+      "line": 159,
+      "declarationSha256": "6b7a4d48109a90bedc14d9989bcda7a31b09873ef70706cdfa9c34ad9bb267f5",
+      "fileSha256": "314cbc8a3d72190c202ed4ea9c4ddb4f258e8323c0257835f78b896d36e0b80b",
+      "status": "not-applicable",
+      "reason": "This declaration targets the separate app's explicit reviewed supply registers, native stock confirmations, holds, capacity, startup allowances or Chicago schedule projections. Those functions/data fields do not exist in the V1 archive; its retained live-calc/inventory/station tests remain authoritative. This row is not a parity or pass claim.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-station-demand.test.mjs",
+      "title": "stock confirmation never exceeds physical estimates and a review hold removes available reviewed supply",
+      "line": 178,
+      "declarationSha256": "5925943bc257b62119ca417550b978d19eab5e40264b8fbc71aad8f94bb2831a",
+      "fileSha256": "314cbc8a3d72190c202ed4ea9c4ddb4f258e8323c0257835f78b896d36e0b80b",
+      "status": "not-applicable",
+      "reason": "This declaration targets the separate app's explicit reviewed supply registers, native stock confirmations, holds, capacity, startup allowances or Chicago schedule projections. Those functions/data fields do not exist in the V1 archive; its retained live-calc/inventory/station tests remain authoritative. This row is not a parity or pass claim.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-station-demand.test.mjs",
+      "title": "low-stock thresholds are inclusive, station-scoped and replaced by explicit review alerts during holds",
+      "line": 191,
+      "declarationSha256": "9285eade145af5f5437f3c6f1547505f0050e86afda80b868ff04cf90622f9df",
+      "fileSha256": "314cbc8a3d72190c202ed4ea9c4ddb4f258e8323c0257835f78b896d36e0b80b",
+      "status": "not-applicable",
+      "reason": "This declaration targets the separate app's explicit reviewed supply registers, native stock confirmations, holds, capacity, startup allowances or Chicago schedule projections. Those functions/data fields do not exist in the V1 archive; its retained live-calc/inventory/station tests remain authoritative. This row is not a parity or pass claim.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-station-demand.test.mjs",
+      "title": "Chicago wall clocks reject the spring gap and choose the first repeated fall clock",
+      "line": 209,
+      "declarationSha256": "d459fad94d022e13eea08c5c625342fea16e4e8906c2af1b2b50d5bc804f5401",
+      "fileSha256": "314cbc8a3d72190c202ed4ea9c4ddb4f258e8323c0257835f78b896d36e0b80b",
+      "status": "not-applicable",
+      "reason": "This declaration targets the separate app's explicit reviewed supply registers, native stock confirmations, holds, capacity, startup allowances or Chicago schedule projections. Those functions/data fields do not exist in the V1 archive; its retained live-calc/inventory/station tests remain authoritative. This row is not a parity or pass claim.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-station-demand.test.mjs",
+      "title": "an unknown live duration blocks later run starts and finish without changing a saved schedule",
+      "line": 215,
+      "declarationSha256": "167ca850ececad977162b754fb160f30b7876695174b3c1bf6cc834b1dd91500",
+      "fileSha256": "314cbc8a3d72190c202ed4ea9c4ddb4f258e8323c0257835f78b896d36e0b80b",
+      "status": "not-applicable",
+      "reason": "This declaration targets the separate app's explicit reviewed supply registers, native stock confirmations, holds, capacity, startup allowances or Chicago schedule projections. Those functions/data fields do not exist in the V1 archive; its retained live-calc/inventory/station tests remain authoritative. This row is not a parity or pass claim.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-transfer-http.test.mjs",
+      "title": "`${kind} preview requires authentication and same-origin request guards without applying source records`",
+      "line": 19,
+      "declarationSha256": "229cb7d1059f598c64ffb6d4d4769dd42e5612fc420bca66ddd3b9abcf9ee819",
+      "fileSha256": "a82c085c8f7a312c5c604fc17a31726d260ecb919bd2dbddbfdc20b940f7bf6b",
+      "status": "not-applicable",
+      "reason": "These HTTP assertions require the other app's revisioned generic preview/Apply/Undo transactions, accepted receipts, immutable run setup and idempotent schedule-command API. V1 has different routes and client-driven import application; adding that transactional subsystem is feature work, not copying compatible legacy tests.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-transfer-http.test.mjs",
+      "title": "import preview follows profile capabilities while operators can read but not change production schedules",
+      "line": 51,
+      "declarationSha256": "6c6c0c22698ef539d22e2fbc9622c2ecd6acb230d3f54a3ea894d02f042def14",
+      "fileSha256": "a82c085c8f7a312c5c604fc17a31726d260ecb919bd2dbddbfdc20b940f7bf6b",
+      "status": "not-applicable",
+      "reason": "These HTTP assertions require the other app's revisioned generic preview/Apply/Undo transactions, accepted receipts, immutable run setup and idempotent schedule-command API. V1 has different routes and client-driven import application; adding that transactional subsystem is feature work, not copying compatible legacy tests.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-transfer-http.test.mjs",
+      "title": "shipping review reaches future runs without replacing recipe links or earlier frozen run snapshots",
+      "line": 83,
+      "declarationSha256": "e723446daa45301f43369aba405387f89e9a4c89fa58ccfa8df52a1fc30d457f",
+      "fileSha256": "a82c085c8f7a312c5c604fc17a31726d260ecb919bd2dbddbfdc20b940f7bf6b",
+      "status": "not-applicable",
+      "reason": "These HTTP assertions require the other app's revisioned generic preview/Apply/Undo transactions, accepted receipts, immutable run setup and idempotent schedule-command API. V1 has different routes and client-driven import application; adding that transactional subsystem is feature work, not copying compatible legacy tests.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-transfer-http.test.mjs",
+      "title": "reimporting one native recipe leaves omitted recipes intact and exact retries cannot duplicate records",
+      "line": 113,
+      "declarationSha256": "82417963400111c0f88a4a88b83cc3040c29e32b6ce2a489ccfda5c04d8c7e91",
+      "fileSha256": "a82c085c8f7a312c5c604fc17a31726d260ecb919bd2dbddbfdc20b940f7bf6b",
+      "status": "adapted",
+      "reason": "Existing V1 commit tests protect non-destructive omitted recipes and overwrite an existing ID instead of inserting a duplicate. They are native merge/idempotence evidence, not a claim that the other app's full server Apply receipt transaction is available.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/src/importerCommitAudit.test.ts",
+          "title": "preserves existing recipes that are NOT in the import (non-destructive)"
+        },
+        {
+          "path": "artifacts/run-calculator/src/importerCommitAudit.test.ts",
+          "title": "updates an existing recipe (overwrites) when the id already exists"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-transfer-http.test.mjs",
+      "title": "stale later-date schedule import cannot leave an earlier date or an accepted Apply receipt behind",
+      "line": 138,
+      "declarationSha256": "e0bba52f9797e3174675bb111ca91bd315e461fba4c818c625bc6eff6fc48f58",
+      "fileSha256": "a82c085c8f7a312c5c604fc17a31726d260ecb919bd2dbddbfdc20b940f7bf6b",
+      "status": "not-applicable",
+      "reason": "These HTTP assertions require the other app's revisioned generic preview/Apply/Undo transactions, accepted receipts, immutable run setup and idempotent schedule-command API. V1 has different routes and client-driven import application; adding that transactional subsystem is feature work, not copying compatible legacy tests.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-transfer-http.test.mjs",
+      "title": "API success, validation errors and anonymous denials remain uncached JSON without mutating catalog state",
+      "line": 163,
+      "declarationSha256": "a2643a78c26c252e7c6423a4b65792d46b913a011353f40a59382e6cc381145f",
+      "fileSha256": "a82c085c8f7a312c5c604fc17a31726d260ecb919bd2dbddbfdc20b940f7bf6b",
+      "status": "adapted",
+      "reason": "The applicable JSON-not-HTML error boundary is covered by native Express tests. The old app's native catalog-state snapshots and cache behavior assertions are not inferred from those error tests or presented as an exact full-case port.",
+      "evidence": [
+        {
+          "path": "artifacts/api-server/src/errorHandler.test.ts",
+          "title": "returns a JSON { error } (not an HTML page) for an oversized body → 413"
+        },
+        {
+          "path": "artifacts/api-server/src/errorHandler.test.ts",
+          "title": "returns a JSON { error } for malformed JSON → 400"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-transfer-http.test.mjs",
+      "title": "a stale later recipe target rolls back earlier edits and a failed Apply key can be used after explicit re-review",
+      "line": 183,
+      "declarationSha256": "011d5ac4486f5e1059947266049cd4f9869711183a07d7ad20480df6a61d4c88",
+      "fileSha256": "a82c085c8f7a312c5c604fc17a31726d260ecb919bd2dbddbfdc20b940f7bf6b",
+      "status": "not-applicable",
+      "reason": "These HTTP assertions require the other app's revisioned generic preview/Apply/Undo transactions, accepted receipts, immutable run setup and idempotent schedule-command API. V1 has different routes and client-driven import application; adding that transactional subsystem is feature work, not copying compatible legacy tests.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-transfer-http.test.mjs",
+      "title": "a late Undo conflict cannot partially restore a multi-recipe import or leave an accepted receipt",
+      "line": 218,
+      "declarationSha256": "2bbb75fb3ba73828f4d28a07bfb1272f767520fcd16b907a92ae9ae5932a760f",
+      "fileSha256": "a82c085c8f7a312c5c604fc17a31726d260ecb919bd2dbddbfdc20b940f7bf6b",
+      "status": "not-applicable",
+      "reason": "These HTTP assertions require the other app's revisioned generic preview/Apply/Undo transactions, accepted receipts, immutable run setup and idempotent schedule-command API. V1 has different routes and client-driven import application; adding that transactional subsystem is feature work, not copying compatible legacy tests.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-transfer-http.test.mjs",
+      "title": "schedule command retries retain the same run and reject reusing a key for different native case totals",
+      "line": 250,
+      "declarationSha256": "34907e38a3e1fcd2ce1b1d25f1d36d8cd1c75775ebbf66d4d503839800997b20",
+      "fileSha256": "a82c085c8f7a312c5c604fc17a31726d260ecb919bd2dbddbfdc20b940f7bf6b",
+      "status": "not-applicable",
+      "reason": "These HTTP assertions require the other app's revisioned generic preview/Apply/Undo transactions, accepted receipts, immutable run setup and idempotent schedule-command API. V1 has different routes and client-driven import application; adding that transactional subsystem is feature work, not copying compatible legacy tests.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-transfer-http.test.mjs",
+      "title": "sameKey\n    ? 'identical concurrent Apply retries commit once and return one replayed receipt'\n    : 'competing Apply keys commit once and reject the stale competing review revision'",
+      "line": 272,
+      "declarationSha256": "e2eeb136fb977592136eff8ed50b50ac396f6859b3a353194b152fc429ba4e2a",
+      "fileSha256": "a82c085c8f7a312c5c604fc17a31726d260ecb919bd2dbddbfdc20b940f7bf6b",
+      "status": "not-applicable",
+      "reason": "These HTTP assertions require the other app's revisioned generic preview/Apply/Undo transactions, accepted receipts, immutable run setup and idempotent schedule-command API. V1 has different routes and client-driven import application; adding that transactional subsystem is feature work, not copying compatible legacy tests.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-workbook-review.test.mjs",
+      "title": "dough assignment guides split only outer commas and keep all-flavor scope and column-A ownership explicit",
+      "line": 17,
+      "declarationSha256": "ac9e7a86b8cbd667f63027bd4ad484aa3de3297af19b43a53956a8656306bea6",
+      "fileSha256": "674f9a09919a9f2a6b0c67ba4133fddce043900e3e95ed0c970443911f71bade",
+      "status": "not-applicable",
+      "reason": "The source case validates the other app's generic workbook-reader proposal schema, per-cell coverage, assignment-guide syntax, or fixed product-name limits. V1 has dedicated dough/sauce/premix/schedule parsers and different review records. The unchanged original V1 importer suites already remain in this repository; this different schema is not a drop-in test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-workbook-review.test.mjs",
+      "title": "sauce assignment continuations retain both rates and never claim unsupported notes as mapped source",
+      "line": 40,
+      "declarationSha256": "c8245bb4952680affd8e76cc77e2c58805004dc3c43b703ac8135cfdb08d16ab",
+      "fileSha256": "674f9a09919a9f2a6b0c67ba4133fddce043900e3e95ed0c970443911f71bade",
+      "status": "not-applicable",
+      "reason": "The source case validates the other app's generic workbook-reader proposal schema, per-cell coverage, assignment-guide syntax, or fixed product-name limits. V1 has dedicated dough/sauce/premix/schedule parsers and different review records. The unchanged original V1 importer suites already remain in this repository; this different schema is not a drop-in test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-workbook-review.test.mjs",
+      "title": "all 51 premix worksheets yield distinct native-ounce proposals with original cell ownership",
+      "line": 60,
+      "declarationSha256": "7a65c3216bf323a72bfe5576ae6a41178e7a6ad1725d62b91cd73c6b457db3f5",
+      "fileSha256": "674f9a09919a9f2a6b0c67ba4133fddce043900e3e95ed0c970443911f71bade",
+      "status": "adapted",
+      "reason": "Ported 51-sheet cardinality, unique recipes, exact native quantities and per-sheet source-cell assertions using entirely synthetic V1-format sheets. This is public scale/ownership coverage, not qualification of the private workbook's real contents or the other app's all-ounce proposal schema.",
+      "evidence": [
+        {
+          "path": "lib/premix-import/src/index.test.ts",
+          "title": "keeps all 51 synthetic worksheets distinct with exact quantities and source cells"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-workbook-review.test.mjs",
+      "title": "undated flat schedule rows stay unresolved without guessing from a worksheet name or notes",
+      "line": 90,
+      "declarationSha256": "911811cc99d135eb9df15e3e7fb7e280ca069f1a11956603c0a640bbeb8d3859",
+      "fileSha256": "674f9a09919a9f2a6b0c67ba4133fddce043900e3e95ed0c970443911f71bade",
+      "status": "not-applicable",
+      "reason": "The source case validates the other app's generic workbook-reader proposal schema, per-cell coverage, assignment-guide syntax, or fixed product-name limits. V1 has dedicated dough/sauce/premix/schedule parsers and different review records. The unchanged original V1 importer suites already remain in this repository; this different schema is not a drop-in test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-workbook-review.test.mjs",
+      "title": "dated schedule notes retain customer, PO and ship evidence without silently becoming run instructions",
+      "line": 108,
+      "declarationSha256": "f5fd5c1a21cdf35bf45460755629b11a105b300ce57578c9a19d015a9491c76a",
+      "fileSha256": "674f9a09919a9f2a6b0c67ba4133fddce043900e3e95ed0c970443911f71bade",
+      "status": "not-applicable",
+      "reason": "The source case validates the other app's generic workbook-reader proposal schema, per-cell coverage, assignment-guide syntax, or fixed product-name limits. V1 has dedicated dough/sauce/premix/schedule parsers and different review records. The unchanged original V1 importer suites already remain in this repository; this different schema is not a drop-in test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-workbook-review.test.mjs",
+      "title": "cached schedule case formulas remain flagged proposals and uncached cases cannot become zero or rounded targets",
+      "line": 140,
+      "declarationSha256": "8eb7d8df8f011d02d25d1394fd844a4018c26cf8764146d01f24f81c9b60b43e",
+      "fileSha256": "674f9a09919a9f2a6b0c67ba4133fddce043900e3e95ed0c970443911f71bade",
+      "status": "adapted",
+      "reason": "The applicable formula/result distinction and absent-result warning are retained in V1's source-review UI tests. Its schedule parser does not expose the source app's identical per-cell case proposal flags or mandatory whole-case revision workflow.",
+      "evidence": [
+        {
+          "path": "artifacts/run-calculator/src/components/__tests__/SpecImportDialog.steps.test.tsx",
+          "title": "shows a formula separately from its saved result"
+        },
+        {
+          "path": "artifacts/run-calculator/src/components/__tests__/SpecImportDialog.steps.test.tsx",
+          "title": "states when a formula has no saved result instead of showing a calculated value"
+        }
+      ]
+    },
+    {
+      "path": "test/legacy-workbook-review.test.mjs",
+      "title": "unsupported schedule headings keep all original cells but produce no accepted schedule proposal",
+      "line": 158,
+      "declarationSha256": "30cfc8c2aa3a072dc172c85774b88af3740b3621c7ee86875b6f91cc905c2b5f",
+      "fileSha256": "674f9a09919a9f2a6b0c67ba4133fddce043900e3e95ed0c970443911f71bade",
+      "status": "not-applicable",
+      "reason": "The source case validates the other app's generic workbook-reader proposal schema, per-cell coverage, assignment-guide syntax, or fixed product-name limits. V1 has dedicated dough/sauce/premix/schedule parsers and different review records. The unchanged original V1 importer suites already remain in this repository; this different schema is not a drop-in test.",
+      "evidence": []
+    },
+    {
+      "path": "test/legacy-workbook-review.test.mjs",
+      "title": "reviewed product names use Lucia length and control-character bounds rather than inheriting V2 limits",
+      "line": 166,
+      "declarationSha256": "2f2e4e06162d3e1c05c5769122de16612ace2174737515056b0551d49bd2f664",
+      "fileSha256": "674f9a09919a9f2a6b0c67ba4133fddce043900e3e95ed0c970443911f71bade",
+      "status": "not-applicable",
+      "reason": "The source case validates the other app's generic workbook-reader proposal schema, per-cell coverage, assignment-guide syntax, or fixed product-name limits. V1 has dedicated dough/sauce/premix/schedule parsers and different review records. The unchanged original V1 importer suites already remain in this repository; this different schema is not a drop-in test.",
+      "evidence": []
+    },
+    {
+      "path": "test/readiness-summary.test.mjs",
+      "title": "automated readiness passes only when every required CI check passed",
+      "line": 5,
+      "declarationSha256": "db181f1b846d93bbecaf7a378883c91dcb67059aabbc9b94f60c8c2fc10d6023",
+      "fileSha256": "4a5f704cc1763c1d72088c01b87681b34edbfd455cfe20f6173c3ea0f781f954",
+      "status": "native-equivalent",
+      "reason": "The equivalent legacy evaluator requires every native workflow result and preserves FAIL/BLOCKED distinctions. Its CLI also rejects malformed input; this is automated evidence, not production approval.",
+      "evidence": [
+        {
+          "path": "scripts/src/automated-readiness.test.mjs",
+          "title": "every required job must succeed"
+        },
+        {
+          "path": "scripts/src/automated-readiness.test.mjs",
+          "title": "invalid shapes fail closed and failures take precedence over blocked jobs"
+        }
+      ]
+    },
+    {
+      "path": "test/readiness-summary.test.mjs",
+      "title": "a failed required check makes the automated result fail",
+      "line": 12,
+      "declarationSha256": "bcdfb8024b92784c297291463a52ba7388574f7284c0eccfc0025d978111c4a4",
+      "fileSha256": "4a5f704cc1763c1d72088c01b87681b34edbfd455cfe20f6173c3ea0f781f954",
+      "status": "native-equivalent",
+      "reason": "The equivalent legacy evaluator requires every native workflow result and preserves FAIL/BLOCKED distinctions. Its CLI also rejects malformed input; this is automated evidence, not production approval.",
+      "evidence": [
+        {
+          "path": "scripts/src/automated-readiness.test.mjs",
+          "title": "every required job must succeed"
+        },
+        {
+          "path": "scripts/src/automated-readiness.test.mjs",
+          "title": "invalid shapes fail closed and failures take precedence over blocked jobs"
+        }
+      ]
+    },
+    {
+      "path": "test/readiness-summary.test.mjs",
+      "title": "a skipped, cancelled or missing check is blocked rather than treated as passing",
+      "line": 18,
+      "declarationSha256": "68485399d5f5c494599b084354c922e5bd8ec7011c9b64f2eeec725f5fb3ab96",
+      "fileSha256": "4a5f704cc1763c1d72088c01b87681b34edbfd455cfe20f6173c3ea0f781f954",
+      "status": "native-equivalent",
+      "reason": "The equivalent legacy evaluator requires every native workflow result and preserves FAIL/BLOCKED distinctions. Its CLI also rejects malformed input; this is automated evidence, not production approval.",
+      "evidence": [
+        {
+          "path": "scripts/src/automated-readiness.test.mjs",
+          "title": "every required job must succeed"
+        },
+        {
+          "path": "scripts/src/automated-readiness.test.mjs",
+          "title": "invalid shapes fail closed and failures take precedence over blocked jobs"
+        }
+      ]
+    },
+    {
+      "path": "test/supported-workflows.test.mjs",
+      "title": "supported-workflow closeout states its narrower scope without turning old partial rows into parity claims",
+      "line": 14,
+      "declarationSha256": "038ca6435f4e9fcd7e84c447862982467baf8aa5edec414581eff10cc65fde92",
+      "fileSha256": "ac8b7ea66f7f6a94bbe7bf2d4ae4438fc9944f29c6f561d316ab5aa997dfdc29",
+      "status": "adapted",
+      "reason": "The earlier documentation tests validate source-to-other-app maps or that app's src/web module ownership, so their exact paths are inapplicable here. Replaced their applicable anti-false-parity and executable-evidence guarantees with this source-pinned, declaration-level legacy-destination audit and its mutation tests.",
+      "evidence": [
+        {
+          "path": "scripts/src/earlier-transfer-audit.test.mjs",
+          "title": "every earlier declaration has a source pin, reviewed disposition and live executable evidence"
+        }
+      ]
+    },
+    {
+      "path": "test/supported-workflows.test.mjs",
+      "title": "every native source and web module has explicit supported-workflow ownership",
+      "line": 34,
+      "declarationSha256": "b2c7b3b193a9740346a6a6bb3cf0d89c36a61a261991acc8efde0b5a54d87e38",
+      "fileSha256": "ac8b7ea66f7f6a94bbe7bf2d4ae4438fc9944f29c6f561d316ab5aa997dfdc29",
+      "status": "adapted",
+      "reason": "The earlier documentation tests validate source-to-other-app maps or that app's src/web module ownership, so their exact paths are inapplicable here. Replaced their applicable anti-false-parity and executable-evidence guarantees with this source-pinned, declaration-level legacy-destination audit and its mutation tests.",
+      "evidence": [
+        {
+          "path": "scripts/src/earlier-transfer-audit.test.mjs",
+          "title": "every earlier declaration has a source pin, reviewed disposition and live executable evidence"
+        }
+      ]
+    },
+    {
+      "path": "test/supported-workflows.test.mjs",
+      "title": "supported workflows cite actual executable Node or browser declarations rather than arbitrary matching text",
+      "line": 53,
+      "declarationSha256": "2f15bfd3f9dc52a525d022c1318068794d6ee2e035af6568367ec229a6c29665",
+      "fileSha256": "ac8b7ea66f7f6a94bbe7bf2d4ae4438fc9944f29c6f561d316ab5aa997dfdc29",
+      "status": "adapted",
+      "reason": "The earlier documentation tests validate source-to-other-app maps or that app's src/web module ownership, so their exact paths are inapplicable here. Replaced their applicable anti-false-parity and executable-evidence guarantees with this source-pinned, declaration-level legacy-destination audit and its mutation tests.",
+      "evidence": [
+        {
+          "path": "scripts/src/earlier-transfer-audit.test.mjs",
+          "title": "every earlier declaration has a source pin, reviewed disposition and live executable evidence"
+        }
+      ]
+    },
+    {
+      "path": "test/supported-workflows.test.mjs",
+      "title": "every retained legacy routing family resolves to native workflows or an explicit exclusion, not invented per-case passes",
+      "line": 72,
+      "declarationSha256": "dc9a18672dfdbd8834c73496cf277b01f06f48b97bc9f3b5f2d891a013e5f29d",
+      "fileSha256": "ac8b7ea66f7f6a94bbe7bf2d4ae4438fc9944f29c6f561d316ab5aa997dfdc29",
+      "status": "adapted",
+      "reason": "The earlier documentation tests validate source-to-other-app maps or that app's src/web module ownership, so their exact paths are inapplicable here. Replaced their applicable anti-false-parity and executable-evidence guarantees with this source-pinned, declaration-level legacy-destination audit and its mutation tests.",
+      "evidence": [
+        {
+          "path": "scripts/src/earlier-transfer-audit.test.mjs",
+          "title": "every earlier declaration has a source pin, reviewed disposition and live executable evidence"
+        }
+      ]
+    },
+    {
+      "path": "test/supported-workflows.test.mjs",
+      "title": "closeout keeps independently tracked import-draft features separate from current native coverage",
+      "line": 95,
+      "declarationSha256": "96d8f6ab61fd35186c71c29065525f6cc0fdfed98f02d96ac4d75e6d5a6aaf32",
+      "fileSha256": "ac8b7ea66f7f6a94bbe7bf2d4ae4438fc9944f29c6f561d316ab5aa997dfdc29",
+      "status": "adapted",
+      "reason": "The earlier documentation tests validate source-to-other-app maps or that app's src/web module ownership, so their exact paths are inapplicable here. Replaced their applicable anti-false-parity and executable-evidence guarantees with this source-pinned, declaration-level legacy-destination audit and its mutation tests.",
+      "evidence": [
+        {
+          "path": "scripts/src/earlier-transfer-audit.test.mjs",
+          "title": "every earlier declaration has a source pin, reviewed disposition and live executable evidence"
+        }
+      ]
+    }
+  ]
+}
