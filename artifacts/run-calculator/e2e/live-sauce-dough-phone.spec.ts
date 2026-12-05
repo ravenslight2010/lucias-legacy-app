@@ -676,7 +676,13 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const username = uid();
-  const fixture = await createAuthorizedServerFixture(username, {}, { startedAtOffsetMs: 60_000 });
+  // Keep stock available after the backdated run catches up, so the later
+  // manual correction exercises a non-empty remainder.
+  const fixture = await createAuthorizedServerFixture(
+    username,
+    { app1StockLbs: 100 },
+    { startedAtOffsetMs: 60_000 },
+  );
   await page.context().addCookies([{
     name: "rc_auth",
     value: fixture.token,
