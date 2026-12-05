@@ -1,0 +1,24 @@
+@echo off
+setlocal EnableExtensions
+title Uninstall Lucia Legacy App
+echo Lucia Legacy App uninstaller
+set "ROOT=C:\runcalc\legacy"
+net session >nul 2>&1
+if not %errorlevel%==0 (
+  echo This uninstall needs Administrator.
+  echo Set UAC = CreateObject^("Shell.Application"^) > "%TEMP%\legacy-elevate.vbs"
+  echo UAC.ShellExecute "%~f0", "%*", "", "runas", 1 >> "%TEMP%\legacy-elevate.vbs"
+  cscript //nologo "%TEMP%\legacy-elevate.vbs"
+  del "%TEMP%\legacy-elevate.vbs" 2>nul
+  exit /b
+)
+echo This will remove the app at %ROOT%, the scheduled task, shortcuts, and firewall rules.
+echo Node.js, pnpm, and PostgreSQL will be left installed.
+set /p CONFIRM=Type YES to continue: 
+if /I not "%CONFIRM%"=="YES" (echo Cancelled.& pause& exit /b 0)
+set "SCRIPT=%TEMP%\legacy-uninstall.ps1"
+powershell -NoProfile -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ravenslight2010/lucias-legacy-app/main/scripts/legacy/uninstall.ps1' -OutFile '%SCRIPT%' -UseBasicParsing"
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%SCRIPT%" -InstallRoot "%ROOT%"
+del "%SCRIPT%" 2>nul
+echo Uninstall finished.
+pause
