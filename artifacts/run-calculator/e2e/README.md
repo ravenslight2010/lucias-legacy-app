@@ -1,8 +1,8 @@
 # Browser test isolation
 
-For ownership, release relevance, required checks by change category, failure
-classification, and bounded coverage gaps, see
-[`docs/test-release-matrix.md`](../../../docs/test-release-matrix.md).
+This V1 archive does not include a separate `docs/test-release-matrix.md`.
+Use this README's suite table, safety rules, and scenario-specific commands for
+the current browser-test guidance.
 
 ## Suite boundaries
 

@@ -29,7 +29,7 @@
 // Fix for a drift: add/correct the field in CURRENT_BLANK_RUN_VALUE in
 // artifacts/api-server/src/lib/protectRunValues.ts, then re-run.
 //
-// See also: §6 of .agents/skills/sync-invariant-check/SKILL.md
+// See also: .agents/skills/sync-invariant-check/SKILL.md
 import fs from "fs";
 import path from "path";
 import ts from "@workspace/typescript-api-v6";
@@ -257,7 +257,7 @@ describe("source guard: CURRENT_BLANK_RUN_VALUE must mirror DEFAULT_VALUES keys 
         `blank runs carrying these fields won't be recognized as blank and will overwrite real data.\n\n` +
         `Add the following to CURRENT_BLANK_RUN_VALUE with the same default value as DEFAULT_VALUES:\n` +
         missingFromBlank.map((k) => `  ${k}: ${JSON.stringify((DEFAULT_VALUES as Record<string, unknown>)[k])}`).join("\n") +
-        `\n\nSee §6 of .agents/skills/sync-invariant-check/SKILL.md for context.`,
+        `\n\nSee .agents/skills/sync-invariant-check/SKILL.md for context.`,
     ).toEqual([]);
 
     const extraInBlank = currentBlankKeys.filter((k) => !defaultSet.has(k));
@@ -332,7 +332,7 @@ describe("source guard: CURRENT_BLANK_RUN_VALUE must mirror DEFAULT_VALUES keys 
         `degrades blank-run protection (new-default blank runs no longer match the template).\n\n` +
         `Fix by updating the value(s) in CURRENT_BLANK_RUN_VALUE to match DEFAULT_VALUES:\n` +
         mismatches.join("\n") +
-        `\n\nSee §6 of .agents/skills/sync-invariant-check/SKILL.md for context.`,
+        `\n\nSee .agents/skills/sync-invariant-check/SKILL.md for context.`,
     ).toEqual([]);
   });
 
