@@ -21,6 +21,7 @@ const DEFERRED_HOME_DIALOG_NAMES = [
   "ManageSettingsDialog",
   "ScheduledDaysDialog",
 ];
+const AUTH_PAGE_MODULE = /\/src\/pages\/auth\.[cm]?[jt]sx?$/;
 
 function staticChunkClosure(startFiles, byFile) {
   const visited = new Set();
@@ -85,6 +86,18 @@ export function checkClientBundleBudget(
     appEntries.map(([file]) => file),
     byFile,
   );
+  const authPageEntries = entries.filter(([, chunk]) =>
+    (chunk.modules ?? []).some((module) => AUTH_PAGE_MODULE.test(module.replaceAll("\\", "/"))),
+  );
+  const [authPageFile, authPageChunk] = authPageEntries[0] ?? [];
+  if (
+    authPageEntries.length !== 1 ||
+    !authPageChunk.isDynamicEntry ||
+    !appEntries.some(([, chunk]) => (chunk.dynamicImports ?? []).includes(authPageFile)) ||
+    appShellChunks.has(authPageFile)
+  ) {
+    throw new Error("Authentication pages must remain one separately loaded dynamic entry.");
+  }
   const authenticatedStartupChunks = staticChunkClosure(
     [...appEntries, ...homeEntries].map(([file]) => file),
     byFile,

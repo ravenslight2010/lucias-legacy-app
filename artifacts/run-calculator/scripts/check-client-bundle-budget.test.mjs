@@ -22,12 +22,19 @@ function validManifest() {
         isEntry: true,
         bytes: 100,
         imports: ["assets/shared.js"],
-        dynamicImports: ["assets/home.js"],
+        dynamicImports: ["assets/home.js", "assets/auth.js"],
       },
       "assets/shared.js": {
         name: "shared",
         bytes: 20,
         imports: [],
+      },
+      "assets/auth.js": {
+        name: "auth",
+        isDynamicEntry: true,
+        bytes: 30,
+        imports: [],
+        modules: ["/app/src/pages/auth.tsx"],
       },
       "assets/home.js": {
         name: "home",
@@ -164,6 +171,25 @@ test("measures startup and optional first-use graphs separately", () => {
   );
 });
 
+test("requires auth pages to stay in one deferred app-shell entry", () => {
+  const manifest = validManifest();
+  manifest.chunks["assets/index.js"].imports.push("assets/auth.js");
+  assert.throws(
+    () => checkClientBundleBudget(manifest, testBudgets()),
+    /Authentication pages must remain one separately loaded dynamic entry/,
+  );
+});
+
+test("fails closed when the auth page is no longer a direct dynamic entry", () => {
+  const manifest = validManifest();
+  manifest.chunks["assets/index.js"].dynamicImports =
+    manifest.chunks["assets/index.js"].dynamicImports.filter((file) => file !== "assets/auth.js");
+  assert.throws(
+    () => checkClientBundleBudget(manifest, testBudgets()),
+    /Authentication pages must remain one separately loaded dynamic entry/,
+  );
+});
+
 test("uses emitted file sizes rather than estimated manifest byte counts", () => {
   const manifest = validManifest();
   manifest.chunks["assets/index.js"].bytes = 1;
@@ -176,6 +202,7 @@ test("uses emitted file sizes rather than estimated manifest byte counts", () =>
       (file) => ({
         "assets/index.js": 100,
         "assets/shared.js": 20,
+        "assets/auth.js": 30,
         "assets/home.js": 50,
         "assets/qc.js": 30,
         "assets/heic.js": 1_300,

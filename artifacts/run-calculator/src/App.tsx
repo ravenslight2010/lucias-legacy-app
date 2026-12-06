@@ -76,6 +76,18 @@ const LazyHome = lazy(() => {
       throw error;
     });
 });
+const LazySignInPage = lazy(() =>
+  import("@/pages/auth").then((module) => ({ default: module.SignInPage })),
+);
+const LazySignUpPage = lazy(() =>
+  import("@/pages/auth").then((module) => ({ default: module.SignUpPage })),
+);
+const LazyInvitationPage = lazy(() =>
+  import("@/pages/auth").then((module) => ({ default: module.InvitationPage })),
+);
+const LazyForgotPasswordPage = lazy(() =>
+  import("@/pages/auth").then((module) => ({ default: module.ForgotPasswordPage })),
+);
 const LazyAppUpdateFallbackFromContext = lazy(() =>
   import("./components/AppUpdateControl").then((module) => ({
     default: module.AppUpdateFallbackFromContext,
@@ -242,15 +254,35 @@ function HomeGate() {
   ) : <Landing />;
 }
 
+function AuthRouteFallback() {
+  return <AppLoadingSurface message="Loading account page…" />;
+}
+
+function SignInRoute() {
+  return <Suspense fallback={<AuthRouteFallback />}><LazySignInPage /></Suspense>;
+}
+
+function SignUpRoute() {
+  return <Suspense fallback={<AuthRouteFallback />}><LazySignUpPage /></Suspense>;
+}
+
+function InvitationRoute() {
+  return <Suspense fallback={<AuthRouteFallback />}><LazyInvitationPage /></Suspense>;
+}
+
+function ForgotPasswordRoute() {
+  return <Suspense fallback={<AuthRouteFallback />}><LazyForgotPasswordPage /></Suspense>;
+}
+
 function AppRoutes() {
   return (
     <TooltipProvider>
       <Switch>
         <Route path="/" component={HomeGate} />
-        <Route path="/sign-in" component={SignInPage} />
-        <Route path="/sign-up" component={SignUpPage} />
-        <Route path="/accept-invitation" component={InvitationPage} />
-        <Route path="/forgot-password" component={ForgotPasswordPage} />
+        <Route path="/sign-in" component={SignInRoute} />
+        <Route path="/sign-up" component={SignUpRoute} />
+        <Route path="/accept-invitation" component={InvitationRoute} />
+        <Route path="/forgot-password" component={ForgotPasswordRoute} />
         <Route component={NotFound} />
       </Switch>
       <AppUpdateFallbackGate />
