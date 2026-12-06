@@ -150,9 +150,9 @@ export function validateBrowserSpecSyntaxDirectory(
     .map((entry) => entry.name)
     .sort();
 
-  for (const fileName of specFileNames) {
-    validateBrowserSpecSyntax(new URL(fileName, directoryUrl));
-  }
+  validateBrowserSpecSyntaxSet(
+    specFileNames.map((fileName) => new URL(fileName, directoryUrl)),
+  );
 }
 
 function runSyntaxValidationCommand(): void {

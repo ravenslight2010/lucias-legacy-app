@@ -7,6 +7,7 @@ import {
   browserSpecSyntaxErrors,
   browserSpecManagerDefaultsErrors,
   configuredBrowserSpecFiles,
+  validateBrowserSpecSyntaxDirectory,
   validateBrowserSpecSyntaxSet,
 } from "../e2e/validate-browser-spec-syntax";
 
@@ -69,6 +70,38 @@ describe("recipe-refresh browser spec syntax validation", () => {
       ).toThrow(
         "Browser spec syntax validation failed before database setup:\n" +
           "- unicode-browser-fixture.spec.ts:1:66: Expression expected.",
+      );
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("reports syntax errors from every malformed spec in a directory", () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), "malformed-browser-spec-directory-"),
+    );
+    const firstFixture = path.join(directory, "first-malformed.spec.ts");
+    const secondFixture = path.join(directory, "second-malformed.spec.ts");
+    fs.writeFileSync(
+      firstFixture,
+      "test('first', () => {\n  const first = ;\n  const second = ;\n});\n",
+    );
+    fs.writeFileSync(
+      secondFixture,
+      "test('second', () => {\n  const third = ;\n  const fourth = ;\n});\n",
+    );
+
+    try {
+      expect(() =>
+        validateBrowserSpecSyntaxDirectory(
+          pathToFileURL(`${directory}${path.sep}`),
+        ),
+      ).toThrow(
+        "Browser spec syntax validation failed before database setup:\n" +
+          "- first-malformed.spec.ts:2:17: Expression expected.\n" +
+          "- first-malformed.spec.ts:3:18: Expression expected.\n" +
+          "- second-malformed.spec.ts:2:17: Expression expected.\n" +
+          "- second-malformed.spec.ts:3:18: Expression expected.",
       );
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
