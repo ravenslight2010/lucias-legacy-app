@@ -66,7 +66,9 @@ export async function createSlowNetworkProxy(origins, {
     requests.add(upstream);
     upstream.on("close", () => requests.delete(upstream));
     upstream.on("error", () => {
-      if (!response.headersSent) response.writeHead(502);
+      if (response.destroyed || response.writableEnded) return;
+      if (response.headersSent) return response.destroy();
+      response.writeHead(502);
       response.end("Isolated test proxy upstream failed.");
     });
     response.on("close", () => upstream.destroy());

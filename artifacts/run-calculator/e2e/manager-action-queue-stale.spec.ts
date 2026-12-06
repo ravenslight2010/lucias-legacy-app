@@ -14,6 +14,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { Client } from "pg";
+import { captureFullPageEvidence } from "./full-page-evidence.mjs";
 import {
   DEFAULT_MANAGER_CAPABILITIES,
   cleanupTestUsers,
@@ -879,6 +880,7 @@ test("opens an incident queue item in the matching incident review surface", asy
 
 test("keeps a direct sync diagnostics panel focused after reload", async ({
   page,
+  browserName,
 }, testInfo: TestInfo) => {
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
@@ -955,10 +957,7 @@ test("keeps a direct sync diagnostics panel focused after reload", async ({
       exact: true,
     }),
   ).toBeVisible();
-  await directPage.screenshot({
-    path: testInfo.outputPath("incident-direct-link-reload.png"),
-    fullPage: true,
-  });
+  await captureFullPageEvidence(directPage, testInfo, "incident-direct-link-reload.png", browserName);
   await directPage.close();
   expect(browserErrors).toEqual([]);
 });

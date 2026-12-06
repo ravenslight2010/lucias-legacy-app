@@ -100,11 +100,63 @@ list reporter so it cannot overwrite the actual JSON/HTML failure evidence.
   user-flow failures also require investigation. These are not accepted parity
   or final cost measurements.
 
+### Completed cold full-engine jobs
+
+These measurements include failed cases and inherited never-started cases.
+They describe the diagnostic run, **not accepted or balanced CI performance**.
+Runner time is measured from GitHub job start to completion, excluding queue
+time; test-step time comes from the `Run isolated browser lane` timestamps.
+
+| Engine/shard | Passed | Failed | Skipped / not run | Test step | Runner time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium 1 | 99 | 3 | 0 | 24m26s | 26m11s |
+| Chromium 2 | 9 | 0 | 0 | 5m22s | 6m52s |
+| Chromium 3 | 56 | 2 | 16 | 14m33s | 16m07s |
+| Chromium 4 | 53 | 8 | 2 | 13m23s | 14m43s |
+| Playwright WebKit 1 | 79 | 23 | 0 | 31m51s | 33m47s |
+| Playwright WebKit 2 | 7 | 2 | 0 | 5m38s | 6m59s |
+| Playwright WebKit 3 | 46 | 12 | 16 | 26m04s | 27m27s |
+| Playwright WebKit 4 | 36 | 23 | 4 | 20m19s | 21m51s |
+
+Chromium attempted 230/248 cases (217 passed, 13 failed). Playwright WebKit
+attempted 228/248 (168 passed, 60 failed). The four full-WebKit jobs added
+90m04s of runner time; the Chromium jobs used 63m53s. The longest WebKit job
+was 33m47s versus Chromium's 26m11s, excluding queue contention. This is not
+an A/B measurement of whole-workflow completion time or a dollar-cost quote.
+Many failing durations and the inherited unbalanced partition make these
+numbers unsuitable for accepting the final cost.
+
+Two live-status recovery cases explicitly gate themselves to `phone-chromium`
+and therefore skip in both full CI projects. Other never-started cases follow
+failures in existing serial groups. The task added no skip, but a complete
+attempted-coverage result still requires resolving these pre-existing project
+gates and baseline failures without weakening their assertions.
+
+### Confirmed same-branch warm-cache path
+
+[The same-branch full-WebKit verification](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47708892926)
+restored the exact versioned browser key; the logs explicitly show the cache
+hit and restored key. The installer still checked browser revisions and
+installed runner dependencies.
+
+WebKit shard 2 passed all 9 assigned cases with zero failures, skips, retries,
+or runner errors. JSON browser wall time was 357.278 seconds; total runner
+time was 7m19s. The browser setup steps took 3 seconds to restore plus 26
+seconds to install/check dependencies, versus the cold job's 34-second
+installation and 2-second save. These are single observations, not a proven
+cache speedup: despite the shorter setup, this warm shard's total runner time
+was 20 seconds longer than its cold counterpart.
+
+The other full shards were still running when this result was recorded.
+Complete warm coverage, final calibrated weights, a green Chromium baseline,
+and acceptable matrix cost remain unverified.
+
 ## Compatibility corrections awaiting verification
 
 - Use the same narrow transport fixture for the demonstrated rejected-response
   tests in audit exports, freezer surplus, manager counts, enrichment outage,
-  and ignore undo. It only blocks workers for WebKit cases using synthetic
+  ignore undo, photographed imports, profile-bootstrap holds, and field-check
+  diagnostics. It only blocks workers for WebKit cases using synthetic
   responses; the full-inventory PWA cases still use actual workers.
 - Preserve Chromium's original CDP throttle and budgets. WebKit's slow-3G
   measurement uses a loopback-only streaming HTTP proxy with 400 ms latency and
@@ -113,3 +165,9 @@ list reporter so it cannot overwrite the actual JSON/HTML failure evidence.
   and refusal of unapproved origins. No network-budget assertion was changed.
 - Correct the parser warning's light/dark text colors rather than filtering
   its accessibility violation.
+- Preserve oversized WebKit diagnostic screenshots as complete bounded tiles
+  with a coordinate manifest, rather than truncating the image or allowing
+  WebKit's 32767-pixel limit to prevent later assertions. Chromium screenshots
+  and ordinary-size WebKit screenshots retain their original behavior.
+  This helper's unit checks pass; it was added after the warm dispatch and
+  still needs an actual WebKit execution.
