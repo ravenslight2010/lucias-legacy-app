@@ -895,7 +895,8 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   await expect(page.getByTestId("text-target-ball-weight")).toHaveText("10 oz");
   // The refill resets its consumption anchor. Advance only the server fixture
   // clock so the authoritative tick is due without racing the client tracker.
-  const tick = await runAuthoritativeAutoTrackTick(page, Date.now(), {
+  let serverTickNowMs = Date.now();
+  const tick = await runAuthoritativeAutoTrackTick(page, serverTickNowMs, {
     rearm: true,
     startOffsetMs: 60_000,
   });
@@ -910,7 +911,12 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     pass < 8 && (stockFloor >= stockAfterRefill || batchesAfterTicks <= batchesBeforeTick);
     pass++
   ) {
-    if (pass > 0) await runAuthoritativeAutoTrackTick(page, Date.now());
+    if (pass > 0) {
+      // A repeated request at the same timestamp cannot make the next quarter
+      // stock step due. Advance one stock cadence per pass on the server clock.
+      serverTickNowMs += 20_000;
+      await runAuthoritativeAutoTrackTick(page, serverTickNowMs);
+    }
     const current = await readCanonicalApp1Values();
     stockFloor = Math.min(stockFloor, current.app1StockLbs);
     batchesAfterTicks = current.app1BatchesMade;
