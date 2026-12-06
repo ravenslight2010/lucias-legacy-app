@@ -645,6 +645,10 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
       expect(adopted.runValues[runIds[0]]?.traysOnLine).toBe(4);
       await a.page.getByTestId("tab-dough").click({ timeout: ACTION_TIMEOUT });
       await expect(a.page.getByTestId("input-traysOnLine")).toHaveValue("4");
+      await expect.poll(
+        () => readPendingManual(a.page, a.userId, runIds[0], "dough"),
+        { timeout: API_TIMEOUT },
+      ).toMatchObject({ id: ownerRequestId, deliveryState: "rejected" });
       const ownerPreserved = await readPendingManual(a.page, a.userId, runIds[0], "dough");
       expect(ownerPreserved).toMatchObject({
         id: ownerRequestId,

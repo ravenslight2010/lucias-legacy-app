@@ -3341,6 +3341,12 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await page.getByTestId("pause-run").click();
       await chooseRunningTunnelIfPrompted(page);
       await expect(page.getByTestId("resume-run")).toBeVisible();
+      await expect
+        .poll(async () => (await readLiveRunMeta(page)).pausedAt ?? 0, {
+          timeout: 15_000,
+          message: "Foreground Pause did not reach canonical server state before wake retry",
+        })
+        .toBeGreaterThan(0);
 
       releaseOnlineWakePull();
       await expect(sleepingPage.getByTestId("foreground-recovery-status"))
