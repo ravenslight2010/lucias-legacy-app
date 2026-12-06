@@ -1075,8 +1075,8 @@ test.describe("phone layout smoke", () => {
       await expect(startRun).toBeEnabled();
       await startRun.click();
       await expect(startRun).toBeHidden({ timeout: 20_000 });
-      const pause = page.getByTestId("floor-pause-run");
-      await expect(pause).toBeVisible({ timeout: 20_000 });
+      const regularPause = page.getByRole("button", { name: /pause.?run/i });
+      await expect(regularPause).toBeVisible({ timeout: 20_000 });
       const runId = await page.evaluate(() => {
         const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
           runs?: Array<{ id?: string }>;
@@ -1103,7 +1103,7 @@ test.describe("phone layout smoke", () => {
         timeout: 25_000,
         message: "the server should still consider the run active before Pause",
       }).toBeNull();
-      await expect(pause).toHaveText(/Pause$/);
+      await expect(regularPause).toBeVisible();
       // A Pause is intentionally deferred while the live-run snapshot or its
       // lifecycle receipt is still being adopted. This test covers Floor Mode
       // controls, so wait for the canonical run start before exercising Pause
@@ -1160,8 +1160,9 @@ test.describe("phone layout smoke", () => {
         name: "Exit Floor Mode and return to calculator",
       });
       await expect(exit).toBeVisible();
-      await expect(pause).toBeVisible();
-      await expect(pause).toHaveAccessibleName(/Pause$/);
+      const floorPause = page.getByTestId("floor-pause-run");
+      await expect(floorPause).toBeVisible();
+      await expect(floorPause).toHaveAccessibleName(/Pause$/);
       await expect(page.getByTestId("floor-cases-minus")).toBeVisible();
       await expect(page.getByTestId("floor-cases-plus")).toBeVisible();
       await expect(page.getByTestId("floor-skid-done")).toBeVisible();
@@ -1196,8 +1197,8 @@ test.describe("phone layout smoke", () => {
         );
       }
 
-      await pause.click();
-      await expect(pause).toBeHidden({ timeout: 15_000 });
+      await floorPause.click();
+      await expect(floorPause).toBeHidden({ timeout: 15_000 });
       await expect(page.getByTestId("floor-resume-run")).toBeVisible({ timeout: 15_000 });
       const resume = page.getByTestId("floor-resume-run");
       await resume.click();
