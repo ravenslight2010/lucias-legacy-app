@@ -5,6 +5,7 @@ import { liveProfileRecipeLinkRepairContract } from "./repairs/liveProfileRecipe
 import { CRB_INGREDIENT_REPAIR_ID } from "./repairs/crbIngredientRepair";
 import { LEGACY_REPAIR_SOURCE_CONTRACTS } from "./repairs/legacyRepairSourceContracts";
 import { speedAdjustmentBaselineRepairContract } from "./repairs/speedAdjustmentBaselineRepair";
+import { warehouseAdjustmentCapabilityRepairContract } from "./repairs/warehouseAdjustmentCapabilityRepair";
 
 export type RepairFingerprintSource = Readonly<Record<string, unknown>>;
 
@@ -15,6 +16,7 @@ Readonly<Record<string, RepairFingerprintSource>> = Object.freeze({
   [liveProfileRecipeLinkRepairContract.id]: liveProfileRecipeLinkRepairContract,
   [CRB_INGREDIENT_REPAIR_ID]: CRB_INGREDIENT_HEAL_CONTRACT,
   [speedAdjustmentBaselineRepairContract.id]: speedAdjustmentBaselineRepairContract,
+  "warehouse-adjust-inventory-capability-v1": warehouseAdjustmentCapabilityRepairContract,
 });
 
 type FingerprintedRepairDefinition = Omit<RepairDefinition, "execute" | "validateResult">;

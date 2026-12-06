@@ -20,6 +20,7 @@ describe("role surface access", () => {
     const capabilities = ["manage-staff"] as const;
     expect(hasRoleSurfaceAccess("qcWorkflow", capabilities)).toBe(false);
     expect(hasRoleSurfaceAccess("productionSchedule", capabilities)).toBe(false);
+    expect(hasRoleSurfaceAccess("inventoryAdjustment", capabilities)).toBe(false);
     expect(hasRoleSurfaceAccess("setupProfiles", capabilities)).toBe(false);
   });
 
@@ -29,5 +30,8 @@ describe("role surface access", () => {
     expect(hasRoleSurfaceAccess("setupProfiles", ["manage-profiles"])).toBe(true);
     expect(hasRoleSurfaceAccess("qcWorkflow", ["record-qc"])).toBe(true);
     expect(hasRoleSurfaceAccess("qcWorkflow", ["manage-qc"])).toBe(true);
+    expect(hasRoleSurfaceAccess("inventoryAdjustment", ["adjust-inventory"])).toBe(true);
+    expect(hasRoleSurfaceAccess("inventoryAdjustment", ["manage-inventory"])).toBe(true);
+    expect(hasRoleSurfaceAccess("productionSchedule", ["adjust-inventory"])).toBe(false);
   });
 });

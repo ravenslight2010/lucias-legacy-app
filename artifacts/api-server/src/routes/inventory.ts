@@ -44,7 +44,7 @@ import { fetchModelJsonWithRetry, aiCallFailureHttp } from "../lib/aiJsonRetry";
 import { rateLimit, type RateLimitStore } from "../middlewares/rateLimit";
 import { PostgresRateLimitStore } from "../middlewares/rateLimitStore";
 import { aiCostLimit } from "../middlewares/costLimitMiddleware";
-import { requireCapability } from "../middlewares/requireCapability";
+import { requireAnyCapability, requireCapability } from "../middlewares/requireCapability";
 import { getOrCreateUserRole, getStaffMember } from "../lib/roles";
 import { sanitizeGuesses, validateIdentifyPhotoBody } from "./photoIdentify";
 import {
@@ -1322,29 +1322,33 @@ export async function adjustInventory(
   });
 }
 
-router.post("/inventory/adjust", requireCapability("manage-inventory"), async (req, res): Promise<void> => {
-  const parsed = AdjustInventoryBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
-  const { itemId, qtyDelta, note } = parsed.data;
-  const [item] = await db
-    .select()
-    .from(inventoryItemsTable)
-    .where(and(eq(inventoryItemsTable.id, itemId), eq(inventoryItemsTable.scope, currentScope())));
-  if (!item) {
-    res.status(404).json({ error: "Item not found" });
-    return;
-  }
-  if (qtyDelta === 0) {
+router.post(
+  "/inventory/adjust",
+  requireAnyCapability(["manage-inventory", "adjust-inventory"]),
+  async (req, res): Promise<void> => {
+    const parsed = AdjustInventoryBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const { itemId, qtyDelta, note } = parsed.data;
+    const [item] = await db
+      .select()
+      .from(inventoryItemsTable)
+      .where(and(eq(inventoryItemsTable.id, itemId), eq(inventoryItemsTable.scope, currentScope())));
+    if (!item) {
+      res.status(404).json({ error: "Item not found" });
+      return;
+    }
+    if (qtyDelta === 0) {
+      res.json(await loadItemResponse(itemId));
+      return;
+    }
+    await adjustInventory(itemId, qtyDelta, note);
+    broadcast(headerSenderId(req), currentScope());
     res.json(await loadItemResponse(itemId));
-    return;
-  }
-  await adjustInventory(itemId, qtyDelta, note);
-  broadcast(headerSenderId(req), currentScope());
-  res.json(await loadItemResponse(itemId));
-});
+  },
+);
 
 // Mirrors artifacts/run-calculator's DEFAULT_PEP_TYPES (each app owns its own
 // copy by design — see lib/inventory-math). Only used server-side to recompute

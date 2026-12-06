@@ -103,6 +103,7 @@ import { setPhotoAliasesCache, usePhotoAliases } from "../photoAliasesStore";
 import { decodeImageWithHeicFallback } from "../inventoryImage";
 import { useWarehouseSnapshot, refreshWarehouseSnapshot } from "../warehouseSnapshotClient";
 import { useMe } from "../useRole";
+import { hasRoleSurfaceAccess } from "../roleSurfaceAccess";
 import type { FormValues } from "../types";
 import type { IngredientSubstitution, SubstitutionLogEntry } from "@workspace/inventory-math";
 import SubstitutionsManager from "./SubstitutionsManager";
@@ -672,8 +673,9 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
   // Online: the server pre-computes transfer warnings from today's canonical
   // run plan; fall back to local computation when the snapshot is unavailable.
   const serverSnap = useWarehouseSnapshot();
-  const { hasCapability } = useMe();
+  const { hasCapability, capabilities } = useMe();
   const canManageInventory = hasCapability("manage-inventory");
+  const canAdjustInventory = hasRoleSurfaceAccess("inventoryAdjustment", capabilities);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [history, setHistory] = useState<LedgerEntry[] | null>(null);
@@ -828,7 +830,7 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
       <Separator className="bg-border/40" />
 
       <RestockForm item={item} locations={locations} busy={busy} run={run} />
-      <AdjustForm item={item} busy={busy} run={run} canManageInventory={canManageInventory} />
+      <AdjustForm item={item} busy={busy} run={run} canAdjustInventory={canAdjustInventory} />
 
       {/* Transfer stock between locations. Manager-only, with the server
           capability check retained as the source of truth. Hidden until at
@@ -1109,16 +1111,16 @@ function TransferForm({
   );
 }
 
-function AdjustForm({
+export function AdjustForm({
   item,
   busy,
   run,
-  canManageInventory,
+  canAdjustInventory,
 }: {
   item: InventoryItem;
   busy: boolean;
   run: (fn: () => Promise<unknown>) => Promise<boolean>;
-  canManageInventory: boolean;
+  canAdjustInventory: boolean;
 }) {
   const [delta, setDelta] = useState("");
   const [note, setNote] = useState("");
@@ -1126,20 +1128,20 @@ function AdjustForm({
   return (
     <div className="space-y-1.5">
       <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Manual adjustment</p>
-      {!canManageInventory && (
+      {!canAdjustInventory && (
         <p className="text-xs text-muted-foreground" role="note">
-          Inventory Manager required to change stock records through manual adjustments. You can still review current inventory and record received stock.
+          Stock adjustment permission is required to change quantities. You can still review current inventory and record received stock.
         </p>
       )}
        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-         <Input aria-label={`Adjustment quantity for ${item.name}`} inputMode="decimal" type="number" placeholder="Add or subtract quantity" value={delta} onChange={(e) => setDelta(e.target.value)} disabled={!canManageInventory} className="h-11 text-base sm:h-9 sm:text-sm" />
-         <Input aria-label={`Adjustment reason for ${item.name}`} placeholder="Reason" value={note} onChange={(e) => setNote(e.target.value)} disabled={!canManageInventory} className="h-11 text-base sm:h-9 sm:text-sm" />
+         <Input aria-label={`Adjustment quantity for ${item.name}`} inputMode="decimal" type="number" placeholder="Add or subtract quantity" value={delta} onChange={(e) => setDelta(e.target.value)} disabled={!canAdjustInventory} className="h-11 text-base sm:h-9 sm:text-sm" />
+         <Input aria-label={`Adjustment reason for ${item.name}`} placeholder="Reason" value={note} onChange={(e) => setNote(e.target.value)} disabled={!canAdjustInventory} className="h-11 text-base sm:h-9 sm:text-sm" />
       </div>
       <Button
         size="sm"
         variant="outline"
          className="min-h-12 w-full text-base font-semibold sm:min-h-10 sm:text-sm"
-        disabled={!canManageInventory || busy || !(n !== 0) || Number.isNaN(n)}
+        disabled={!canAdjustInventory || busy || !(n !== 0) || Number.isNaN(n)}
         onClick={() =>
           run(async () => {
             await adjustInventory({ itemId: item.id, qtyDelta: n, note: note.trim() || undefined });

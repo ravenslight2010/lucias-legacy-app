@@ -328,11 +328,15 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "POST /inventory/items", "PATCH /inventory/items/:id", "DELETE /inventory/items/:id",
     "POST /inventory/quality-checks",
     "POST /inventory/count-observations", "POST /inventory/count-observations/:id/cancel",
-    "POST /inventory/count-observations/:id/apply", "POST /inventory/adjust", "POST /inventory/locations",
+    "POST /inventory/count-observations/:id/apply", "POST /inventory/locations",
     "PATCH /inventory/locations/:id", "DELETE /inventory/locations/:id", "POST /inventory/transfer",
     "POST /inventory/merge", "PUT /inventory/settings", "POST /inventory/consume-day-start",
     "POST /mix-surplus", "PUT /mix-surplus/allocations/:runDate", "DELETE /mix-surplus/lots/:id",
   ]),
+  {
+    method: "POST", path: "/inventory/adjust", ownership: "capability-gated", scope: "scoped", sandbox: "allowed",
+    capabilities: ["manage-inventory", "adjust-inventory"], capabilityMatch: "any",
+  },
   ...writes("capability-gated", "scoped", "allowed", "manage-allergens", [
     "PUT /ingredients/:id/allergen-mapping",
   ]),
