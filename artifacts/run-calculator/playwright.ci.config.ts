@@ -9,8 +9,8 @@ export default defineConfig(releaseConfig, {
   // Keep the CI runner concurrency unchanged; shard distribution is controlled
   // by the individually parallel-capable, database-isolated test suites.
   workers: 1,
-  // This read-only archive journey is excluded from the retained legacy
-  // release inventory, but belongs in ordinary GitHub regression coverage.
+  // This read-only archive journey is excluded from the 247-case retained
+  // release inventory, but belongs in ordinary 248-case GitHub coverage.
   testIgnore: (releaseConfig.testIgnore as string[]).filter(
     (pattern) => pattern !== "**/completed-history-archive.spec.ts",
   ),
@@ -18,5 +18,6 @@ export default defineConfig(releaseConfig, {
   reporter: [
     ["list"],
     ["html", { outputFolder: "playwright-report/ci", open: "never" }],
+    ["json", { outputFile: "playwright-report/ci-results.json" }],
   ],
 });

@@ -192,7 +192,7 @@ assert.ok(
   debugIdentities.every((identity) => identity.includes(".spec.ts :: ")),
   "standalone discovery must not collect Node/Vitest helper files",
 );
-// Owner-reviewed catch-up, separate from the main 241-case contract. Removing
+// Owner-reviewed catch-up, separate from the main 247-case contract. Removing
 // these exact additions must reproduce the original 278-case fingerprint.
 // Keep the baseline fence even if a future review updates the current digest.
 const wakeResumeIdentity =

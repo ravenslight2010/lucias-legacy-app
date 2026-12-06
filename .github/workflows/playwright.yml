@@ -29,6 +29,10 @@ jobs:
           - { lane: chromium-2, config: ci, shard: "2/4", browsers: chromium, browser_cache: chromium }
           - { lane: chromium-3, config: ci, shard: "3/4", browsers: chromium, browser_cache: chromium }
           - { lane: chromium-4, config: ci, shard: "4/4", browsers: chromium, browser_cache: chromium }
+          - { lane: webkit-full-1, config: webkit-ci, shard: "1/4", browsers: webkit, browser_cache: webkit, shard_weights: "19:3:14:14" }
+          - { lane: webkit-full-2, config: webkit-ci, shard: "2/4", browsers: webkit, browser_cache: webkit, shard_weights: "19:3:14:14" }
+          - { lane: webkit-full-3, config: webkit-ci, shard: "3/4", browsers: webkit, browser_cache: webkit, shard_weights: "19:3:14:14" }
+          - { lane: webkit-full-4, config: webkit-ci, shard: "4/4", browsers: webkit, browser_cache: webkit, shard_weights: "19:3:14:14" }
           - { lane: android-phone-emulation, config: phone, browsers: chromium, browser_cache: chromium }
           - { lane: accessibility, config: a11y, browsers: chromium, browser_cache: chromium }
           - { lane: sync-recovery, config: sync-convergence, browsers: chromium, browser_cache: chromium }
@@ -78,9 +82,9 @@ jobs:
       INITIAL_MANAGER_ACCESS_CODE: ci-disposable-manager-code
       SESSION_SECRET: ci-only-disposable-session-key-not-for-production
       RAYON_NUM_THREADS: "1"
-      # The 35-case Mix Plan suite measured about 18 minutes when kept together.
-      # This fixed weighting places shard boundaries through that duration hotspot.
-      PWTEST_SHARD_WEIGHTS: "19:3:14:14"
+      # Chromium measured the 35-case Mix Plan hotspot at about 18 minutes.
+      # WebKit starts with the same partition and reports its own shard timings.
+      PWTEST_SHARD_WEIGHTS: ${{ matrix.shard_weights || '19:3:14:14' }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,6 +106,7 @@ jobs:
         run: pnpm --filter @workspace/db run push
         shell: bash
       - name: Restore versioned Playwright browser cache
+        id: browser-cache
         uses: actions/cache@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.4
         with:
           path: ~/.cache/ms-playwright
@@ -124,6 +129,10 @@ jobs:
         if: matrix.config == 'ci' && matrix.lane == 'chromium-1'
         run: pnpm --filter @workspace/run-calculator run check:e2e:ci-shards
         shell: bash
+      - name: Verify complete Playwright WebKit shard inventory
+        if: matrix.config == 'webkit-ci' && matrix.lane == 'webkit-full-1'
+        run: pnpm --filter @workspace/run-calculator run check:e2e:ci-webkit-shards
+        shell: bash
       - name: Prepare publish build for the measured-opening harness
         if: matrix.config == 'home-opening-measurement'
         env:
@@ -136,15 +145,32 @@ jobs:
           LANE_CONFIG: ${{ matrix.config }}
           LANE_SHARD: ${{ matrix.shard }}
           LIVE_AUTHORITY_CASE: ${{ matrix.authority }}
-          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/ci
+          PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit' || 'playwright-report/ci' }}
+          CI_BROWSER_ENGINE: ${{ contains(matrix.browsers, 'webkit') && matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}
+          CI_BROWSER_SHARD: ${{ matrix.shard || 'unsharded' }}
+          PLAYWRIGHT_JSON_REPORT: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit-results.json' || 'playwright-report/ci-results.json' }}
         run: |
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
             pnpm run test:e2e:home-opening-measurement
           else
-            args=(--config "playwright.${LANE_CONFIG}.config.ts" --reporter=list,html)
+            args=(--config "playwright.${LANE_CONFIG}.config.ts")
+            if [[ "$LANE_CONFIG" != "ci" && "$LANE_CONFIG" != "webkit-ci" ]]; then
+              args+=(--reporter=list,html)
+            fi
             if [[ -n "$LANE_SHARD" ]]; then args+=(--shard "$LANE_SHARD"); fi
             pnpm exec playwright test "${args[@]}" --trace=retain-on-failure
           fi
+        shell: bash
+      - name: Summarize browser coverage, reliability, and timing
+        if: always() && (matrix.config == 'ci' || matrix.config == 'webkit-ci')
+        working-directory: artifacts/run-calculator
+        env:
+          CI_BROWSER_ENGINE: ${{ matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}
+          CI_BROWSER_SHARD: ${{ matrix.shard || 'unsharded' }}
+          PLAYWRIGHT_JSON_REPORT: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit-results.json' || 'playwright-report/ci-results.json' }}
+          PLAYWRIGHT_CACHE_HIT: ${{ steps.browser-cache.outputs.cache-hit }}
+          PLAYWRIGHT_CACHE_MATCHED_KEY: ${{ steps.browser-cache.outputs.cache-matched-key }}
+        run: node scripts/report-ci-browser-results.mjs
         shell: bash
       - name: Upload Playwright evidence
         if: always()

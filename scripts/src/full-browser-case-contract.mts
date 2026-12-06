@@ -48,7 +48,7 @@ export const FULL_BROWSER_EXPECTED_CASE_IDENTITIES: readonly string[] = [
   "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card shows the ordinary ingredient total",
   "artifacts/run-calculator/e2e/packaging-recovery.spec.ts :: Packaging correction and acknowledged Resume converge across tabs, reload and reconnect",
   "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › Floor Mode remains opaque and closable at 1024x768",
-  "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › expanded update details never cover Run or bottom tabs and QC owns the allergen footprint",
+  "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › update dialog fits each viewport and restores navigation; QC owns the allergen footprint",
   "artifacts/run-calculator/e2e/premade-crust-profile.spec.ts :: marked profile selects Crust for a new run, not an already-started run",
   "artifacts/run-calculator/e2e/qc-allergen-activity-responsive.spec.ts :: renders the daily allergen report from recorded current-day sources",
   "artifacts/run-calculator/e2e/qc-brix-authenticated.spec.ts :: QC manager and operator record, correct, and sign off Brix evidence",
@@ -244,10 +244,29 @@ export const FULL_BROWSER_EXPECTED_CASE_IDENTITIES: readonly string[] = [
   "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: first daily baseline adoption › server's explicit empty first daily baseline removes stale local day state",
   "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: first daily baseline adoption › server's first daily baseline is adopted after a stream interruption",
   "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: first daily baseline adoption › server's first daily baseline replaces stale local day state before recovery push",
+  // Reviewed full-release additions, 2026-12-06: keep current browser regressions
+  // represented in the durable identity contract, not only in the CI list.
+  "artifacts/run-calculator/e2e/app-update-menu.spec.ts :: opens app updates from More and restores keyboard focus",
+  "artifacts/run-calculator/e2e/live-run-clock-profile.spec.ts :: profiles Home commits with the local live clock enabled versus paused",
+  "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: manual batch reminder stays docked, actionable, and out of the station navigation",
+  "artifacts/run-calculator/e2e/run-live-status-recovery.spec.ts :: Run leaves Offline after a stalled reconnect and keeps one live stream",
+  "artifacts/run-calculator/e2e/run-live-status-recovery.spec.ts :: returning to the foreground replaces a stalled reconnect at once",
+  "artifacts/run-calculator/e2e/run-live-status-recovery.spec.ts :: an OPEN but silent stream recovers without a tap or duplicate connection",
 ];
 
 export const FULL_BROWSER_EXPECTED_CASES =
   FULL_BROWSER_EXPECTED_CASE_IDENTITIES.length;
+
+// The ordinary GitHub CI config deliberately adds the read-only completed
+// history archive journey; it remains outside retained release evidence.
+export const FULL_BROWSER_CI_ONLY_CASE_IDENTITIES: readonly string[] = [
+  "artifacts/run-calculator/e2e/completed-history-archive.spec.ts :: signed-in staff can read a saved completed run after reload",
+];
+
+export const FULL_BROWSER_CI_EXPECTED_CASE_IDENTITIES: readonly string[] = [
+  ...FULL_BROWSER_EXPECTED_CASE_IDENTITIES,
+  ...FULL_BROWSER_CI_ONLY_CASE_IDENTITIES,
+];
 
 // Owner-approved synthetic local boundary. The retained real-source test also
 // fails closed at entry if another config selects it without authorization.

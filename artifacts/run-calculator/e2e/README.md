@@ -22,6 +22,7 @@ the current browser-test guidance.
 | `playwright.ios-safari-pwa.config.ts` | physical-device readiness/evidence | connects only when `PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT` is configured; records iOS Safari/PWA runtime evidence in its own report/output directories and does not claim native-app coverage |
 | `playwright.smoke.config.ts` | cross-device release signal | runs the compact sign-in → start/pause/resume → reload → one failed sync pull → online recovery journey at desktop and phone sizes |
 | `playwright.webkit.config.ts` | bounded cross-browser release signal | runs only `release-webkit-smoke.spec.ts` in Desktop Safari/WebKit: authentication/current-run lifecycle, failed sync pull recovery, and manager report preview; retains revision-bound JSON evidence |
+| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 248-case CI inventory as Chromium (247 reviewed release identities plus one CI-only archive test), with independent shards, database services, HTML/JSON reports, and failure artifacts; this is not physical iOS Safari evidence |
 
 The phone and PWA configs intentionally do not extend the main config. This
 prevents destructive live-day setup from being inherited by independent layout
@@ -289,6 +290,24 @@ The report includes the revision, completion counts, total duration, and
 per-file test-result durations. Discovery (`--list`) and focused runs do not
 overwrite a retained full-suite report. The release checker supplies the
 revision-bound output path and verifies the report before accepting `GO`.
+
+GitHub Actions runs the complete reviewed inventory in both Chromium and
+Playwright WebKit, split into four shards per engine. The two engines use the
+same versioned Playwright browser cache only for immutable browser downloads
+matching the lockfile; each lane still runs Playwright's installer to validate
+cached browser revisions and install anything missing. Every shard has its own
+disposable PostgreSQL service and retains test results, HTML/JSON reports,
+traces, and screenshots.
+
+The `check:e2e:ci-shards` and `check:e2e:ci-webkit-shards` commands compare
+discovery with the owner-reviewed case identities and verify that every case is
+assigned exactly once across its engine's four shards. CI job summaries report
+per-shard outcomes, wall time, summed test-attempt time, and whether browser
+setup used a cold cache, a compatible restored cache, or an exact warm hit.
+These are Playwright WebKit results, not physical iPhone or iPad Safari
+validation. The initial WebKit split reuses Chromium's measured Mix Plan
+partition; a full WebKit run must provide the first engine-specific timing data
+before those weights can be treated as calibrated.
 
 To debug one Chromium release spec against the same local API/web server setup,
 provide a disposable `DATABASE_URL` and pass the spec path as an argument:

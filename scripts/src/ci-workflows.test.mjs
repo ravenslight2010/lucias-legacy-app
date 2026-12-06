@@ -21,6 +21,9 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
 test("browser shards retain independent database services and failure artifacts", () => {
   const source = read("playwright.yml");
   for (let n = 1; n <= 4; n++) assert.ok(source.includes(`shard: "${n}/4"`));
+  for (let n = 1; n <= 4; n++) {
+    assert.match(source, new RegExp(`lane: webkit-full-${n}, config: webkit-ci, shard: "${n}/4"`));
+  }
   assert.match(source, /fail-fast: false/);
   assert.match(source, /POSTGRES_DB: run_calc_e2e/);
   assert.match(source, /E2E_APPROVED_DESTRUCTIVE_MODE: "1"/);
@@ -32,7 +35,8 @@ test("browser shards retain independent database services and failure artifacts"
   assert.match(source, /Install lane browser engines and verify cached revisions/);
   assert.match(source, /matrix\.browsers/);
   assert.match(source, /Verify complete Chromium shard inventory/);
-  assert.match(source, /PWTEST_SHARD_WEIGHTS: "19:3:14:14"/);
+  assert.match(source, /Verify complete Playwright WebKit shard inventory/);
+  assert.match(source, /PWTEST_SHARD_WEIGHTS: \$\{\{ matrix\.shard_weights \|\| '19:3:14:14' \}\}/);
   assert.match(source, /matrix\.lane == 'chromium-1'/);
   const matrixLines = source.split("\n").filter((line) => /^\s+- \{ lane: /.test(line));
   assert.ok(matrixLines.length > 0);
@@ -54,12 +58,42 @@ test("browser shards retain independent database services and failure artifacts"
     "../../artifacts/run-calculator/package.json", import.meta.url,
   ), "utf8"));
   assert.equal(packageJson.scripts["check:e2e:ci-shards"], "node scripts/check-ci-shards.mjs");
+  assert.equal(
+    packageJson.scripts["check:e2e:ci-webkit-shards"],
+    "CI_BROWSER_ENGINE=webkit node scripts/check-ci-shards.mjs",
+  );
   const inventoryScript = readFileSync(new URL(
     "../../artifacts/run-calculator/scripts/check-ci-shards.mjs", import.meta.url,
   ), "utf8");
   assert.match(inventoryScript, /--list/);
   assert.match(inventoryScript, /--shard/);
+  assert.match(inventoryScript, /playwright\.config\.ts/);
+  assert.match(inventoryScript, /playwright\.webkit-ci\.config\.ts/);
   assert.match(inventoryScript, /exactly once/);
+  assert.match(inventoryScript, /FULL_BROWSER_CI_ONLY_CASE_IDENTITIES/);
+  const webkitConfig = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.webkit-ci.config.ts", import.meta.url,
+  ), "utf8");
+  const chromiumCiConfig = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.ci.config.ts", import.meta.url,
+  ), "utf8");
+  assert.match(webkitConfig, /playwright\.ci\.config/);
+  assert.match(webkitConfig, /webkitLaunchOptions/);
+  assert.match(webkitConfig, /Desktop Safari/);
+  assert.match(chromiumCiConfig, /ci-results\.json/);
+  assert.match(webkitConfig, /ci-webkit-results\.json/);
+  assert.match(source, /browser_cache: webkit, shard_weights: "19:3:14:14"/);
+  assert.match(source, /id: browser-cache/);
+  assert.match(source, /PLAYWRIGHT_CACHE_MATCHED_KEY/);
+  assert.match(source, /Summarize browser coverage, reliability, and timing/);
+  assert.match(source, /actions\/cache@/);
+  assert.match(source, /hashFiles\('pnpm-lock\.yaml'\)/);
+  const resultReporter = readFileSync(new URL(
+    "../../artifacts/run-calculator/scripts/report-ci-browser-results.mjs", import.meta.url,
+  ), "utf8");
+  assert.match(resultReporter, /Shard wall time/);
+  assert.match(resultReporter, /Sum of test-attempt time/);
+  assert.match(resultReporter, /Browser setup cache/);
 });
 
 test("workspace lanes keep the lockfile-keyed pnpm cache fallback", () => {
