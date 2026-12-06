@@ -1414,7 +1414,15 @@ test.describe("PWA update handoff", () => {
   }
 
   test("keeps update controls reachable and preserves stored work through a confirmed manual two-build handoff", async ({ page }) => {
-    const server = await startVersionedServer({ old: fixture.oldDir, new: fixture.newDir }, fixture.staleHomeChunk);
+    const server = await startVersionedServer(
+      { old: fixture.oldDir, new: fixture.newDir },
+      fixture.staleHomeChunk,
+      {
+        sessionRecovery: true,
+        safeSessionSnapshot: true,
+        completeHomeFixture: true,
+      },
+    );
     try {
       await openControlledOld(page, server);
       const preserved = await page.evaluate(async () => {

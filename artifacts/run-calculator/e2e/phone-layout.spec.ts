@@ -62,6 +62,38 @@ function uniqueUsername(): string {
   return uniqueTestId("phonee2e");
 }
 
+type CanonicalActiveRun = {
+  startedAt?: number | null;
+  endedAt?: number | null;
+  pausedAt?: number | null;
+};
+
+async function readCanonicalActiveRun(page: Page): Promise<CanonicalActiveRun | null> {
+  const today = new Date().toLocaleDateString("en-CA");
+  const response = await page.request.get(`/api/sync/today?today=${today}`, {
+    failOnStatusCode: false,
+  });
+  if (!response.ok()) return null;
+  const body = await response.json() as {
+    dayState?: { runs?: CanonicalActiveRun[] };
+  };
+  return body.dayState?.runs?.find((run) =>
+    typeof run.startedAt === "number" && !run.endedAt,
+  ) ?? null;
+}
+
+async function waitForCanonicalActiveRun(
+  page: Page,
+  expected: "running" | "paused",
+): Promise<void> {
+  await expect.poll(async () => {
+    const run = await readCanonicalActiveRun(page);
+    return Boolean(run && (
+      expected === "paused" ? run.pausedAt : !run.pausedAt
+    ));
+  }, { timeout: 20_000 }).toBe(true);
+}
+
 const testUsernames = new Set<string>();
 let cleanupDb: Client | undefined;
 
@@ -1072,14 +1104,13 @@ test.describe("phone layout smoke", () => {
         startRun,
         `Start Run at ${viewport.width}x${viewport.height}`,
       );
-      for (let attempt = 0; attempt < 2 && await startRun.isVisible(); attempt += 1) {
-        await startRun.click();
-        await page.waitForTimeout(500);
-      }
+      await expect(startRun).toBeEnabled();
+      await startRun.click();
       await expect(startRun).toBeHidden({ timeout: 20_000 });
       await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible({
         timeout: 20_000,
       });
+      await waitForCanonicalActiveRun(page, "running");
       // A Pause is intentionally deferred while the live-run snapshot or its
       // lifecycle receipt is still being adopted. This test covers Floor Mode
       // controls, so wait for that prerequisite to settle before exercising
@@ -1174,10 +1205,12 @@ test.describe("phone layout smoke", () => {
       }
 
       await pause.click();
+      await waitForCanonicalActiveRun(page, "paused");
       await expect(pause).toBeHidden({ timeout: 15_000 });
       await expect(page.getByTestId("floor-resume-run")).toBeVisible({ timeout: 15_000 });
       const resume = page.getByTestId("floor-resume-run");
       await resume.click();
+      await waitForCanonicalActiveRun(page, "running");
       await expect(page.getByTestId("floor-pause-run")).toBeVisible();
       await page.getByTestId("floor-complete-run").click();
       const completeDialog = page.getByRole("alertdialog", { name: "Complete this run?" });
