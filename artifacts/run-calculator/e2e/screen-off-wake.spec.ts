@@ -72,6 +72,9 @@ import {
 } from "./isolation";
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 
+// Fixture dates come from the API's UTC day key; keep browser-local date checks aligned.
+test.use({ timezoneId: "UTC" });
+
 // ── config ────────────────────────────────────────────────────────────────────
 
 function uid(): string {
@@ -1379,11 +1382,18 @@ async function setupAndStartRun(
   ) {
     throw new Error("Fixture reset epoch lookup returned an invalid epoch");
   }
-  // Install the controlled clock before the first application script runs.
-  // The daily-reset watcher can otherwise reload the page while the fixture
-  // is still filling the setup form when the real wall clock is near a
-  // boundary.
-  const safeBaseMs = Date.now();
+  // Keep the controlled browser clock on the seeded UTC date for every later
+  // simulated wake. The suite advances at most 20 minutes, so 23:00 leaves
+  // enough room when CI starts close to midnight.
+  const nowMs = Date.now();
+  const now = new Date(nowMs);
+  const latestSafeStartMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+    23,
+  );
+  const safeBaseMs = Math.min(nowMs, latestSafeStartMs);
   await installDateProxyBeforeNavigation(page, safeBaseMs, resetEpochBody.epoch, seedDate);
   await page.route("**/api/sync/**", async (route) => {
     const url = new URL(route.request().url());
