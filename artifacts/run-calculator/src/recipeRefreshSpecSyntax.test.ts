@@ -53,6 +53,28 @@ describe("recipe-refresh browser spec syntax validation", () => {
     }
   });
 
+  it("keeps the parser location accurate after Unicode text", () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), "unicode-browser-spec-"),
+    );
+    const fixture = path.join(directory, "unicode-browser-fixture.spec.ts");
+    fs.writeFileSync(
+      fixture,
+      'test("unicode 🍕", () => { const note = "café 🍕"; const value = ; });\n',
+    );
+
+    try {
+      expect(() =>
+        validateBrowserSpecSyntaxSet([pathToFileURL(fixture)]),
+      ).toThrow(
+        "Browser spec syntax validation failed before database setup:\n" +
+          "- unicode-browser-fixture.spec.ts:1:66: Expression expected.",
+      );
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("discovers the configured browser-spec set", () => {
     expect(
       configuredBrowserSpecFiles().some(
