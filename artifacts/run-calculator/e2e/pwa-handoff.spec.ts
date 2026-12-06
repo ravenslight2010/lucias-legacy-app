@@ -1450,6 +1450,11 @@ test.describe("PWA update handoff", () => {
       const other = await page.context().newPage();
       await other.goto(`${server.baseUrl}/sign-in`, { waitUntil: "domcontentloaded" });
       await other.getByLabel(/username/i).fill("unsaved-fixture");
+      // Do not start a handoff while Home is still settling its initial
+      // server-sync safety state. The coordinator correctly rechecks safety
+      // after worker activation, so an early click can otherwise be blocked.
+      await expect(page.locator('button[title="Sync connected"]'))
+        .toHaveText(/^(Connected|Synchronized)$/, { timeout: 15_000 });
       server.publish("new");
       const check = page.getByRole("button", { name: "Check for updates", exact: true });
       await check.click();

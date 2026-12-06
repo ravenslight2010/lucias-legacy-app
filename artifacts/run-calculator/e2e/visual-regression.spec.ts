@@ -72,9 +72,10 @@ async function signUp(page: Page, account = username): Promise<void> {
     onboarding: {
       dialog: (currentPage) => currentPage.getByRole("dialog"),
       visibilityTimeout: 10_000,
-      button: (dialog) => dialog.getByRole("button").last(),
-      clickOptions: { force: true },
-      actionLabel: "final onboarding action",
+      button: (dialog) => dialog.getByRole("button", {
+        name: "Get started",
+        exact: true,
+      }),
       afterComplete: async (currentPage) => {
         // Radix keeps the closing overlay mounted during its exit animation.
         await currentPage
