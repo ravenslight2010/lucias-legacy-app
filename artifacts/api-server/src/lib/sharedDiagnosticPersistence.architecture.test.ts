@@ -1,7 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import ts from "@workspace/typescript-api-v6";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as ts from "typescript/unstable/ast";
+import { API } from "typescript/unstable/sync";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const databaseMocks = vi.hoisted(() => ({
   transaction: vi.fn(),
@@ -27,6 +29,54 @@ const coordinatorPath = path.join(
   import.meta.dirname,
   "sharedDiagnosticPersistence.ts",
 );
+const analysisFilePrefix = path.join(
+  tmpdir(),
+  "shared-diagnostic-persistence.architecture-check",
+);
+const analysisVirtualFiles = new Map<string, string>();
+let analysisFileSequence = 0;
+let previousAnalysisFilePath: string | undefined;
+let analysisApi: API | undefined;
+
+function withParsedSourceFile<T>(
+  source: string,
+  analyze: (sourceFile: ts.SourceFile) => T,
+): T {
+  const analysisFilePath = `${analysisFilePrefix}-${analysisFileSequence++}.ts`;
+  analysisVirtualFiles.set(analysisFilePath, source);
+  analysisApi ??= new API({
+    fs: {
+      fileExists: (fileName) =>
+        analysisVirtualFiles.has(fileName) ? true : undefined,
+      readFile: (fileName) =>
+        analysisVirtualFiles.get(fileName),
+    },
+  });
+
+  const snapshot = analysisApi.updateSnapshot({
+    openFiles: [analysisFilePath],
+    ...(previousAnalysisFilePath
+      ? { closeFiles: [previousAnalysisFilePath] }
+      : {}),
+  });
+  previousAnalysisFilePath = analysisFilePath;
+  try {
+    const project = snapshot.getDefaultProjectForFile(analysisFilePath);
+    const sourceFile = project?.program.getSourceFile(analysisFilePath);
+    if (!sourceFile) {
+      throw new Error(
+        `TypeScript could not parse architecture-check source at ${analysisFilePath}`,
+      );
+    }
+    return analyze(sourceFile);
+  } finally {
+    snapshot.dispose();
+  }
+}
+
+afterAll(() => {
+  analysisApi?.close();
+});
 
 function listProductionTypeScriptFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -99,7 +149,7 @@ function namedFunctions(sourceFile: ts.SourceFile): NamedFunction[] {
         functions.push({ name: functionName, node });
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sourceFile);
   return functions;
@@ -154,8 +204,10 @@ function aliasedDatabaseTransactions(
         for (const element of node.name.elements) {
           const importedName = element.propertyName ?? element.name;
           if (
+            importedName &&
             ts.isIdentifier(importedName) &&
             importedName.text === "transaction" &&
+            element.name &&
             ts.isIdentifier(element.name) &&
             !transactionNames.has(element.name.text)
           ) {
@@ -164,7 +216,7 @@ function aliasedDatabaseTransactions(
           }
         }
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(sourceFile);
   }
@@ -177,11 +229,14 @@ function functionCalls(functionNode: ts.FunctionLikeDeclaration): Set<string> {
   if (!functionNode.body) return calls;
 
   const visit = (node: ts.Node): void => {
-    if (node !== functionNode.body && ts.isFunctionLike(node)) return;
+    if (
+      node !== functionNode.body &&
+      ts.isFunctionLikeDeclaration(node)
+    ) return;
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
       calls.add(node.expression.text);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(functionNode.body);
   return calls;
@@ -198,7 +253,7 @@ function functionOpensDatabaseTransaction(
   const visit = (node: ts.Node): void => {
     if (
       opensTransaction ||
-      (node !== functionNode.body && ts.isFunctionLike(node))
+      (node !== functionNode.body && ts.isFunctionLikeDeclaration(node))
     ) return;
     if (ts.isCallExpression(node)) {
       const expression = node.expression;
@@ -219,67 +274,62 @@ function functionOpensDatabaseTransaction(
         return;
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(functionNode.body);
   return opensTransaction;
 }
 
 function hasDatabaseTransactionOnPathFromDiagnosticWriter(source: string): boolean {
-  const sourceFile = ts.createSourceFile(
-    "architecture-check.ts",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
-  const { databaseNames, transactionNames: transactionAliases } =
-    aliasedDatabaseTransactions(
-      sourceFile,
-      importedDatabaseBindings(source),
-    );
-  const functions = namedFunctions(sourceFile);
-  const functionsByName = new Map<string, NamedFunction[]>();
-  for (const fn of functions) {
-    const sameName = functionsByName.get(fn.name) ?? [];
-    sameName.push(fn);
-    functionsByName.set(fn.name, sameName);
-  }
-
-  const transactionFunctions = new Set(
-    functions
-      .filter((fn) =>
-        functionOpensDatabaseTransaction(
-          fn.node,
-          databaseNames,
-          transactionAliases,
-        )
-      )
-      .map((fn) => fn.name),
-  );
-  const callsByFunction = new Map(
-    functions.map((fn) => [fn, functionCalls(fn.node)]),
-  );
-  const isTransactionReachable = (
-    fn: NamedFunction,
-    visited: Set<NamedFunction>,
-  ): boolean => {
-    if (transactionFunctions.has(fn.name)) return true;
-    if (visited.has(fn)) return false;
-    visited.add(fn);
-    for (const calledName of callsByFunction.get(fn) ?? []) {
-      for (const calledFunction of functionsByName.get(calledName) ?? []) {
-        if (isTransactionReachable(calledFunction, visited)) return true;
-      }
+  return withParsedSourceFile(source, (sourceFile) => {
+    const { databaseNames, transactionNames: transactionAliases } =
+      aliasedDatabaseTransactions(
+        sourceFile,
+        importedDatabaseBindings(source),
+      );
+    const functions = namedFunctions(sourceFile);
+    const functionsByName = new Map<string, NamedFunction[]>();
+    for (const fn of functions) {
+      const sameName = functionsByName.get(fn.name) ?? [];
+      sameName.push(fn);
+      functionsByName.set(fn.name, sameName);
     }
-    return false;
-  };
 
-  return functions.some(
-    (fn) =>
-      diagnosticWriterName(fn.name) &&
-      isTransactionReachable(fn, new Set()),
-  );
+    const transactionFunctions = new Set(
+      functions
+        .filter((fn) =>
+          functionOpensDatabaseTransaction(
+            fn.node,
+            databaseNames,
+            transactionAliases,
+          )
+        )
+        .map((fn) => fn.name),
+    );
+    const callsByFunction = new Map(
+      functions.map((fn) => [fn, functionCalls(fn.node)]),
+    );
+    const isTransactionReachable = (
+      fn: NamedFunction,
+      visited: Set<NamedFunction>,
+    ): boolean => {
+      if (transactionFunctions.has(fn.name)) return true;
+      if (visited.has(fn)) return false;
+      visited.add(fn);
+      for (const calledName of callsByFunction.get(fn) ?? []) {
+        for (const calledFunction of functionsByName.get(calledName) ?? []) {
+          if (isTransactionReachable(calledFunction, visited)) return true;
+        }
+      }
+      return false;
+    };
+
+    return functions.some(
+      (fn) =>
+        diagnosticWriterName(fn.name) &&
+        isTransactionReachable(fn, new Set()),
+    );
+  });
 }
 
 function diagnosticWriterName(name: string): boolean {

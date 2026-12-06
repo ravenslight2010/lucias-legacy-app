@@ -13,4 +13,10 @@ When wrapping `typescript/unstable/sync` for source-only checks, keep the API in
 
 **Why:** The sync API owns a child process and registers its own exit handler before client modules load; closing it later during process exit can attempt a final RPC after that child has already been stopped.
 
-**How to apply:** Create short-lived source files under the OS temporary directory, cache identical parses within the process, and remove temporary files on exit without issuing a late API request.
+**How to apply:** Do not call `api.close()` from a process `exit` handler. For checks that use physical temporary files, create them under the OS temporary directory, cache identical parses within the process, and remove the files on exit without issuing a late API request.
+
+For analyzing synthetic TypeScript source with the TypeScript 7 API, provide it through the sync API's virtual filesystem and open it as a `.ts` file. Use a new virtual path for each source; reusing one path across snapshots can return a stale parsed tree.
+
+**Why:** The API caches source files across snapshots, and a changed virtual file at the same path did not reliably refresh the AST in the architecture test.
+
+**How to apply:** In tests that analyze source strings, back the API with `fileExists` and `readFile` callbacks, open unique temporary paths, and close prior files as snapshots advance.

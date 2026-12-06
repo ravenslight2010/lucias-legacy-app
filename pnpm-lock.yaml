@@ -465,9 +465,6 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
-      '@workspace/typescript-api-v6':
-        specifier: workspace:*
-        version: link:../../lib/typescript-api-v6
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -483,6 +480,9 @@ importers:
       thread-stream:
         specifier: 4.2.1
         version: 4.2.1
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15))
