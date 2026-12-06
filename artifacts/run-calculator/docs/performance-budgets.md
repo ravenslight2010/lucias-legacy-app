@@ -34,11 +34,14 @@ view, plus limits for Home and the optional QC and HEIC first-use graphs:
 | QC first-use static graph | 500,000 bytes |
 | HEIC converter chunk | 1,400,000 bytes |
 
-The latest production build measured 704,842 bytes for the app shell,
-1,925,660 bytes for authenticated startup, 786,980 bytes for Home, 133,271
-bytes for QC first use, and 1,352,145 bytes for the HEIC converter. The Home
-limit was lowered from 900,000 to 820,000 bytes after measuring the deferred
-settings dialogs in production, leaving about 4% headroom.
+The latest production build measured 712,527 bytes for the app shell,
+1,937,080 bytes for authenticated startup, 722,459 bytes for Home, 133,684
+bytes for QC first use, and 1,352,103 bytes for the HEIC converter. Vite 8.4's
+chunking puts the Home form and calendar libraries in a separate static chunk;
+the Home route still loads it during startup, and the authenticated-startup
+graph counts it. The Home limit was lowered from 900,000 to 820,000 bytes after
+measuring the deferred settings dialogs in production, leaving about 4%
+headroom.
 
 Workbook conversion and QC workflow chunks remain on demand and are guarded by
 the deferred-feature boundary checks; they are not part of the startup byte
@@ -112,17 +115,17 @@ by `vite preview` (gzip):
 | --- | --- | ---: | ---: |
 | Before | 11,666 · 11,679 · 11,661 · 11,692 · 11,626 | 11,666 ms | 834,934 bytes |
 | After | 8,075 · 8,025 · 8,057 · 8,052 · 8,037 | 8,052 ms | 616,629 bytes |
+| Current dependency build | 7,919 · 7,873 · 7,880 · 7,893 · 7,879 | 7,880 ms | 605,195 bytes |
 
-The median improved by about 3.6 s (31%). On this profile opening time follows
-download size, so the work targeted bytes fetched before the first Run view.
-The phone profile has a **650,000-byte JavaScript transfer ceiling before the
-first Run view** (616,629 bytes measured, leaving about 5% headroom). The
-`home-opening-measurement.spec.ts` browser check enforces this ceiling and
-verifies that `xlsx`, all workbook parser chunks, and `homeDeferredActions`
-are not requested before the first view. It also fails when the measured
-first-view time exceeds the documented **10,000 ms** limit, reporting the
-measured duration. The limit and its over-budget diagnostic have focused unit
-coverage in `homeOpeningBudget.test.ts`. It uses the cold-cache
+The earlier deferral work improved the median by about 3.6 s (31%). The current
+dependency build measured 7.88 s and 605,195 JavaScript bytes, below the
+**10,000 ms** first-view limit and the **650,000-byte** phone transfer ceiling.
+On this profile opening time follows download size, so the work targets bytes
+fetched before the first Run view. The `home-opening-measurement.spec.ts`
+browser check enforces both limits and verifies that `xlsx`, all workbook
+parser chunks, and `homeDeferredActions` are not requested before the first
+view. The limit and its over-budget diagnostic have focused unit coverage in
+`homeOpeningBudget.test.ts`. It uses the cold-cache
 `phone-chromium` profile configured in
 `playwright.home-opening-measurement.config.ts`. Run it with
 `pnpm --filter @workspace/run-calculator run test:e2e:home-opening-measurement`

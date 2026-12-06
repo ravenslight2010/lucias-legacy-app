@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "license": "MIT",
-  "packageManager": "pnpm@12.21.0",
+  "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": ">=24",
     "pnpm": ">=12"
@@ -20,7 +20,7 @@
     "test": "pnpm run test:build-identity && pnpm run test:api:unit && pnpm run test:web:boundaries"
   },
   "devDependencies": {
-    "prettier": "^3.10.1",
-    "typescript": "~6.0.3"
+    "prettier": "^3.10.2",
+    "typescript": "~7.0.2"
   }
 }
