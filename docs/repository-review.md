@@ -98,11 +98,11 @@ out-of-date dependency ranges or actions. Its only package results are:
 | Package | Current | Newer line | Decision |
 | --- | --- | --- | --- |
 | `@types/node` | 24.19.4 | 26.6.11 | Keep aligned with the Node 24 runtime pinned by the engine and CI. Upgrade the runtime and CI matrix together before moving the type definitions to 26. |
-| TypeScript in `@workspace/typescript-api-v6` | 6.0.3 | 7.0.2 | Keep this exact compatibility alias until its remaining TypeScript 6 compiler-API consumer is migrated. The root compiler is already TypeScript 7.0.2. |
+| TypeScript in `@workspace/typescript-api-v6` | 6.0.3 | 7.0.2 | Keep the compatibility package while legacy compiler-API consumers remain. The Home boundary diagnostic test now uses TypeScript 7's synchronous API. |
 
-One Home boundary test now imports the compatibility API because TypeScript 7
-removed `ts.ModuleKind.ESNext`. The API-v6 alias remains an explicit
-compatibility boundary, not an unreviewed downgrade.
+Other scripts and tests still use the TypeScript 6 compiler API for source
+analysis and transpilation, so the compatibility package remains until those
+consumers are migrated.
 
 ### Validation evidence
 
