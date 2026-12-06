@@ -280,4 +280,31 @@ describe("browser default-manager fixture preflight", () => {
       fs.rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  it("reports copied manager defaults with nested paths and source lines", () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), "nested-manager-fixture-"),
+    );
+    const nestedDirectory = path.join(directory, "nested", "fixtures");
+    fs.mkdirSync(nestedDirectory, { recursive: true });
+    fs.writeFileSync(
+      path.join(nestedDirectory, "copied-manager.spec.ts"),
+      `test("copied manager", () => {\n  const MANAGER_CAPABILITIES = ${literal};\n});\n`,
+    );
+
+    try {
+      expect(() =>
+        validateBrowserSpecSyntaxDirectory(
+          pathToFileURL(`${directory}${path.sep}`),
+        ),
+      ).toThrow(
+        "Browser spec syntax validation failed before database setup:\n" +
+          "- nested/fixtures/copied-manager.spec.ts:2: copied default-manager capabilities; " +
+          "use DEFAULT_MANAGER_CAPABILITIES. Express intentional access " +
+          "restrictions explicitly rather than copying the old default role.",
+      );
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });
