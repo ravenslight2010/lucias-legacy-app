@@ -1,27 +1,26 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
-import ts from "@workspace/typescript-api-v6";
+import * as ts from "typescript/unstable/ast";
+import { transformWithEsbuild } from "vite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isStagedItemVersion } from "@workspace/sync-contract";
+import { parseTypeScriptSource } from "../scripts/typescript7-source.mjs";
 
 // Execute the production handlers and queue, not a copied implementation.
 // React's eventual ref effect is deliberately absent: an event must publish
 // its new snapshot before schedulePush performs the synchronous no-op check.
-const source = ts.createSourceFile(
-  "home.tsx",
+const { sourceFile: source } = parseTypeScriptSource(
   readFileSync(new URL("./pages/home.tsx", import.meta.url), "utf8"),
-  ts.ScriptTarget.Latest,
-  true,
-  ts.ScriptKind.TSX,
+  "home.tsx",
 );
 
 // The source file is immutable for this test process. Cache compilation only,
 // never bound functions: each scenario must keep its own refs, mocks and timers.
 const compiledExpressions = new Map<string, string>();
 
-function compileFunction(name: string): string {
+async function precompileFunction(name: string): Promise<void> {
   const cached = compiledExpressions.get(name);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) return;
   let implementation: ts.Node | undefined;
   const visit = (node: ts.Node) => {
     if (ts.isFunctionDeclaration(node) && node.name?.text === name) {
@@ -38,18 +37,18 @@ function compileFunction(name: string): string {
     ) {
       implementation = node.initializer.arguments[0];
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   if (!implementation) throw new Error(`Missing production handler: ${name}`);
-  const javascript = ts.transpileModule(implementation.getText(source), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-  }).outputText;
+  const javascript = (await transformWithEsbuild(
+    implementation.getText(source),
+    "home-handler.tsx",
+    { target: "es2022" },
+  )).code;
   // Compiler directives/module markers are statements, not part of the
   // function expression. Select the emitted implementation structurally.
-  const emitted = ts.createSourceFile(
-    "handler.js", javascript, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS,
-  );
+  const { sourceFile: emitted } = parseTypeScriptSource(javascript, "handler.js");
   const statement = emitted.statements.find((node) =>
     ts.isFunctionDeclaration(node)
     || (ts.isExpressionStatement(node) && ts.isArrowFunction(node.expression)),
@@ -59,11 +58,20 @@ function compileFunction(name: string): string {
     ? statement.expression.getText(emitted)
     : statement.getText(emitted);
   compiledExpressions.set(name, expression);
-  return expression;
 }
 
+await Promise.all([
+  "schedulePush",
+  "toggleStagedItem",
+  "persistSubstitutions",
+  "moveRun",
+  "applyScheduleOrder",
+  "LiveRunHandoffGuard",
+].map((name) => precompileFunction(name)));
+
 function loadFunction(name: string, bindings: Record<string, unknown>): Function {
-  const expression = compileFunction(name);
+  const expression = compiledExpressions.get(name);
+  if (expression === undefined) throw new Error(`Function was not precompiled: ${name}`);
   return new Function(...Object.keys(bindings), `return (${expression});`)(
     ...Object.values(bindings),
   );

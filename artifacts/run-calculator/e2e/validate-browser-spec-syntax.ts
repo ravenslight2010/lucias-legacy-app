@@ -1,7 +1,8 @@
 import { basename, dirname, resolve } from "node:path";
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import ts from "@workspace/typescript-api-v6";
+import * as ts from "typescript/unstable/ast";
+import { parseTypeScriptSource } from "../scripts/typescript7-source.mjs";
 
 const SYNTAX_ERROR_HEADER =
   "Browser spec syntax validation failed before database setup:";
@@ -10,27 +11,14 @@ export function browserSpecSyntaxErrors(
   source: string,
   fileName: string,
 ): string[] {
-  const sourceFile = ts.createSourceFile(
-    fileName,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
-
-  // createSourceFile supplies parser diagnostics at runtime, but the public
-  // SourceFile declaration omits this compiler-internal property.
-  const parseDiagnostics = (
-    sourceFile as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }
-  ).parseDiagnostics;
-  return parseDiagnostics.map((diagnostic) => {
-    const position = diagnostic.start == null
+  const { sourceFile, diagnostics } = parseTypeScriptSource(source, fileName);
+  return diagnostics.map((diagnostic) => {
+    const position = diagnostic.pos == null
       ? ""
-      : `:${sourceFile.getLineAndCharacterOfPosition(diagnostic.start).line + 1}:${
-        sourceFile.getLineAndCharacterOfPosition(diagnostic.start).character + 1
+      : `:${sourceFile.getLineAndCharacterOfPosition(diagnostic.pos).line + 1}:${
+        sourceFile.getLineAndCharacterOfPosition(diagnostic.pos).character + 1
       }`;
-    const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, " ");
-    return `${fileName}${position}: ${message}`;
+    return `${fileName}${position}: ${diagnostic.text}`;
   });
 }
 
@@ -54,9 +42,7 @@ export function browserSpecManagerDefaultsErrors(
     "manage-factory-settings",
     "manage-profiles",
   ];
-  const sourceFile = ts.createSourceFile(
-    fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS,
-  );
+  const { sourceFile } = parseTypeScriptSource(source, fileName);
   const errors: string[] = [];
   function visit(node: ts.Node): void {
     if (
@@ -80,7 +66,7 @@ export function browserSpecManagerDefaultsErrors(
             : undefined;
         const builtinManagerWrite =
           querySql != null &&
-          ts.isStringLiteralLike(querySql) &&
+          (ts.isStringLiteral(querySql) || ts.isNoSubstitutionTemplateLiteral(querySql)) &&
           /UPDATE\s+roles\b[\s\S]*\bname\s*=\s*'manager'/i.test(querySql.text);
         if (defaultDeclaration || builtinManagerWrite) {
           const { line } = sourceFile.getLineAndCharacterOfPosition(
@@ -96,7 +82,7 @@ export function browserSpecManagerDefaultsErrors(
         parent = parent.parent;
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(sourceFile);
   return errors;
@@ -105,9 +91,14 @@ export function browserSpecManagerDefaultsErrors(
 function browserSpecErrors(fileUrl: URL): string[] {
   const filePath = fileURLToPath(fileUrl);
   const fileName = browserSpecFileName(fileUrl);
-  const source = ts.sys.readFile(filePath);
-  if (source == null) {
-    return [`unable to read ${fileName}.`];
+  let source: string;
+  try {
+    source = readFileSync(filePath, "utf8");
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+      return [`unable to read ${fileName}.`];
+    }
+    throw error;
   }
 
   return [

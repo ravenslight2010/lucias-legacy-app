@@ -19,7 +19,9 @@ import { describe, it, expect, beforeAll } from "vitest";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "@workspace/typescript-api-v6";
+import * as ts from "typescript/unstable/ast";
+import { transformWithEsbuild } from "vite";
+import { parseTypeScriptSource } from "../scripts/typescript7-source.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HOME_FILE = path.join(here, "pages", "home.tsx");
@@ -27,13 +29,7 @@ const HOME_FILE = path.join(here, "pages", "home.tsx");
 // ── Extract the real function text from home.tsx ───────────────────────────
 
 function extractFunctionText(source: string, name: string): string {
-  const sf = ts.createSourceFile(
-    "home.tsx",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+  const { sourceFile: sf } = parseTypeScriptSource(source, HOME_FILE);
   let text: string | null = null;
   const visit = (n: ts.Node) => {
     if (text) return;
@@ -41,7 +37,7 @@ function extractFunctionText(source: string, name: string): string {
       text = n.getText(sf);
       return;
     }
-    ts.forEachChild(n, visit);
+    n.forEachChild(visit);
   };
   visit(sf);
   if (!text) {
@@ -92,10 +88,9 @@ type Recorded = {
   saved: Record<string, FormValues>;
 };
 
-function runApply(env: Env): Recorded {
-  const source = fs.readFileSync(HOME_FILE, "utf8");
-  const fnText = extractFunctionText(source, "applyCaseUpdateChoices");
+let compiledFunction = "";
 
+function runApply(env: Env): Recorded {
   const rec: Recorded = {
     setValueCalls: [],
     saveRunValuesCalls: [],
@@ -151,17 +146,10 @@ function runApply(env: Env): Recorded {
 ${Object.keys(deps)
   .map((k) => `const ${k} = __deps.${JSON.stringify(k).slice(1, -1)};`)
   .join("\n")}
-${fnText}
+${compiledFunction}
 applyCaseUpdateChoices();
 `;
-  const { outputText } = ts.transpileModule(wrapper, {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2020,
-      isolatedModules: true,
-    },
-  });
-  new Function("__deps", outputText)(deps);
+  new Function("__deps", wrapper)(deps);
   return rec;
 }
 
@@ -195,9 +183,13 @@ function baseEnv(accepted: Record<string, boolean>): Env {
 }
 
 let extractionOk = false;
-beforeAll(() => {
+beforeAll(async () => {
   // Fail fast (with a clear message) if the real function can't be found.
-  extractFunctionText(fs.readFileSync(HOME_FILE, "utf8"), "applyCaseUpdateChoices");
+  const source = fs.readFileSync(HOME_FILE, "utf8");
+  const functionText = extractFunctionText(source, "applyCaseUpdateChoices");
+  compiledFunction = (await transformWithEsbuild(functionText, HOME_FILE, {
+    target: "es2020",
+  })).code;
   extractionOk = true;
 });
 

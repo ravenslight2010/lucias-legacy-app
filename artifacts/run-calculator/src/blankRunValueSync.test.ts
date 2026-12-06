@@ -32,8 +32,9 @@
 // See also: .agents/skills/sync-invariant-check/SKILL.md
 import fs from "fs";
 import path from "path";
-import ts from "@workspace/typescript-api-v6";
+import * as ts from "typescript/unstable/ast";
 import { describe, expect, it } from "vitest";
+import { parseTypeScriptSource } from "../scripts/typescript7-source.mjs";
 import {
   FACTORY_SPEED_ADJUSTMENT_BASELINE,
   FACTORY_TIMING_DEFAULTS,
@@ -137,7 +138,7 @@ function extractObjectEntries(
   varName: string,
   fileName: string,
 ): ExtractedEntry[] {
-  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const { sourceFile: sf } = parseTypeScriptSource(source, fileName);
   const entries: ExtractedEntry[] = [];
   let found = false;
 
@@ -167,7 +168,7 @@ function extractObjectEntries(
       }
       return;
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
 
   visit(sf);
