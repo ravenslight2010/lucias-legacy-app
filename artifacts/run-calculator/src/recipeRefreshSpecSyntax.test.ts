@@ -165,22 +165,30 @@ describe("recipe-refresh browser spec syntax validation", () => {
     }
   });
 
-  it("reports malformed specs in nested directories with relative paths", () => {
+  it("reports every malformed nested spec in stable relative-path order", () => {
     const directory = fs.mkdtempSync(
       path.join(os.tmpdir(), "malformed-nested-browser-spec-"),
     );
-    const nestedDirectory = path.join(directory, "nested", "fixtures");
-    fs.mkdirSync(nestedDirectory, { recursive: true });
+    const laterDirectory = path.join(directory, "nested", "z-last");
+    const earlierDirectory = path.join(directory, "nested", "a-first");
+    fs.mkdirSync(laterDirectory, { recursive: true });
+    fs.mkdirSync(earlierDirectory, { recursive: true });
+    // Write the later relative path first to ensure discovery order is not
+    // mistaken for the validator's stable sorted output.
     fs.writeFileSync(
-      path.join(nestedDirectory, "release-webkit-smoke.spec.ts"),
-      "test('nested malformed', () => {\n  const value = ;\n});\n",
+      path.join(laterDirectory, "release-webkit-smoke.spec.ts"),
+      "test('later malformed', () => {\n  const value = ;\n  const next = ;\n});\n",
+    );
+    fs.writeFileSync(
+      path.join(earlierDirectory, "ordinary-malformed.spec.ts"),
+      "test('earlier malformed', () => {\n  const first = ;\n  const second = ;\n});\n",
     );
     fs.writeFileSync(
       path.join(directory, "release-webkit-smoke.spec.ts"),
       "const intentionallyIgnored = ;\n",
     );
     fs.writeFileSync(
-      path.join(nestedDirectory, "nested-helper.ts"),
+      path.join(laterDirectory, "nested-helper.ts"),
       "const helper = ;\n",
     );
     const dependencyDirectory = path.join(directory, "node_modules", "fixture");
@@ -198,7 +206,10 @@ describe("recipe-refresh browser spec syntax validation", () => {
         ),
       ).toThrow(
         "Browser spec syntax validation failed before database setup:\n" +
-          "- nested/fixtures/release-webkit-smoke.spec.ts:2:17: Expression expected.",
+          "- nested/a-first/ordinary-malformed.spec.ts:2:17: Expression expected.\n" +
+          "- nested/a-first/ordinary-malformed.spec.ts:3:18: Expression expected.\n" +
+          "- nested/z-last/release-webkit-smoke.spec.ts:2:17: Expression expected.\n" +
+          "- nested/z-last/release-webkit-smoke.spec.ts:3:16: Expression expected.",
       );
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
