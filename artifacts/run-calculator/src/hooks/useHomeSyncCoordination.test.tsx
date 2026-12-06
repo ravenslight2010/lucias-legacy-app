@@ -37,6 +37,8 @@ class MockEventSource {
   }
 }
 
+const useStableFakeTimers = () => vi.useFakeTimers({ now: new Date(2026, 5, 15, 12) });
+
 describe("useHomeSyncCoordination", () => {
   beforeEach(() => {
     MockEventSource.instances = [];
@@ -55,7 +57,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("restarts a stream the browser closed permanently, then reports Open again", () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     try {
       const { result } = renderHook(() => useHomeSyncCoordination());
       const onOpen = vi.fn();
@@ -117,7 +119,7 @@ describe("useHomeSyncCoordination", () => {
   };
 
   it("replaces an OPEN stream that stops delivering heartbeats without an error", () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     try {
       const { result } = renderHook(() => useHomeSyncCoordination());
       const onError = vi.fn();
@@ -141,7 +143,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("does not treat transport pulses as canonical adoption or a pending-write acknowledgement", async () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     try {
       const { result } = renderHook(() => useHomeSyncCoordination());
       const onMessage = vi.fn(() => true);
@@ -172,7 +174,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("keeps a healthy idle stream open through repeated pulses and data frames", async () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     try {
       const { result } = renderHook(() => useHomeSyncCoordination());
       const disconnect = connectPhone(result);
@@ -194,7 +196,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("checks silent OPEN streams on resume without hidden-page polling or duplicate recovery", () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     try {
       const { result } = renderHook(() => useHomeSyncCoordination());
       const onStalledRestart = vi.fn();
@@ -221,7 +223,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("honors advertised slower cadence and ignores late pulses from replaced streams", () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     try {
       const { result } = renderHook(() => useHomeSyncCoordination());
       const disconnect = connectPhone(result);
@@ -243,7 +245,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("leaves a stream the browser is still retrying alone inside the stall window", () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     try {
       const { result } = renderHook(() => useHomeSyncCoordination());
       const disconnect = connectPhone(result);
@@ -260,7 +262,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("replaces a reconnect the browser never finishes, keeping one live stream", () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     try {
       const { result } = renderHook(() => useHomeSyncCoordination());
       const onOpen = vi.fn();
@@ -297,7 +299,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("restarts a stalled reconnect once when the app returns to the foreground", () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     try {
       const { result } = renderHook(() => useHomeSyncCoordination());
       const onStalledRestart = vi.fn();
@@ -330,7 +332,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("does not restart a fresh or open stream on resume", () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     try {
       const { result } = renderHook(() => useHomeSyncCoordination());
       const disconnect = connectPhone(result);
@@ -438,8 +440,8 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("reconnects with the new local date and ignores late frames from yesterday", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-09-14T23:59:59Z"));
+    useStableFakeTimers();
+    vi.setSystemTime(new Date(2026, 8, 14, 23, 59, 59));
     const { result, unmount } = renderHook(() => useHomeSyncCoordination());
     const onMessage = vi.fn<(event: MessageEvent, clientDate: string) => boolean>()
       .mockReturnValue(true);
@@ -460,7 +462,7 @@ describe("useHomeSyncCoordination", () => {
     const yesterdaySource = MockEventSource.instances[0]!;
     expect(yesterdaySource.url).toContain("today=2026-09-14");
 
-    vi.setSystemTime(new Date("2026-09-15T00:00:01Z"));
+    vi.setSystemTime(new Date(2026, 8, 15, 0, 0, 1));
     await act(async () => {
       vi.advanceTimersByTime(60_000);
       await Promise.resolve();
@@ -578,7 +580,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("keeps retrying a transient failure until recovery succeeds, then stops", async () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     // Assert the exponential schedule, not a random jitter sample. At the
     // minimum jitter the fifth attempt can occur inside the 13.2s window.
     vi.spyOn(Math, "random").mockReturnValue(0.5);
@@ -607,7 +609,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("dismisses routine recovery success after six seconds", async () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     const { result, unmount } = renderHook(() => useHomeSyncCoordination());
     act(() => result.current.setForegroundRecoveryNotice({
       kind: "outcome",
@@ -623,7 +625,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("does not dismiss a new failure or a run-control outcome with an old success timer", async () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     const { result, unmount } = renderHook(() => useHomeSyncCoordination());
     act(() => result.current.setForegroundRecoveryNotice({
       kind: "outcome", message: "Recovered.", autoDismiss: true,
@@ -644,7 +646,8 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("continues retrying failed recovery at a capped interval until disposed", async () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
     const { result, unmount } = renderHook(() => useHomeSyncCoordination());
     const recover = vi.fn<() => Promise<boolean>>().mockResolvedValue(false);
     const register = vi.fn(() => vi.fn());
@@ -666,7 +669,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("surfaces unexpected recovery exceptions and retains a safe retry path", async () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     const { result, unmount } = renderHook(() => useHomeSyncCoordination());
     const recover = vi.fn<() => Promise<boolean>>()
       .mockRejectedValue(new Error("private implementation detail"));
@@ -793,7 +796,7 @@ describe("useHomeSyncCoordination", () => {
   });
 
   it("coalesces duplicate wakes, clears retries on success and never retries permanent failures", async () => {
-    vi.useFakeTimers();
+    useStableFakeTimers();
     const { result, unmount } = renderHook(() => useHomeSyncCoordination());
     const register = vi.fn(() => vi.fn());
     const recover = vi.fn<() => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValue(true);

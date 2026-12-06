@@ -72,6 +72,9 @@ import {
 } from "./isolation";
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 
+// Fixture dates come from the API's UTC day key; keep browser-local date checks aligned.
+test.use({ timezoneId: "UTC" });
+
 // ── config ────────────────────────────────────────────────────────────────────
 
 function uid(): string {
@@ -1379,11 +1382,18 @@ async function setupAndStartRun(
   ) {
     throw new Error("Fixture reset epoch lookup returned an invalid epoch");
   }
-  // Install the controlled clock before the first application script runs.
-  // The daily-reset watcher can otherwise reload the page while the fixture
-  // is still filling the setup form when the real wall clock is near a
-  // boundary.
-  const safeBaseMs = Date.now();
+  // Keep the controlled browser clock on the seeded UTC date for every later
+  // simulated wake. The suite advances at most 20 minutes, so 23:00 leaves
+  // enough room when CI starts close to midnight.
+  const nowMs = Date.now();
+  const now = new Date(nowMs);
+  const latestSafeStartMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+    23,
+  );
+  const safeBaseMs = Math.min(nowMs, latestSafeStartMs);
   await installDateProxyBeforeNavigation(page, safeBaseMs, resetEpochBody.epoch, seedDate);
   await page.route("**/api/sync/**", async (route) => {
     const url = new URL(route.request().url());
@@ -4854,14 +4864,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       .toBe(afterServerClaim.coordination?.generation);
     expect(caseRequestCount()).toBe(clientCaseRequestCountAfterRecovery);
 
-    const nextClientCaseDueMs = Math.max(
+    const nextCaseDueMs = Math.max(
       Number(afterDuplicateTick.coordination?.nextDueAt ?? 0),
       Number(afterDuplicateTick.book?.caseNextDueMs ?? 0),
     );
-    expect(nextClientCaseDueMs).toBeGreaterThan(clientRecoveryAtMs);
-    await stopFollowingRealDateNow(page);
-    await mockDateNow(page, nextClientCaseDueMs, { tick: false });
-    await followRealDateNow(page);
+    expect(nextCaseDueMs).toBeGreaterThan(clientRecoveryAtMs);
     const duplicateTickServerTimeMs = Number(duplicateTick.serverTime ?? 0);
     expect(
       duplicateTickServerTimeMs,
@@ -4869,14 +4876,23 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     ).toBeGreaterThan(0);
     const nextCanonicalDueDelayMs = Math.max(
       0,
-      nextClientCaseDueMs - duplicateTickServerTimeMs,
+      nextCaseDueMs - duplicateTickServerTimeMs,
     );
     const nextClaimWaitMs = Math.min(
-      30_000,
+      // Server-owned Packaging deadlines can be more than 30 seconds away
+      // after a catch-up tick; allow the measured due time plus grace.
+      90_000,
       Math.max(15_000, nextCanonicalDueDelayMs + 5_000),
     );
     const sequenceBeforeNextDue =
       Number(afterDuplicateTick.coordination?.sequence ?? 0);
+    // Keep the browser on the canonical server clock. Advancing only the
+    // browser creates an artificial early claim that the server correctly
+    // rejects; use the fixture server tick to advance this due point.
+    await stopFollowingRealDateNow(page);
+    await mockDateNow(page, duplicateTickServerTimeMs, { tick: false });
+    await followRealDateNow(page);
+    await tickServerWithoutAdvancingBrowserClock(page, nextCaseDueMs);
     try {
       await expect
         .poll(async () => Number((await readAfterDueBeat()).coordination?.sequence ?? 0), {
@@ -4885,7 +4901,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         .toBeGreaterThan(sequenceBeforeNextDue);
     } catch (error) {
       console.error("[paired-packaging next-claim diagnostic]", JSON.stringify({
-        nextClientCaseDueMs,
+        nextCaseDueMs,
         duplicateTickServerTimeMs,
         nextCanonicalDueDelayMs,
         nextClaimWaitMs,
@@ -5115,14 +5131,6 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await waitForCaseCounterChange(page, 0, 8_000);
     expect(await readCaseTotal(page)).toBe(78);
 
-    await page.locator('[data-testid="tab-packaging"]').click();
-    const skids = page.locator('[data-testid="text-skidsCompleted"]').first();
-    const cases = page
-      .locator('[data-testid="text-casesOnCurrentSkid"]')
-      .first();
-    await expect(skids).toContainText("1");
-    await expect(cases).toHaveText("30");
-
     const runId = await page.evaluate(() => {
       const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
         currentRunId?: string;
@@ -5137,6 +5145,29 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       );
     });
     expect(runId, "active run id").toBeTruthy();
+
+    // The wake tick establishes the target first; then wait for the server-owned
+    // pause before editing so another automatic claim cannot race the correction.
+    await page.getByTestId("pause-run").click();
+    await expect(page.getByTestId("resume-run")).toBeVisible();
+    await page.waitForFunction(async (id) => {
+      const today = new Date().toISOString().slice(0, 10);
+      const response = await fetch(`/api/sync/today?today=${today}`, { cache: "no-store" });
+      if (!response.ok) return false;
+      const sync = await response.json() as {
+        dayState?: { runs?: Array<{ id: string; pausedAt?: number }> };
+      };
+      return Number(sync.dayState?.runs?.find((run) => run.id === id)?.pausedAt) > 0;
+    }, runId, { timeout: 15_000 });
+    expect(await readCaseTotal(page)).toBe(78);
+
+    await page.locator('[data-testid="tab-packaging"]').click();
+    const skids = page.locator('[data-testid="text-skidsCompleted"]').first();
+    const cases = page
+      .locator('[data-testid="text-casesOnCurrentSkid"]')
+      .first();
+    await expect(skids).toContainText("1");
+    await expect(cases).toHaveText("30");
 
     const initial = await page.waitForFunction(
       async (id) => {

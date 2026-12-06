@@ -1359,8 +1359,11 @@ async function installNewBuild(
 async function requestManualUpdate(page: Page) {
   const dialog = await openAppUpdateDialog(page);
   await page.getByTestId("button-update-app").click();
+  // WebKit can take longer to finish the existing update safety checks under
+  // the full browser matrix. Keep waiting for the queued state; do not treat
+  // "Preparing" as success or move on before the request is actually queued.
   await expect(dialog.getByTestId("app-update-explanation"))
-    .toContainText("Update requested.");
+    .toContainText("Update requested.", { timeout: 20_000 });
   await page.getByRole("button", { name: "Close", exact: true }).click();
 }
 

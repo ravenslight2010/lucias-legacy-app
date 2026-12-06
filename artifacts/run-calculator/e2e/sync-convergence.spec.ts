@@ -1103,15 +1103,31 @@ test("frontline supply recovers across runs and converges with a second tab", as
       `Auto-track claims must satisfy the server request contract: ${JSON.stringify(rejectedClaims)}`,
     ).toHaveLength(0);
     await page.getByTestId("tab-run").click();
-    // This journey tests supply convergence, not Stop during an in-flight
-    // adoption/write handoff. Require the visible queue to settle first.
+    // The live tracking loop can keep producing legitimate writes after the
+    // peer has converged. Pause and confirm the server state before checking
+    // that the save queue is empty; this journey does not test Stop racing a
+    // live tracking write.
+    await page.getByTestId("pause-run").click();
+    await expect(page.getByTestId("resume-run")).toBeVisible({ timeout: 20_000 });
+    await expect.poll(async () => Boolean(
+      (await canonical()).dayState.runs.find((run) => run.id === runA)?.pausedAt,
+    ), { timeout: 20_000 }).toBe(true);
     const statusButton = page.getByTestId("sync-status-button");
     await statusButton.click();
     await expect(page.getByText("Pending writes", { exact: true }).locator("+ strong"))
-      .toHaveText("0");
+      .toHaveText("0", { timeout: 10_000 });
     await expect(page.getByText("Offline actions", { exact: true }).locator("+ strong"))
       .toHaveText(/^0 active(?:\s*·.*)?$/);
     await statusButton.click();
+    // Stop is available only for a running run. Resume the acknowledged pause
+    // before continuing the lifecycle journey to terminal Stop.
+    await page.getByTestId("resume-run").click();
+    await expect(page.getByTestId("pause-run")).toBeVisible();
+    await expect.poll(async () => Boolean(
+      (await canonical()).dayState.runs.find((run) => run.id === runA)?.pausedAt,
+    )).toBe(false);
+    const stopButton = page.getByRole("button", { name: /^stop.?run$/i }).first();
+    await expect(stopButton).toBeVisible();
     const stopAcknowledged = page.waitForResponse((response) => {
       if (response.request().method() !== "POST"
         || new URL(response.url()).pathname !== "/api/sync/operational-intents") return false;
@@ -1119,11 +1135,14 @@ test("frontline supply recovers across runs and converges with a second tab", as
         const intent = response.request().postDataJSON()?.intent;
         return intent?.runId === runA && intent?.action === "lifecycle" && intent?.lifecycle === "end";
       } catch { return false; }
-    }, { timeout: 5_000 });
-    const [stopResponse] = await Promise.all([
-      stopAcknowledged,
-      page.getByRole("button", { name: /^stop.?run$/i }).first().click(),
-    ]);
+    }, { timeout: 15_000 });
+    await stopButton.click();
+    // Some fixtures require confirmation (for example when ending a run also
+    // stops active production); ordinary runs end directly from the button.
+    const confirmStop = page.getByRole("button", { name: "Yes", exact: true });
+    await confirmStop.waitFor({ state: "visible", timeout: 1_000 }).catch(() => {});
+    if (await confirmStop.isVisible().catch(() => false)) await confirmStop.click();
+    const stopResponse = await stopAcknowledged;
     expect(stopResponse.status()).toBe(200);
     expect((await stopResponse.json()).outcome).toBe("accepted");
     await expect.poll(async () => Boolean(

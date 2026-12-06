@@ -2120,6 +2120,9 @@ test.describe("phone layout smoke", () => {
           .getByRole("button", { name: new RegExp(`${scheduleDate.dayLabel}$`) })
           .and(page.locator(`[data-day="${scheduleDate.calendarDay}"]`));
         await expect(nextDay).toBeVisible();
+        // The phone viewport was resized before opening the calendar; wait for
+        // its day button to settle before exercising the real touch selection.
+        await nextDay.click({ trial: true });
         await nextDay.tap();
         await expect(dateTrigger).toHaveAttribute("data-date-value", scheduleDate.value);
         if (viewport.name === "phone") {

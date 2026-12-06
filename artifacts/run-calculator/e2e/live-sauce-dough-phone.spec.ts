@@ -277,11 +277,15 @@ test("manual batch reminder stays docked, actionable, and out of the station nav
 async function runAuthoritativeAutoTrackTick(
   page: Page,
   nowMs: number,
-  options: { rearm?: boolean } = {},
+  options: { rearm?: boolean; startOffsetMs?: number } = {},
 ): Promise<{ builtClaims: number; accepted: number; outcomes: Record<string, number> }> {
   const today = new Date().toISOString().slice(0, 10);
   const response = await page.request.post(`/api/sync/e2e/auto-track-tick?today=${today}`, {
-    data: { nowMs, ...(options.rearm ? { rearm: true } : {}) },
+    data: {
+      nowMs,
+      ...(options.rearm || options.startOffsetMs ? { rearm: true } : {}),
+      ...(options.startOffsetMs ? { startOffsetMs: options.startOffsetMs } : {}),
+    },
   });
   expect(
     response.ok(),
@@ -676,7 +680,14 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const username = uid();
-  const fixture = await createAuthorizedServerFixture(username, {}, { startedAtOffsetMs: 60_000 });
+  // Seed one batch so the refill reaches (but does not exceed) the two-batch
+  // capacity. The test refills through the UI after pausing if catch-up
+  // production consumes the available stock.
+  const fixture = await createAuthorizedServerFixture(
+    username,
+    { app1StockLbs: 1, app1OzPerPizza: 0.25 },
+    { startedAtOffsetMs: 60_000 },
+  );
   await page.context().addCookies([{
     name: "rc_auth",
     value: fixture.token,
@@ -883,15 +894,20 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   // station is mounted, then the canonical value is visible on return.
   await page.getByTestId("tab-dough").click();
   await expect(page.getByTestId("text-target-ball-weight")).toHaveText("10 oz");
-  const tick = await runAuthoritativeAutoTrackTick(page, Date.now());
+  // The refill resets its consumption anchor. Advance only the server fixture
+  // clock so the authoritative tick is due without racing the client tracker.
+  const tick = await runAuthoritativeAutoTrackTick(page, Date.now(), {
+    rearm: true,
+    startOffsetMs: 60_000,
+  });
   expect(tick.accepted, JSON.stringify(tick)).toBeGreaterThan(0);
+  // Read the server-owned depletion before the independent batch tracker can
+  // produce another unit and change the stock total again.
+  const stockAfterTick = await readCanonicalStock();
+  expect(stockAfterTick).toBeGreaterThanOrEqual(0);
+  expect(stockAfterTick).toBeLessThan(stockAfterRefill);
   await expect.poll(readCanonicalApp1BatchesMade, { timeout: 8_000 })
     .toBeGreaterThan(batchesBeforeTick);
-
-  await expect.poll(readCanonicalStock, { timeout: 8_000 })
-    .not.toBeCloseTo(stockAfterRefill, 2);
-  const stockAfterTick = await readCanonicalStock();
-  expect(stockAfterTick).toBeGreaterThan(0);
 
   await page.getByTestId("tab-sauce").click();
   await expect(page.getByTestId("output-sauce-batches")).toBeVisible();
@@ -904,12 +920,40 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     return Math.abs(visible - canonical);
   }, { timeout: 8_000 }).toBeLessThan(0.005);
 
+  // Acknowledge the pause before the manual correction so a due server-owned
+  // stock tick cannot race the correction's canonical baseline.
+  await page.getByTestId("tab-run").click();
+  await page.getByRole("button", { name: /pause.?run/i }).click();
+  await expect(page.getByRole("button", { name: /resume.?run/i })).toBeVisible();
+  await expect.poll(readCanonicalPausedAt, { timeout: 8_000 }).toBeGreaterThan(0);
+  await page.getByTestId("tab-frontline").click();
+  await expect.poll(async () => {
+    const [visible, canonical] = await Promise.all([
+      readApp1BatchesOnLine(),
+      readCanonicalStock(),
+    ]);
+    return Math.abs(visible - canonical);
+  }, { timeout: 8_000 }).toBeLessThan(0.005);
+  const stockBeforeCorrectionSetup = await readCanonicalStock();
+  if (stockBeforeCorrectionSetup < batchWeightLbs - 0.005) {
+    // The automatic tick may consume all stock. Refill only after the server
+    // confirms Pause so the manual-correction check has a valid batch to remove.
+    await page.getByRole("button", { name: "Increase app1 batches on line" }).click();
+    await expect.poll(readCanonicalStock, { timeout: 8_000 })
+      .toBeCloseTo(stockBeforeCorrectionSetup + batchWeightLbs, 2);
+    await expect.poll(async () => Math.abs(
+      await readApp1BatchesOnLine() - await readCanonicalStock() / batchWeightLbs,
+    ), { timeout: 8_000 }).toBeLessThan(0.005);
+  }
+
   // A manual correction removes one batch unit without changing the completed
-  // run's production counters.
+  // run's production counters. The acknowledged pause makes the snapshot used
+  // for this correction stable against server-owned production ticks.
   const beforeCorrection = await readCanonicalApp1Values();
   const stockBeforeCorrection = beforeCorrection.app1StockLbs;
   const batchWeightBeforeCorrection = beforeCorrection.effectiveBatchWeightLbs;
   const visibleBatchesBeforeCorrection = await readApp1BatchesOnLine();
+  expect(stockBeforeCorrection).toBeGreaterThanOrEqual(batchWeightBeforeCorrection);
   const manualCorrectionResponsePromise = page.waitForResponse((response) => {
     const request = response.request();
     if (request.method() !== "POST") return false;
@@ -977,16 +1021,11 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     throw error;
   }
 
-  await page.getByTestId("tab-run").click();
-  await page.getByRole("button", { name: /pause.?run/i }).click();
-  await expect(page.getByRole("button", { name: /resume.?run/i })).toBeVisible();
-  await expect.poll(readCanonicalPausedAt, { timeout: 8_000 }).toBeGreaterThan(0);
-  // An automatic claim already due while the run was still active may settle
-  // before the pause acknowledgement. Compare the paused tick with the stock
-  // at the acknowledged pause, not with the earlier manual correction value.
-  const stockAtPause = await readCanonicalStock();
+  // A server tick while paused must leave the corrected canonical stock alone.
+  const stockAfterPausedCorrection = await readCanonicalStock();
   await runAuthoritativeAutoTrackTick(page, Date.now());
-  await expect.poll(readCanonicalStock).toBeCloseTo(stockAtPause, 2);
+  await expect.poll(readCanonicalStock).toBeCloseTo(stockAfterPausedCorrection, 2);
+  await page.getByTestId("tab-run").click();
   const resumeEvidenceStart = lifecycleNetworkEvidence.length;
   await page.getByRole("button", { name: /resume.?run/i }).click();
   try {
