@@ -13,6 +13,9 @@ Reviewed on 2026-12-06 for
   dependency checks were skipped as designed.
 - CodeRabbit was present as a check provider on PR #21. Its check was skipped,
   so it is not treated as a required status check.
+- GitHub lists `ravenslight2010` as the only collaborator with admin access.
+  Recent pull requests were opened by that account, and no separate human
+  reviewer was identified.
 - Before this change, `main` had no branch protection or repository rulesets.
 - Repository settings already had secret scanning and push protection enabled.
 - GitHub reported automatic merge disabled.
@@ -24,7 +27,9 @@ Reviewed on 2026-12-06 for
   merge check.
 - Protected `main` by requiring pull requests, the verified
   `Legacy automated readiness result` check, and resolved review conversations.
-  Zero approvals are required, so no human review-count policy was added.
+  The maintainer chose to keep zero required human approvals: the repository
+  currently has one listed maintainer and no identified second human reviewer.
+  CodeRabbit remains advisory and is not a required approval.
 - Force pushes and branch deletion are blocked. Admin enforcement remains off so
   authorized administrators can recover from a misconfiguration.
 - Secret scanning, push protection, and automatic-merge settings were left
