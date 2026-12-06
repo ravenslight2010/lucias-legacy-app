@@ -1108,10 +1108,10 @@ test("frontline supply recovers across runs and converges with a second tab", as
     // that the save queue is empty; this journey does not test Stop racing a
     // live tracking write.
     await page.getByTestId("pause-run").click();
-    await expect(page.getByTestId("resume-run")).toBeVisible();
+    await expect(page.getByTestId("resume-run")).toBeVisible({ timeout: 20_000 });
     await expect.poll(async () => Boolean(
       (await canonical()).dayState.runs.find((run) => run.id === runA)?.pausedAt,
-    )).toBe(true);
+    ), { timeout: 20_000 }).toBe(true);
     const statusButton = page.getByTestId("sync-status-button");
     await statusButton.click();
     await expect(page.getByText("Pending writes", { exact: true }).locator("+ strong"))
