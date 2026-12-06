@@ -9,3 +9,4 @@
 - [Windows path aliases](windows-path-aliases.md) — short-name temporary roots and tool-reported long paths can identify the same physical directory.
 - [Grouped dependency updates](grouped-dependency-updates.md) — integrate grouped upgrades on current main and recheck bundle budgets plus cross-platform tests before merging.
 - [TypeScript 7 API transition](typescript-7-api-transition.md) — its root package no longer exports the legacy compiler API; retain the v6 shim while consumers remain.
+- [Browser CI cache measurements](browser-ci-cache-measurements.md) — compare cold/warm runs on one branch; a green restore step alone does not prove a cache hit.

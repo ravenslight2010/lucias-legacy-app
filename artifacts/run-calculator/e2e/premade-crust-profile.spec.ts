@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import {
@@ -8,6 +9,9 @@ import {
 } from "./isolation";
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 
+const test = testForRoutedTransport([
+  "marked profile selects Crust for a new run, not an already-started run",
+]);
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const API_BASE = requireLocalFixtureApiOrigin(

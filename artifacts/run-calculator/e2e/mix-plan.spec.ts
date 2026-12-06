@@ -50,7 +50,8 @@
  *   artifacts/api-server/src/routes/mixes.ts — POST /api/mixes
  */
 
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 import { Client } from "pg";
 import {
   AuthorizedBrowserFixtures,
@@ -62,20 +63,10 @@ import {
   signUpAndHandleOnboarding,
 } from "./onboarding";
 
-const test = base.extend({
-  serviceWorkers: async ({ browserName, serviceWorkers }, use, testInfo) => {
-    // WebKit's service-worker-owned fetch bypasses page.route. The full CI
-    // trace showed a real 200 POST instead of the injected first-save 503.
-    // Only these two transport-fault tests need routing to own that request;
-    // preserve the configured worker policy for Chromium and every other case,
-    // including the separate full-inventory PWA handoff assertions.
-    const injectsSaveFailure = [
-      "manager can retry an already-made amount after the first save fails",
-      "retried already-made amount survives a later Mix Plan reload",
-    ].includes(testInfo.title);
-    await use(browserName === "webkit" && injectsSaveFailure ? "block" : serviceWorkers);
-  },
-});
+const test = testForRoutedTransport([
+  "manager can retry an already-made amount after the first save fails",
+  "retried already-made amount survives a later Mix Plan reload",
+]);
 
 // These cases use a fresh user and reset the disposable live-day row in
 // beforeEach. Mark the suite parallel-capable so CI can shard its long

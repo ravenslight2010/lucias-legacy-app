@@ -34,6 +34,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check browser orchestration and streaming throttle
+        run: node --test scripts/src/ci-workflows.test.mjs scripts/src/ci-browser-report.test.mjs scripts/src/slow-network-proxy.test.mjs
       - name: Select complete lanes for this run
         id: lanes
         env:

@@ -24,8 +24,11 @@ or report state is cached.
 
 The manually dispatched `cold_browser_cache` input bypasses restoration.
 Downloaded browser assets are saved immediately after a successful installer
-step, independently of later test failures. An ordinary subsequent dispatch
-tests warm restoration with fresh disposable data.
+step, independently of later test failures. Repeat on the **same branch** to
+test warm restoration with fresh disposable data. GitHub does not expose one
+sibling task branch's caches to another sibling branch. Classify results from
+the actual matched-key/cache-hit output, not dispatch intent or a green restore
+step.
 
 Routine CI selects all 29 existing and new lanes. Manual `suite` choices can
 select `full-browsers` (all eight Chromium/WebKit full shards) or `webkit` (all
@@ -70,6 +73,9 @@ list reporter so it cannot overwrite the actual JSON/HTML failure evidence.
 
 - Chromium shard 2 passed 9/9 cases without skips or retries; browser-test wall
   time was 321.148 seconds.
+- Chromium shard 1 completed 102 cases: 99 passed and 3 failed (break-planning
+  estimate, completed-history archive, and Data Health undo); test wall time
+  was approximately 24.4 minutes.
 - Chromium shard 3 reported failures in multi-device reset recovery and the
   narrow-phone update dialog. Chromium shard 4 reported wake/recovery and
   stale-base convergence failures, plus absent screenshot references. These
@@ -78,7 +84,32 @@ list reporter so it cannot overwrite the actual JSON/HTML failure evidence.
   retries; browser-test wall time was 336.380 seconds.
 - Both WebKit failures expected an injected first-save 503 for Mix Plan, but
   the trace recorded a real successful POST to the API instead. The fixture
-  now blocks service workers **only for those two WebKit transport-fault
-  cases**, so `page.route` owns the injected response. Chromium's configured
-  worker policy, all assertions, and PWA handoff worker coverage are preserved.
-  This fixture correction still needs its verification run.
+  blocks service workers for these WebKit transport-fault cases so `page.route`
+  owns the injected response. Chromium's configured worker policy, all
+  assertions, and PWA handoff worker coverage are preserved.
+- [The bounded verification run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47706645499)
+  verified that correction: WebKit shard 2 passed 9/9, including both previously
+  failing retry cases, without skips or retries. This run also had a cache miss:
+  its new sibling branch could not see the cold run's branch-scoped cache.
+  It is **not** warm-cache timing evidence.
+- WebKit shard 1 completed all 102 cases: 79 passed and 23 failed, with test
+  wall time approximately 31.8 minutes. Further synthetic-response cases
+  bypassed their mocks; a test called Chromium-only CDP; WebKit's accessibility
+  scan found insufficient dark-mode warning contrast. Reload-related
+  diagnostics, a screenshot exceeding WebKit's dimension limit, and additional
+  user-flow failures also require investigation. These are not accepted parity
+  or final cost measurements.
+
+## Compatibility corrections awaiting verification
+
+- Use the same narrow transport fixture for the demonstrated rejected-response
+  tests in audit exports, freezer surplus, manager counts, enrichment outage,
+  and ignore undo. It only blocks workers for WebKit cases using synthetic
+  responses; the full-inventory PWA cases still use actual workers.
+- Preserve Chromium's original CDP throttle and budgets. WebKit's slow-3G
+  measurement uses a loopback-only streaming HTTP proxy with 400 ms latency and
+  shared 500 Kbps upload/download rates. Unit checks cover aggregate concurrent
+  throughput, upload and latency, raw response preservation, live SSE delivery,
+  and refusal of unapproved origins. No network-budget assertion was changed.
+- Correct the parser warning's light/dark text colors rather than filtering
+  its accessibility violation.

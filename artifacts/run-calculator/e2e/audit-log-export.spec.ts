@@ -3,8 +3,10 @@
  * recoverable when authorization or scope checks reject a download.
  */
 
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Page, type TestInfo } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 import { Client } from "pg";
+
 import {
   DEFAULT_MANAGER_CAPABILITIES,
   cleanupTestUsers,
@@ -13,6 +15,7 @@ import {
 } from "./isolation";
 import { signUpAndHandleOnboarding } from "./onboarding";
 
+const test = testForRoutedTransport();
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const MANAGER_CAPABILITIES = DEFAULT_MANAGER_CAPABILITIES;

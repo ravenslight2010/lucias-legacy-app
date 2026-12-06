@@ -6,7 +6,9 @@
  * disposable database. Receipts, lots and allocations use the real API.
  */
 
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
+
 import { Client } from "pg";
 import {
   cleanupTestUsers,
@@ -15,6 +17,10 @@ import {
 } from "./isolation";
 import { DEFAULT_VALUES } from "../src/types";
 
+const test = testForRoutedTransport([
+  "confirms and applies dated surplus at desktop",
+  "confirms and applies dated surplus at phone",
+]);
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const API_BASE =

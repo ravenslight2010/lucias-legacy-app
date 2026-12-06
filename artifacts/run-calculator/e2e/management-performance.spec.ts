@@ -6,7 +6,8 @@
  * accidentally importing the staff-management bundle eagerly.
  */
 
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Page, type TestInfo } from "@playwright/test";
+import { test } from "./management-network-fixture";
 import { Client } from "pg";
 import fs from "node:fs";
 import path from "node:path";
@@ -540,7 +541,7 @@ test("captures authenticated initial load and deferred staff visit budgets", asy
 
 test(
   "keeps the first authenticated calculator visit usable on slow 3G @mobile-slow-network",
-  async ({ page }, testInfo: TestInfo) => {
+  async ({ page, slowNetworkProxy }, testInfo: TestInfo) => {
     requireIsolatedTestDatabase("authenticated slow-network performance e2e");
     if (!SIGNUP_CODE) {
       throw new Error("STAFF_SIGNUP_CODE must be configured for authenticated slow-network performance e2e.");
@@ -602,7 +603,11 @@ test(
   await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
   await page.locator("#username").waitFor({ state: "visible", timeout: 20_000 });
 
-  const restoreNetwork = await throttleToSlow3G(page);
+  // Preserve Chromium's original CDP measurement. WebKit uses a loopback-only
+  // streaming HTTP proxy with the same aggregate bandwidth and latency.
+  const restoreNetwork = slowNetworkProxy
+    ? (slowNetworkProxy.enable(), async () => slowNetworkProxy.disable())
+    : await throttleToSlow3G(page);
   const authenticatedVisitStartedAt = performance.now();
   authenticatedVisitStarted = true;
   let visitError: unknown;
@@ -648,6 +653,7 @@ test(
   const failureDiagnostic = diagnostics.find((entry) => entry.name === "startup:home-chunk-load-failure");
   const evidence = {
     networkProfile: { latencyMs: 400, downloadKbps: 500, uploadKbps: 500 },
+    networkTransport: slowNetworkProxy ? "streaming HTTP test proxy" : "Chromium CDP",
     authenticatedVisitMs: Math.round(runReadyMs * 100) / 100,
     budgetMs: AUTHENTICATED_STARTUP_PERFORMANCE_BUDGETS.runReadyMs,
     homeChunkRequests,

@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import {
@@ -8,6 +9,7 @@ import {
   uniqueTestId,
 } from "./isolation";
 
+const test = testForRoutedTransport();
 const API_BASE = process.env.PLAYWRIGHT_API_BASE_URL!;
 let fixtures: AuthorizedBrowserFixtures;
 

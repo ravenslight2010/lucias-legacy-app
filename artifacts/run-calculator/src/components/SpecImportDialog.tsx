@@ -2042,11 +2042,11 @@ export default function SpecImportDialog({
 
               {prepared.note && (
                 <div className="rounded-md border border-amber-400/60 bg-amber-500/10 p-3">
-                  <div className="flex items-center gap-2 text-amber-600">
+                  <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
                     <AlertTriangle className="h-4 w-4" />
                     <span className="text-sm font-medium">Note from the parser</span>
                   </div>
-                  <p className="mt-1 text-sm text-amber-700">{prepared.note}</p>
+                  <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">{prepared.note}</p>
                 </div>
               )}
 

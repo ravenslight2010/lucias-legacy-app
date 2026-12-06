@@ -1,4 +1,6 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
+
 import { Client } from "pg";
 import {
   cleanupTestUsers,
@@ -9,6 +11,7 @@ import {
 } from "./isolation";
 import { signUpAndHandleOnboarding } from "./onboarding";
 
+const test = testForRoutedTransport();
 const PASSWORD = "MergeIgnoreUndoTest123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const usernames = new Set<string>();
