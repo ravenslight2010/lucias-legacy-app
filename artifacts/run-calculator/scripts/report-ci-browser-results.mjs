@@ -1,11 +1,12 @@
 import { appendFile, readFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import { summarizeBrowserReport } from "./ci-browser-report.mjs";
 
 const calculatorRoot = process.cwd();
 const reportPath = resolve(
   calculatorRoot,
-  process.env.PLAYWRIGHT_JSON_REPORT ?? "playwright-report/ci/results.json",
+  process.env.PLAYWRIGHT_JSON_REPORT ?? "playwright-report/ci-results.json",
 );
 const isWebkit = process.env.CI_BROWSER_ENGINE === "webkit";
 const engine = isWebkit
@@ -22,7 +23,9 @@ function discoverAssignedCaseCount() {
   if (shard === "unsharded") return null;
   const result = spawnSync(
     resolve(calculatorRoot, "node_modules/.bin/playwright"),
-    ["test", "--list", "--config", config, "--shard", shard],
+    // Discovery must never load the configured JSON/HTML reporters: doing so
+    // replaces the actual failure evidence with a successful discovery report.
+    ["test", "--list", "--reporter=list", "--config", config, "--shard", shard],
     {
       cwd: calculatorRoot,
       env: {
@@ -51,20 +54,6 @@ function formatDuration(milliseconds) {
   return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
 }
 
-function sumTestDurations(suites) {
-  let total = 0;
-  for (const suite of suites ?? []) {
-    for (const test of suite.tests ?? []) {
-      total += (test.results ?? []).reduce(
-        (sum, result) => sum + (result.duration ?? 0),
-        0,
-      );
-    }
-    total += sumTestDurations(suite.suites);
-  }
-  return total;
-}
-
 function appendSummary(content) {
   const destination = process.env.GITHUB_STEP_SUMMARY;
   if (destination) return appendFile(destination, `${content}\n`);
@@ -81,18 +70,12 @@ try {
     `- Result report: unavailable (${message})\n` +
     `- Browser setup cache: ${exactCacheHit ? "warm exact hit" : matchedCacheKey ? "compatible restore" : "cold cache"}\n`,
   );
-  process.exit(0);
+  process.exit(1);
 }
 
-const stats = report.stats ?? {};
-const passed = stats.expected ?? 0;
-const failed = stats.unexpected ?? 0;
-const flaky = stats.flaky ?? 0;
-const skipped = stats.skipped ?? 0;
-const completed = passed + failed + flaky + skipped;
 const assigned = discoverAssignedCaseCount();
-const totalDuration = stats.duration ?? 0;
-const caseDuration = sumTestDurations(report.suites);
+if (assigned === null) throw new Error("Full-browser reporting requires an explicit shard.");
+const summary = summarizeBrowserReport(report, assigned);
 const cacheState = exactCacheHit
   ? "warm exact hit"
   : matchedCacheKey
@@ -101,9 +84,10 @@ const cacheState = exactCacheHit
 
 await appendSummary(
   `### ${engine} browser shard ${shard}\n\n` +
-  `- Coverage: ${completed}${assigned === null ? "" : `/${assigned} assigned cases`}${assigned !== null && completed !== assigned ? " (INCOMPLETE)" : " (complete)"}\n` +
-  `- Reliability: ${passed} passed, ${flaky} flaky, ${failed} failed, ${skipped} skipped\n` +
-  `- Shard wall time: ${formatDuration(totalDuration)}\n` +
-  `- Sum of test-attempt time: ${formatDuration(caseDuration)}\n` +
+  `- Coverage: ${summary.attempted}/${assigned} assigned cases attempted (${summary.complete ? "complete" : "INCOMPLETE"})\n` +
+  `- Reliability: ${summary.passed} passed, ${summary.flaky} flaky, ${summary.failed} failed, ${summary.skipped} skipped; ${summary.errors} runner errors\n` +
+  `- Shard wall time: ${formatDuration(summary.wallDurationMs)}\n` +
+  `- Sum of test-attempt time: ${formatDuration(summary.attemptDurationMs)}\n` +
   `- Browser setup cache: ${cacheState}\n`,
 );
+if (!summary.complete) process.exitCode = 1;

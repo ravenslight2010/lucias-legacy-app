@@ -40,7 +40,7 @@ assert.equal(
 function discoverTests(extraArgs = [], configName = config) {
   const result = spawnSync(
     playwrightCli,
-    ["test", "--list", "--config", configName, ...extraArgs],
+    ["test", "--list", "--reporter=list", "--config", configName, ...extraArgs],
     {
       cwd: calculatorRoot,
       env: {

@@ -86,7 +86,10 @@ test("browser shards retain independent database services and failure artifacts"
   assert.match(source, /id: browser-cache/);
   assert.match(source, /PLAYWRIGHT_CACHE_MATCHED_KEY/);
   assert.match(source, /Summarize browser coverage, reliability, and timing/);
-  assert.match(source, /actions\/cache@/);
+  assert.match(source, /actions\/cache\/restore@[a-f0-9]{40}/);
+  assert.match(source, /actions\/cache\/save@[a-f0-9]{40}/);
+  assert.match(source, /runs-on: ubuntu-24\.04/);
+  assert.match(source, /cold_browser_cache/);
   assert.match(source, /hashFiles\('pnpm-lock\.yaml'\)/);
   const resultReporter = readFileSync(new URL(
     "../../artifacts/run-calculator/scripts/report-ci-browser-results.mjs", import.meta.url,
@@ -94,6 +97,7 @@ test("browser shards retain independent database services and failure artifacts"
   assert.match(resultReporter, /Shard wall time/);
   assert.match(resultReporter, /Sum of test-attempt time/);
   assert.match(resultReporter, /Browser setup cache/);
+  assert.match(resultReporter, /"--reporter=list"/);
 });
 
 test("workspace lanes keep the lockfile-keyed pnpm cache fallback", () => {

@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      cold_browser_cache:
+        description: Ignore browser caches to measure a clean installation
+        type: boolean
+        default: false
   schedule:
     - cron: "30 7 * * 1-5"
 
@@ -18,7 +23,7 @@ concurrency:
 jobs:
   browser-regressions:
     name: Browser ${{ matrix.lane }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -107,15 +112,24 @@ jobs:
         shell: bash
       - name: Restore versioned Playwright browser cache
         id: browser-cache
-        uses: actions/cache@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.4
+        if: ${{ !inputs.cold_browser_cache }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu-latest-node24-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node24-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}
           restore-keys: |
-            playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu-latest-node24-${{ hashFiles('pnpm-lock.yaml') }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node24-${{ hashFiles('pnpm-lock.yaml') }}-
       - name: Install lane browser engines and verify cached revisions
         run: pnpm --filter @workspace/run-calculator exec playwright install --with-deps ${{ matrix.browsers }}
         shell: bash
+      # Save browser downloads before tests; no database/session/report state
+      # enters this immutable cache, including when a later test fails.
+      - name: Save verified Playwright browser downloads
+        if: steps.browser-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node24-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}
       - name: Set the Playwright Chromium executable
         if: contains(matrix.browsers, 'chromium')
         working-directory: artifacts/run-calculator
