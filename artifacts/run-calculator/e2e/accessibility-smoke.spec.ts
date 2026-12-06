@@ -929,8 +929,7 @@ test.describe("accessibility smoke", () => {
     await expect(selectedDay).toBeVisible();
     const selectedDate = await selectedDay.getAttribute("data-day");
     expect(selectedDate).toBeTruthy();
-    await selectedDay.focus();
-    await page.keyboard.press("ArrowRight");
+    await selectedDay.press("ArrowRight");
     // React Day Picker moves focus asynchronously. Enter before the new day
     // receives focus can activate the old day (or no day) and leave the
     // calendar open while the test appears to have exercised its keyboard path.
