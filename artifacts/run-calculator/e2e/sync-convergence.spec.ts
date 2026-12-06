@@ -1119,7 +1119,15 @@ test("frontline supply recovers across runs and converges with a second tab", as
     await expect(page.getByText("Offline actions", { exact: true }).locator("+ strong"))
       .toHaveText(/^0 active(?:\s*·.*)?$/);
     await statusButton.click();
+    // Stop is available only for a running run. Resume the acknowledged pause
+    // before continuing the lifecycle journey to terminal Stop.
+    await page.getByTestId("resume-run").click();
+    await expect(page.getByTestId("pause-run")).toBeVisible();
+    await expect.poll(async () => Boolean(
+      (await canonical()).dayState.runs.find((run) => run.id === runA)?.pausedAt,
+    )).toBe(false);
     const stopButton = page.getByRole("button", { name: /^stop.?run$/i }).first();
+    await expect(stopButton).toBeVisible();
     await stopButton.click();
     const stopAcknowledged = page.waitForResponse((response) => {
       if (response.request().method() !== "POST"

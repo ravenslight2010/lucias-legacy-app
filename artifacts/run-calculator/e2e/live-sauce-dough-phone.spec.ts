@@ -901,14 +901,13 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     startOffsetMs: 60_000,
   });
   expect(tick.accepted, JSON.stringify(tick)).toBeGreaterThan(0);
-  await expect.poll(readCanonicalApp1BatchesMade, { timeout: 8_000 })
-    .toBeGreaterThan(batchesBeforeTick);
-
-  await expect.poll(readCanonicalStock, { timeout: 8_000 })
-    .not.toBeCloseTo(stockAfterRefill, 2);
+  // Read the server-owned depletion before the independent batch tracker can
+  // produce another unit and change the stock total again.
   const stockAfterTick = await readCanonicalStock();
   expect(stockAfterTick).toBeGreaterThanOrEqual(0);
   expect(stockAfterTick).toBeLessThan(stockAfterRefill);
+  await expect.poll(readCanonicalApp1BatchesMade, { timeout: 8_000 })
+    .toBeGreaterThan(batchesBeforeTick);
 
   await page.getByTestId("tab-sauce").click();
   await expect(page.getByTestId("output-sauce-batches")).toBeVisible();
