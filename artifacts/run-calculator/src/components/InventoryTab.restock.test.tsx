@@ -85,15 +85,14 @@ describe("inventory restock form", () => {
 
     const note = screen.getByRole("note").textContent ?? "";
     expect(note).not.toContain("You can still record received stock");
-    expect(note).toContain("Receiving stock is done by Warehouse, QC, or a manager");
+    expect(note).toContain("Receiving stock is done by Inventory, Warehouse, QC, or a manager");
   });
 
-  it("tells the Inventory role that someone else receives stock", () => {
+  it("treats the Inventory role as able to receive and adjust", () => {
     const run = async () => true;
-    render(<AdjustForm item={item} busy={false} run={run} canAdjustInventory canReceiveInventory={false} />);
+    render(<AdjustForm item={item} busy={false} run={run} canAdjustInventory canReceiveInventory />);
 
-    expect(screen.getByRole("note").textContent).toContain("Receiving stock is done by Warehouse, QC, or a manager");
-    expect(screen.getByRole("note").textContent).not.toContain("You can still record received stock");
+    expect(screen.queryByRole("note")).toBeNull();
     expect((screen.getByLabelText("Adjustment quantity for Flour") as HTMLInputElement).disabled).toBe(false);
   });
 

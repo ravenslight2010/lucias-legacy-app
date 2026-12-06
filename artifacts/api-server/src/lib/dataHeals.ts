@@ -25,6 +25,7 @@ import * as qcManagerAllergenCapability from "./repairs/qcManagerAllergenCapabil
 import * as qcFirstReleaseCapabilities from "./repairs/qcFirstReleaseCapabilitiesRepair";
 import * as warehouseAdjustmentCapability from "./repairs/warehouseAdjustmentCapabilityRepair";
 import * as inventoryReceiptCapability from "./repairs/inventoryReceiptCapabilityRepair";
+import * as inventoryRoleReceiptCapability from "./repairs/inventoryRoleReceiptCapabilityRepair";
 
 export {
   pickMixDuplicateLosers,
@@ -102,6 +103,7 @@ export const AUTOMATIC_DATA_HEAL_IDS = Object.freeze([
   "qc-first-release-capabilities-v1",
   "warehouse-adjust-inventory-capability-v1",
   "inventory-receipt-capability-v1",
+  "inventory-role-receipt-capability-v1",
 ] as const);
 
 const modules = [
@@ -114,6 +116,7 @@ const modules = [
   qcFirstReleaseCapabilities,
   warehouseAdjustmentCapability,
   inventoryReceiptCapability,
+  inventoryRoleReceiptCapability,
 ] as const;
 
 function isDefinition(value: unknown): value is RepairDefinition<RepairTransaction> {

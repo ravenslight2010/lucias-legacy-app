@@ -64,7 +64,7 @@ export const ROLE_SEEDS: readonly RoleSeed[] = [
     builtin: false,
   },
   { name: "warehouse", capabilities: ["adjust-inventory", "receive-inventory"], builtin: false },
-  { name: "inventory", capabilities: ["manage-inventory"], builtin: false },
+  { name: "inventory", capabilities: ["manage-inventory", "receive-inventory"], builtin: false },
 ] as const;
 
 // Seed the roles table additively.

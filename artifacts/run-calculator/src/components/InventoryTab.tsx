@@ -1134,9 +1134,9 @@ export function AdjustForm({
   const accessNote = !canAdjustInventory
     ? canReceiveInventory
       ? "Stock adjustment permission is required to change quantities. You can still record received stock."
-      : "Stock adjustment permission is required to change quantities. Receiving stock is done by Warehouse, QC, or a manager."
+      : "Stock adjustment permission is required to change quantities. Receiving stock is done by Inventory, Warehouse, QC, or a manager."
     : !canReceiveInventory
-      ? "Receiving stock is done by Warehouse, QC, or a manager. You can still adjust quantities."
+      ? "Receiving stock is done by Inventory, Warehouse, QC, or a manager. You can still adjust quantities."
       : null;
   return (
     <div className="space-y-1.5">

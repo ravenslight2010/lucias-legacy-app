@@ -7,6 +7,7 @@ import { LEGACY_REPAIR_SOURCE_CONTRACTS } from "./repairs/legacyRepairSourceCont
 import { speedAdjustmentBaselineRepairContract } from "./repairs/speedAdjustmentBaselineRepair";
 import { warehouseAdjustmentCapabilityRepairContract } from "./repairs/warehouseAdjustmentCapabilityRepair";
 import { inventoryReceiptCapabilityRepairContract } from "./repairs/inventoryReceiptCapabilityRepair";
+import { inventoryRoleReceiptCapabilityRepairContract } from "./repairs/inventoryRoleReceiptCapabilityRepair";
 
 export type RepairFingerprintSource = Readonly<Record<string, unknown>>;
 
@@ -19,6 +20,7 @@ Readonly<Record<string, RepairFingerprintSource>> = Object.freeze({
   [speedAdjustmentBaselineRepairContract.id]: speedAdjustmentBaselineRepairContract,
   "warehouse-adjust-inventory-capability-v1": warehouseAdjustmentCapabilityRepairContract,
   [inventoryReceiptCapabilityRepairContract.id]: inventoryReceiptCapabilityRepairContract,
+  [inventoryRoleReceiptCapabilityRepairContract.id]: inventoryRoleReceiptCapabilityRepairContract,
 });
 
 type FingerprintedRepairDefinition = Omit<RepairDefinition, "execute" | "validateResult">;
