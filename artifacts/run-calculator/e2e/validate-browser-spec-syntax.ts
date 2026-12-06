@@ -7,6 +7,10 @@ import { parseTypeScriptSource } from "../scripts/typescript7-source.mjs";
 const SYNTAX_ERROR_HEADER =
   "Browser spec syntax validation failed before database setup:";
 
+export const PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES = [
+  "release-webkit-smoke.spec.ts",
+] as const;
+
 export function browserSpecSyntaxErrors(
   source: string,
   fileName: string,

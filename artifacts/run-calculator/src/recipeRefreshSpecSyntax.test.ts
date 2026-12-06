@@ -7,6 +7,7 @@ import {
   browserSpecSyntaxErrors,
   browserSpecManagerDefaultsErrors,
   configuredBrowserSpecFiles,
+  PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES,
   validateBrowserSpecSyntaxDirectory,
   validateBrowserSpecSyntaxSet,
 } from "../e2e/validate-browser-spec-syntax";
@@ -124,6 +125,40 @@ describe("recipe-refresh browser spec syntax validation", () => {
           "- first-malformed.spec.ts:3:18: Expression expected.\n" +
           "- second-malformed.spec.ts:2:17: Expression expected.\n" +
           "- second-malformed.spec.ts:3:18: Expression expected.",
+      );
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("skips intentionally ignored malformed specs but reports other malformed specs", () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), "ignored-malformed-browser-spec-"),
+    );
+    const ignoredFixture = path.join(
+      directory,
+      PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES[0],
+    );
+    const malformedFixture = path.join(directory, "other-malformed.spec.ts");
+    fs.writeFileSync(
+      ignoredFixture,
+      "test('ignored malformed', () => {\n  const ignored = ;\n});\n",
+    );
+    fs.writeFileSync(
+      malformedFixture,
+      "test('reported malformed', () => {\n  const first = ;\n  const second = ;\n});\n",
+    );
+
+    try {
+      expect(() =>
+        validateBrowserSpecSyntaxDirectory(
+          pathToFileURL(`${directory}${path.sep}`),
+          PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES,
+        ),
+      ).toThrow(
+        "Browser spec syntax validation failed before database setup:\n" +
+          "- other-malformed.spec.ts:2:17: Expression expected.\n" +
+          "- other-malformed.spec.ts:3:18: Expression expected.",
       );
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });

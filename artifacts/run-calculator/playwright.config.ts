@@ -4,7 +4,10 @@ import {
   releaseBrowserBaseUrl,
   releaseBrowserWebServers,
 } from "./playwright.release-servers";
-import { validateBrowserSpecSyntaxDirectory } from "./e2e/validate-browser-spec-syntax";
+import {
+  PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES,
+  validateBrowserSpecSyntaxDirectory,
+} from "./e2e/validate-browser-spec-syntax";
 import { FULL_BROWSER_EXCLUDED_CASE_PATTERN } from "../../scripts/src/full-browser-case-contract.mjs";
 
 const baseURL = releaseBrowserBaseUrl(
@@ -15,7 +18,7 @@ const baseURL = releaseBrowserBaseUrl(
 // TypeScript cannot be masked by that database setup.
 validateBrowserSpecSyntaxDirectory(
   new URL("./e2e/", import.meta.url),
-  ["release-webkit-smoke.spec.ts"],
+  PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES,
 );
 
 export default defineConfig({
