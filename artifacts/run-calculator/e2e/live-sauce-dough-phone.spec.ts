@@ -680,11 +680,11 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const username = uid();
-  // Start empty so the UI refill leaves one full batch of headroom for the
-  // authoritative producer, independent of how much startup time elapsed.
+  // Seed one batch so the refill reaches (but does not exceed) the two-batch
+  // capacity. Server ticks below drain stock in fixed cadence steps.
   const fixture = await createAuthorizedServerFixture(
     username,
-    { app1StockLbs: 0, app1OzPerPizza: 0.25 },
+    { app1StockLbs: 1, app1OzPerPizza: 0.25 },
     { startedAtOffsetMs: 60_000 },
   );
   await page.context().addCookies([{
@@ -900,15 +900,29 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     startOffsetMs: 60_000,
   });
   expect(tick.accepted, JSON.stringify(tick)).toBeGreaterThan(0);
-  // Batch production fills the free station capacity first. A subsequent
-  // server pass consumes from that stock; the channels are verified separately
-  // because both claims are planned from the same canonical snapshot.
-  await expect.poll(readCanonicalApp1BatchesMade, { timeout: 8_000 })
-    .toBeGreaterThan(batchesBeforeTick);
-  const stockAfterBatch = await readCanonicalStock();
-  await runAuthoritativeAutoTrackTick(page, Date.now());
-  await expect.poll(readCanonicalStock, { timeout: 8_000 })
-    .toBeLessThan(stockAfterBatch);
+  // The server consumes stock in quarter-batch cadence steps, while production
+  // needs one full batch of free capacity. Keep running deterministic due passes
+  // until both the depletion and the next production are observed.
+  let stockFloor = await readCanonicalStock();
+  let batchesAfterTicks = await readCanonicalApp1BatchesMade();
+  for (
+    let pass = 0;
+    pass < 8 && (stockFloor >= stockAfterRefill || batchesAfterTicks <= batchesBeforeTick);
+    pass++
+  ) {
+    if (pass > 0) await runAuthoritativeAutoTrackTick(page, Date.now());
+    const current = await readCanonicalApp1Values();
+    stockFloor = Math.min(stockFloor, current.app1StockLbs);
+    batchesAfterTicks = current.app1BatchesMade;
+  }
+  expect(
+    batchesAfterTicks,
+    "server batch production should resume after stock capacity opens",
+  ).toBeGreaterThan(batchesBeforeTick);
+  expect(
+    stockFloor,
+    "server stock consumption should free a batch-sized slot",
+  ).toBeLessThan(stockAfterRefill);
 
   await page.getByTestId("tab-sauce").click();
   await expect(page.getByTestId("output-sauce-batches")).toBeVisible();
