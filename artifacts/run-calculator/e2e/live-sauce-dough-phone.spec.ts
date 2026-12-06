@@ -906,6 +906,10 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   const stockAfterTick = await readCanonicalStock();
   expect(stockAfterTick).toBeGreaterThanOrEqual(0);
   expect(stockAfterTick).toBeLessThan(stockAfterRefill);
+  // Batch production is scheduled from the pre-tick stock snapshot. If this
+  // tick depleted a full station, run the next due pass against the newly
+  // available capacity instead of assuming both channels can share one pass.
+  await runAuthoritativeAutoTrackTick(page, Date.now());
   await expect.poll(readCanonicalApp1BatchesMade, { timeout: 8_000 })
     .toBeGreaterThan(batchesBeforeTick);
 

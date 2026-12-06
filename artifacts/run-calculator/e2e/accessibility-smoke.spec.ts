@@ -558,7 +558,20 @@ async function seedBreakSchedule(page: Page, completeInputs = false): Promise<{
   });
   // Stop the old document's stream and writers before replacing its canonical
   // day. Otherwise signup/bootstrap can republish the old day over this seed.
+  // Clear browser data in the next document's init script: clearing it while
+  // the app is still mounted lets a pending React/storage effect write the old
+  // day back before navigation tears that document down.
+  const appOrigin = new URL(page.url()).origin;
   await page.goto("about:blank");
+  await page.addInitScript((expectedOrigin) => {
+    if (location.origin !== expectedOrigin) return;
+    const marker = "__break_schedule_seed_storage_cleared__";
+    if (sessionStorage.getItem(marker) === "1") return;
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("run-calc")) localStorage.removeItem(key);
+    }
+    sessionStorage.setItem(marker, "1");
+  }, appOrigin);
   const nowDate = new Date();
   const date = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, "0")}-${String(nowDate.getDate()).padStart(2, "0")}`;
   const runIds: [string, string] = [
@@ -916,8 +929,7 @@ test.describe("accessibility smoke", () => {
     await expect(selectedDay).toBeVisible();
     const selectedDate = await selectedDay.getAttribute("data-day");
     expect(selectedDate).toBeTruthy();
-    await selectedDay.focus();
-    await page.keyboard.press("ArrowRight");
+    await selectedDay.press("ArrowRight");
     // React Day Picker moves focus asynchronously. Enter before the new day
     // receives focus can activate the old day (or no day) and leave the
     // calendar open while the test appears to have exercised its keyboard path.
@@ -1107,10 +1119,35 @@ test.describe("accessibility smoke", () => {
       if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
     });
     await signUp(page);
-    await seedBreakSchedule(page, true);
+    const seededBreakSchedule = await seedBreakSchedule(page, true);
     await page.clock.setFixedTime(new Date());
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+    await expect.poll(
+      () => page.evaluate((runIds) => {
+        const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}");
+        const casesNeeded = runIds.map((id) => {
+          try {
+            return JSON.parse(localStorage.getItem(`run-calc-run-${id}`) ?? "{}").casesNeeded ?? null;
+          } catch {
+            return null;
+          }
+        });
+        return {
+          runIds: day.runs?.map((run: { id?: string }) => run.id) ?? [],
+          currentIndex: day.currentIndex ?? null,
+          casesNeeded,
+        };
+      }, seededBreakSchedule.runIds),
+      {
+        timeout: 25_000,
+        message: "the browser should adopt the fixture's canonical runs and estimates",
+      },
+    ).toEqual({
+      runIds: seededBreakSchedule.runIds,
+      currentIndex: 0,
+      casesNeeded: [100, 100],
+    });
     // Start diagnostics after signup/bootstrap and the fixture-backed reload so
     // expected pre-auth 401s are not misclassified as failures in this journey.
     const markNavigation = () => {
