@@ -1,0 +1,49 @@
+import { pathToFileURL } from "node:url";
+
+// One inventory for routine CI and bounded manual calibration. Calibration
+// scopes never change the inventory of any selected full-browser shard.
+export const BROWSER_CI_LANES = [
+  { lane: "chromium-1", config: "ci", shard: "1/4", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "chromium-2", config: "ci", shard: "2/4", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "chromium-3", config: "ci", shard: "3/4", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "chromium-4", config: "ci", shard: "4/4", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "webkit-full-1", config: "webkit-ci", shard: "1/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
+  { lane: "webkit-full-2", config: "webkit-ci", shard: "2/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
+  { lane: "webkit-full-3", config: "webkit-ci", shard: "3/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
+  { lane: "webkit-full-4", config: "webkit-ci", shard: "4/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
+  { lane: "android-phone-emulation", config: "phone", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "accessibility", config: "a11y", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "sync-recovery", config: "sync-convergence", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "webkit", config: "webkit", browsers: "webkit", browser_cache: "webkit" },
+  { lane: "pwa", config: "pwa", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
+  { lane: "calendar", config: "calendar", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "reduced-motion", config: "reduced-motion", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
+  { lane: "recipe-picker", config: "recipe-picker-webkit", browsers: "webkit", browser_cache: "webkit" },
+  { lane: "audited-import", config: "audited-import-focus", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "live-authority", config: "live-authority", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
+  { lane: "authority-desktop", config: "live-authority-continuation", authority: "desktop-scope-end", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "authority-phone", config: "live-authority-continuation", authority: "chromium-phone-lifecycle-end", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "authority-tablet", config: "live-authority-continuation", authority: "chromium-tablet-portrait-end", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "authority-landscape", config: "live-authority-continuation", authority: "chromium-tablet-landscape-recovery-end", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "authority-webkit-desktop", config: "live-authority-continuation", authority: "webkit-desktop-recovery-lifecycle-end", browsers: "webkit", browser_cache: "webkit" },
+  { lane: "authority-webkit-phone", config: "live-authority-continuation", authority: "webkit-phone-lifecycle-end", browsers: "webkit", browser_cache: "webkit" },
+  { lane: "authority-webkit-tablet", config: "live-authority-continuation", authority: "webkit-tablet-portrait-full-remaining", browsers: "webkit", browser_cache: "webkit" },
+  { lane: "authority-webkit-landscape", config: "live-authority-continuation", authority: "webkit-tablet-landscape-full-remaining", browsers: "webkit", browser_cache: "webkit" },
+  { lane: "csp-security", config: "csp-production", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
+  { lane: "import-gold", config: "import-gold", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "home-opening", config: "home-opening-measurement", browsers: "chromium", browser_cache: "chromium" },
+];
+
+export function browserCiMatrix(scope = "all") {
+  if (!["all", "full-browsers", "webkit"].includes(scope)) {
+    throw new Error(`Unknown browser CI scope: ${scope}`);
+  }
+  const include = BROWSER_CI_LANES.filter((lane) =>
+    scope === "all" || lane.config === "webkit-ci" ||
+      (scope === "full-browsers" && lane.config === "ci"));
+  return { include };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  console.log(`matrix=${JSON.stringify(browserCiMatrix(process.env.BROWSER_SUITE || "all"))}`);
+}

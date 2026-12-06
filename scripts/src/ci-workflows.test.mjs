@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { reducedMotionHarness } from "../../artifacts/run-calculator/e2e/reduced-motion-harness.mjs";
+import { BROWSER_CI_LANES, browserCiMatrix } from "./browser-ci-matrix.mjs";
 
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
@@ -20,9 +21,15 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
 
 test("browser shards retain independent database services and failure artifacts", () => {
   const source = read("playwright.yml");
-  for (let n = 1; n <= 4; n++) assert.ok(source.includes(`shard: "${n}/4"`));
+  assert.match(source, /fromJSON\(needs\.browser-matrix\.outputs\.matrix\)/);
   for (let n = 1; n <= 4; n++) {
-    assert.match(source, new RegExp(`lane: webkit-full-${n}, config: webkit-ci, shard: "${n}/4"`));
+    assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === `chromium-${n}`), {
+      lane: `chromium-${n}`, config: "ci", shard: `${n}/4`, browsers: "chromium", browser_cache: "chromium",
+    });
+    assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === `webkit-full-${n}`), {
+      lane: `webkit-full-${n}`, config: "webkit-ci", shard: `${n}/4`, browsers: "webkit",
+      browser_cache: "webkit", shard_weights: "19:3:14:14",
+    });
   }
   assert.match(source, /fail-fast: false/);
   assert.match(source, /POSTGRES_DB: run_calc_e2e/);
@@ -38,11 +45,11 @@ test("browser shards retain independent database services and failure artifacts"
   assert.match(source, /Verify complete Playwright WebKit shard inventory/);
   assert.match(source, /PWTEST_SHARD_WEIGHTS: \$\{\{ matrix\.shard_weights \|\| '19:3:14:14' \}\}/);
   assert.match(source, /matrix\.lane == 'chromium-1'/);
-  const matrixLines = source.split("\n").filter((line) => /^\s+- \{ lane: /.test(line));
-  assert.ok(matrixLines.length > 0);
-  for (const line of matrixLines) {
-    assert.match(line, /browsers: /, `${line.trim()}: required engines must be explicit`);
-    assert.match(line, /browser_cache: /, `${line.trim()}: cache grouping must be explicit`);
+  assert.equal(BROWSER_CI_LANES.length, 29);
+  assert.equal(new Set(BROWSER_CI_LANES.map((lane) => lane.lane)).size, 29);
+  for (const lane of BROWSER_CI_LANES) {
+    assert.ok(lane.browsers, `${lane.lane}: required engines must be explicit`);
+    assert.ok(lane.browser_cache, `${lane.lane}: cache grouping must be explicit`);
   }
   const config = readFileSync(new URL(
     "../../artifacts/run-calculator/playwright.ci.config.ts", import.meta.url,
@@ -82,7 +89,6 @@ test("browser shards retain independent database services and failure artifacts"
   assert.match(webkitConfig, /Desktop Safari/);
   assert.match(chromiumCiConfig, /ci-results\.json/);
   assert.match(webkitConfig, /ci-webkit-results\.json/);
-  assert.match(source, /browser_cache: webkit, shard_weights: "19:3:14:14"/);
   assert.match(source, /id: browser-cache/);
   assert.match(source, /PLAYWRIGHT_CACHE_MATCHED_KEY/);
   assert.match(source, /Summarize browser coverage, reliability, and timing/);
@@ -98,6 +104,19 @@ test("browser shards retain independent database services and failure artifacts"
   assert.match(resultReporter, /Sum of test-attempt time/);
   assert.match(resultReporter, /Browser setup cache/);
   assert.match(resultReporter, /"--reporter=list"/);
+});
+
+test("bounded manual calibration retains every full-engine shard and routine CI retains all lanes", () => {
+  assert.deepEqual(browserCiMatrix().include, BROWSER_CI_LANES);
+  assert.deepEqual(browserCiMatrix("all").include, BROWSER_CI_LANES);
+  assert.deepEqual(browserCiMatrix("full-browsers").include,
+    BROWSER_CI_LANES.filter((lane) => ["ci", "webkit-ci"].includes(lane.config)));
+  assert.equal(browserCiMatrix("full-browsers").include.length, 8);
+  assert.deepEqual(browserCiMatrix("webkit").include,
+    BROWSER_CI_LANES.filter((lane) => lane.config === "webkit-ci"));
+  assert.equal(browserCiMatrix("webkit").include.length, 4);
+  assert.throws(() => browserCiMatrix("chromium-1"), /Unknown browser CI scope/);
+  assert.match(read("playwright.yml"), /BROWSER_SUITE: \$\{\{ inputs\.suite \|\| 'all' \}\}/);
 });
 
 test("workspace lanes keep the lockfile-keyed pnpm cache fallback", () => {
@@ -136,7 +155,7 @@ test("the release Home-opening lane runs the guarded phone-only measurement", ()
   ), "utf8");
   const command = packageJson.scripts["test:e2e:home-opening-measurement"];
 
-  assert.match(workflow, /lane: home-opening, config: home-opening-measurement/);
+  assert.equal(BROWSER_CI_LANES.find((lane) => lane.lane === "home-opening")?.config, "home-opening-measurement");
   assert.match(workflow, /POSTGRES_DB: run_calc_e2e/);
   assert.match(workflow, /pnpm run test:e2e:home-opening-measurement/);
   assert.match(command, /--project=phone-chromium/);

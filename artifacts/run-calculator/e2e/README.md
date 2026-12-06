@@ -308,6 +308,11 @@ These are Playwright WebKit results, not physical iPhone or iPad Safari
 validation. The initial WebKit split reuses Chromium's measured Mix Plan
 partition; a full WebKit run must provide the first engine-specific timing data
 before those weights can be treated as calibrated.
+Manual dispatch supports `suite: full-browsers` (all eight full-engine shards)
+or `suite: webkit` (all four full-WebKit shards), plus `cold_browser_cache: true`
+to bypass browser restoration. Routine CI retains all 29 lanes. Measurement
+results and unresolved parity blockers are recorded in
+[`docs/full-webkit-ci-evidence.md`](../../../docs/full-webkit-ci-evidence.md).
 
 To debug one Chromium release spec against the same local API/web server setup,
 provide a disposable `DATABASE_URL` and pass the spec path as an argument:
