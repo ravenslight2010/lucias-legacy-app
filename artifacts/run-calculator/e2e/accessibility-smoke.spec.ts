@@ -1120,7 +1120,14 @@ test.describe("accessibility smoke", () => {
     });
     await signUp(page);
     const seededBreakSchedule = await seedBreakSchedule(page, true);
-    await page.clock.setFixedTime(new Date());
+    const plannerNow = new Date();
+    await page.clock.setFixedTime(plannerNow);
+    const breakAfterWork = new Date(plannerNow.getTime() + 4 * 60 * 60 * 1000);
+    const breakTwoTime = breakAfterWork.toDateString() === plannerNow.toDateString()
+      ? `${String(breakAfterWork.getHours()).padStart(2, "0")}:${String(breakAfterWork.getMinutes()).padStart(2, "0")}`
+      // Near midnight, use a clock time already passed. The planner places it
+      // at the current cursor instead of splitting either unfinished run.
+      : "00:00";
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await expect.poll(
@@ -1267,10 +1274,8 @@ test.describe("accessibility smoke", () => {
         await page.getByRole("dialog", { name: `Break ${slot} placement`, exact: true }).getByRole("option", { name: label, exact: true }).click();
       }
     };
-    // Place the clock break after the short seeded run window, regardless of
-    // when CI executes. If 18:00 has already passed, the planner places it at
-    // the current cursor instead of treating it as a break during production.
-    const breakTwoTime = "18:00";
+    // Place the clock break well after both seeded runs and their after-run
+    // break, so the estimate stays valid at any CI start time.
     for (const slot of [1, 2, 3]) {
       const trigger = editor.getByLabel(`Break ${slot} placement`, { exact: true });
       const touch = await trigger.evaluate(node => node.tagName === "BUTTON");

@@ -681,8 +681,7 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   await page.setViewportSize({ width: 390, height: 844 });
   const username = uid();
   // Seed one batch so the refill reaches (but does not exceed) the two-batch
-  // capacity. The test refills through the UI after pausing if catch-up
-  // production consumes the available stock.
+  // capacity. Server ticks below drain stock in fixed cadence steps.
   const fixture = await createAuthorizedServerFixture(
     username,
     { app1StockLbs: 1, app1OzPerPizza: 0.25 },
@@ -715,6 +714,10 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     };
     const values = sync.runValues?.[fixture.runId];
     expect(Number.isFinite(values?.app1StockLbs), "canonical App 1 stock must be present").toBe(true);
+    expect(
+      Number.isFinite(values?.app1StockConsumedLbs),
+      "canonical App 1 consumption ledger must be present",
+    ).toBe(true);
     expect(Number.isFinite(values?.app1BatchesMade), "canonical App 1 batch count must be present").toBe(true);
     const recipeBatchLbs = values?.app1CheeseRecipe?.reduce(
       (total, row) => total + (Number(row.lbs) || 0),
@@ -728,7 +731,11 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
       "canonical App 1 batch weight must be positive",
     ).toBe(true);
     return {
-      ...(values as { app1StockLbs: number; app1BatchesMade: number }),
+      ...(values as {
+        app1StockLbs: number;
+        app1StockConsumedLbs: number;
+        app1BatchesMade: number;
+      }),
       effectiveBatchWeightLbs,
     };
   };
@@ -865,67 +872,9 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   await expect.poll(readCanonicalStock, { timeout: 8_000 }).toBeCloseTo(stockAfterRefill, 2);
   await expect.poll(readApp1BatchesOnLine, { timeout: 8_000 })
     .toBeCloseTo(batchesBeforeRefill + 1, 2);
-  const batchesBeforeTick = await readCanonicalApp1BatchesMade();
-  // Keep the client tracker from advancing independently while the server tick
-  // uses current server time. Freeze Date without replacing timers or SSE callbacks.
-  await page.evaluate(() => {
-    const fixedNow = Date.now();
-    const OriginalDate = window.Date;
-    window.Date = new Proxy(OriginalDate, {
-      construct(target, args) {
-        return args.length === 0
-          ? new target(fixedNow)
-          : Reflect.construct(target, args);
-      },
-      apply(target, _this, args) {
-        return args.length === 0
-          ? new target(fixedNow).toString()
-          : Reflect.apply(target, target, args);
-      },
-      get(target, property, receiver) {
-        if (property === "now") return () => fixedNow;
-        const value = Reflect.get(target, property, receiver);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-  });
-
-  // Automatic stock depletion is server-owned: App 1 updates while another
-  // station is mounted, then the canonical value is visible on return.
-  await page.getByTestId("tab-dough").click();
-  await expect(page.getByTestId("text-target-ball-weight")).toHaveText("10 oz");
-  // The refill resets its consumption anchor. Advance only the server fixture
-  // clock so the authoritative tick is due without racing the client tracker.
-  const tick = await runAuthoritativeAutoTrackTick(page, Date.now(), {
-    rearm: true,
-    startOffsetMs: 60_000,
-  });
-  expect(tick.accepted, JSON.stringify(tick)).toBeGreaterThan(0);
-  // Read the server-owned depletion before the independent batch tracker can
-  // produce another unit and change the stock total again.
-  const stockAfterTick = await readCanonicalStock();
-  expect(stockAfterTick).toBeGreaterThanOrEqual(0);
-  expect(stockAfterTick).toBeLessThan(stockAfterRefill);
-  // Batch production is scheduled from the pre-tick stock snapshot. If this
-  // tick depleted a full station, run the next due pass against the newly
-  // available capacity instead of assuming both channels can share one pass.
-  await runAuthoritativeAutoTrackTick(page, Date.now());
-  await expect.poll(readCanonicalApp1BatchesMade, { timeout: 8_000 })
-    .toBeGreaterThan(batchesBeforeTick);
-
-  await page.getByTestId("tab-sauce").click();
-  await expect(page.getByTestId("output-sauce-batches")).toBeVisible();
-  await page.getByTestId("tab-frontline").click();
-  await expect.poll(async () => {
-    const [visible, canonical] = await Promise.all([
-      readApp1BatchesOnLine(),
-      readCanonicalStock(),
-    ]);
-    return Math.abs(visible - canonical);
-  }, { timeout: 8_000 }).toBeLessThan(0.005);
-
-  // Acknowledge the pause before the manual correction so a due server-owned
-  // stock tick cannot race the correction's canonical baseline.
+  // Confirm the manual correction against real server time before using
+  // accelerated server ticks; synthetic future ticks would correctly fail
+  // the API's correction-anchor validation.
   await page.getByTestId("tab-run").click();
   await page.getByRole("button", { name: /pause.?run/i }).click();
   await expect(page.getByRole("button", { name: /resume.?run/i })).toBeVisible();
@@ -940,8 +889,6 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   }, { timeout: 8_000 }).toBeLessThan(0.005);
   const stockBeforeCorrectionSetup = await readCanonicalStock();
   if (stockBeforeCorrectionSetup < batchWeightLbs - 0.005) {
-    // The automatic tick may consume all stock. Refill only after the server
-    // confirms Pause so the manual-correction check has a valid batch to remove.
     await page.getByRole("button", { name: "Increase app1 batches on line" }).click();
     await expect.poll(readCanonicalStock, { timeout: 8_000 })
       .toBeCloseTo(stockBeforeCorrectionSetup + batchWeightLbs, 2);
@@ -950,9 +897,7 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     ), { timeout: 8_000 }).toBeLessThan(0.005);
   }
 
-  // A manual correction removes one batch unit without changing the completed
-  // run's production counters. The acknowledged pause makes the snapshot used
-  // for this correction stable against server-owned production ticks.
+  // The correction removes one batch unit without changing production counts.
   const beforeCorrection = await readCanonicalApp1Values();
   const stockBeforeCorrection = beforeCorrection.app1StockLbs;
   const batchWeightBeforeCorrection = beforeCorrection.effectiveBatchWeightLbs;
@@ -1066,6 +1011,86 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     }));
     throw error;
   }
+  const app1ValuesBeforeTicks = await readCanonicalApp1Values();
+  const consumedBeforeTicks = app1ValuesBeforeTicks.app1StockConsumedLbs;
+  const batchesBeforeTick = app1ValuesBeforeTicks.app1BatchesMade;
+  // Keep the client tracker from advancing independently while the server tick
+  // uses current server time. Freeze Date without replacing timers or SSE callbacks.
+  await page.evaluate(() => {
+    const fixedNow = Date.now();
+    const OriginalDate = window.Date;
+    window.Date = new Proxy(OriginalDate, {
+      construct(target, args) {
+        return args.length === 0
+          ? new target(fixedNow)
+          : Reflect.construct(target, args);
+      },
+      apply(target, _this, args) {
+        return args.length === 0
+          ? new target(fixedNow).toString()
+          : Reflect.apply(target, target, args);
+      },
+      get(target, property, receiver) {
+        if (property === "now") return () => fixedNow;
+        const value = Reflect.get(target, property, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  });
+
+  // Automatic stock depletion is server-owned: App 1 updates while another
+  // station is mounted, then the canonical value is visible on return.
+  await page.getByTestId("tab-dough").click();
+  await expect(page.getByTestId("text-target-ball-weight")).toHaveText("10 oz");
+  // The refill resets its consumption anchor. Advance only the server fixture
+  // clock so the authoritative tick is due without racing the client tracker.
+  let serverTickNowMs = Date.now();
+  const tick = await runAuthoritativeAutoTrackTick(page, serverTickNowMs, {
+    rearm: true,
+    startOffsetMs: 60_000,
+  });
+  expect(tick.accepted, JSON.stringify(tick)).toBeGreaterThan(0);
+  // The server consumes stock in quarter-batch cadence steps. Keep running
+  // deterministic due passes until both consumption and production are observed.
+  let consumedAfterTicks = (await readCanonicalApp1Values()).app1StockConsumedLbs;
+  let batchesAfterTicks = await readCanonicalApp1BatchesMade();
+  for (
+    let pass = 0;
+    pass < 8 && (
+      consumedAfterTicks <= consumedBeforeTicks
+      || batchesAfterTicks <= batchesBeforeTick
+    );
+    pass++
+  ) {
+    if (pass > 0) {
+      // A repeated request at the same timestamp cannot make the next quarter
+      // stock step due. Advance one stock cadence per pass on the server clock.
+      serverTickNowMs += 20_000;
+      await runAuthoritativeAutoTrackTick(page, serverTickNowMs);
+    }
+    const current = await readCanonicalApp1Values();
+    consumedAfterTicks = current.app1StockConsumedLbs;
+    batchesAfterTicks = current.app1BatchesMade;
+  }
+  expect(
+    batchesAfterTicks,
+    "server batch production should resume after stock capacity opens",
+  ).toBeGreaterThan(batchesBeforeTick);
+  expect(
+    consumedAfterTicks,
+    "server stock consumption ledger should advance",
+  ).toBeGreaterThan(consumedBeforeTicks);
+
+  await page.getByTestId("tab-sauce").click();
+  await expect(page.getByTestId("output-sauce-batches")).toBeVisible();
+  await page.getByTestId("tab-frontline").click();
+  await expect.poll(async () => {
+    const [visible, canonical] = await Promise.all([
+      readApp1BatchesOnLine(),
+      readCanonicalStock(),
+    ]);
+    return Math.abs(visible - canonical);
+  }, { timeout: 8_000 }).toBeLessThan(0.005);
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByTestId("tab-frontline").waitFor({ state: "attached", timeout: 25_000 });

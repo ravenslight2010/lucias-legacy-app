@@ -1075,13 +1075,39 @@ test.describe("phone layout smoke", () => {
       await expect(startRun).toBeEnabled();
       await startRun.click();
       await expect(startRun).toBeHidden({ timeout: 20_000 });
-      await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible({
-        timeout: 20_000,
+      const regularPause = page.getByRole("button", { name: /pause.?run/i });
+      await expect(regularPause).toBeVisible({ timeout: 20_000 });
+      const runId = await page.evaluate(() => {
+        const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
+          runs?: Array<{ id?: string }>;
+          currentIndex?: number;
+        };
+        return day.runs?.[day.currentIndex ?? 0]?.id ?? null;
       });
+      expect(runId, "the started run should have a stable identity").toBeTruthy();
+      const canonicalRun = async () => page.evaluate(async (id) => {
+        const today = new Date().toISOString().slice(0, 10);
+        const response = await fetch(`/api/sync/today?today=${today}`, { cache: "no-store" });
+        if (!response.ok) return null;
+        const body = await response.json() as {
+          dayState?: { runs?: Array<{ id: string; startedAt?: number; pausedAt?: number }> };
+        };
+        const run = body.dayState?.runs?.find((candidate) => candidate.id === id);
+        return run ? { startedAt: run.startedAt ?? null, pausedAt: run.pausedAt ?? null } : null;
+      }, runId);
+      await expect.poll(async () => (await canonicalRun())?.startedAt ?? null, {
+        timeout: 25_000,
+        message: "Pause should wait until the server confirms the run start",
+      }).toBeGreaterThan(0);
+      await expect.poll(async () => (await canonicalRun())?.pausedAt ?? null, {
+        timeout: 25_000,
+        message: "the server should still consider the run active before Pause",
+      }).toBeNull();
+      await expect(regularPause).toBeVisible();
       // A Pause is intentionally deferred while the live-run snapshot or its
       // lifecycle receipt is still being adopted. This test covers Floor Mode
-      // controls, so wait for that prerequisite to settle before exercising
-      // Pause rather than racing the in-flight start update.
+      // controls, so wait for the canonical run start before exercising Pause
+      // rather than racing the in-flight start update.
       const syncStatus = page.getByTestId("sync-status-button");
       await expect(syncStatus).toHaveAttribute(
         "aria-label",
@@ -1134,9 +1160,9 @@ test.describe("phone layout smoke", () => {
         name: "Exit Floor Mode and return to calculator",
       });
       await expect(exit).toBeVisible();
-      const pause = page.getByTestId("floor-pause-run");
-      await expect(pause).toBeVisible();
-      await expect(pause).toHaveAccessibleName(/Pause$/);
+      const floorPause = page.getByTestId("floor-pause-run");
+      await expect(floorPause).toBeVisible();
+      await expect(floorPause).toHaveAccessibleName(/Pause$/);
       await expect(page.getByTestId("floor-cases-minus")).toBeVisible();
       await expect(page.getByTestId("floor-cases-plus")).toBeVisible();
       await expect(page.getByTestId("floor-skid-done")).toBeVisible();
@@ -1171,8 +1197,8 @@ test.describe("phone layout smoke", () => {
         );
       }
 
-      await pause.click();
-      await expect(pause).toBeHidden({ timeout: 15_000 });
+      await floorPause.click();
+      await expect(floorPause).toBeHidden({ timeout: 15_000 });
       await expect(page.getByTestId("floor-resume-run")).toBeVisible({ timeout: 15_000 });
       const resume = page.getByTestId("floor-resume-run");
       await resume.click();
