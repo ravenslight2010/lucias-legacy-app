@@ -800,7 +800,7 @@ export default function IncidentsTab() {
         <CardContent className="py-10 flex flex-col items-center text-center gap-2">
           <Lock className="w-8 h-8 text-muted-foreground" />
           <p className="text-sm text-muted-foreground">
-            Issue reports are visible to managers only.
+            Your role does not include access to review issue reports.
           </p>
         </CardContent>
       </Card>

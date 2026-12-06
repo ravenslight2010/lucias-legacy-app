@@ -9,6 +9,8 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   BarChart2,
+  Bell,
+  Blend,
   Boxes,
   ClipboardList,
   Compass,
@@ -60,17 +62,20 @@ const TABS: Entry[] = [
   {
     icon: Warehouse,
     label: "Warehouse",
-    desc: "Finished-goods roll-up: pizzas, cases, and pallets produced.",
+    desc: "Prepare materials and packaging for production.",
   },
 ];
 
 const MENU: Entry[] = [
-  { icon: BarChart2, label: "Stoppages & Summary", desc: "Log downtime and review shift totals and exports." },
+  { icon: BarChart2, label: "Stoppages", desc: "Log downtime and review production interruptions." },
+  { icon: BarChart2, label: "Summary", desc: "Review shift totals and exports." },
   { icon: ClipboardList, label: "Inventory", desc: "Review stock and maintain inventory records." },
-  { icon: Sparkles, label: "Operations Insights", desc: "Review deterministic recaps, anomalies, schedule order, and imports." },
-  { icon: CalendarPlus, label: "Schedule", desc: "Plan future production days." },
-  { icon: Settings, label: "Setup & Settings", desc: "Run configuration, recipes, and app options." },
-  { icon: LifeBuoy, label: "Report an issue", desc: "Get instant help and alert your manager." },
+  { icon: Sparkles, label: "Operations Insights", desc: "Review operational summaries, anomaly checks, schedule order, and import tools." },
+  { icon: Blend, label: "Mix Plan", desc: "Review the upcoming mix plan." },
+  { icon: Bell, label: "Alerts & Floor Mode", desc: "Manage alert preferences and floor-mode options." },
+  { icon: Settings, label: "Setup", desc: "Review run configuration and recipes." },
+  { icon: Settings, label: "Settings", desc: "Manage app and factory options available to your role." },
+  { icon: LifeBuoy, label: "Report an issue", desc: "Submit a report for authorized reviewers." },
 ];
 
 function EntryRow({ icon: Icon, label, desc }: Entry) {
@@ -92,7 +97,8 @@ export default function GetStartedDialog({
   onOpenChange,
   onDismiss,
   onStartTour,
-  isManager,
+  canManageSchedule,
+  canReviewIncidents,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -101,7 +107,8 @@ export default function GetStartedDialog({
   onDismiss: () => void;
   // Launch the step-by-step guided tour from within the overview.
   onStartTour: () => void;
-  isManager: boolean;
+  canManageSchedule: boolean;
+  canReviewIncidents: boolean;
 }) {
   return (
     <Dialog
@@ -139,14 +146,24 @@ export default function GetStartedDialog({
               More in the menu
             </h3>
             <div className="space-y-3">
-              {MENU.map((e) => (
+              {MENU.slice(0, 6).map((e) => (
                 <EntryRow key={e.label} {...e} />
               ))}
-              {isManager && (
+              <EntryRow
+                icon={CalendarPlus}
+                label="Schedule"
+                desc={canManageSchedule
+                  ? "Plan future production days."
+                  : "A schedule manager plans future production days."}
+              />
+              {MENU.slice(6).map((e) => (
+                <EntryRow key={e.label} {...e} />
+              ))}
+              {canReviewIncidents && (
                 <EntryRow
                   icon={LifeBuoy}
                   label="Reported issues"
-                  desc="Managers can review reported problems and crashes."
+                  desc="Review submitted reports when your access allows it."
                 />
               )}
             </div>

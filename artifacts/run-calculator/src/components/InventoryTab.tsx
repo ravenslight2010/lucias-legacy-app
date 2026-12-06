@@ -675,6 +675,7 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
   const { hasCapability } = useMe();
   const canManageInventory = hasCapability("manage-inventory");
   const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [history, setHistory] = useState<LedgerEntry[] | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [editThreshold, setEditThreshold] = useState(false);
@@ -684,13 +685,20 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
   const [conversion, setConversion] = useState(item.conversionFactor == null ? "" : String(item.conversionFactor));
   const [priority, setPriority] = useState(String(item.consumptionPriority ?? 0));
 
-  async function run(fn: () => Promise<unknown>) {
+  async function run(fn: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
+    setActionError(null);
     try {
       await fn();
       onChanged();
-    } catch {
-      /* surfaced by parent reload */
+      return true;
+    } catch (cause) {
+      setActionError(
+        cause instanceof Error
+          ? `Couldn't save this inventory change. Your entries are still here. ${cause.message}`
+          : "Couldn't save this inventory change. Your entries are still here; check the connection and retry.",
+      );
+      return false;
     } finally {
       setBusy(false);
     }
@@ -708,7 +716,6 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
         conversionFactor: linkId ? factor : null,
         consumptionPriority: Math.max(0, Math.round(Number(priority) || 0)),
       });
-      onChanged();
     });
   }
 
@@ -728,6 +735,11 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
 
   return (
     <div className="px-3 pb-3 space-y-4 border-t border-border/40 pt-3">
+      {actionError && (
+        <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          {actionError}
+        </p>
+      )}
       {/* Lots */}
       <div>
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">Lots (FIFO/FEFO order)</p>
@@ -927,7 +939,7 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
   );
 }
 
-function RestockForm({
+export function RestockForm({
   item,
   busy,
   locations,
@@ -936,7 +948,7 @@ function RestockForm({
   item: InventoryItem;
   busy: boolean;
   locations: InventoryLocation[];
-  run: (fn: () => Promise<unknown>) => Promise<void>;
+  run: (fn: () => Promise<unknown>) => Promise<boolean>;
 }) {
   const [qty, setQty] = useState("");
   const [lotNumber, setLotNumber] = useState("");
@@ -971,8 +983,8 @@ function RestockForm({
         size="sm"
         className="min-h-12 w-full text-base font-semibold sm:min-h-10 sm:text-sm"
         disabled={busy || !(n > 0)}
-        onClick={() =>
-          run(async () => {
+        onClick={async () => {
+          const saved = await run(async () => {
             await restockInventory({
               itemKey: item.key,
               category: item.category,
@@ -984,11 +996,13 @@ function RestockForm({
               expirationDate: expiration || undefined,
               locationId: locationId ? Number(locationId) : undefined,
             });
+          });
+          if (saved) {
             setQty("");
             setLotNumber("");
             setExpiration("");
-          })
-        }
+          }
+        }}
       >
         <Plus className="w-3 h-3" /> Add stock
       </Button>
@@ -1006,7 +1020,7 @@ function TransferForm({
   item: InventoryItem;
   locations: InventoryLocation[];
   busy: boolean;
-  run: (fn: () => Promise<unknown>) => Promise<void>;
+  run: (fn: () => Promise<unknown>) => Promise<boolean>;
   canManageInventory: boolean;
 }) {
   const onsite = locations.find((l) => l.isOnsite);
@@ -1103,7 +1117,7 @@ function AdjustForm({
 }: {
   item: InventoryItem;
   busy: boolean;
-  run: (fn: () => Promise<unknown>) => Promise<void>;
+  run: (fn: () => Promise<unknown>) => Promise<boolean>;
   canManageInventory: boolean;
 }) {
   const [delta, setDelta] = useState("");

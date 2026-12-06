@@ -1137,7 +1137,7 @@ router.post(
 );
 
 // POST /inventory/quality-checks — persist a reviewed-and-confirmed quality
-// check into the manager history. Manager-only. The /inventory/quality-photo
+// check into the inventory-review history. Requires manage-inventory. The /inventory/quality-photo
 // endpoint above is purely advisory; this is the deliberate, user-driven save of
 // a structured record (verdict, confidence, issues, optional notes + thumbnail)
 // the manager can browse and audit later. Validation/normalization live in
@@ -1184,7 +1184,7 @@ router.post(
   },
 );
 
-// GET /inventory/quality-checks — manager-only quality history (newest first),
+// GET /inventory/quality-checks — quality history for users with manage-inventory (newest first),
 // optionally filtered by product type and/or status. Unknown filter values are
 // ignored rather than erroring so a stray query param never breaks the view.
 router.get(

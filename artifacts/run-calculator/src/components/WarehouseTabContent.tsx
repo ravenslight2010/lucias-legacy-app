@@ -15,7 +15,6 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useWarehouseTabCtx } from "../contexts/WarehouseTabCtx";
 import { buildCycleCountDueList } from "@workspace/cycle-count";
-import { normalizeScheduledDays } from "../scheduledDays";
 import { computeSummaryStats, fmtTime, runLabel, todayStr } from "../utils";
 import { loadRunValues } from "../storage";
 import { DEFAULT_VALUES, type RunMeta } from "../types";
@@ -39,10 +38,10 @@ export default memo(function WarehouseTabContent() {
     activePackagingRows, activeRunNeedDetails, activeRunValues, activeRuns, activeWarehouseRows,
     cycleCountSchedules, dayState, freezerPullPlan,
     freezerSurplus, freezerSurplusBusy, freezerSurplusError, freezerSurplusLoaded,
+    scheduledAttentionState, scheduledLoadError, confirmRunSurplus, openScheduleManager,
     markCountedMutation,
     adjustFinishedCaseStock, refreshFreezerSurplus, replaceRunSurplus, runValuesById,
-    scheduledDays, scheduledValues, setScheduleDeleteConfirm,
-    setScheduledDays, setScheduleView, setShowScheduleDialog,
+    scheduledDays, scheduledValues,
     todayScheduledValues, toggleStagedItem,
   } = useWarehouseTabCtx();
   return (
@@ -91,7 +90,7 @@ export default memo(function WarehouseTabContent() {
                   getOriginalTarget={(run) =>
                     Number((run as RunMeta & { casesNeeded?: number }).casesNeeded) ||
                     Number(loadRunValues(run.id).casesNeeded) || 0}
-                  onConfirm={async () => {}}
+                  onConfirm={confirmRunSurplus}
                   onAllocate={async (run, allocations) => {
                     await replaceRunSurplus(run, allocations);
                     await refreshFreezerSurplus();
@@ -336,9 +335,7 @@ export default memo(function WarehouseTabContent() {
                       {canManageProductionSchedule && (
                         <button
                           type="button"
-                          onClick={() => {
-                            fetch(`/api/sync/scheduled?include=runs&today=${todayStr()}`).then(r => r.json()).then(d => setScheduledDays(normalizeScheduledDays(d))).catch(() => {}); setScheduleView("list"); setScheduleDeleteConfirm(null); setShowScheduleDialog(true);
-                          }}
+                          onClick={openScheduleManager}
                           title="Manage production schedule"
                           className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border/60 text-xs font-semibold text-muted-foreground hover:bg-muted/50 transition-colors"
                         >
@@ -348,17 +345,35 @@ export default memo(function WarehouseTabContent() {
                     </div>
                   </CardHeader>
                   <CardContent className="px-4 pb-4">
-                    {scheduledDays.length === 0 ? (
-                      <p className="text-xs text-muted-foreground text-center py-3">No upcoming days scheduled. Tap Manage to plan future production.</p>
+                    {scheduledAttentionState === "unavailable" && (
+                      <p role="alert" className="mb-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                        {scheduledLoadError ?? "The production schedule could not be loaded."}
+                      </p>
+                    )}
+                    {scheduledDays.length === 0 && scheduledAttentionState === "loading" ? (
+                      <p className="text-xs text-muted-foreground text-center py-3">Loading production schedule…</p>
+                    ) : scheduledDays.length === 0 && scheduledAttentionState === "ready" ? (
+                      <p className="text-xs text-muted-foreground text-center py-3">
+                        {canManageProductionSchedule
+                          ? "No upcoming days scheduled. Use Manage to plan future production."
+                          : "No upcoming days are scheduled. Ask a schedule manager to plan future production."}
+                      </p>
+                    ) : scheduledDays.length === 0 ? (
+                      <p className="text-xs text-muted-foreground text-center py-3">Schedule unavailable; this is not an empty schedule.</p>
                     ) : (
-                      <div className="space-y-1.5">
-                        {scheduledDays.map((day) => (
-                          <div key={day.date} className="flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-muted/20 border border-border/30 text-sm">
-                            <span className="font-medium">{day.date}</span>
-                            <span className="text-xs text-muted-foreground">{day.runCount} run{day.runCount !== 1 ? "s" : ""}</span>
-                          </div>
-                        ))}
-                      </div>
+                      <>
+                        {scheduledAttentionState === "loading" && (
+                          <p className="mb-2 text-xs text-muted-foreground">Refreshing the schedule…</p>
+                        )}
+                        <div className="space-y-1.5">
+                          {scheduledDays.map((day) => (
+                            <div key={day.date} className="flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-muted/20 border border-border/30 text-sm">
+                              <span className="font-medium">{day.date}</span>
+                              <span className="text-xs text-muted-foreground">{day.runCount} run{day.runCount !== 1 ? "s" : ""}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </>
                     )}
                   </CardContent>
                 </Card>

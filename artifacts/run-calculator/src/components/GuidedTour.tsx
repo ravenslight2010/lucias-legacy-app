@@ -30,7 +30,7 @@ type TourStep = {
   tab?: string;
 };
 
-function buildSteps(isManager: boolean): TourStep[] {
+function buildSteps(canManageSchedule: boolean, canReviewIncidents: boolean): TourStep[] {
   const steps: TourStep[] = [
     {
       icon: Compass,
@@ -70,15 +70,17 @@ function buildSteps(isManager: boolean): TourStep[] {
     {
       icon: Warehouse,
       title: "Warehouse",
-      body: "Finished-goods roll-up: pizzas, cases, and pallets produced.",
+      body: "Prepare materials and packaging for production.",
       tab: "warehouse",
     },
     {
       icon: MoreHorizontal,
       title: "More in the menu",
-      body: isManager
-        ? "Open the top-right menu for Stoppages & Summary, Inventory, Operations Insights, Schedule, Setup & Settings, Reported issues, and Report an issue."
-        : "Open the top-right menu for Stoppages & Summary, Inventory, Operations Insights, Schedule, Setup & Settings, and Report an issue.",
+      body: `Open the top-right menu for Stoppages, Summary, Inventory, Operations Insights, Mix Plan, Alerts & Floor Mode, Setup, Settings, and Report an issue. ${
+        canManageSchedule
+          ? "You can plan future production in Schedule."
+          : "A schedule manager can plan future production in Schedule."
+      }${canReviewIncidents ? " You can also review submitted reports." : ""} Other tools depend on your role.`,
     },
   ];
   return steps;
@@ -89,7 +91,8 @@ export default function GuidedTour({
   onClose,
   onComplete,
   onNavigate,
-  isManager,
+  canManageSchedule,
+  canReviewIncidents,
 }: {
   open: boolean;
   onClose: () => void;
@@ -98,9 +101,10 @@ export default function GuidedTour({
   onComplete?: () => void;
   // Switch the underlying app to a given tab as tour steps advance.
   onNavigate: (tab: string) => void;
-  isManager: boolean;
+  canManageSchedule: boolean;
+  canReviewIncidents: boolean;
 }) {
-  const steps = buildSteps(isManager);
+  const steps = buildSteps(canManageSchedule, canReviewIncidents);
   const [index, setIndex] = useState(0);
   const dialogRef = useAccessibleDialog<HTMLDivElement>(open, onClose);
 
