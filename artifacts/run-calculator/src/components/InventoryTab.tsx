@@ -874,21 +874,8 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
         <div className="space-y-1">
           {history == null ? (
             <p className="text-xs text-muted-foreground italic">Loading…</p>
-          ) : history.length === 0 ? (
-            <p className="text-xs text-muted-foreground italic">No history.</p>
           ) : (
-            history.map((h) => (
-              <div key={h.id} className="flex items-center justify-between gap-2 text-xs">
-                <span className="truncate text-muted-foreground">
-                  <span className="uppercase font-semibold">{h.type}</span>
-                  <span className="ml-1.5 text-muted-foreground/70">{fmtDateTime(h.createdAt)}</span>
-                  {h.note ? ` · ${h.note}` : ""}
-                </span>
-                <span className={`font-mono tabular-nums whitespace-nowrap ${h.qtyDelta < 0 ? "text-red-500" : "text-emerald-500"}`}>
-                  {h.qtyDelta > 0 ? "+" : ""}{fmtQty(h.qtyDelta)}
-                </span>
-              </div>
-            ))
+            <InventoryHistory history={history} />
           )}
         </div>
       )}
@@ -1152,6 +1139,29 @@ export function AdjustForm({
       >
         Apply adjustment
       </Button>
+    </div>
+  );
+}
+
+export function InventoryHistory({ history }: { history: LedgerEntry[] }) {
+  if (history.length === 0) {
+    return <p className="text-xs text-muted-foreground italic">No history.</p>;
+  }
+  return (
+    <div className="space-y-1">
+      {history.map((h) => (
+        <div key={h.id} className="flex items-center justify-between gap-2 text-xs">
+          <span className="truncate text-muted-foreground">
+            <span className="uppercase font-semibold">{h.type}</span>
+            <span className="ml-1.5 text-muted-foreground/70">{fmtDateTime(h.createdAt)}</span>
+            {h.note ? ` · ${h.note}` : ""}
+            {h.actorName ? <span data-testid="inventory-history-actor"> · by {h.actorName}</span> : ""}
+          </span>
+          <span className={`font-mono tabular-nums whitespace-nowrap ${h.qtyDelta < 0 ? "text-red-500" : "text-emerald-500"}`}>
+            {h.qtyDelta > 0 ? "+" : ""}{fmtQty(h.qtyDelta)}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }

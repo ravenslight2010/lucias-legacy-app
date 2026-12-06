@@ -108,6 +108,8 @@ export type LedgerEntry = {
   qtyDelta: number;
   runId: string | null;
   note: string | null;
+  actorId: string | null;
+  actorName: string | null;
   createdAt: string;
 };
 

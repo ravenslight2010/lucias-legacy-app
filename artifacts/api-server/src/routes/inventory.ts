@@ -17,6 +17,7 @@ import {
   dailySyncTable,
   mixSurplusLotsTable,
   freezerSurplusLotsTable,
+  usersTable,
   type InventoryLot,
   type InventoryLocation,
 } from "@workspace/db";
@@ -1274,7 +1275,8 @@ router.post(
 export async function adjustInventory(
   itemId: number,
   qtyDelta: number,
-  note?: string,
+  note: string | undefined,
+  actor: { id: string; name: string },
 ): Promise<{ appliedDelta: number; lotId: number | null }> {
   if (qtyDelta === 0) return { appliedDelta: 0, lotId: null };
   return db.transaction(async (tx) => {
@@ -1313,6 +1315,8 @@ export async function adjustInventory(
       type: "adjust",
       qtyDelta: appliedDelta,
       note: note ?? "Manual adjustment",
+      actorId: actor.id,
+      actorName: actor.name,
     });
     await tx
       .update(inventoryItemsTable)
@@ -1344,7 +1348,21 @@ router.post(
       res.json(await loadItemResponse(itemId));
       return;
     }
-    await adjustInventory(itemId, qtyDelta, note);
+    const actorId = req.userId;
+    if (!actorId) {
+      res.status(401).json({ error: "Sign in to record a stock adjustment." });
+      return;
+    }
+    const [actor] = await db
+      .select({ username: usersTable.username })
+      .from(usersTable)
+      .where(eq(usersTable.id, actorId))
+      .limit(1);
+    if (!actor) {
+      res.status(401).json({ error: "The signed-in staff account is unavailable." });
+      return;
+    }
+    await adjustInventory(itemId, qtyDelta, note, { id: actorId, name: actor.username });
     broadcast(headerSenderId(req), currentScope());
     res.json(await loadItemResponse(itemId));
   },

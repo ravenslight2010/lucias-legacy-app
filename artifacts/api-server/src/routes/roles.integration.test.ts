@@ -1721,6 +1721,24 @@ describe("approved Warehouse role-to-action matrix", () => {
       note: "Physical count correction",
     });
     expect(adjustment.status).toBe(200);
+    const ledgerResponse = await req(WAREHOUSE, "GET", `/api/inventory/ledger?itemId=${itemId}`);
+    expect(ledgerResponse.status).toBe(200);
+    const ledgerRows = await ledgerResponse.json();
+    expect(ledgerRows).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        itemId,
+        type: "adjust",
+        qtyDelta: 2,
+        actorId: WAREHOUSE,
+        actorName: "warehouse",
+      }),
+      expect.objectContaining({
+        itemId,
+        type: "restock",
+        actorId: null,
+        actorName: null,
+      }),
+    ]));
 
     await db.insert(cycleCountSchedulesTable).values({
       id: "warehouse-count-matrix",
