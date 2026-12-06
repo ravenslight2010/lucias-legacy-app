@@ -684,6 +684,7 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
   const { hasCapability, capabilities } = useMe();
   const canManageInventory = hasCapability("manage-inventory");
   const canAdjustInventory = hasRoleSurfaceAccess("inventoryAdjustment", capabilities);
+  const canReceiveInventory = hasRoleSurfaceAccess("inventoryReceipt", capabilities);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [history, setHistory] = useState<LedgerEntry[] | null>(null);
@@ -837,10 +838,16 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
 
       <Separator className="bg-border/40" />
 
-      {hasRoleSurfaceAccess("inventoryReceipt", capabilities) && (
+      {canReceiveInventory && (
         <RestockForm item={item} locations={locations} busy={busy} run={run} />
       )}
-      <AdjustForm item={item} busy={busy} run={run} canAdjustInventory={canAdjustInventory} />
+      <AdjustForm
+        item={item}
+        busy={busy}
+        run={run}
+        canAdjustInventory={canAdjustInventory}
+        canReceiveInventory={canReceiveInventory}
+      />
 
       {/* Transfer stock between locations. Manager-only, with the server
           capability check retained as the source of truth. Hidden until at
@@ -1113,21 +1120,30 @@ export function AdjustForm({
   busy,
   run,
   canAdjustInventory,
+  canReceiveInventory,
 }: {
   item: InventoryItem;
   busy: boolean;
   run: (fn: () => Promise<unknown>) => Promise<boolean>;
   canAdjustInventory: boolean;
+  canReceiveInventory: boolean;
 }) {
   const [delta, setDelta] = useState("");
   const [note, setNote] = useState("");
   const n = Number(delta);
+  const accessNote = !canAdjustInventory
+    ? canReceiveInventory
+      ? "Stock adjustment permission is required to change quantities. You can still record received stock."
+      : "Stock adjustment permission is required to change quantities. Receiving stock is done by Warehouse, QC, or a manager."
+    : !canReceiveInventory
+      ? "Receiving stock is done by Warehouse, QC, or a manager. You can still adjust quantities."
+      : null;
   return (
     <div className="space-y-1.5">
       <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Manual adjustment</p>
-      {!canAdjustInventory && (
+      {accessNote && (
         <p className="text-xs text-muted-foreground" role="note">
-          Stock adjustment permission is required to change quantities. You can still review current inventory and record received stock.
+          {accessNote}
         </p>
       )}
        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
