@@ -5127,14 +5127,6 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await waitForCaseCounterChange(page, 0, 8_000);
     expect(await readCaseTotal(page)).toBe(78);
 
-    await page.locator('[data-testid="tab-packaging"]').click();
-    const skids = page.locator('[data-testid="text-skidsCompleted"]').first();
-    const cases = page
-      .locator('[data-testid="text-casesOnCurrentSkid"]')
-      .first();
-    await expect(skids).toContainText("1");
-    await expect(cases).toHaveText("30");
-
     const runId = await page.evaluate(() => {
       const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
         currentRunId?: string;
@@ -5149,6 +5141,29 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       );
     });
     expect(runId, "active run id").toBeTruthy();
+
+    // The wake tick establishes the target first; then wait for the server-owned
+    // pause before editing so another automatic claim cannot race the correction.
+    await page.getByTestId("pause-run").click();
+    await expect(page.getByTestId("resume-run")).toBeVisible();
+    await page.waitForFunction(async (id) => {
+      const today = new Date().toISOString().slice(0, 10);
+      const response = await fetch(`/api/sync/today?today=${today}`, { cache: "no-store" });
+      if (!response.ok) return false;
+      const sync = await response.json() as {
+        dayState?: { runs?: Array<{ id: string; pausedAt?: number }> };
+      };
+      return Number(sync.dayState?.runs?.find((run) => run.id === id)?.pausedAt) > 0;
+    }, runId, { timeout: 15_000 });
+    expect(await readCaseTotal(page)).toBe(78);
+
+    await page.locator('[data-testid="tab-packaging"]').click();
+    const skids = page.locator('[data-testid="text-skidsCompleted"]').first();
+    const cases = page
+      .locator('[data-testid="text-casesOnCurrentSkid"]')
+      .first();
+    await expect(skids).toContainText("1");
+    await expect(cases).toHaveText("30");
 
     const initial = await page.waitForFunction(
       async (id) => {
