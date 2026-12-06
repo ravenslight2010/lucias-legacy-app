@@ -76,6 +76,28 @@ describe("recipe-refresh browser spec syntax validation", () => {
     }
   });
 
+  it("keeps parser locations accurate after Unicode text with CRLF line endings", () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), "crlf-unicode-browser-spec-"),
+    );
+    const fixture = path.join(directory, "crlf-unicode-browser-fixture.spec.ts");
+    fs.writeFileSync(
+      fixture,
+      'test("CRLF", () => {\r\n  const note = "🍕"; const value = ;\r\n});\r\n',
+    );
+
+    try {
+      expect(() =>
+        validateBrowserSpecSyntaxSet([pathToFileURL(fixture)]),
+      ).toThrow(
+        "Browser spec syntax validation failed before database setup:\n" +
+          "- crlf-unicode-browser-fixture.spec.ts:2:36: Expression expected.",
+      );
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("reports syntax errors from every malformed spec in a directory", () => {
     const directory = fs.mkdtempSync(
       path.join(os.tmpdir(), "malformed-browser-spec-directory-"),
