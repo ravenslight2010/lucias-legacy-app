@@ -11,6 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { eq } from "drizzle-orm";
 import { signLegacyTokenForTests } from "../src/lib/auth";
 import { collectDatabaseCapacity } from "../src/lib/databaseCapacity";
+import { requireIsolatedApiLoadEnvironment } from "../src/lib/apiLoadTestSafety";
 
 type DbModule = typeof import("@workspace/db");
 type DataResetRow = DbModule["dataResetTable"]["$inferSelect"];
@@ -261,47 +262,6 @@ const metrics = {
     eventLoopDelayMs: null as null | { p50: number; p95: number; p99: number; max: number },
   },
 };
-
-function requireIsolatedApiLoadEnvironment(environment = process.env): string {
-  if (
-    environment.NODE_ENV !== "test"
-    || environment.API_LOAD_TEST_DISPOSABLE_DB !== "1"
-    || environment.API_LOAD_TEST_RUNNER !== "1"
-    || environment.E2E_TEST_DB !== "1"
-    || environment.E2E_APPROVED_DESTRUCTIVE_MODE !== "1"
-    || environment.API_LOAD_TEST_POSTGRES_PORT !== new URL(environment.DATABASE_URL ?? "http://invalid").port
-    || environment.REPLIT_DEPLOYMENT === "1"
-    || /^(production|prod)$/iu.test(environment.APP_ENV ?? "")
-  ) {
-    throw new Error("API load tests require the isolated disposable test runner.");
-  }
-  const rawUrl = environment.DATABASE_URL?.trim();
-  if (!rawUrl) throw new Error("The isolated API load database URL is missing.");
-  let databaseUrl: URL;
-  try {
-    databaseUrl = new URL(rawUrl);
-  } catch {
-    throw new Error("The isolated API load database URL is invalid.");
-  }
-  const databaseName = decodeURIComponent(databaseUrl.pathname.replace(/^\/+/, ""));
-  if (
-    !["postgres:", "postgresql:"].includes(databaseUrl.protocol)
-    || databaseUrl.hostname !== "127.0.0.1"
-    || !/^[1-9]\d{0,4}$/u.test(databaseUrl.port)
-    || Number(databaseUrl.port) > 65_535
-    || databaseUrl.username !== "postgres"
-    || databaseUrl.password !== "api-load-ci"
-    || databaseUrl.search !== ""
-    || databaseUrl.hash !== ""
-    || !/^api_load_test_[a-f0-9]{16}$/u.test(databaseName)
-  ) {
-    throw new Error("API load tests require their named loopback disposable database.");
-  }
-  if (environment.API_LOAD_TEST_METRICS_PATH !== METRICS_PATH) {
-    throw new Error("API load tests require the runner-owned metrics path.");
-  }
-  return databaseUrl.toString();
-}
 
 function authHeaders(): Record<string, string> {
   return { authorization: `Bearer ${signLegacyTokenForTests(MANAGER_ID)}` };
@@ -745,7 +705,7 @@ let originalDatabaseUrl: string | undefined;
 
 beforeAll(async () => {
   originalDatabaseUrl = process.env.DATABASE_URL;
-  const testDatabaseUrl = requireIsolatedApiLoadEnvironment();
+  const testDatabaseUrl = requireIsolatedApiLoadEnvironment(process.env, METRICS_PATH);
   process.env.DATABASE_URL = testDatabaseUrl;
 
   const dbMod = await import("@workspace/db");
