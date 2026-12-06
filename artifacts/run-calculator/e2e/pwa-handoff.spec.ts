@@ -1297,6 +1297,53 @@ test.describe("PWA update handoff", () => {
     await expect(page.getByTestId("running-build")).toHaveText("pwa-old-build");
   }
 
+  test("shows manual installation guidance accessibly at phone and desktop widths", async ({ page }) => {
+    const server = await startVersionedServer(
+      { old: fixture.oldDir, new: fixture.newDir },
+      fixture.staleHomeChunk,
+      {
+        sessionRecovery: true,
+        completeHomeFixture: true,
+        initialUserId: "pwa-session-manager",
+      },
+    );
+    try {
+      // Without a manifest the browser has no native install prompt to offer;
+      // the app must still provide honest manual instructions.
+      await page.route(/manifest\.webmanifest/, (route) => route.abort());
+      await openHealthyControlledHome(page, server);
+      for (const viewport of [
+        { width: 390, height: 844 },
+        { width: 1280, height: 900 },
+      ]) {
+        await page.setViewportSize(viewport);
+        const more = page.getByRole("button", { name: "More", exact: true });
+        await more.click();
+        const installOption = page.getByRole("menuitem", { name: "Install app" });
+        await expect(installOption).toBeVisible();
+        await expect(installOption).toContainText("Instructions");
+        await installOption.focus();
+        await page.keyboard.press("Enter");
+        const dialog = page.getByRole("dialog", { name: "Install Run Calculator" });
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByTestId("install-guidance")).toContainText(
+          "browser menu",
+        );
+        const bounds = await dialog.boundingBox();
+        expect(bounds?.width).toBeLessThanOrEqual(viewport.width - 32);
+        const close = dialog.getByRole("button", { name: "Got it" });
+        expect(Number.parseFloat(
+          await close.evaluate((button) => getComputedStyle(button).minHeight),
+        )).toBeGreaterThanOrEqual(48);
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        await expect(more).toBeFocused();
+      }
+    } finally {
+      await server.close();
+    }
+  });
+
   test("keeps update controls reachable and preserves stored work through a confirmed manual two-build handoff", async ({ page }) => {
     const server = await startVersionedServer({ old: fixture.oldDir, new: fixture.newDir }, fixture.staleHomeChunk);
     try {

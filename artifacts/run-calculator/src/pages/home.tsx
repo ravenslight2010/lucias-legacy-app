@@ -734,6 +734,10 @@ import {
   AppUpdateMenuEntry,
   useAppUpdateMenuDialog,
 } from "../components/AppUpdateControl";
+import {
+  PwaInstallGuidanceDialog,
+  PwaInstallMenuEntry,
+} from "../components/PwaInstallControl";
 import { useAppUpdateContext } from "../components/appUpdateContext";
 import {
   DeferredManageSettingsDialog,
@@ -4313,7 +4317,14 @@ export default function Home() {
     update: requestAppUpdate,
     cancelUpdate: cancelAppUpdate,
     developmentPreview: appUpdateDevelopmentPreview,
+    install: pwaInstall,
   } = useAppUpdateContext();
+  const [showPwaInstallGuide, setShowPwaInstallGuide] = useState(false);
+  const openPwaInstallGuideAfterMenuCloseRef = useRef(false);
+  const requestPwaInstallGuideAfterMenuClose = () => {
+    openPwaInstallGuideAfterMenuCloseRef.current = true;
+    setHeaderMoreMenuOpen(false);
+  };
   const queueAlertSettingsOpenAfterMenuClose = (source: "click" | "select") => {
     openAlertSettingsAfterMenuCloseRef.current = true;
     setHeaderMoreMenuOpen(false);
@@ -14382,6 +14393,12 @@ export default function Home() {
                 className="[&_[role=menuitem]]:min-h-[48px]"
                 onCloseAutoFocus={(event) => {
                   if (handleAppUpdateMenuCloseAutoFocus(event)) return;
+                  if (openPwaInstallGuideAfterMenuCloseRef.current) {
+                    openPwaInstallGuideAfterMenuCloseRef.current = false;
+                    event.preventDefault();
+                    window.requestAnimationFrame(() => setShowPwaInstallGuide(true));
+                    return;
+                  }
                   if (openAlertSettingsAfterMenuCloseRef.current) {
                     openAlertSettingsAfterMenuCloseRef.current = false;
                     event.preventDefault();
@@ -14414,6 +14431,20 @@ export default function Home() {
                   developmentPreview={appUpdateDevelopmentPreview}
                   onSelect={() => {
                     requestAppUpdateDialogAfterMenuClose(() => setHeaderMoreMenuOpen(false));
+                  }}
+                />
+                <PwaInstallMenuEntry
+                  installed={pwaInstall.installed}
+                  promptAvailable={pwaInstall.promptAvailable}
+                  onSelect={() => {
+                    if (!pwaInstall.promptAvailable) {
+                      requestPwaInstallGuideAfterMenuClose();
+                      return;
+                    }
+                    setHeaderMoreMenuOpen(false);
+                    void pwaInstall.requestInstall().then((outcome) => {
+                      if (outcome !== "accepted") setShowPwaInstallGuide(true);
+                    });
                   }}
                 />
                 <DropdownMenuItem onClick={() => setActiveTab("stoppages")}>
@@ -14528,6 +14559,13 @@ export default function Home() {
               developmentPreview={appUpdateDevelopmentPreview}
               open={showAppUpdateDialog}
               onOpenChange={setShowAppUpdateDialog}
+              returnFocusRef={managerAttentionTriggerRef}
+            />
+            <PwaInstallGuidanceDialog
+              open={showPwaInstallGuide}
+              onOpenChange={setShowPwaInstallGuide}
+              isIOS={pwaInstall.isIOS}
+              userAgent={navigator.userAgent}
               returnFocusRef={managerAttentionTriggerRef}
             />
           </div>

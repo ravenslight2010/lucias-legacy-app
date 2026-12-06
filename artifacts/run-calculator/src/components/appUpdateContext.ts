@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { UpdateState } from "../pwaUpdateCoordinator";
+import type { InstallPromptOutcome } from "../pwaInstall";
 
 export type AppUpdateContextValue = {
   state: UpdateState;
@@ -17,6 +18,12 @@ export type AppUpdateContextValue = {
     safeAtFailure: boolean,
     recover: (canReload: () => boolean) => void | Promise<void>,
   ) => () => void;
+  install: {
+    installed: boolean;
+    promptAvailable: boolean;
+    isIOS: boolean;
+    requestInstall: () => Promise<InstallPromptOutcome>;
+  };
 };
 
 export const AppUpdateContext = createContext<AppUpdateContextValue | null>(null);

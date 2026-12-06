@@ -44,6 +44,7 @@ import { createUpdateCoordinator, type UpdateState } from "./pwaUpdateCoordinato
 import {
   AppUpdateContext,
 } from "./components/appUpdateContext";
+import { usePwaInstall } from "./hooks/usePwaInstall";
 import { QcImportReviewBadge } from "./components/QcImportReviewBadge";
 import {
   RECIPE_QC_REVIEW_NOTICE_EVENT,
@@ -270,6 +271,7 @@ function AppUpdateFallbackGate() {
 }
 
 function AppUpdatePrompt({ children }: { children: ReactNode }) {
+  const install = usePwaInstall();
   const stopUpdateWatchRef = useRef<(() => void) | undefined>(undefined);
   const registrationRef = useRef<ServiceWorkerRegistration | undefined>(undefined);
   const [updateState, setUpdateState] = useState<UpdateState>({ phase: "unchecked", running: WEB_BUILD_ID });
@@ -448,6 +450,7 @@ function AppUpdatePrompt({ children }: { children: ReactNode }) {
       developmentPreview: import.meta.env.DEV,
       updateAndReload: handleUpdateAndReload,
       scheduleSafeIdleRecovery,
+      install,
     }}>
       {children}
     </AppUpdateContext.Provider>

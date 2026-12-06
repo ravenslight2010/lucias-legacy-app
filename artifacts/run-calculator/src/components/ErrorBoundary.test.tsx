@@ -21,6 +21,12 @@ const appUpdateContext: AppUpdateContextValue = {
   developmentPreview: false,
   updateAndReload: vi.fn(async () => {}),
   scheduleSafeIdleRecovery: vi.fn(() => () => {}),
+  install: {
+    installed: false,
+    promptAvailable: false,
+    isIOS: false,
+    requestInstall: vi.fn(async () => "unavailable" as const),
+  },
 };
 function renderBoundary(
   children: ReactNode,
