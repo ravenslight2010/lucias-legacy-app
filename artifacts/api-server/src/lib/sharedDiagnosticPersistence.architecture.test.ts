@@ -94,18 +94,25 @@ function listProductionTypeScriptFiles(directory: string): string[] {
   });
 }
 
-function importedDatabaseBindings(source: string): string[] {
-  const databaseImport = source.match(
-    /import\s*\{([^}]*)\}\s*from\s*["']@workspace\/db["']/s,
+function importedDatabaseBindings(source: string): {
+  databaseNames: string[];
+  namespaceNames: string[];
+} {
+  const databaseNames = [...source.matchAll(
+    /import\s*\{([^}]*)\}\s*from\s*["']@workspace\/db["']/gs,
+  )].flatMap((databaseImport) =>
+    databaseImport[1]
+      .split(",")
+      .map((binding) => binding.trim().match(/^db(?:\s+as\s+([A-Za-z_$][\w$]*))?$/)?.[1] ?? (
+        binding.trim() === "db" ? "db" : undefined
+      ))
+      .filter((binding): binding is string => binding !== undefined),
   );
-  if (!databaseImport) return [];
+  const namespaceNames = [...source.matchAll(
+    /import\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s*["']@workspace\/db["']/g,
+  )].map((namespaceImport) => namespaceImport[1]);
 
-  return databaseImport[1]
-    .split(",")
-    .map((binding) => binding.trim().match(/^db(?:\s+as\s+([A-Za-z_$][\w$]*))?$/)?.[1] ?? (
-      binding.trim() === "db" ? "db" : undefined
-    ))
-    .filter((binding): binding is string => binding !== undefined);
+  return { databaseNames, namespaceNames };
 }
 
 function isHealthDiagnosticModule(source: string): boolean {
@@ -158,9 +165,17 @@ function namedFunctions(sourceFile: ts.SourceFile): NamedFunction[] {
 function aliasedDatabaseTransactions(
   sourceFile: ts.SourceFile,
   databaseBindings: string[],
+  namespaceBindings: string[],
 ): { databaseNames: Set<string>; transactionNames: Set<string> } {
   const databaseNames = new Set(databaseBindings);
+  const namespaceNames = new Set(namespaceBindings);
   const transactionNames = new Set<string>();
+  const isDatabaseExpression = (expression: ts.Expression): boolean =>
+    (ts.isIdentifier(expression) && databaseNames.has(expression.text)) ||
+    (ts.isPropertyAccessExpression(expression) &&
+      expression.name.text === "db" &&
+      ts.isIdentifier(expression.expression) &&
+      namespaceNames.has(expression.expression.text));
   let changed = true;
 
   while (changed) {
@@ -173,14 +188,13 @@ function aliasedDatabaseTransactions(
       ) {
         const initializer = node.initializer;
         const aliasesDatabase =
-          ts.isIdentifier(initializer) && databaseNames.has(initializer.text);
+          isDatabaseExpression(initializer);
         const aliasesTransaction =
           ts.isIdentifier(initializer) && transactionNames.has(initializer.text);
         const referencesDatabaseTransaction =
           ts.isPropertyAccessExpression(initializer) &&
           initializer.name.text === "transaction" &&
-          ts.isIdentifier(initializer.expression) &&
-          databaseNames.has(initializer.expression.text);
+          isDatabaseExpression(initializer.expression);
 
         if (aliasesDatabase && !databaseNames.has(node.name.text)) {
           databaseNames.add(node.name.text);
@@ -192,6 +206,28 @@ function aliasedDatabaseTransactions(
         ) {
           transactionNames.add(node.name.text);
           changed = true;
+        }
+      }
+      if (
+        ts.isVariableDeclaration(node) &&
+        ts.isObjectBindingPattern(node.name) &&
+        node.initializer &&
+        ts.isIdentifier(node.initializer) &&
+        namespaceNames.has(node.initializer.text)
+      ) {
+        for (const element of node.name.elements) {
+          const importedName = element.propertyName ?? element.name;
+          if (
+            importedName &&
+            ts.isIdentifier(importedName) &&
+            importedName.text === "db" &&
+            element.name &&
+            ts.isIdentifier(element.name) &&
+            !databaseNames.has(element.name.text)
+          ) {
+            databaseNames.add(element.name.text);
+            changed = true;
+          }
         }
       }
       if (
@@ -246,6 +282,7 @@ function functionOpensDatabaseTransaction(
   functionNode: ts.FunctionLikeDeclaration,
   databaseBindings: Set<string>,
   transactionAliases: Set<string>,
+  namespaceBindings: Set<string>,
 ): boolean {
   if (!functionNode.body) return false;
   let opensTransaction = false;
@@ -267,8 +304,12 @@ function functionOpensDatabaseTransaction(
       if (
         ts.isPropertyAccessExpression(expression) &&
         expression.name.text === "transaction" &&
-        ts.isIdentifier(expression.expression) &&
-        databaseBindings.has(expression.expression.text)
+        ((ts.isIdentifier(expression.expression) &&
+          databaseBindings.has(expression.expression.text)) ||
+          (ts.isPropertyAccessExpression(expression.expression) &&
+            expression.expression.name.text === "db" &&
+            ts.isIdentifier(expression.expression.expression) &&
+            namespaceBindings.has(expression.expression.expression.text)))
       ) {
         opensTransaction = true;
         return;
@@ -282,11 +323,10 @@ function functionOpensDatabaseTransaction(
 
 function hasDatabaseTransactionOnPathFromDiagnosticWriter(source: string): boolean {
   return withParsedSourceFile(source, (sourceFile) => {
+    const { databaseNames: importedNames, namespaceNames } =
+      importedDatabaseBindings(source);
     const { databaseNames, transactionNames: transactionAliases } =
-      aliasedDatabaseTransactions(
-        sourceFile,
-        importedDatabaseBindings(source),
-      );
+      aliasedDatabaseTransactions(sourceFile, importedNames, namespaceNames);
     const functions = namedFunctions(sourceFile);
     const functionsByName = new Map<string, NamedFunction[]>();
     for (const fn of functions) {
@@ -302,6 +342,7 @@ function hasDatabaseTransactionOnPathFromDiagnosticWriter(source: string): boole
             fn.node,
             databaseNames,
             transactionAliases,
+            new Set(namespaceNames),
           )
         )
         .map((fn) => fn.name),
@@ -359,6 +400,18 @@ describe("shared health-diagnostic persistence architecture", () => {
     `;
 
     expect(diagnosticPersistenceViolation(bypass)).toBe(true);
+  });
+
+  it("rejects namespace-imported database transactions in diagnostic stores", () => {
+    const namespaceImport = `
+      import * as database from "@workspace/db";
+      export type WorkerDiagnostic = { status: "ok" };
+      export async function persistDiagnostic() {
+        return database.db.transaction(async (tx) => tx);
+      }
+    `;
+
+    expect(diagnosticPersistenceViolation(namespaceImport)).toBe(true);
   });
 
   it("rejects transaction aliases and neutral helpers reachable from diagnostic writers", () => {
@@ -426,10 +479,18 @@ describe("shared health-diagnostic persistence architecture", () => {
         return db.transaction(async (tx) => tx);
       }
     `;
+    const namespaceOrdinaryTransaction = `
+      import * as database from "@workspace/db";
+      export type WorkerDiagnostic = { status: "ok" };
+      export async function updateInventory() {
+        return database.db.transaction(async (tx) => tx);
+      }
+    `;
 
     expect(diagnosticPersistenceViolation(coordinated)).toBe(false);
     expect(diagnosticPersistenceViolation(ordinaryTransaction)).toBe(false);
     expect(diagnosticPersistenceViolation(diagnosticModuleWithOrdinaryTransaction)).toBe(false);
+    expect(diagnosticPersistenceViolation(namespaceOrdinaryTransaction)).toBe(false);
   });
 
   it("ignores ordinary event transactions beside diagnostic getters", () => {
