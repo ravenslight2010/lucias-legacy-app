@@ -1103,12 +1103,19 @@ test("frontline supply recovers across runs and converges with a second tab", as
       `Auto-track claims must satisfy the server request contract: ${JSON.stringify(rejectedClaims)}`,
     ).toHaveLength(0);
     await page.getByTestId("tab-run").click();
-    // This journey tests supply convergence, not Stop during an in-flight
-    // adoption/write handoff. Require the visible queue to settle first.
+    // The live tracking loop can keep producing legitimate writes after the
+    // peer has converged. Pause and confirm the server state before checking
+    // that the save queue is empty; this journey does not test Stop racing a
+    // live tracking write.
+    await page.getByTestId("pause-run").click();
+    await expect(page.getByTestId("resume-run")).toBeVisible();
+    await expect.poll(async () => Boolean(
+      (await canonical()).dayState.runs.find((run) => run.id === runA)?.pausedAt,
+    )).toBe(true);
     const statusButton = page.getByTestId("sync-status-button");
     await statusButton.click();
     await expect(page.getByText("Pending writes", { exact: true }).locator("+ strong"))
-      .toHaveText("0");
+      .toHaveText("0", { timeout: 10_000 });
     await expect(page.getByText("Offline actions", { exact: true }).locator("+ strong"))
       .toHaveText(/^0 active(?:\s*·.*)?$/);
     await statusButton.click();

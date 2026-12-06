@@ -677,10 +677,11 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   await page.setViewportSize({ width: 390, height: 844 });
   const username = uid();
   // Seed one batch so the refill reaches (but does not exceed) the two-batch
-  // capacity while catch-up production leaves stock for the later correction.
+  // capacity. Keep the test-only application rate low enough that catch-up
+  // production still leaves one batch available for the later correction.
   const fixture = await createAuthorizedServerFixture(
     username,
-    { app1StockLbs: 1 },
+    { app1StockLbs: 1, app1OzPerPizza: 0.25 },
     { startedAtOffsetMs: 60_000 },
   );
   await page.context().addCookies([{
@@ -898,6 +899,7 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     .not.toBeCloseTo(stockAfterRefill, 2);
   const stockAfterTick = await readCanonicalStock();
   expect(stockAfterTick).toBeGreaterThan(0);
+  expect(stockAfterTick).toBeGreaterThanOrEqual(batchWeightLbs);
 
   await page.getByTestId("tab-sauce").click();
   await expect(page.getByTestId("output-sauce-batches")).toBeVisible();
@@ -932,6 +934,7 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   const stockBeforeCorrection = beforeCorrection.app1StockLbs;
   const batchWeightBeforeCorrection = beforeCorrection.effectiveBatchWeightLbs;
   const visibleBatchesBeforeCorrection = await readApp1BatchesOnLine();
+  expect(stockBeforeCorrection).toBeGreaterThanOrEqual(batchWeightBeforeCorrection);
   const manualCorrectionResponsePromise = page.waitForResponse((response) => {
     const request = response.request();
     if (request.method() !== "POST") return false;
