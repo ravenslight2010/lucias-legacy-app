@@ -680,12 +680,11 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const username = uid();
-  // Seed one batch so the refill reaches (but does not exceed) the two-batch
-  // capacity. The test refills through the UI after pausing if catch-up
-  // production consumes the available stock.
+  // Start empty so the UI refill leaves one full batch of headroom for the
+  // authoritative producer, independent of how much startup time elapsed.
   const fixture = await createAuthorizedServerFixture(
     username,
-    { app1StockLbs: 1, app1OzPerPizza: 0.25 },
+    { app1StockLbs: 0, app1OzPerPizza: 0.25 },
     { startedAtOffsetMs: 60_000 },
   );
   await page.context().addCookies([{
@@ -901,17 +900,15 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     startOffsetMs: 60_000,
   });
   expect(tick.accepted, JSON.stringify(tick)).toBeGreaterThan(0);
-  // Read the server-owned depletion before the independent batch tracker can
-  // produce another unit and change the stock total again.
-  const stockAfterTick = await readCanonicalStock();
-  expect(stockAfterTick).toBeGreaterThanOrEqual(0);
-  expect(stockAfterTick).toBeLessThan(stockAfterRefill);
-  // Batch production is scheduled from the pre-tick stock snapshot. If this
-  // tick depleted a full station, run the next due pass against the newly
-  // available capacity instead of assuming both channels can share one pass.
-  await runAuthoritativeAutoTrackTick(page, Date.now());
+  // Batch production fills the free station capacity first. A subsequent
+  // server pass consumes from that stock; the channels are verified separately
+  // because both claims are planned from the same canonical snapshot.
   await expect.poll(readCanonicalApp1BatchesMade, { timeout: 8_000 })
     .toBeGreaterThan(batchesBeforeTick);
+  const stockAfterBatch = await readCanonicalStock();
+  await runAuthoritativeAutoTrackTick(page, Date.now());
+  await expect.poll(readCanonicalStock, { timeout: 8_000 })
+    .toBeLessThan(stockAfterBatch);
 
   await page.getByTestId("tab-sauce").click();
   await expect(page.getByTestId("output-sauce-batches")).toBeVisible();
