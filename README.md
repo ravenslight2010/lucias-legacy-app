@@ -13,7 +13,7 @@ focused development; it is not the current V2 application.
 
 ## Install, test, and build
 
-Requires Node.js 24 and pnpm 12.
+Requires Node.js 26 and pnpm 12.
 
 ```sh
 pnpm install

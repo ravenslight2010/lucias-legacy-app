@@ -97,8 +97,8 @@ out-of-date dependency ranges or actions. Its only package results are:
 
 | Package | Current | Newer line | Decision |
 | --- | --- | --- | --- |
-| `@types/node` | 24.19.4 | 26.6.11 | Keep aligned with the Node 24 runtime pinned by the engine and CI. Upgrade the runtime and CI matrix together before moving the type definitions to 26. |
-| TypeScript in `@workspace/typescript-api-v6` | 6.0.3 | 7.0.2 | Keep the compatibility package while legacy compiler-API consumers remain. The Home boundary diagnostic test now uses TypeScript 7's synchronous API. |
+| `@types/node` | 26.6.11 | — | Aligned with the Node 26 runtime pinned by the engine, Replit environment, and CI. |
+| TypeScript in `@workspace/typescript-api-v6` | 6.0.3 | 7.0.2 | Keep this exact compatibility alias until its remaining TypeScript 6 compiler-API consumer is migrated. The root compiler is already TypeScript 7.0.2. |
 
 Other scripts and tests still use the TypeScript 6 compiler API for source
 analysis and transpilation, so the compatibility package remains until those
@@ -107,8 +107,9 @@ consumers are migrated.
 ### Validation evidence
 
 - pnpm 12.26.0 installed the workspace with `--frozen-lockfile`; the high-level
-  package audit found no known vulnerabilities. The only outdated inventory
-  results are the two documented runtime/API compatibility constraints above.
+  package audit found no known vulnerabilities. `@types/node` now matches the
+  Node 26 runtime; the TypeScript API-v6 package is the remaining compatibility
+  constraint while its consumers are migrated.
 - The root checks, all library test scripts, API/database tests (194 files,
   2,553 passed, 2 skipped), and the separate sync-convergence suite (11 passed)
   passed. Workspace type checks passed.

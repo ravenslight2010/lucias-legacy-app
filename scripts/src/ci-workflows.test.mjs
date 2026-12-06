@@ -18,6 +18,25 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
   }
 });
 
+test("the app runtime and shared Node types stay aligned at Node 26", () => {
+  const packageJson = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+  const workspace = readFileSync(new URL("../../pnpm-workspace.yaml", import.meta.url), "utf8");
+  const repl = readFileSync(new URL("../../.replit", import.meta.url), "utf8");
+  const nvmrc = readFileSync(new URL("../../.nvmrc", import.meta.url), "utf8").trim();
+
+  assert.match(packageJson.engines.node, /^>=26$/);
+  assert.match(workspace, /^  '@types\/node': \^26\./m);
+  assert.match(repl, /nodejs-26/);
+  assert.match(nvmrc, /^26\./);
+
+  for (const name of ["ci.yml", "playwright.yml", "security.yml", "mobile-platforms.yml"]) {
+    const source = read(name);
+    assert.match(source, /node-version: 26/, `${name}: Node.js setup must use 26`);
+    assert.doesNotMatch(source, /node-version: 24/, `${name}: stale Node.js 24 setup`);
+  }
+  assert.match(read("playwright.yml"), /ubuntu-latest-node26-/);
+});
+
 test("browser shards retain independent database services and failure artifacts", () => {
   const source = read("playwright.yml");
   for (let n = 1; n <= 4; n++) assert.ok(source.includes(`shard: "${n}/4"`));

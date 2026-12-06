@@ -33,7 +33,9 @@ tests rather than a package-manager setup problem.
 interpreting a skipped database suite as an application or PostgreSQL failure.
 Suites and Playwright webServers that spawn bare `pnpm` hit the auto-installer
 recursion; export `npm_config_manage_package_manager_versions=false` and put a
-temporary `pnpm` shim (calling the real pnpm via `dlx pnpm@12.21.0`) first on PATH.
+temporary `pnpm` shim first on PATH. The shim must call the Nix-provided pnpm
+binary through `dlx pnpm@<packageManager-version>`, not the project wrapper,
+which itself calls bare pnpm and would recurse through the shim.
 Per-artifact `build` fails with a stale build identity; use the root `build`
 script (it runs `prepare:publish` first).
 
