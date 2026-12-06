@@ -1250,18 +1250,18 @@ async function seedDoughCounters(
     await page.locator('[data-testid="tab-run"]').click();
     const alreadyPaused = page.getByRole("button", { name: /resume.?run/i });
     if (await alreadyPaused.isVisible().catch(() => false)) {
-      // setupAndStartRun can pause before its first authoritative tick; keep
-      // that fence in place while the counters are seeded.
+      // setupAndStartRun can render Pause before its server acknowledgement;
+      // verify the server-owned fence below before editing counters.
     } else {
       const pause = page.getByRole("button", { name: /pause.?run/i });
       await expect(pause).toBeVisible();
       await pause.click();
       await chooseRunningTunnelIfPrompted(page);
       await expect(alreadyPaused).toBeVisible();
-      await expect
-        .poll(async () => (await readLiveRunMeta(page)).pausedAt ?? 0)
-        .toBeGreaterThan(0);
     }
+    await expect
+      .poll(async () => (await readLiveRunMeta(page)).pausedAt ?? 0)
+      .toBeGreaterThan(0);
     await page.locator('[data-testid="tab-dough"]').click();
   }
   await writeDoughCounters(page, counters);
