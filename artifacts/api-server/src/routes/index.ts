@@ -288,7 +288,7 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
   ]),
   ...writes("floor-operational", "scoped", "allowed", undefined, [
     "POST /completed-history", "POST /field-checks/observations",
-    "POST /inventory/restock", "POST /inventory/consume-sauce-barrel", "POST /inventory/consume",
+    "POST /inventory/consume-sauce-barrel", "POST /inventory/consume",
     "POST /inventory/waste-insight", "POST /run-suggestions/observe",
     "POST /supervisor-pin/verify",
     "POST /run-suggestions/follow-up", "POST /sync/operational-intents", "POST /sync/manual-section",
@@ -328,11 +328,18 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "POST /inventory/items", "PATCH /inventory/items/:id", "DELETE /inventory/items/:id",
     "POST /inventory/quality-checks",
     "POST /inventory/count-observations", "POST /inventory/count-observations/:id/cancel",
-    "POST /inventory/count-observations/:id/apply", "POST /inventory/adjust", "POST /inventory/locations",
+    "POST /inventory/count-observations/:id/apply", "POST /inventory/locations",
     "PATCH /inventory/locations/:id", "DELETE /inventory/locations/:id", "POST /inventory/transfer",
     "POST /inventory/merge", "PUT /inventory/settings", "POST /inventory/consume-day-start",
     "POST /mix-surplus", "PUT /mix-surplus/allocations/:runDate", "DELETE /mix-surplus/lots/:id",
   ]),
+  ...writes("capability-gated", "scoped", "allowed", "receive-inventory", [
+    "POST /inventory/restock",
+  ]),
+  {
+    method: "POST", path: "/inventory/adjust", ownership: "capability-gated", scope: "scoped", sandbox: "allowed",
+    capabilities: ["manage-inventory", "adjust-inventory"], capabilityMatch: "any",
+  },
   ...writes("capability-gated", "scoped", "allowed", "manage-allergens", [
     "PUT /ingredients/:id/allergen-mapping",
   ]),

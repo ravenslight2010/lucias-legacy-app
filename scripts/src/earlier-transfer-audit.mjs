@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import * as ts from "typescript/unstable/ast";
+import { parseTypeScriptSource } from "../../artifacts/run-calculator/scripts/typescript7-source.mjs";
 import { disposition } from "./earlier-transfer-dispositions.mjs";
 
 export const SOURCE_REPOSITORY = "https://github.com/ravenslight2010/Lucias-Production-Assisstant";
@@ -17,19 +18,18 @@ const hash = (text) => createHash("sha256").update(text).digest("hex");
 // Parse declarations without importing/executing another application's tests.
 // Dynamic declaration sites stay expressions, not invented expanded test counts.
 export function declarations(file, text) {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true,
-    file.endsWith(".mjs") ? ts.ScriptKind.JS : file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const { sourceFile: source } = parseTypeScriptSource(text, file);
   const result = [];
   function visit(node) {
     if (ts.isCallExpression(node) && ["test", "it"].includes(node.expression.getText(source))) {
       const arg = node.arguments[0];
       if (arg) result.push({
-        title: ts.isStringLiteralLike(arg) ? arg.text : arg.getText(source),
+        title: ts.isStringLiteralLikeNode(arg) ? arg.text : arg.getText(source),
         line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
         declarationSha256: hash(node.getText(source)),
       });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(source);
   return result;

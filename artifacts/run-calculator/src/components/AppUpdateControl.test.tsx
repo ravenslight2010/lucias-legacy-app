@@ -238,6 +238,12 @@ it("keeps the sign-in and error fallback available in development without update
     developmentPreview: true,
     updateAndReload: vi.fn(async () => {}),
     scheduleSafeIdleRecovery: vi.fn(() => () => {}),
+    install: {
+      installed: false,
+      promptAvailable: false,
+      isIOS: false,
+      requestInstall: vi.fn(async () => "unavailable" as const),
+    },
   };
   render(
     <AppUpdateContext.Provider value={contextValue}>

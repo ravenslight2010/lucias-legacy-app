@@ -4,6 +4,7 @@ import type { FreezerPullGroup, FreezerSurplusLedger } from "@workspace/freezer-
 import type { CycleCountSchedule } from "@workspace/cycle-count";
 import type { DayState, FormValues, RunMeta } from "../types";
 import type { ScheduledDay } from "../scheduledDays";
+import type { FreezerSurplusConfirmation } from "../freezerSurplus";
 import type { WarehouseArea } from "../warehouseGrouping";
 import type { computeSummaryStats } from "../utils";
 
@@ -39,6 +40,8 @@ export interface WarehouseTabContextValue {
   freezerSurplusBusy: boolean;
   freezerSurplusError: string | null;
   freezerSurplusLoaded: boolean;
+  scheduledAttentionState: "loading" | "ready" | "unavailable";
+  scheduledLoadError: string | null;
   isSupervisor: boolean;
   markCountedMutation: UseMutationResult<CycleCountSchedule[], Error, string, unknown>;
   refreshFreezerSurplus: () => Promise<void>;
@@ -50,6 +53,12 @@ export interface WarehouseTabContextValue {
     run: RunMeta,
     allocations: Array<{ lotId: string; cases: number }>,
   ) => Promise<void>;
+  confirmRunSurplus: (
+    run: RunMeta,
+    cases: number,
+    productionDate?: string,
+  ) => Promise<FreezerSurplusConfirmation>;
+  openScheduleManager: () => void;
   runValuesById: ReadonlyMap<string, FormValues>;
   scheduledDays: ScheduledDay[];
   scheduledValues: FormValues[];

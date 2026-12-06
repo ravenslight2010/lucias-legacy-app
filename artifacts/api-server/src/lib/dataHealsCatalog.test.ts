@@ -49,6 +49,8 @@ describe("historical automatic repair registration", () => {
       "recipe-customer-metadata-cleanup-v1",
       "qc-manager-allergen-capability-v1",
       "qc-first-release-capabilities-v1",
+      "warehouse-adjust-inventory-capability-v1",
+      "inventory-receipt-capability-v1",
     ]);
     expect(repairs.every((repair) => repair.mode === "automatic" && !repair.managerAllowed)).toBe(true);
     expect(repairs.every((repair) =>

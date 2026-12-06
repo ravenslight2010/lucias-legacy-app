@@ -25,8 +25,9 @@
 // path (stamp it) rather than exempting it.
 import fs from "fs";
 import path from "path";
-import ts from "@workspace/typescript-api-v6";
+import * as ts from "typescript/unstable/ast";
 import { describe, expect, it } from "vitest";
+import { parseTypeScriptSource } from "../scripts/typescript7-source.mjs";
 
 const HOME_FILE = path.join(__dirname, "pages", "home.tsx");
 // User-initiated Home actions (imports, merges, schedule editor) that load on
@@ -101,7 +102,7 @@ function callsInside(root: ts.Node, calleeText: string): ts.CallExpression[] {
   const out: ts.CallExpression[] = [];
   const visit = (n: ts.Node) => {
     if (ts.isCallExpression(n) && n.expression.getText() === calleeText) out.push(n);
-    ts.forEachChild(n, visit);
+    n.forEachChild(visit);
   };
   visit(root);
   return out;
@@ -113,7 +114,7 @@ function identifierCallsInside(root: ts.Node, name: string): ts.CallExpression[]
     if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === name) {
       out.push(n);
     }
-    ts.forEachChild(n, visit);
+    n.forEachChild(visit);
   };
   visit(root);
   return out;
@@ -136,20 +137,14 @@ function identifierReferenceCount(sourceFile: ts.SourceFile, name: string): numb
     // Import declarations are the binding site, not a use of the local name.
     if (ts.isImportDeclaration(node)) return;
     if (ts.isIdentifier(node) && node.text === name) count++;
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sourceFile);
   return count;
 }
 
 function inspectLiveTabPersistenceSource(source: string, file: string): LiveTabPersistenceIssue[] {
-  const sourceFile = ts.createSourceFile(
-    file,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+  const { sourceFile } = parseTypeScriptSource(source, file);
   const issues: LiveTabPersistenceIssue[] = [];
 
   for (const statement of sourceFile.statements) {
@@ -203,14 +198,14 @@ function isDeclaredAsFormSnapshot(fn: ts.Node, name: string): boolean {
       found = true;
       return;
     }
-    ts.forEachChild(n, visit);
+    n.forEachChild(visit);
   };
   visit(fn);
   return found;
 }
 
 function analyzeSource(source: string, fileName = "home.tsx"): CallSite[] {
-  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const { sourceFile: sf } = parseTypeScriptSource(source, fileName);
   const sites: CallSite[] = [];
 
   for (const call of identifierCallsInside(sf, "saveRunValues")) {

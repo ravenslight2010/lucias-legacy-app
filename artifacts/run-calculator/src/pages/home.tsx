@@ -180,6 +180,10 @@ import {
 import { buildProgressAwareTimelineRuns } from "../timelineProgress";
 import { fmtElapsed, fmtTime, fmtNum, fmtComma, fmtClock, fmtMins, fmtCountdownParts, computeSummaryStats, computeCheesePull, computeCheesePerPizzaOz, applyResumeToRun, sauceBarrelBreakdown, genId, todayStr, runLabel } from "../utils";
 import { normalizeScheduledDays, type ScheduledDay } from "../scheduledDays";
+import { deleteScheduledDayAfterConfirmation, fetchScheduledDays } from "../scheduleRequests";
+import { getWarehouseSauceNeed } from "../warehouseSauceNeed";
+import { runSharedCatalogWrite } from "../catalogWriteFeedback";
+import { getRoleBadgeLabel } from "../roleLabels";
 import { FOREGROUND_RECOVERY_TIMEOUT_MS, fetchAndConsumeDocumentReadWithTimeout, fetchAndConsumeWithTimeout, fetchWithTimeout } from "../fetchWithTimeout";
 import { createDocumentReadScope } from "../lib/documentReadScope";
 import { deriveFrontlineNeedRows } from "../frontlineRows";
@@ -397,6 +401,7 @@ import {
   PRODUCTION_RUN_SAVE_FAILURE_CODES,
 } from "../fieldChecks";
 import { resetSandboxRequest, reportUnauthorized } from "../inventoryShared";
+import { resetSandboxAndReload } from "../sandboxReset";
 import { fetchIngredientBatchWeights, saveIngredientBatchWeights, normalizeBatchWeightChanges, buildBatchWeightMap, lookupBatchWeight, collectAcknowledgedBatchWeightSnapshotUpdates, filterStillCurrentBatchWeightEntries, enqueueBatchWeightPropagation, executeBatchWeightPropagation, type BatchWeightCandidate, type IngredientBatchWeightRow, type BatchWeightPropagationProfile } from "../ingredientBatchWeights";
 import FillMissingPanel from "../components/FillMissingPanel";
 import OperationalReportPanel, { type OperationalReportDetailRange } from "../components/OperationalReportPanel";
@@ -736,6 +741,10 @@ import {
   AppUpdateMenuEntry,
   useAppUpdateMenuDialog,
 } from "../components/AppUpdateControl";
+import {
+  PwaInstallGuidanceDialog,
+  PwaInstallMenuEntry,
+} from "../components/PwaInstallControl";
 import { useAppUpdateContext } from "../components/appUpdateContext";
 import {
   DeferredManageSettingsDialog,
@@ -1017,12 +1026,16 @@ function aggregateNeedRows(
             const rowLbs = Number(r.lbs ?? 0);
             if (ing && rowLbs > 0) add(ing, rowLbs * s.sauceBatches, "lbs", "Sauce");
           }
-        } else if (!hasSauceRecipe && s.sauceBatches > 0 && sauceName) {
-          // No recipe rows but a named house sauce with batch math — fall back
-          // to batch count so the warehouse card still shows something useful.
-          add(sauceName, s.sauceBatches, "batches", "Sauce");
+        } else if (!hasSauceRecipe) {
+          const sauceNeed = getWarehouseSauceNeed({
+            name: sauceName,
+            hasRecipeRows: false,
+            usageConfigured: vals.sauceOzPerPizza > 0,
+            sauceLbs: s.sauceLbs,
+            sauceBatches: s.sauceBatches,
+          });
+          if (sauceNeed) add(sauceNeed.label, sauceNeed.quantity, sauceNeed.unit, "Sauce");
         }
-        // Bought-as-is sauces (no recipe rows, no batch count) stay suppressed.
       } else {
         if (sauceName && !hasSauceRecipe && vals.sauceOzPerPizza > 0) {
           if (s.sauceLbs > 0) add(sauceName, s.sauceLbs, "lbs", "Sauce");
@@ -1772,16 +1785,24 @@ export default function Home() {
     return () => window.removeEventListener("import-history-pending", notifyPendingHistory);
   }, []);
   const autoSandboxResetRef = useRef(false);
+  async function resetSandboxWithFeedback() {
+    return resetSandboxAndReload(
+      resetSandboxRequest,
+      () => window.location.reload(),
+      (cause) => toast({
+        title: "Sandbox reset failed",
+        description: cause instanceof Error
+          ? `${cause.message} Your sandbox changes are still in place. You can retry from the menu.`
+          : "Your sandbox changes are still in place. Check the connection and retry from the menu.",
+        variant: "destructive",
+      }),
+    );
+  }
   useEffect(() => {
     if (autoSandboxResetRef.current || !me) return;
     autoSandboxResetRef.current = true;
     if (!me.sandbox || !me.sandboxStale) return;
-    resetSandboxRequest()
-      .then(() => window.location.reload())
-      .catch(() => {
-        // Best-effort; if the re-copy fails we leave the stale data in place and
-        // let the NEXT app load (or a manual reset) try again — never mid-session.
-      });
+    void resetSandboxWithFeedback();
   }, [me]);
   const runInsightsAbortControllerRef = useRef(new AbortController());
   useEffect(() => {
@@ -2145,9 +2166,17 @@ export default function Home() {
   // and authoritative — every recipe row resolves its display name through it
   // (see the hydration effect above), so a rename/merge/delete here is what
   // propagates the change everywhere a row references that ingredient by id.
+  function reportSharedCatalogFailure(operation: string, cause: unknown) {
+    const detail = cause instanceof Error ? ` ${cause.message}` : "";
+    toast({
+      title: "Shared ingredient catalog update failed",
+      description: `${operation} remains in the local option list, but the shared catalog did not confirm it. Check the connection and repeat the change.${detail}`,
+      variant: "destructive",
+    });
+  }
   function saveCatalogEntry(name: string, category: IngredientCategory) {
     const built = findOrBuildIngredient(name, category, ingredientCatalog);
-    return saveIngredientsRemote([built]).catch(() => {});
+    return runSharedCatalogWrite("The ingredient change", () => saveIngredientsRemote([built]), reportSharedCatalogFailure);
   }
   function renameCatalogEntry(oldName: string, newName: string, category: IngredientCategory) {
     const existing = ingredientCatalog.find(
@@ -2156,14 +2185,14 @@ export default function Home() {
     const target = existing
       ? { ...existing, name: newName }
       : findOrBuildIngredient(newName, category, ingredientCatalog);
-    return saveIngredientsRemote([target]).catch(() => {});
+    return runSharedCatalogWrite("The rename", () => saveIngredientsRemote([target]), reportSharedCatalogFailure);
   }
   function deleteCatalogEntryByName(name: string) {
     const existing = ingredientCatalog.find(
       (i) => i.name.trim().toLowerCase() === name.trim().toLowerCase(),
     );
     if (!existing) return Promise.resolve();
-    return deleteIngredientsRemote([existing.id]).catch(() => {});
+    return runSharedCatalogWrite("The deletion", () => deleteIngredientsRemote([existing.id]), reportSharedCatalogFailure);
   }
   // Mirrors a confirmed manual ingredient merge (any source names -> one
   // target name) into the server catalog: creates the target if it's not in
@@ -2172,7 +2201,7 @@ export default function Home() {
   // entry simply have nothing to merge server-side — they were never
   // referenced by id, so no recipe row depends on the merge propagating there.
   async function mergeCatalogEntries(sourceNames: string[], targetName: string): Promise<void> {
-    try {
+    await runSharedCatalogWrite("The merge", async () => {
       // The save/merge endpoints return the full post-write catalog — seed the
       // ["ingredients"] query cache with it so the unified universe drops the
       // merged-away names immediately instead of waiting out the 60s poll,
@@ -2181,10 +2210,7 @@ export default function Home() {
         setMasterDataSlice(cycleCountQc, "ingredients", items),
       );
       void invalidateMasterDataSlice(cycleCountQc, "ingredients");
-         } catch {
-      // Best-effort: the local merge above already succeeded; the catalog will
-      // self-heal next time these names are touched.
-    }
+    }, reportSharedCatalogFailure);
   }
 
   const [pepTypes, setPepTypes] = useState<string[]>(() => {
@@ -2735,11 +2761,11 @@ export default function Home() {
     };
   }, [me?.userId, me?.sandbox]);
 
-  async function confirmRunSurplus(
+  const confirmRunSurplus = useEvent(async (
     run: RunMeta,
     cases: number,
     productionDate?: string,
-  ): Promise<FreezerSurplusConfirmation> {
+  ): Promise<FreezerSurplusConfirmation> => {
     setFreezerSurplusBusy(true);
     setFreezerSurplusError(null);
     try {
@@ -2761,7 +2787,7 @@ export default function Home() {
     } finally {
       setFreezerSurplusBusy(false);
     }
-  }
+  });
 
   const adjustFinishedCaseStock = useEvent(async (
     lotId: string,
@@ -4317,7 +4343,14 @@ export default function Home() {
     update: requestAppUpdate,
     cancelUpdate: cancelAppUpdate,
     developmentPreview: appUpdateDevelopmentPreview,
+    install: pwaInstall,
   } = useAppUpdateContext();
+  const [showPwaInstallGuide, setShowPwaInstallGuide] = useState(false);
+  const openPwaInstallGuideAfterMenuCloseRef = useRef(false);
+  const requestPwaInstallGuideAfterMenuClose = () => {
+    openPwaInstallGuideAfterMenuCloseRef.current = true;
+    setHeaderMoreMenuOpen(false);
+  };
   const queueAlertSettingsOpenAfterMenuClose = (source: "click" | "select") => {
     openAlertSettingsAfterMenuCloseRef.current = true;
     setHeaderMoreMenuOpen(false);
@@ -4557,16 +4590,7 @@ export default function Home() {
 
   // ── Fetch scheduled future days for badge ──────────────────────────────────
   useEffect(() => {
-    fetch(`/api/sync/scheduled?include=runs&today=${todayStr()}`)
-      .then((response) => {
-        if (!response.ok) throw new Error(`Schedule check failed (${response.status})`);
-        return response.json();
-      })
-      .then((data) => {
-        setScheduledDays(normalizeScheduledDays(data));
-        setScheduledAttentionState("ready");
-      })
-      .catch(() => setScheduledAttentionState("unavailable"));
+    void refreshScheduledDays();
   }, []);
 
   // ── Reorder runs dialog ────────────────────────────────────────────────────
@@ -5969,7 +5993,9 @@ export default function Home() {
   const [scheduleAdvancedRunId, setScheduleAdvancedRunId] = useState<string | null>(null);
   const [scheduleSaving, setScheduleSaving] = useState(false);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [scheduledLoadError, setScheduledLoadError] = useState<string | null>(null);
   const [scheduleDeleteConfirm, setScheduleDeleteConfirm] = useState<string | null>(null);
+  const [scheduleDeletingDate, setScheduleDeletingDate] = useState<string | null>(null);
   const [scheduleMove, setScheduleMove] = useState<{ from: string; runId: string | null } | null>(null);
   const [scheduleMoveDate, setScheduleMoveDate] = useState("");
   const [scheduleMoving, setScheduleMoving] = useState(false);
@@ -6100,11 +6126,20 @@ export default function Home() {
     return run({ buildSyncPayload, consumeCanonicalSyncWriteResponse, currentRunId, dayStateRef, fetchSchedulePayload, form, lastFormRunIdRef, pushTodayCanonical, resetFieldArrays, scheduleEditorBreaks, scheduleEditorDate, scheduleEditorLoadedRunsRef, scheduleEditorRuns, scheduleEditorRunValues, setDayState, setScheduleAdvancedRunId, setScheduledDays, setScheduleError, setScheduleSaving, setScheduleView });
   }
   async function deleteScheduledDay(date: string) {
+    if (scheduleDeletingDate) return;
+    setScheduleDeletingDate(date);
+    setScheduleError(null);
     try {
-      await fetch(`/api/sync/${date}?today=${todayStr()}`, { method: "DELETE" });
-      setScheduledDays(prev => prev.filter(d => d.date !== date));
-      setScheduleDeleteConfirm(null);
-    } catch {}
+      await deleteScheduledDayAfterConfirmation(date, todayStr(), fetch, () => {
+        setScheduledDays(prev => prev.filter(d => d.date !== date));
+        setScheduleDeleteConfirm(null);
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "The server did not confirm the deletion.";
+      setScheduleError(`Couldn't delete ${date}. The saved plan is unchanged. ${detail}`);
+    } finally {
+      setScheduleDeletingDate(null);
+    }
   }
   async function fetchSchedulePayload(date: string): Promise<{
     payload: SyncPayload | null;
@@ -6129,12 +6164,27 @@ export default function Home() {
       return { payload: null, available: false };
     }
   }
-  async function refreshScheduledDays() {
+  const refreshScheduledDays = useEvent(async (): Promise<boolean> => {
+    setScheduledAttentionState("loading");
+    setScheduledLoadError(null);
     try {
-      const d = await fetch(`/api/sync/scheduled?include=runs&today=${todayStr()}`).then(r => r.json());
-      setScheduledDays(normalizeScheduledDays(d));
-    } catch {}
-  }
+      const days = await fetchScheduledDays(fetch, todayStr());
+      setScheduledDays(days);
+      setScheduledAttentionState("ready");
+      return true;
+    } catch (error) {
+      setScheduledAttentionState("unavailable");
+      const detail = error instanceof Error ? error.message : "The server did not return a valid schedule.";
+      setScheduledLoadError(`Couldn't load the latest schedule. Your saved plan has not been changed. ${detail}`);
+      return false;
+    }
+  });
+  const openScheduleManager = useEvent(() => {
+    setScheduleView("list");
+    setScheduleDeleteConfirm(null);
+    setShowScheduleDialog(true);
+    void refreshScheduledDays();
+  });
   async function refreshScheduleAfterMutation(fromDate: string, toDate: string) {
     await refreshScheduledDays();
     const today = todayStr();
@@ -13433,14 +13483,18 @@ export default function Home() {
   const warehouseTabCtxValue = useMemo<WarehouseTabContextValue>(() => ({
     activePackagingRows, activeRunNeedDetails, activeRunValues, activeRuns, activeWarehouseRows,
     cycleCountSchedules, dayState, freezerPullPlan, freezerSurplus, freezerSurplusBusy,
-    freezerSurplusError, freezerSurplusLoaded, isSupervisor, markCountedMutation,
-    adjustFinishedCaseStock, refreshFreezerSurplus, replaceRunSurplus, runValuesById, scheduledDays, scheduledValues,
+    freezerSurplusError, freezerSurplusLoaded, scheduledAttentionState, scheduledLoadError,
+    isSupervisor, markCountedMutation,
+    adjustFinishedCaseStock, confirmRunSurplus, openScheduleManager, refreshFreezerSurplus,
+    replaceRunSurplus, runValuesById, scheduledDays, scheduledValues,
     setPinError, setPinInput, setScheduleDeleteConfirm, setScheduledDays, setScheduleView,
     setShowPinDialog, setShowScheduleDialog, todayScheduledValues, toggleStagedItem,
   }), [activePackagingRows, activeRunNeedDetails, activeRunValues, activeRuns, activeWarehouseRows,
     cycleCountSchedules, dayState, freezerPullPlan, freezerSurplus, freezerSurplusBusy,
-    freezerSurplusError, freezerSurplusLoaded, isSupervisor, markCountedMutation,
-    adjustFinishedCaseStock, refreshFreezerSurplus, replaceRunSurplus, runValuesById, scheduledDays, scheduledValues,
+    freezerSurplusError, freezerSurplusLoaded, scheduledAttentionState, scheduledLoadError,
+    isSupervisor, markCountedMutation,
+    adjustFinishedCaseStock, confirmRunSurplus, openScheduleManager, refreshFreezerSurplus,
+    replaceRunSurplus, runValuesById, scheduledDays, scheduledValues,
     todayScheduledValues, toggleStagedItem]);
   const inventoryTabCtxValue = useMemo<InventoryTabContextValue>(() => ({
     candidates: inventoryCandidates, runValsList: inventoryRunValues,
@@ -13494,7 +13548,7 @@ export default function Home() {
     loadImportGoldLabCard, loadImportGoldRetentionCard, loadImportHistoryPanel,
     loadMixedImportReviewQueue, loadMixReconcilePanel, loadSyncConflictStatsCard,
     loadWorkbookWorkflow, manageDialogRef, manageDialogReturnFocusRef, mixedImportQueue, noteBreadcrumb,
-    openPendingDuplicateReview, pendingDuplicateReviewCount, propagateCheeseRecipeUpdates,
+    openPendingDuplicateReview, openScheduleManager, pendingDuplicateReviewCount, propagateCheeseRecipeUpdates,
     putFactoryKey, queueBatchWeightChanges, recentlyIgnoredMerge, recordPerformance,
     refreshGuardedMasterData, resolveLegacyHistoryAfterReview, retryImporterFromHistory,
     runGuardedMasterDataCommand, sauceGuideImportInputRef, serverRole, setImportReopenRequest,
@@ -13504,6 +13558,7 @@ export default function Home() {
     todayStr, uiConfirm, undoRecentlyIgnoredMerge, updateSupervisorPin, fmtClock, genId,
     isValidLocalTime, loadProfile, loadRunValues, performScheduleSwap, scheduleBreakSummary,
     scheduleBreaksExpanded, scheduleCalendarOpen, scheduleEditorBreaks, scheduleError,
+    scheduledAttentionState, scheduledLoadError,
     scheduleSwapAvailability, setScheduleBreaksExpanded, setScheduleCalendarOpen,
     setScheduleEditorBreaks, setScheduleError, setScheduleSwapAvailability,
     RECIPE_CATEGORY_LABELS, ackKey, activeCasts, activePackagingRows, activeStopId, activeTab, activeWarehouseRows, addBrand,
@@ -13574,7 +13629,7 @@ export default function Home() {
     replaceDough, replaceFrontline, resetFieldArrays, resetMergeForm,
     resumeRun, revalidate, role, ruleViolations, runStatus, runSummaryStatsById, runToTime, runValuesById,
     saucePoolDrift, sauceRecipesList, sauceWeightsOpen, saveCatalogEntry, saveScheduledDay,
-    savedFlashRef, savedFlashTimer, scheduleAdvancedRunId, scheduleDeleteConfirm, scheduleEditorDate, scheduleEditorIsLiveDay,
+    savedFlashRef, savedFlashTimer, scheduleAdvancedRunId, scheduleDeleteConfirm, scheduleDeletingDate, scheduleEditorDate, scheduleEditorIsLiveDay,
     scheduleEditorLoadedRunsRef, scheduleEditorRunValues, scheduleEditorRuns, scheduleImportInputRef, scheduleMove, scheduleMoveDate,
     scheduleMoving, schedulePush, scheduleSaving, scheduleView, scheduledDays, screenMode,
     serverCheeseByName, serverCheeseNames, serverCheeseRowsByName, serverDoughNames, serverDoughRowsByName, serverDoughTrayByName,
@@ -13637,7 +13692,7 @@ export default function Home() {
     directoryReady, enabledImporterTypes, importReopenRequest, mixedImportQueue,
     pendingDuplicateReviewCount, recentlyIgnoredMerge, scheduleBreakSummary,
     scheduleBreaksExpanded, scheduleCalendarOpen, scheduleEditorBreaks,
-    scheduleError, scheduleSwapAvailability, shiftStartTime, specPhotoFiles,
+    scheduleError, scheduledAttentionState, scheduledLoadError, scheduleSwapAvailability, shiftStartTime, specPhotoFiles,
     specPhotoReplaceIndex, todayPlannedRunCount,
     caseUpdateAccepted, caseUpdatePrompt, castSupported, changeHistory,
     checklistAcks, checklistSatisfied,
@@ -13678,7 +13733,7 @@ export default function Home() {
     premixImportPrepared, premixImportProgress, productionStartTime, productionRules,
     promotingRecipeKind, productionStartTime, pauseDecisionRunId, role, ruleViolations,
     runStatus, runSummaryStatsById, runToTime, runValuesById, saucePoolDrift, sauceRecipesList, sauceWeightsOpen,
-    scheduleAdvancedRunId, scheduleDeleteConfirm, scheduleEditorDate,
+    scheduleAdvancedRunId, scheduleDeleteConfirm, scheduleDeletingDate, scheduleEditorDate,
     scheduleEditorIsLiveDay, scheduleEditorRunValues, scheduleEditorRuns,
     scheduleMove, scheduleMoveDate, scheduleMoving, scheduleSaving,
     scheduleView, scheduledDays, screenMode,
@@ -14195,9 +14250,7 @@ export default function Home() {
                     "Reset the sandbox? This discards all sandbox changes and re-copies the current live data into the sandbox. Live factory data is not affected.",
                   )
                 ) {
-                  resetSandboxRequest()
-                    .then(() => window.location.reload())
-                    .catch(() => {});
+                  void resetSandboxWithFeedback();
                 }
               }}
               className="ml-auto shrink-0 flex items-center gap-1 rounded border border-amber-500/50 px-2 py-1 font-semibold hover:bg-amber-500/20 transition-colors"
@@ -14293,7 +14346,7 @@ export default function Home() {
               }`}
             >
               {isSupervisor ? <ShieldCheck className="w-3.5 h-3.5 shrink-0" /> : <Lock className="w-3.5 h-3.5 shrink-0" />}
-              <span className="hidden sm:inline">{isSupervisor ? "Supervisor" : "Operator"}</span>
+              <span className="hidden sm:inline">{getRoleBadgeLabel(isManager, isSupervisor)}</span>
             </button>
             {/* Header overflow menu */}
             <DropdownMenu
@@ -14333,6 +14386,12 @@ export default function Home() {
                 className="[&_[role=menuitem]]:min-h-[48px]"
                 onCloseAutoFocus={(event) => {
                   if (handleAppUpdateMenuCloseAutoFocus(event)) return;
+                  if (openPwaInstallGuideAfterMenuCloseRef.current) {
+                    openPwaInstallGuideAfterMenuCloseRef.current = false;
+                    event.preventDefault();
+                    window.requestAnimationFrame(() => setShowPwaInstallGuide(true));
+                    return;
+                  }
                   // Restore menu focus and release its resize observers/body
                   // lock before mounting a differently sized tab.
                   if (navigateAfterMenuClose()) return;
@@ -14368,6 +14427,20 @@ export default function Home() {
                   developmentPreview={appUpdateDevelopmentPreview}
                   onSelect={() => {
                     requestAppUpdateDialogAfterMenuClose(() => setHeaderMoreMenuOpen(false));
+                  }}
+                />
+                <PwaInstallMenuEntry
+                  installed={pwaInstall.installed}
+                  promptAvailable={pwaInstall.promptAvailable}
+                  onSelect={() => {
+                    if (!pwaInstall.promptAvailable) {
+                      requestPwaInstallGuideAfterMenuClose();
+                      return;
+                    }
+                    setHeaderMoreMenuOpen(false);
+                    void pwaInstall.requestInstall().then((outcome) => {
+                      if (outcome !== "accepted") setShowPwaInstallGuide(true);
+                    });
                   }}
                 />
                 <DropdownMenuItem onSelect={() => queueHeaderNavigation("stoppages")}>
@@ -14421,7 +14494,7 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 {canManageFactorySettings && (
-                  <DropdownMenuItem onClick={() => { fetch(`/api/sync/scheduled?include=runs&today=${todayStr()}`).then(r => r.json()).then(d => setScheduledDays(normalizeScheduledDays(d))).catch(() => {}); setScheduleView("list"); setScheduleDeleteConfirm(null); setShowScheduleDialog(true); }}>
+                  <DropdownMenuItem onClick={openScheduleManager}>
                     <CalendarPlus className="w-4 h-4 mr-2" /> Schedule
                     {scheduledDays.length > 0 && (
                       <span className="ml-auto min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center leading-none">
@@ -14465,9 +14538,7 @@ export default function Home() {
                           "Reset the sandbox? This discards all sandbox changes and re-copies the current live data into the sandbox. Live factory data is not affected.",
                         )
                       ) {
-                        resetSandboxRequest()
-                          .then(() => window.location.reload())
-                          .catch(() => {});
+                        void resetSandboxWithFeedback();
                       }
                     }}
                   >
@@ -14487,6 +14558,13 @@ export default function Home() {
               developmentPreview={appUpdateDevelopmentPreview}
               open={showAppUpdateDialog}
               onOpenChange={setShowAppUpdateDialog}
+              returnFocusRef={managerAttentionTriggerRef}
+            />
+            <PwaInstallGuidanceDialog
+              open={showPwaInstallGuide}
+              onOpenChange={setShowPwaInstallGuide}
+              isIOS={pwaInstall.isIOS}
+              userAgent={navigator.userAgent}
               returnFocusRef={managerAttentionTriggerRef}
             />
           </div>
@@ -14853,7 +14931,8 @@ export default function Home() {
           onOpenChange={setShowGetStarted}
           onDismiss={dismissGetStarted}
           onStartTour={() => setShowTour(true)}
-          isManager={isManager}
+          canManageSchedule={canManageFactorySettings}
+          canReviewIncidents={canReviewIncidents}
         />
 
         <GuidedTour
@@ -14863,7 +14942,8 @@ export default function Home() {
               onNavigate={(tab) => {
                 if (HOME_TABS.includes(tab as HomeTab)) setActiveTab(tab as HomeTab);
               }}
-          isManager={isManager}
+          canManageSchedule={canManageFactorySettings}
+          canReviewIncidents={canReviewIncidents}
         />
 
         {/* ── Re-import case-count offer: per-run Accept / Keep ────────────── */}

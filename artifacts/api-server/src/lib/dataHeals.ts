@@ -23,6 +23,8 @@ import * as speedAdjustmentBaseline from "./repairs/speedAdjustmentBaselineRepai
 import * as recipeCustomerMetadata from "./repairs/recipeCustomerMetadataRepair";
 import * as qcManagerAllergenCapability from "./repairs/qcManagerAllergenCapabilityRepair";
 import * as qcFirstReleaseCapabilities from "./repairs/qcFirstReleaseCapabilitiesRepair";
+import * as warehouseAdjustmentCapability from "./repairs/warehouseAdjustmentCapabilityRepair";
+import * as inventoryReceiptCapability from "./repairs/inventoryReceiptCapabilityRepair";
 
 export {
   pickMixDuplicateLosers,
@@ -98,6 +100,8 @@ export const AUTOMATIC_DATA_HEAL_IDS = Object.freeze([
   "recipe-customer-metadata-cleanup-v1",
   "qc-manager-allergen-capability-v1",
   "qc-first-release-capabilities-v1",
+  "warehouse-adjust-inventory-capability-v1",
+  "inventory-receipt-capability-v1",
 ] as const);
 
 const modules = [
@@ -108,6 +112,8 @@ const modules = [
   recipeCustomerMetadata,
   qcManagerAllergenCapability,
   qcFirstReleaseCapabilities,
+  warehouseAdjustmentCapability,
+  inventoryReceiptCapability,
 ] as const;
 
 function isDefinition(value: unknown): value is RepairDefinition<RepairTransaction> {

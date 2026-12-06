@@ -13,7 +13,7 @@ focused development; it is not the current V2 application.
 
 ## Install, test, and build
 
-Requires Node.js 24 and pnpm 12.
+Requires Node.js 26 and pnpm 12.
 
 ```sh
 pnpm install
@@ -96,5 +96,13 @@ must be enabled separately in repository settings.
   production evidence are omitted from this public archive.
 - The initial commit is a clean source snapshot. Upstream Git history is not
   included or implied.
+
+## Agent guidance
+
+The tracked V1 browser and sync-invariant guides are in `.agents/skills/`;
+the audit at [`docs/agent-skills-audit.md`](docs/agent-skills-audit.md)
+records their scope and the current workspace-only skill limitations. The
+`.local/` directory is Git-ignored, so its custom skills are not part of this
+repository snapshot.
 
 See [SOURCE.md](SOURCE.md) for the pinned upstream revision and V1 baseline.

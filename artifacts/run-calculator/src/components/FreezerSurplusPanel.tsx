@@ -54,7 +54,7 @@ export function FreezerSurplusPanel({
     run: RunMeta,
     cases: number,
     date?: string,
-  ) => Promise<FreezerSurplusConfirmation | void>;
+  ) => Promise<FreezerSurplusConfirmation>;
   onAllocate: (run: RunMeta, allocations: Array<{ lotId: string; cases: number }>) => Promise<void>;
   onAdjust?: (
     lotId: string,

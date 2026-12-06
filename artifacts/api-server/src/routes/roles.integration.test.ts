@@ -38,6 +38,8 @@ import type { Capability } from "../lib/roles";
 const ALL_CAPS: Capability[] = [
   "manage-staff",
   "manage-inventory",
+  "receive-inventory",
+  "adjust-inventory",
   "edit-production-rules",
   "approve-password-resets",
   "review-incidents",
@@ -55,9 +57,9 @@ const ROLE_CAPS: Record<string, Capability[]> = {
   manager: [...ALL_CAPS],
   operator: [],
   supervisor: ["review-incidents", "edit-production-rules", "approve-password-resets"],
-  "qc-operator": ["use-ai-tools", "record-qc"],
-  "qc-manager": ["use-ai-tools", "review-incidents", "manage-allergens", "record-qc", "manage-qc"],
-  warehouse: [],
+  "qc-operator": ["use-ai-tools", "record-qc", "receive-inventory"],
+  "qc-manager": ["use-ai-tools", "review-incidents", "manage-allergens", "record-qc", "manage-qc", "receive-inventory"],
+  warehouse: ["adjust-inventory", "receive-inventory"],
   inventory: ["manage-inventory"],
 };
 
@@ -91,6 +93,7 @@ let inventoryLocationsTable: DbModule["inventoryLocationsTable"];
 let inventoryLedgerTable: DbModule["inventoryLedgerTable"];
 let inventoryConsumedRunsTable: DbModule["inventoryConsumedRunsTable"];
 let inventorySettingsTable: DbModule["inventorySettingsTable"];
+let cycleCountSchedulesTable: DbModule["cycleCountSchedulesTable"];
 let ingredientsTable: DbModule["ingredientsTable"];
 let brandProfilesTable: DbModule["brandProfilesTable"];
 let dailySyncTable: DbModule["dailySyncTable"];
@@ -175,6 +178,7 @@ beforeAll(async () => {
   inventoryLedgerTable = dbMod.inventoryLedgerTable;
   inventoryConsumedRunsTable = dbMod.inventoryConsumedRunsTable;
   inventorySettingsTable = dbMod.inventorySettingsTable;
+  cycleCountSchedulesTable = dbMod.cycleCountSchedulesTable;
   ingredientsTable = dbMod.ingredientsTable;
   brandProfilesTable = dbMod.brandProfilesTable;
   dailySyncTable = dbMod.dailySyncTable;
@@ -231,7 +235,7 @@ async function resetRoleFixture(): Promise<void> {
   // ids reused across tests would otherwise inherit a prior test's revocation.
   clearUserValidityCache();
   await db.execute(
-    sql`TRUNCATE ${inventoryLedgerTable}, ${inventoryLotsTable}, ${inventoryLocationsTable}, ${inventoryConsumedRunsTable}, ${inventoryItemsTable}, ${inventorySettingsTable}, ${ingredientBatchWeightsTable}, ${qcWorkflowEventsTable}, ${completedRunHistoryTable}, ${dailySyncTable}, ${brandProfilesTable}, ${ingredientsTable}, ${passwordResetRequestsTable}, ${auditLogsTable}, ${userRolesTable}, ${usersTable}, ${rolesTable} RESTART IDENTITY CASCADE`,
+    sql`TRUNCATE ${inventoryLedgerTable}, ${inventoryLotsTable}, ${inventoryLocationsTable}, ${inventoryConsumedRunsTable}, ${inventoryItemsTable}, ${inventorySettingsTable}, ${cycleCountSchedulesTable}, ${ingredientBatchWeightsTable}, ${qcWorkflowEventsTable}, ${completedRunHistoryTable}, ${dailySyncTable}, ${brandProfilesTable}, ${ingredientsTable}, ${passwordResetRequestsTable}, ${auditLogsTable}, ${userRolesTable}, ${usersTable}, ${rolesTable} RESTART IDENTITY CASCADE`,
   );
   // Seed the role catalog (manager/operator builtins + editable starters) so the
   // capability middleware can resolve each user's role to a capability set. Plus
@@ -337,9 +341,10 @@ const validImage = "a".repeat(64);
 type GatedRoute = {
   name: string;
   capability: Capability | readonly Capability[];
+  match?: "all" | "any";
   method: string;
   path: (ctx: { itemId: number }) => string;
-  body?: unknown;
+  body?: unknown | ((ctx: { itemId: number }) => unknown);
   okStatus: number;
 };
 
@@ -350,6 +355,20 @@ function routeCapabilities(
 }
 
 const ROUTES: GatedRoute[] = [
+  {
+    name: "POST /inventory/restock",
+    capability: "receive-inventory",
+    method: "POST",
+    path: () => "/api/inventory/restock",
+    body: () => ({
+      itemKey: "ingredient:Target:lbs",
+      category: "ingredient",
+      name: "Target",
+      unit: "lbs",
+      qty: 2,
+    }),
+    okStatus: 200,
+  },
   // --- manage-inventory ---
   {
     name: "POST /inventory/consume-day-start",
@@ -407,6 +426,19 @@ const ROUTES: GatedRoute[] = [
     method: "PUT",
     path: () => "/api/inventory/settings",
     body: { expirySoonDays: 14 },
+    okStatus: 200,
+  },
+  {
+    name: "POST /inventory/adjust",
+    capability: ["manage-inventory", "adjust-inventory"],
+    match: "any",
+    method: "POST",
+    path: () => "/api/inventory/adjust",
+    body: (ctx: { itemId: number }) => ({
+      itemId: ctx.itemId,
+      qtyDelta: 2,
+      note: "Cycle count correction",
+    }),
     okStatus: 200,
   },
   {
@@ -1334,7 +1366,9 @@ describe("capability-based access control", () => {
       const roleHasRequiredCapability = ([, caps]: [string, Capability[]]) =>
         route.name === "GET /import-history"
           ? caps.includes("manage-profiles") || caps.includes("manage-inventory")
-          : requiredCapabilities.every((capability) => caps.includes(capability));
+          : route.match === "any"
+            ? requiredCapabilities.some((capability) => caps.includes(capability))
+            : requiredCapabilities.every((capability) => caps.includes(capability));
       const allowedRole =
         Object.entries(ROLE_CAPS).find(
           ([roleName, caps]) =>
@@ -1345,7 +1379,9 @@ describe("capability-based access control", () => {
       const deniedRole = Object.entries(ROLE_CAPS).find(([, caps]) =>
         route.name === "GET /import-history"
           ? !caps.includes("manage-profiles") && !caps.includes("manage-inventory")
-          : !requiredCapabilities.every((capability) => caps.includes(capability))
+          : route.match === "any"
+            ? !requiredCapabilities.some((capability) => caps.includes(capability))
+            : !requiredCapabilities.every((capability) => caps.includes(capability))
       )?.[0];
       if (!allowedRole || !deniedRole) {
         throw new Error(`Missing allow/deny role fixture for ${route.name}`);
@@ -1355,7 +1391,7 @@ describe("capability-based access control", () => {
         USER_BY_ROLE[deniedRole],
         route.method,
         route.path({ itemId }),
-        route.body,
+        typeof route.body === "function" ? route.body({ itemId }) : route.body,
       );
       expect(denied.status, `${deniedRole} ${route.name} status`).toBe(403);
 
@@ -1363,7 +1399,7 @@ describe("capability-based access control", () => {
         USER_BY_ROLE[allowedRole],
         route.method,
         route.path({ itemId }),
-        route.body,
+        typeof route.body === "function" ? route.body({ itemId }) : route.body,
       );
       expect(allowed.status, `${allowedRole} ${route.name} status`).toBe(
         route.okStatus,
@@ -1637,6 +1673,182 @@ describe("QC first release capability repair", () => {
     expect(operatorRole.capabilities).toEqual(["use-ai-tools", "review-incidents", "record-qc"]);
     expect(managerRole.capabilities).toEqual(["use-ai-tools", "manage-inventory", "record-qc", "manage-qc"]);
   });
+});
+
+describe("Warehouse adjustment capability repair", () => {
+  it("adds the approved grant once and preserves other saved capabilities", async () => {
+    await db.update(rolesTable).set({ capabilities: ["manage-profiles"] })
+      .where(eq(rolesTable.name, "warehouse"));
+    await db.delete(dataHealsTable)
+      .where(eq(dataHealsTable.id, "warehouse-adjust-inventory-capability-v1"));
+    const [{ warehouseAdjustmentCapabilityRepair }, { runRegisteredRepair }] = await Promise.all([
+      import("../lib/repairs/warehouseAdjustmentCapabilityRepair"),
+      import("../lib/repairRegistry"),
+    ]);
+
+    const applied = await runRegisteredRepair(warehouseAdjustmentCapabilityRepair, db);
+    expect(applied).toMatchObject({
+      id: "warehouse-adjust-inventory-capability-v1",
+      status: "applied",
+    });
+    let [role] = await db.select().from(rolesTable).where(eq(rolesTable.name, "warehouse"));
+    expect(role!.capabilities).toEqual(["manage-profiles", "adjust-inventory"]);
+
+    await db.update(rolesTable).set({ capabilities: ["manage-profiles"] })
+      .where(eq(rolesTable.name, "warehouse"));
+    const repeated = await runRegisteredRepair(warehouseAdjustmentCapabilityRepair, db);
+    expect(repeated).toMatchObject({
+      id: "warehouse-adjust-inventory-capability-v1",
+      status: "skipped",
+    });
+    [role] = await db.select().from(rolesTable).where(eq(rolesTable.name, "warehouse"));
+    expect(role!.capabilities).toEqual(["manage-profiles"]);
+  });
+});
+
+describe("approved inventory receipt capability repair", () => {
+  it("adds receipt access only to the approved starter roles and preserves other grants", async () => {
+    const before = new Map([
+      ["warehouse", ["manage-profiles", "adjust-inventory"]],
+      ["qc-operator", ["use-ai-tools", "record-qc"]],
+      ["qc-manager", ["use-ai-tools", "manage-qc"]],
+    ]);
+    for (const [name, capabilities] of before) {
+      await db.update(rolesTable).set({ capabilities }).where(eq(rolesTable.name, name));
+    }
+    await db.delete(dataHealsTable).where(eq(dataHealsTable.id, "inventory-receipt-capability-v1"));
+    const [{ inventoryReceiptCapabilityRepair }, { runRegisteredRepair }] = await Promise.all([
+      import("../lib/repairs/inventoryReceiptCapabilityRepair"),
+      import("../lib/repairRegistry"),
+    ]);
+
+    const applied = await runRegisteredRepair(inventoryReceiptCapabilityRepair, db);
+    expect(applied).toMatchObject({ id: "inventory-receipt-capability-v1", status: "applied" });
+    for (const [name, capabilities] of before) {
+      const [role] = await db.select().from(rolesTable).where(eq(rolesTable.name, name));
+      expect(role!.capabilities).toEqual([...capabilities, "receive-inventory"]);
+    }
+
+    const repeated = await runRegisteredRepair(inventoryReceiptCapabilityRepair, db);
+    expect(repeated).toMatchObject({ id: "inventory-receipt-capability-v1", status: "skipped" });
+  });
+});
+
+describe("approved Warehouse role-to-action matrix", () => {
+  it("accepts the approved capability when managers create another role", async () => {
+    const response = await req(MANAGER, "POST", "/api/roles", {
+      name: "warehouse-adjustment-delegate",
+      capabilities: ["adjust-inventory"],
+    });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({
+      name: "warehouse-adjustment-delegate",
+      capabilities: ["adjust-inventory"],
+    });
+  });
+
+  it("allows receipts, scheduled counts, adjustments, and schedule viewing without management access", async () => {
+    const itemId = await makeItem("ingredient:Warehouse Stock:lbs");
+    const receipt = await req(WAREHOUSE, "POST", "/api/inventory/restock", {
+      itemKey: "ingredient:Warehouse Stock:lbs",
+      category: "ingredient",
+      name: "Warehouse Stock",
+      unit: "lbs",
+      qty: 6,
+    });
+    expect(receipt.status).toBe(200);
+
+    const adjustment = await req(WAREHOUSE, "POST", "/api/inventory/adjust", {
+      itemId,
+      qtyDelta: 2,
+      note: "Physical count correction",
+    });
+    expect(adjustment.status).toBe(200);
+    const ledgerResponse = await req(WAREHOUSE, "GET", `/api/inventory/ledger?itemId=${itemId}`);
+    expect(ledgerResponse.status).toBe(200);
+    const ledgerRows = await ledgerResponse.json();
+    expect(ledgerRows).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        itemId,
+        type: "adjust",
+        qtyDelta: 2,
+        actorId: WAREHOUSE,
+        actorName: "warehouse",
+      }),
+      expect.objectContaining({
+        itemId,
+        type: "restock",
+        actorId: WAREHOUSE,
+        actorName: "warehouse",
+      }),
+    ]));
+
+    await db.insert(cycleCountSchedulesTable).values({
+      id: "warehouse-count-matrix",
+      section: "Freezer",
+      cadenceDays: 7,
+    });
+    const counted = await req(
+      WAREHOUSE,
+      "POST",
+      "/api/cycle-count-schedules/warehouse-count-matrix/mark-counted",
+      { today: "2030-10-15" },
+    );
+    expect(counted.status).toBe(200);
+
+    expect((await req(WAREHOUSE, "GET", "/api/cycle-count-schedules")).status).toBe(200);
+    expect((await req(WAREHOUSE, "GET", "/api/sync/scheduled")).status).toBe(200);
+
+    expect((await req(WAREHOUSE, "POST", "/api/cycle-count-schedules", { schedules: [] })).status).toBe(403);
+    expect((await req(WAREHOUSE, "POST", "/api/sync/schedule-move", {})).status).toBe(403);
+    expect((await req(WAREHOUSE, "POST", "/api/inventory/items", {
+      key: "ingredient:Warehouse New Item:lbs",
+      category: "ingredient",
+      name: "Warehouse New Item",
+      unit: "lbs",
+    })).status).toBe(403);
+  });
+
+  it("limits existing-item receipts to managers, Warehouse, and both QC roles", async () => {
+    const itemKey = "ingredient:Approved Receipt Item:lbs";
+    await makeItem(itemKey);
+    for (const userId of [MANAGER, WAREHOUSE, QC_OPERATOR, QC_MANAGER]) {
+      const receipt = await req(userId, "POST", "/api/inventory/restock", {
+        itemKey,
+        category: "ingredient",
+        name: "Approved Receipt Item",
+        unit: "lbs",
+        qty: 1,
+      });
+      expect(receipt.status, `${userId} should receive stock`).toBe(200);
+    }
+    for (const userId of [OPERATOR, SUPERVISOR, INVENTORY]) {
+      const receipt = await req(userId, "POST", "/api/inventory/restock", {
+        itemKey,
+        category: "ingredient",
+        name: "Approved Receipt Item",
+        unit: "lbs",
+        qty: 1,
+      });
+      expect(receipt.status, `${userId} should not receive stock`).toBe(403);
+    }
+  });
+
+  it.each([WAREHOUSE, QC_OPERATOR, QC_MANAGER])(
+    "keeps catalog creation and editing manager-gated for %s",
+    async (userId) => {
+      const itemId = await makeItem("ingredient:Existing Catalog Item:lbs");
+      expect((await req(userId, "POST", "/api/inventory/items", {
+        key: "ingredient:Unapproved Catalog Item:lbs",
+        category: "ingredient",
+        name: "Unapproved Catalog Item",
+        unit: "lbs",
+      })).status).toBe(403);
+      expect((await req(userId, "PATCH", `/api/inventory/items/${itemId}`, {
+        name: "Renamed Without Approval",
+      })).status).toBe(403);
+    },
+  );
 });
 
 describe("POST /ingredients/merge endpoint behavior", () => {
@@ -2432,11 +2644,17 @@ describe("privilege-escalation guard", () => {
   });
 
   it("allows the junior-admin resetting a peer/lower-privileged account's password (204)", async () => {
-    // manage-staff is the only capability the operator role carries, so a
-    // junior-admin (also manage-staff-only) resetting a plain operator's
-    // password should still work — the boundary is about privilege, not
-    // about staff administration itself.
-    const res = await req(OPERATOR, "PUT", `/api/users/${WAREHOUSE}/password`, {
+    // Warehouse now carries the approved stock-adjustment capability, so use
+    // a distinct plain operator to keep this a true peer/lower-privilege case.
+    const plainOperator = "plain-operator-reset-target";
+    await db.insert(usersTable).values({
+      id: plainOperator,
+      username: "plain-operator-reset-target",
+      passwordHash: "x",
+    });
+    await db.insert(userRolesTable).values({ userId: plainOperator, role: "operator" });
+
+    const res = await req(OPERATOR, "PUT", `/api/users/${plainOperator}/password`, {
       newPassword: "fresh-and-valid",
     });
     expect(res.status).toBe(204);

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import { API } from "typescript/unstable/sync";
 import {
   checkHomeDeferredSourceBoundary,
   checkHomeDeferredBoundary,
@@ -32,22 +32,54 @@ test("extracted Home dialogs return JSX and have no undeclared runtime names", (
     path.resolve(scriptDir, `../src/components/${name}.tsx`));
   // These legacy panels receive an intentionally broad context. Check their
   // own scope even while that context's property types remain permissive.
-  const options = {
-    noEmit: true, noResolve: true, target: ts.ScriptTarget.ESNext,
-    module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX,
-  };
-  const host = ts.createCompilerHost(options);
-  const read = host.readFile;
-  host.readFile = (file) => {
-    const text = read(file);
-    return targets.includes(file) ? text?.replace("// @ts-nocheck", "") : text;
-  };
-  const program = ts.createProgram(targets, options, host);
-  const failures = ts.getPreEmitDiagnostics(program).filter((diagnostic) =>
-    targets.includes(diagnostic.file?.fileName)
-    && [2304, 2552, 2355].includes(diagnostic.code));
-  assert.deepEqual(failures.map((diagnostic) =>
-    ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")), []);
+  const workspaceRoot = path.resolve(scriptDir, "../../..");
+  const temporaryDirectory = fs.mkdtempSync(
+    path.join(os.tmpdir(), "home-boundary-tsconfig-"),
+  );
+  const configPath = path.join(temporaryDirectory, "tsconfig.json");
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      compilerOptions: {
+        noEmit: true,
+        noResolve: true,
+        target: "ESNext",
+        module: "ESNext",
+        jsx: "react-jsx",
+      },
+      files: targets,
+    }),
+  );
+
+  const targetSet = new Set(targets.map((target) => path.resolve(target)));
+  const api = new API({
+    cwd: workspaceRoot,
+    fs: {
+      readFile(file) {
+        const resolvedFile = path.resolve(file);
+        if (!targetSet.has(resolvedFile)) return undefined;
+        return fs.readFileSync(resolvedFile, "utf8").replace("// @ts-nocheck", "");
+      },
+    },
+  });
+
+  try {
+    const project = api.updateSnapshot({ openProjects: [configPath] }).getProjects()[0];
+    assert.ok(project, "TypeScript 7 did not load the Home boundary project.");
+    const failures = targets.flatMap((target) => [
+      ...project.program.getSyntacticDiagnostics(target),
+      ...project.program.getBindDiagnostics(target),
+      ...project.program.getSemanticDiagnostics(target),
+    ]).filter((diagnostic) => [2304, 2552, 2355].includes(diagnostic.code));
+
+    assert.deepEqual(
+      failures.map((diagnostic) => `TS${diagnostic.code}`),
+      [],
+    );
+  } finally {
+    api.close();
+    fs.rmSync(temporaryDirectory, { recursive: true, force: true });
+  }
 });
 
 function moduleSpecifier(from, to, paths = path) {

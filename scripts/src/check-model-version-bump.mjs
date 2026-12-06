@@ -3,7 +3,8 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import * as ts from "typescript/unstable/ast";
+import { parseTypeScriptSource } from "../../artifacts/run-calculator/scripts/typescript7-source.mjs";
 
 const filenames = {
   models: "lib/integrations-openai-ai-server/src/models.ts",
@@ -11,16 +12,22 @@ const filenames = {
   sanitizer: "lib/spec-import/src/index.ts",
   client: "artifacts/run-calculator/src/specImport.ts",
 };
-const printer = ts.createPrinter({ removeComments: true });
 function parse(text) {
-  return ts.createSourceFile("source.ts", text, ts.ScriptTarget.Latest, true);
+  return parseTypeScriptSource(text, "source.ts").sourceFile;
+}
+// Compare parsed structure rather than raw text: trivia is ignored, but literal
+// contents, operators, types and statement order must remain significant.
+function syntaxFingerprint(node, file) {
+  const children = [];
+  node.forEachChild(child => { children.push(syntaxFingerprint(child, file)); });
+  return [node.kind, children.length ? children : node.getText(file)];
 }
 function normalized(text, ignoreFallback = false) {
   const file = parse(text);
   const statements = file.statements.filter(node => !(ignoreFallback && ts.isVariableStatement(node)
     && node.declarationList.declarations.length === 1
     && node.declarationList.declarations[0].name.getText(file) === "MODEL_FALLBACKS"));
-  return statements.map(node => printer.printNode(ts.EmitHint.Unspecified, node, file)).join("\n");
+  return JSON.stringify(statements.map(node => syntaxFingerprint(node, file)));
 }
 function initializer(text, name) {
   for (const statement of parse(text).statements) {
@@ -35,7 +42,7 @@ function version(files) {
   if (value && ts.isIdentifier(value) && value.text === "SPEC_IMPORT_PARSE_VERSION") {
     value = initializer(files.sanitizer, "SPEC_IMPORT_PARSE_VERSION");
   }
-  return value && (ts.isStringLiteralLike(value) || ts.isNumericLiteral(value)) ? value.text : null;
+  return value && (ts.isStringLiteralLikeNode(value) || ts.isNumericLiteral(value)) ? value.text : null;
 }
 export function checkModelVersionBump(before, after) {
   const changed = ["models", "prompt", "sanitizer"].filter(key =>

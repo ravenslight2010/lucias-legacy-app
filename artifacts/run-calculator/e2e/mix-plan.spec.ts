@@ -62,6 +62,11 @@ import {
   signUpAndHandleOnboarding,
 } from "./onboarding";
 
+// These cases use a fresh user and reset the disposable live-day row in
+// beforeEach. Mark the suite parallel-capable so CI can shard its long
+// measured cases across the existing single-worker browser runners.
+test.describe.configure({ mode: "parallel" });
+
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 function uid(): string {
@@ -572,7 +577,7 @@ test.beforeEach(async () => {
 
 // ── tests ─────────────────────────────────────────────────────────────────────
 
-test.describe("Mix Plan — prep card suppression and ended-run removal", () => {
+test.describe.parallel("Mix Plan — prep card suppression and ended-run removal", () => {
   /**
    * Test (a): Prep mix card is absent when no active run lists its component.
    */

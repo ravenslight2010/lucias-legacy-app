@@ -2,10 +2,15 @@
 - [Disposable PostgreSQL tests](isolated-postgres-tests.md) — point temporary clusters at a writable socket directory; `/run/postgresql` may not exist.
 - [Server capacity decisions](server-capacity-decisions.md) — no pool/timeout tuning without prod evidence; pool waiters count checkouts, not requests.
 - [Live sync stream reconnect](sse-reconnect.md) — stream recovery rules; never force server-owned flags locally (caused an endless re-push loop).
+- [Deferred run Stop priority](deferred-run-stop-priority.md) — terminal Stop must supersede deferred same-run Pause or Resume controls without crossing ownership fences.
 - [Phone Home opening measurement](home-opening-measurement.md) — opening time follows early download bytes; how to run the measurement/browser suites locally.
 - [Request cancellation evidence](request-cancellation-evidence.md) — short aborts can be view cleanup, not failed saves; keep unknown cancellations and deadlines visible.
+- [Deterministic retry and lifecycle tests](deterministic-retry-lifecycle-tests.md) — stub retry jitter and wait for server-owned state before asserting active-run edits.
 - [Windows path aliases](windows-path-aliases.md) — short-name temporary roots and tool-reported long paths can identify the same physical directory.
 - [Grouped dependency updates](grouped-dependency-updates.md) — integrate grouped upgrades on current main and recheck bundle budgets plus cross-platform tests before merging.
+- [TypeScript 7 API transition](typescript-7-api-transition.md) — its root package no longer exports the legacy compiler API; retain the v6 shim while consumers remain.
+- [Shared staff-device identity](shared-staff-device-identity.md) — audit attribution stays tied to each worker's signed-in account; the shared supervisor PIN is only a convenience unlock.
+- [Warehouse role permissions](warehouse-role-permissions.md) — owner-approved boundaries for stock receipts, cycle counts, adjustments, and schedule access.
 - [Hidden worktree file serving](hidden-worktree-serving.md) — Express absolute sendFile paths fail under hidden worktrees; use an explicit root and relative filename.
 - [Sync mutation evidence](sync-mutation-evidence.md) — prove canonical changes; unchanged metadata and temporarily stale forms must not create local edits.
 - [Browser test commands](browser-test-invocation.md) — put specs before projects and use disjoint output trees for parallel browser runs.

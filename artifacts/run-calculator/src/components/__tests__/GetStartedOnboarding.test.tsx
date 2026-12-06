@@ -26,7 +26,8 @@ function OnboardingHarness({ initialSeen }: { initialSeen: boolean }) {
         onOpenChange={setOpen}
         onDismiss={dismiss}
         onStartTour={() => {}}
-        isManager={false}
+        canManageSchedule={false}
+        canReviewIncidents={false}
       />
     </>
   );
@@ -62,6 +63,8 @@ describe("first-login Get Started overview (web)", () => {
     expect(screen.getByText(WELCOME)).toBeTruthy();
     expect(screen.getByText("Warehouse", { exact: true })).toBeTruthy();
     expect(screen.getByText("Inventory")).toBeTruthy();
+    expect(screen.getByText("A schedule manager plans future production days.")).toBeTruthy();
+    expect(screen.getByText("Prepare materials and packaging for production.")).toBeTruthy();
     expect(
       screen.getByText("Review stock and maintain inventory records.", { exact: true }),
     ).toBeTruthy();
@@ -128,7 +131,8 @@ describe("guided tour destination copy", () => {
         open
         onClose={() => {}}
         onNavigate={() => {}}
-        isManager={false}
+        canManageSchedule={false}
+        canReviewIncidents={false}
       />,
     );
 
@@ -139,6 +143,7 @@ describe("guided tour destination copy", () => {
 
     expect(screen.getByRole("heading", { name: "More in the menu" })).toBeTruthy();
     expect(screen.getByText(/Inventory/)).toBeTruthy();
+    expect(screen.getByText(/A schedule manager can plan future production in Schedule/)).toBeTruthy();
     expect(screen.queryByText("Stock", { exact: true })).toBeNull();
     expect(screen.queryByText("Whse", { exact: true })).toBeNull();
   });

@@ -21,31 +21,38 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          # Start native-engine and corrected-cadence coverage early. Preserve
-          # every lane and the existing concurrency limit.
-          - { lane: webkit, config: webkit }
-          - { lane: compatibility, config: compatibility }
-          - { lane: chromium-4, config: ci, shard: "4/4" }
-          - { lane: chromium-1, config: ci, shard: "1/4" }
-          - { lane: chromium-2, config: ci, shard: "2/4" }
-          - { lane: chromium-3, config: ci, shard: "3/4" }
-          - { lane: android-phone-emulation, config: phone }
-          - { lane: accessibility, config: a11y }
-          - { lane: sync-recovery, config: sync-convergence }
-          - { lane: firefox, config: firefox }
-          - { lane: legacy-transfer, config: legacy-transfer }
-          - { lane: pwa, config: pwa }
-          - { lane: calendar, config: calendar }
-          - { lane: reduced-motion, config: reduced-motion }
-          - { lane: recipe-picker, config: recipe-picker-webkit }
-          - { lane: audited-import, config: audited-import-focus }
-          - { lane: live-authority, config: live-authority }
-          - { lane: authority-continuation, config: live-authority-continuation }
-          - { lane: csp-security, config: csp-production }
-          - { lane: import-gold, config: import-gold }
-          - { lane: home-opening, config: home-opening-measurement }
-          - { lane: smoke, config: smoke }
-          - { lane: field-checks, config: field-checks }
+          # Keep native-engine coverage early without losing versioned caches
+          # or the independently isolated authority cases.
+          - { lane: webkit, config: webkit, browsers: webkit, browser_cache: webkit }
+          - { lane: compatibility, config: compatibility, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: chromium-4, config: ci, shard: "4/4", browsers: chromium, browser_cache: chromium }
+          - { lane: chromium-1, config: ci, shard: "1/4", browsers: chromium, browser_cache: chromium }
+          - { lane: chromium-2, config: ci, shard: "2/4", browsers: chromium, browser_cache: chromium }
+          - { lane: chromium-3, config: ci, shard: "3/4", browsers: chromium, browser_cache: chromium }
+          - { lane: android-phone-emulation, config: phone, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: accessibility, config: a11y, browsers: chromium, browser_cache: chromium }
+          - { lane: sync-recovery, config: sync-convergence, browsers: chromium, browser_cache: chromium }
+          - { lane: firefox, config: firefox, browsers: firefox, browser_cache: firefox }
+          - { lane: legacy-transfer, config: legacy-transfer, browsers: chromium, browser_cache: chromium }
+          - { lane: pwa, config: pwa, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: calendar, config: calendar, browsers: chromium, browser_cache: chromium }
+          - { lane: reduced-motion, config: reduced-motion, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: recipe-picker, config: recipe-picker-webkit, browsers: webkit, browser_cache: webkit }
+          - { lane: audited-import, config: audited-import-focus, browsers: chromium, browser_cache: chromium }
+          - { lane: live-authority, config: live-authority, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: authority-desktop, config: live-authority-continuation, authority: desktop-scope-end, browsers: chromium, browser_cache: chromium }
+          - { lane: authority-phone, config: live-authority-continuation, authority: chromium-phone-lifecycle-end, browsers: chromium, browser_cache: chromium }
+          - { lane: authority-tablet, config: live-authority-continuation, authority: chromium-tablet-portrait-end, browsers: chromium, browser_cache: chromium }
+          - { lane: authority-landscape, config: live-authority-continuation, authority: chromium-tablet-landscape-recovery-end, browsers: chromium, browser_cache: chromium }
+          - { lane: authority-webkit-desktop, config: live-authority-continuation, authority: webkit-desktop-recovery-lifecycle-end, browsers: webkit, browser_cache: webkit }
+          - { lane: authority-webkit-phone, config: live-authority-continuation, authority: webkit-phone-lifecycle-end, browsers: webkit, browser_cache: webkit }
+          - { lane: authority-webkit-tablet, config: live-authority-continuation, authority: webkit-tablet-portrait-full-remaining, browsers: webkit, browser_cache: webkit }
+          - { lane: authority-webkit-landscape, config: live-authority-continuation, authority: webkit-tablet-landscape-full-remaining, browsers: webkit, browser_cache: webkit }
+          - { lane: csp-security, config: csp-production, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: import-gold, config: import-gold, browsers: chromium, browser_cache: chromium }
+          - { lane: home-opening, config: home-opening-measurement, browsers: chromium, browser_cache: chromium }
+          - { lane: smoke, config: smoke, browsers: chromium, browser_cache: chromium }
+          - { lane: field-checks, config: field-checks, browsers: "chromium webkit", browser_cache: chromium-webkit }
     services:
       postgres:
         image: postgres:16
@@ -74,18 +81,21 @@ jobs:
       INITIAL_MANAGER_ACCESS_CODE: ci-disposable-manager-code
       SESSION_SECRET: ci-only-disposable-session-key-not-for-production
       RAYON_NUM_THREADS: "1"
+      # The 35-case Mix Plan suite measured about 18 minutes when kept together.
+      # This fixed weighting places shard boundaries through that duration hotspot.
+      PWTEST_SHARD_WEIGHTS: "19:3:14:14"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 12.21.0
+          version: 12.26.0
           run_install: false
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - name: Install locked dependencies
@@ -94,16 +104,28 @@ jobs:
       - name: Initialize disposable test database
         run: pnpm --filter @workspace/db run push
         shell: bash
-      - name: Install browser engines
-        run: pnpm --filter @workspace/run-calculator exec playwright install --with-deps chromium webkit firefox
+      - name: Restore versioned Playwright browser cache
+        uses: actions/cache@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu-latest-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}
+          restore-keys: |
+            playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu-latest-node26-${{ hashFiles('pnpm-lock.yaml') }}-
+      - name: Install lane browser engines and verify cached revisions
+        run: pnpm --filter @workspace/run-calculator exec playwright install --with-deps ${{ matrix.browsers }}
         shell: bash
       - name: Set the Playwright Chromium executable
+        if: contains(matrix.browsers, 'chromium')
         working-directory: artifacts/run-calculator
         run: |
           echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(node --input-type=module -e 'import { chromium } from "@playwright/test"; console.log(chromium.executablePath())')" >> "$GITHUB_ENV"
         shell: bash
       - name: Validate browser test syntax
         run: pnpm --filter @workspace/run-calculator run check:e2e:syntax
+        shell: bash
+      - name: Verify complete Chromium shard inventory
+        if: matrix.config == 'ci' && matrix.lane == 'chromium-1'
+        run: pnpm --filter @workspace/run-calculator run check:e2e:ci-shards
         shell: bash
       - name: Prepare publish build for the measured-opening harness
         if: matrix.config == 'home-opening-measurement'

@@ -24,6 +24,25 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
   }
 });
 
+test("the app runtime and shared Node types stay aligned at Node 26", () => {
+  const packageJson = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+  const workspace = readFileSync(new URL("../../pnpm-workspace.yaml", import.meta.url), "utf8");
+  const repl = readFileSync(new URL("../../.replit", import.meta.url), "utf8");
+  const nvmrc = readFileSync(new URL("../../.nvmrc", import.meta.url), "utf8").trim();
+
+  assert.match(packageJson.engines.node, /^>=26$/);
+  assert.match(workspace, /^  '@types\/node': \^26\./m);
+  assert.match(repl, /nodejs-26/);
+  assert.match(nvmrc, /^26\./);
+
+  for (const name of ["ci.yml", "playwright.yml", "security.yml", "mobile-platforms.yml"]) {
+    const source = read(name);
+    assert.match(source, /node-version: 26/, `${name}: Node.js setup must use 26`);
+    assert.doesNotMatch(source, /node-version: 24/, `${name}: stale Node.js 24 setup`);
+  }
+  assert.match(read("playwright.yml"), /ubuntu-latest-node26-/);
+});
+
 test("one automatic orchestrator runs all gates on pull requests and main", () => {
   const source = read("readiness.yml");
   assert.match(source, /pull_request:/);
@@ -48,7 +67,8 @@ test("one automatic orchestrator runs all gates on pull requests and main", () =
 test("Firefox runs the isolated authenticated lifecycle and reconnect scenarios", () => {
   const source = read("playwright.yml");
   assert.match(source, /lane: firefox, config: firefox/);
-  assert.match(source, /playwright install --with-deps chromium webkit firefox/);
+  assert.match(source, /lane: firefox, config: firefox, browsers: firefox, browser_cache: firefox/);
+  assert.match(source, /playwright install --with-deps \$\{\{ matrix\.browsers \}\}/);
   const config = readFileSync(new URL(
     "../../artifacts/run-calculator/playwright.firefox.config.ts", import.meta.url,
   ), "utf8");
@@ -125,6 +145,50 @@ test("browser shards retain independent database services and failure artifacts"
   assert.match(source, /if: always\(\)/);
   assert.match(source, /--trace=retain-on-failure/);
   assert.match(source, /name: playwright-\$\{\{ matrix\.lane \}\}-evidence/);
+  assert.match(source, /Restore versioned Playwright browser cache/);
+  assert.match(source, /hashFiles\('pnpm-lock\.yaml'\)/);
+  assert.match(source, /Install lane browser engines and verify cached revisions/);
+  assert.match(source, /matrix\.browsers/);
+  assert.match(source, /Verify complete Chromium shard inventory/);
+  assert.match(source, /PWTEST_SHARD_WEIGHTS: "19:3:14:14"/);
+  assert.match(source, /matrix\.lane == 'chromium-1'/);
+  const matrixLines = source.split("\n").filter((line) => /^\s+- \{ lane: /.test(line));
+  assert.ok(matrixLines.length > 0);
+  for (const line of matrixLines) {
+    assert.match(line, /browsers: /, `${line.trim()}: required engines must be explicit`);
+    assert.match(line, /browser_cache: /, `${line.trim()}: cache grouping must be explicit`);
+  }
+  const config = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.ci.config.ts", import.meta.url,
+  ), "utf8");
+  assert.match(config, /workers: 1/);
+  assert.match(config, /Keep the CI runner concurrency unchanged/);
+  const mixPlan = readFileSync(new URL(
+    "../../artifacts/run-calculator/e2e/mix-plan.spec.ts", import.meta.url,
+  ), "utf8");
+  assert.match(mixPlan, /test\.describe\.parallel\("Mix Plan/);
+  assert.match(mixPlan, /test\.beforeEach\(async \(\) => \{[\s\S]*?DELETE FROM daily_sync/);
+  const packageJson = JSON.parse(readFileSync(new URL(
+    "../../artifacts/run-calculator/package.json", import.meta.url,
+  ), "utf8"));
+  assert.equal(packageJson.scripts["check:e2e:ci-shards"], "node scripts/check-ci-shards.mjs");
+  const inventoryScript = readFileSync(new URL(
+    "../../artifacts/run-calculator/scripts/check-ci-shards.mjs", import.meta.url,
+  ), "utf8");
+  assert.match(inventoryScript, /--list/);
+  assert.match(inventoryScript, /--shard/);
+  assert.match(inventoryScript, /exactly once/);
+});
+
+test("workspace lanes keep the lockfile-keyed pnpm cache fallback", () => {
+  const source = read("ci.yml");
+  for (const lane of [
+    source.slice(source.indexOf("  linux:"), source.indexOf("  windows:")),
+    source.slice(source.indexOf("  windows:")),
+  ]) {
+    assert.match(lane, /cache: pnpm/);
+    assert.match(lane, /cache-dependency-path: pnpm-lock\.yaml/);
+  }
 });
 
 test("CI auth fixtures have a synthetic signing key in both workspace lanes", () => {

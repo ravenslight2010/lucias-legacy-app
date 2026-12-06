@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import ts from "@workspace/typescript-api-v6";
+import * as ts from "typescript/unstable/ast";
+import { parseTypeScriptSource } from "./typescript7-source.mjs";
 import { fileURLToPath } from "node:url";
 import { VITE_CLIENT_RESOLVE_CONDITIONS } from "./vite-client-resolve-conditions.mjs";
 
@@ -75,13 +76,7 @@ function isTypeOnlyExport(node) {
 
 function staticImportSpecifiers(source, filePath) {
   const specifiers = [];
-  const sourceFile = ts.createSourceFile(
-    filePath,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+  const { sourceFile } = parseTypeScriptSource(source, filePath);
   for (const statement of sourceFile.statements) {
     if (
       ts.isImportDeclaration(statement) &&
@@ -121,13 +116,7 @@ function staticImportSpecifiers(source, filePath) {
 function analyzeDynamicImports(source, filePath) {
   const specifiers = [];
   const nonLiteralLocations = [];
-  const sourceFile = ts.createSourceFile(
-    filePath,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+  const { sourceFile } = parseTypeScriptSource(source, filePath);
   const visit = (node) => {
     if (
       ts.isCallExpression(node) &&
@@ -147,7 +136,7 @@ function analyzeDynamicImports(source, filePath) {
         nonLiteralLocations.push(`line ${line + 1}, column ${character + 1}`);
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sourceFile);
   return { specifiers, nonLiteralLocations };

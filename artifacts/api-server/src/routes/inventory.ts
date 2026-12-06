@@ -17,6 +17,7 @@ import {
   dailySyncTable,
   mixSurplusLotsTable,
   freezerSurplusLotsTable,
+  usersTable,
   type InventoryLot,
   type InventoryLocation,
 } from "@workspace/db";
@@ -44,7 +45,7 @@ import { fetchModelJsonWithRetry, aiCallFailureHttp } from "../lib/aiJsonRetry";
 import { rateLimit, type RateLimitStore } from "../middlewares/rateLimit";
 import { PostgresRateLimitStore } from "../middlewares/rateLimitStore";
 import { aiCostLimit } from "../middlewares/costLimitMiddleware";
-import { requireCapability } from "../middlewares/requireCapability";
+import { requireAnyCapability, requireCapability } from "../middlewares/requireCapability";
 import { getOrCreateUserRole, getStaffMember } from "../lib/roles";
 import { sanitizeGuesses, validateIdentifyPhotoBody } from "./photoIdentify";
 import {
@@ -560,10 +561,24 @@ router.delete("/inventory/items/:id", requireCapability("manage-inventory"), asy
   res.sendStatus(204);
 });
 
-router.post("/inventory/restock", async (req, res): Promise<void> => {
+router.post("/inventory/restock", requireCapability("receive-inventory"), async (req, res): Promise<void> => {
   const parsed = RestockInventoryBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const actorId = req.userId;
+  if (!actorId) {
+    res.status(401).json({ error: "Sign in to record a stock receipt." });
+    return;
+  }
+  const [actor] = await db
+    .select({ username: usersTable.username })
+    .from(usersTable)
+    .where(eq(usersTable.id, actorId))
+    .limit(1);
+  if (!actor) {
+    res.status(401).json({ error: "The signed-in staff account is unavailable." });
     return;
   }
   const { itemKey, category, name, unit, qty, lotNumber, receivedDate, expirationDate, locationId } =
@@ -589,12 +604,10 @@ router.post("/inventory/restock", async (req, res): Promise<void> => {
     }
     targetLocationId = loc.id;
   }
-  // Restock is a daily-ops, quantity-only action open to operators. It must NOT
-  // mutate master data: we never overwrite an existing item's name/unit/category
-  // here (that is the manager-only PATCH /inventory/items path). Creating a
-  // brand-new item is master-data creation, so it is gated to managers — an
-  // operator restocking an unknown key gets a 403 rather than silently minting
-  // a new item.
+  // Restock is a quantity-only action for roles with receive-inventory. It must
+  // NOT mutate master data: we never overwrite an existing item's
+  // name/unit/category here. Creating a brand-new item is master-data creation,
+  // so it remains manager-only.
   let [item] = await db
     .select()
     .from(inventoryItemsTable)
@@ -642,6 +655,8 @@ router.post("/inventory/restock", async (req, res): Promise<void> => {
     type: "restock",
     qtyDelta: qty,
     note: lotNumber ? `Restock — lot ${lotNumber}` : "Restock",
+    actorId,
+    actorName: actor.username,
   });
   broadcast(headerSenderId(req), currentScope());
   res.json(await loadItemResponse(item.id));
@@ -1137,7 +1152,7 @@ router.post(
 );
 
 // POST /inventory/quality-checks — persist a reviewed-and-confirmed quality
-// check into the manager history. Manager-only. The /inventory/quality-photo
+// check into the inventory-review history. Requires manage-inventory. The /inventory/quality-photo
 // endpoint above is purely advisory; this is the deliberate, user-driven save of
 // a structured record (verdict, confidence, issues, optional notes + thumbnail)
 // the manager can browse and audit later. Validation/normalization live in
@@ -1184,7 +1199,7 @@ router.post(
   },
 );
 
-// GET /inventory/quality-checks — manager-only quality history (newest first),
+// GET /inventory/quality-checks — quality history for users with manage-inventory (newest first),
 // optionally filtered by product type and/or status. Unknown filter values are
 // ignored rather than erroring so a stray query param never breaks the view.
 router.get(
@@ -1274,7 +1289,8 @@ router.post(
 export async function adjustInventory(
   itemId: number,
   qtyDelta: number,
-  note?: string,
+  note: string | undefined,
+  actor: { id: string; name: string },
 ): Promise<{ appliedDelta: number; lotId: number | null }> {
   if (qtyDelta === 0) return { appliedDelta: 0, lotId: null };
   return db.transaction(async (tx) => {
@@ -1313,6 +1329,8 @@ export async function adjustInventory(
       type: "adjust",
       qtyDelta: appliedDelta,
       note: note ?? "Manual adjustment",
+      actorId: actor.id,
+      actorName: actor.name,
     });
     await tx
       .update(inventoryItemsTable)
@@ -1322,29 +1340,47 @@ export async function adjustInventory(
   });
 }
 
-router.post("/inventory/adjust", requireCapability("manage-inventory"), async (req, res): Promise<void> => {
-  const parsed = AdjustInventoryBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
-  const { itemId, qtyDelta, note } = parsed.data;
-  const [item] = await db
-    .select()
-    .from(inventoryItemsTable)
-    .where(and(eq(inventoryItemsTable.id, itemId), eq(inventoryItemsTable.scope, currentScope())));
-  if (!item) {
-    res.status(404).json({ error: "Item not found" });
-    return;
-  }
-  if (qtyDelta === 0) {
+router.post(
+  "/inventory/adjust",
+  requireAnyCapability(["manage-inventory", "adjust-inventory"]),
+  async (req, res): Promise<void> => {
+    const parsed = AdjustInventoryBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const { itemId, qtyDelta, note } = parsed.data;
+    const [item] = await db
+      .select()
+      .from(inventoryItemsTable)
+      .where(and(eq(inventoryItemsTable.id, itemId), eq(inventoryItemsTable.scope, currentScope())));
+    if (!item) {
+      res.status(404).json({ error: "Item not found" });
+      return;
+    }
+    if (qtyDelta === 0) {
+      res.json(await loadItemResponse(itemId));
+      return;
+    }
+    const actorId = req.userId;
+    if (!actorId) {
+      res.status(401).json({ error: "Sign in to record a stock adjustment." });
+      return;
+    }
+    const [actor] = await db
+      .select({ username: usersTable.username })
+      .from(usersTable)
+      .where(eq(usersTable.id, actorId))
+      .limit(1);
+    if (!actor) {
+      res.status(401).json({ error: "The signed-in staff account is unavailable." });
+      return;
+    }
+    await adjustInventory(itemId, qtyDelta, note, { id: actorId, name: actor.username });
+    broadcast(headerSenderId(req), currentScope());
     res.json(await loadItemResponse(itemId));
-    return;
-  }
-  await adjustInventory(itemId, qtyDelta, note);
-  broadcast(headerSenderId(req), currentScope());
-  res.json(await loadItemResponse(itemId));
-});
+  },
+);
 
 // Mirrors artifacts/run-calculator's DEFAULT_PEP_TYPES (each app owns its own
 // copy by design — see lib/inventory-math). Only used server-side to recompute

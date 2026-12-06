@@ -208,3 +208,18 @@ The initial load fixture also attempted to change command-owned production
 fields through generic sync, which the API correctly rejected. The fixture now
 uses scheduled non-operational sync writes and completed synthetic live-run
 records; no server validation or authority checks were bypassed.
+
+## Production diagnosis status
+
+On 2026-12-06, the project owner approved reviewing existing production timing
+logs. The deployment metadata available to this project reported that no
+production deployment is active, so there were no production logs or metrics
+to review. No production telemetry was added or enabled during this diagnosis.
+
+The root cause of the historical outbox wait and event-loop stall remains
+unknown. The local synthetic results above cannot establish whether the
+production delay came from pool acquisition, PostgreSQL query execution,
+event-loop work, deployment sizing, or another environmental factor. A
+healthy-versus-affected production comparison and deployed instance/database
+context could not be obtained. Pool size, acquisition timeout, retries, and
+worker settings were left unchanged.

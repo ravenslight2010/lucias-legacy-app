@@ -34,11 +34,14 @@ view, plus limits for Home and the optional QC and HEIC first-use graphs:
 | QC first-use static graph | 500,000 bytes |
 | HEIC converter chunk | 1,400,000 bytes |
 
-The latest production build measured 704,842 bytes for the app shell,
-1,925,660 bytes for authenticated startup, 786,980 bytes for Home, 133,271
-bytes for QC first use, and 1,352,145 bytes for the HEIC converter. The Home
-limit was lowered from 900,000 to 820,000 bytes after measuring the deferred
-settings dialogs in production, leaving about 4% headroom.
+The latest production build measured 712,527 bytes for the app shell,
+1,937,080 bytes for authenticated startup, 722,459 bytes for Home, 133,684
+bytes for QC first use, and 1,352,103 bytes for the HEIC converter. Vite 8.4's
+chunking puts the Home form and calendar libraries in a separate static chunk;
+the Home route still loads it during startup, and the authenticated-startup
+graph counts it. The Home limit was lowered from 900,000 to 820,000 bytes after
+measuring the deferred settings dialogs in production, leaving about 4%
+headroom.
 
 Workbook conversion and QC workflow chunks remain on demand and are guarded by
 the deferred-feature boundary checks; they are not part of the startup byte
@@ -112,17 +115,17 @@ by `vite preview` (gzip):
 | --- | --- | ---: | ---: |
 | Before | 11,666 · 11,679 · 11,661 · 11,692 · 11,626 | 11,666 ms | 834,934 bytes |
 | After | 8,075 · 8,025 · 8,057 · 8,052 · 8,037 | 8,052 ms | 616,629 bytes |
+| Current dependency build | 7,919 · 7,873 · 7,880 · 7,893 · 7,879 | 7,880 ms | 605,195 bytes |
 
-The median improved by about 3.6 s (31%). On this profile opening time follows
-download size, so the work targeted bytes fetched before the first Run view.
-The phone profile has a **650,000-byte JavaScript transfer ceiling before the
-first Run view** (616,629 bytes measured, leaving about 5% headroom). The
-`home-opening-measurement.spec.ts` browser check enforces this ceiling and
-verifies that `xlsx`, all workbook parser chunks, and `homeDeferredActions`
-are not requested before the first view. It also fails when the measured
-first-view time exceeds the documented **10,000 ms** limit, reporting the
-measured duration. The limit and its over-budget diagnostic have focused unit
-coverage in `homeOpeningBudget.test.ts`. It uses the cold-cache
+The earlier deferral work improved the median by about 3.6 s (31%). The current
+dependency build measured 7.88 s and 605,195 JavaScript bytes, below the
+**10,000 ms** first-view limit and the **650,000-byte** phone transfer ceiling.
+On this profile opening time follows download size, so the work targets bytes
+fetched before the first Run view. The `home-opening-measurement.spec.ts`
+browser check enforces both limits and verifies that `xlsx`, all workbook
+parser chunks, and `homeDeferredActions` are not requested before the first
+view. The limit and its over-budget diagnostic have focused unit coverage in
+`homeOpeningBudget.test.ts`. It uses the cold-cache
 `phone-chromium` profile configured in
 `playwright.home-opening-measurement.config.ts`. Run it with
 `pnpm --filter @workspace/run-calculator run test:e2e:home-opening-measurement`
@@ -288,3 +291,60 @@ shared calculations in `Home`, while department composition remains in the
 same `home.tsx` module. A surface should only be deferred if it can be
 extracted without moving those shared owners and if browser measurements show a
 meaningful startup improvement without making tab navigation unreliable.
+
+## Signed-out startup and auth-route deferral (December 2026)
+
+The signed-out landing screen does not need the sign-in, sign-up, invitation, or
+password-reset forms. Those routes now share a dynamic auth-page chunk, which is
+loaded only after an account route is opened. The production bundle check fails
+if that module returns to the app-shell graph. A focused browser check measures
+five fresh-cache 390×844 Chromium openings at 400 ms latency and 500 Kbps, mocks
+the signed-out `/api/me` response, blocks service workers, and verifies that
+choosing Sign in loads the deferred form.
+
+The current and post-change builds were produced with the same root production
+build command and bundle budgets:
+
+| Production JavaScript graph | Before | After | Difference |
+| --- | ---: | ---: | ---: |
+| App-shell static graph | 712,527 bytes | 697,517 bytes | -15,010 bytes |
+| Authenticated startup graph | 1,939,840 bytes | 1,926,702 bytes | -13,138 bytes |
+| Home chunk | 725,219 bytes | 725,487 bytes | +268 bytes |
+| Deferred auth-page chunk | Included in app shell | 15,040 bytes raw / 3,820 gzip | On demand |
+
+The 268-byte Home change is build output variation, not part of the auth-route
+optimization. The 15,010-byte app-shell reduction uses about 40% of the
+pre-change 37,473-byte budget headroom. All bundle limits remain unchanged.
+
+Five cold samples per build produced these browser results:
+
+| Measure | Before, median (range) | After, median (range) |
+| --- | ---: | ---: |
+| Browser load event | 5,528 ms (5,523–5,604) | 5,492 ms (5,476–5,498) |
+| Landing heading visible | 5,610 ms (5,592–5,744) | 5,578 ms (5,549–5,596) |
+| JavaScript transfer | 236,296 bytes in every sample | 232,786 bytes in every sample |
+| JavaScript resources before landing | 33 in every sample | 33 in every sample |
+
+The transferred JavaScript decreased by 3,510 bytes (1.48%). Across five
+samples, the medians were 36 ms faster for the load event and 32 ms faster for
+the landing heading. These small shifts are consistent with the byte reduction,
+but five sequential local samples are not enough to establish a stable latency
+gain. The supported result is the reproducible transfer reduction; this is not
+evidence of a seconds-level startup improvement. The browser test is a local
+network emulation, not a physical-phone or production result.
+
+Reproduce the production build and this check with:
+
+```sh
+bash scripts/src/run-project-pnpm.sh run build
+bash scripts/src/run-project-pnpm.sh --filter @workspace/run-calculator run test:e2e:auth-route-startup
+```
+
+The run requires no database. It prints all five samples, sample count, medians,
+range, and encoded JavaScript transfer. The auth-route bundle boundary is also
+covered by `test:client-bundle-budget`.
+
+See
+[`app-performance-audit-2026-12-06.md`](app-performance-audit-2026-12-06.md)
+for the broader client/API evidence and the limits on interpreting the
+synthetic API workload.

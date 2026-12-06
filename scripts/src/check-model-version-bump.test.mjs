@@ -39,6 +39,16 @@ test("comment-only changes do not require a bump", () => {
   }).status, "pass");
 });
 
+test("AST normalization ignores formatting without ignoring operators or literal contents", () => {
+  const before = { ...base(), prompt: 'export const prompt = left + "a b";' };
+  assert.equal(checkModelVersionBump(before, {
+    ...before, prompt: 'export /* note */ const prompt=left+"a b";',
+  }).status, "pass");
+  for (const prompt of ['export const prompt = left - "a b";', 'export const prompt = left + "ab";']) {
+    assert.equal(checkModelVersionBump(before, { ...before, prompt }).status, "fail");
+  }
+});
+
 test("unreadable target versions fail closed instead of silently skipping", () => {
   const before = base();
   assert.equal(checkModelVersionBump(before, {

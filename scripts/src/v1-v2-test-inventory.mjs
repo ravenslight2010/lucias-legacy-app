@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import * as ts from "typescript/unstable/ast";
+import { parseTypeScriptSource } from "../../artifacts/run-calculator/scripts/typescript7-source.mjs";
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const inventoryPath = "docs/testing/v1-v2-test-inventory.json";
@@ -36,15 +37,14 @@ function revisionFiles(directory, revision, filenames) {
 
 // Titles are navigation aids, not an assertion-equivalence or runtime pass count.
 export function staticTitles(text, filename) {
-  const file = ts.createSourceFile(filename, text, ts.ScriptTarget.Latest, true,
-    filename.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const { sourceFile: file } = parseTypeScriptSource(text, filename);
   const titles = [];
   function visit(node) {
     if (ts.isCallExpression(node) && /^(it|test)(\.(skip|only|todo))?$/.test(node.expression.getText(file))
-      && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])) {
+      && node.arguments[0] && ts.isStringLiteralLikeNode(node.arguments[0])) {
       titles.push(node.arguments[0].text);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(file);
   return titles;

@@ -251,6 +251,19 @@ export default defineConfig(async ({ command }) => ({
     // static graph from index.html and rejects workbook/import feature modules
     // there while allowing them as intentional dynamic entries.
     manifest: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "home-form-calendar",
+              test: /[\\/]node_modules[\\/]\.pnpm[\\/](?:react-hook-form|react-day-picker)@/,
+              entriesAware: true,
+            },
+          ],
+        },
+      },
+    },
   },
   server: {
     port,

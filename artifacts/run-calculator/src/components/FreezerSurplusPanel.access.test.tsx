@@ -98,7 +98,8 @@ function renderWarehouse(overrides: Partial<React.ComponentProps<typeof FreezerS
       error={null}
       pendingRuns={[pendingRun]}
       getOriginalTarget={() => 12}
-      onConfirm={vi.fn().mockResolvedValue(undefined)}
+      onConfirm={vi.fn().mockImplementation((run: RunMeta, count: number, date?: string) =>
+        Promise.resolve(receipt(run, count, date)))}
       onAllocate={vi.fn().mockResolvedValue(undefined)}
       {...overrides}
     />,
@@ -239,7 +240,7 @@ describe("FreezerSurplusPanel capability gates", () => {
   it("retains a draft when an acknowledgment is malformed", async () => {
     mocks.hasCapability.mockReturnValue(true);
     const user = userEvent.setup();
-    renderPackaging({ onConfirm: vi.fn().mockResolvedValue(undefined) });
+    renderPackaging({ onConfirm: vi.fn().mockResolvedValue(undefined as never) });
     await user.type(screen.getByRole("spinbutton", { name: "Excess finished cases" }), "6");
     await user.click(screen.getByRole("button", { name: "Confirm surplus" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/response did not match/i);

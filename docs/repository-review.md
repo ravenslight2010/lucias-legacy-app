@@ -60,3 +60,70 @@ merged and need no action.
 | Windows installer, LAN self-hosting, local-coding-assistant, CI-only branches | Not part of the Replit-hosted V1 app. |
 | Dependabot version bumps | Upgrades are outside this reliability review. Each one would need its own vetting and testing. |
 | Production capacity at the deployed size | Needs an approved rehearsal on the deployment target. Local results are not production guarantees. |
+
+## Dependency upgrade review (2026-12-06)
+
+This is a separate, integrated dependency review; it does not change the V1
+scope above. The workspace manifests, shared catalog, security/native overrides,
+lockfile, Dependabot groups, and pinned GitHub Actions were inventoried together.
+
+### Updated
+
+- Aligned the workspace, the project pnpm launcher, and all CI setup steps on
+  pnpm 12.26.0.
+- Updated the root TypeScript compiler to 7.0.2, Prettier to 3.10.2, and the
+  shared Vitest override and direct workspace pins to 5.1.2.
+- Refreshed the shared catalog and direct dependency ranges, including
+  TanStack Query, React types, the Vite React plugin, Lucide, Tailwind Merge,
+  AI client libraries, Playwright/Axe, Radix UI, React Resizable Panels,
+  Recharts, and fast-check. The frozen lockfile includes their compatible
+  transitive updates; existing security overrides, minimum release age, and
+  native-platform exclusions remain in force.
+- Updated `pnpm/action-setup` to v6.1.1 and
+  `actions/dependency-review-action` to v5.0.1. The checked-out versions of
+  checkout (v7.0.1), setup-node (v7.2.0), upload-artifact (v7.0.2), and CodeQL
+  (v4.39.5) were already current and remain pinned by commit SHA.
+- Upgraded Vite to 8.4.1. Its default Home chunk measured 932,415 bytes against
+  the unchanged 820,000-byte limit. The build now puts the Home form/calendar
+  modules in separate static chunks; the Home chunk is 722,459 bytes while the
+  authenticated-startup graph remains within its limit at 1,937,080 bytes.
+  Home still loads those chunks at startup, and that graph counts them; no
+  performance limit or deferred-loading safeguard was relaxed.
+
+### Compatibility constraints
+
+`pnpm outdated --recursive --include-github-actions --long` reports no other
+out-of-date dependency ranges or actions. Its only package results are:
+
+| Package | Current | Newer line | Decision |
+| --- | --- | --- | --- |
+| `@types/node` | 26.6.11 | — | Aligned with the Node 26 runtime pinned by the engine, Replit environment, and CI. |
+| TypeScript in `@workspace/typescript-api-v6` | 6.0.3 | 7.0.2 | Keep this exact compatibility alias until its remaining TypeScript 6 compiler-API consumer is migrated. The root compiler is already TypeScript 7.0.2. |
+
+Other scripts and tests still use the TypeScript 6 compiler API for source
+analysis and transpilation, so the compatibility package remains until those
+consumers are migrated.
+
+### Validation evidence
+
+- pnpm 12.26.0 installed the workspace with `--frozen-lockfile`; the high-level
+  package audit found no known vulnerabilities. `@types/node` now matches the
+  Node 26 runtime; the TypeScript API-v6 package is the remaining compatibility
+  constraint while its consumers are migrated.
+- The root checks, all library test scripts, API/database tests (194 files,
+  2,553 passed, 2 skipped), and the separate sync-convergence suite (11 passed)
+  passed. Workspace type checks passed.
+- The full calculator suite passed its 150-second guard in 106.7 seconds
+  (3,969 passed, 26 skipped). The production build passed all deferred-boundary
+  checks and byte budgets: app shell 712,527 / 750,000 bytes, authenticated
+  startup 1,937,080 / 2,070,000, Home 722,459 / 820,000, QC first use
+  133,684 / 500,000, and HEIC 1,352,103 / 1,400,000.
+- Browser-spec syntax passed for all 75 specs. The isolated phone Chromium
+  Home-opening run passed five cold openings: 7,880 ms median and 605,195
+  JavaScript bytes, under the 10,000 ms and 650,000-byte limits. All six
+  deferred Home panels loaded on first use.
+- Native Windows and WebKit browser launches could not be completed in this
+  Linux workspace. The WebKit binary installed, but Playwright reports missing
+  host libraries such as GTK 4 and GStreamer; the GitHub browser job installs
+  WebKit with `--with-deps`. The Windows CI workflow remains enabled with its
+  existing checks, and the portable Windows-path regressions passed locally.

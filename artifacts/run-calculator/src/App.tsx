@@ -44,6 +44,7 @@ import { createUpdateCoordinator, type UpdateState } from "./pwaUpdateCoordinato
 import {
   AppUpdateContext,
 } from "./components/appUpdateContext";
+import { usePwaInstall } from "./hooks/usePwaInstall";
 import { QcImportReviewBadge } from "./components/QcImportReviewBadge";
 import {
   RECIPE_QC_REVIEW_NOTICE_EVENT,
@@ -75,6 +76,18 @@ const LazyHome = lazy(() => {
       throw error;
     });
 });
+const LazySignInPage = lazy(() =>
+  import("@/pages/auth").then((module) => ({ default: module.SignInPage })),
+);
+const LazySignUpPage = lazy(() =>
+  import("@/pages/auth").then((module) => ({ default: module.SignUpPage })),
+);
+const LazyInvitationPage = lazy(() =>
+  import("@/pages/auth").then((module) => ({ default: module.InvitationPage })),
+);
+const LazyForgotPasswordPage = lazy(() =>
+  import("@/pages/auth").then((module) => ({ default: module.ForgotPasswordPage })),
+);
 const LazyAppUpdateFallbackFromContext = lazy(() =>
   import("./components/AppUpdateControl").then((module) => ({
     default: module.AppUpdateFallbackFromContext,
@@ -241,16 +254,36 @@ function HomeGate() {
   ) : <Landing />;
 }
 
+function AuthRouteFallback() {
+  return <AppLoadingSurface message="Loading account page…" />;
+}
+
+function SignInRoute() {
+  return <Suspense fallback={<AuthRouteFallback />}><LazySignInPage /></Suspense>;
+}
+
+function SignUpRoute() {
+  return <Suspense fallback={<AuthRouteFallback />}><LazySignUpPage /></Suspense>;
+}
+
+function InvitationRoute() {
+  return <Suspense fallback={<AuthRouteFallback />}><LazyInvitationPage /></Suspense>;
+}
+
+function ForgotPasswordRoute() {
+  return <Suspense fallback={<AuthRouteFallback />}><LazyForgotPasswordPage /></Suspense>;
+}
+
 function AppRoutes() {
   return (
     <TooltipProvider>
       <AppUpdateFallbackGate />
       <Switch>
         <Route path="/" component={HomeGate} />
-        <Route path="/sign-in" component={SignInPage} />
-        <Route path="/sign-up" component={SignUpPage} />
-        <Route path="/accept-invitation" component={InvitationPage} />
-        <Route path="/forgot-password" component={ForgotPasswordPage} />
+        <Route path="/sign-in" component={SignInRoute} />
+        <Route path="/sign-up" component={SignUpRoute} />
+        <Route path="/accept-invitation" component={InvitationRoute} />
+        <Route path="/forgot-password" component={ForgotPasswordRoute} />
         <Route component={NotFound} />
       </Switch>
       <Toaster />
@@ -270,6 +303,7 @@ function AppUpdateFallbackGate() {
 }
 
 function AppUpdatePrompt({ children }: { children: ReactNode }) {
+  const install = usePwaInstall();
   const stopUpdateWatchRef = useRef<(() => void) | undefined>(undefined);
   const registrationRef = useRef<ServiceWorkerRegistration | undefined>(undefined);
   const updateServiceWorkerRef = useRef<((reloadPage?: boolean) => Promise<void>) | undefined>(undefined);
@@ -456,6 +490,7 @@ function AppUpdatePrompt({ children }: { children: ReactNode }) {
       developmentPreview: import.meta.env.DEV,
       updateAndReload: handleUpdateAndReload,
       scheduleSafeIdleRecovery,
+      install,
     }}>
       {children}
     </AppUpdateContext.Provider>
