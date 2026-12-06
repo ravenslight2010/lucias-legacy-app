@@ -561,15 +561,17 @@ async function seedBreakSchedule(page: Page, completeInputs = false): Promise<{
   // Clear browser data in the next document's init script: clearing it while
   // the app is still mounted lets a pending React/storage effect write the old
   // day back before navigation tears that document down.
+  const appOrigin = new URL(page.url()).origin;
   await page.goto("about:blank");
-  await page.addInitScript(() => {
+  await page.addInitScript((expectedOrigin) => {
+    if (location.origin !== expectedOrigin) return;
     const marker = "__break_schedule_seed_storage_cleared__";
     if (sessionStorage.getItem(marker) === "1") return;
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith("run-calc")) localStorage.removeItem(key);
     }
     sessionStorage.setItem(marker, "1");
-  });
+  }, appOrigin);
   const nowDate = new Date();
   const date = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, "0")}-${String(nowDate.getDate()).padStart(2, "0")}`;
   const runIds: [string, string] = [
