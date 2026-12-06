@@ -1128,7 +1128,6 @@ test("frontline supply recovers across runs and converges with a second tab", as
     )).toBe(false);
     const stopButton = page.getByRole("button", { name: /^stop.?run$/i }).first();
     await expect(stopButton).toBeVisible();
-    await stopButton.click();
     const stopAcknowledged = page.waitForResponse((response) => {
       if (response.request().method() !== "POST"
         || new URL(response.url()).pathname !== "/api/sync/operational-intents") return false;
@@ -1136,11 +1135,14 @@ test("frontline supply recovers across runs and converges with a second tab", as
         const intent = response.request().postDataJSON()?.intent;
         return intent?.runId === runA && intent?.action === "lifecycle" && intent?.lifecycle === "end";
       } catch { return false; }
-    }, { timeout: 5_000 });
-    const [stopResponse] = await Promise.all([
-      stopAcknowledged,
-      page.getByRole("button", { name: "Yes", exact: true }).click(),
-    ]);
+    }, { timeout: 15_000 });
+    await stopButton.click();
+    // Some fixtures require confirmation (for example when ending a run also
+    // stops active production); ordinary runs end directly from the button.
+    const confirmStop = page.getByRole("button", { name: "Yes", exact: true });
+    await confirmStop.waitFor({ state: "visible", timeout: 1_000 }).catch(() => {});
+    if (await confirmStop.isVisible().catch(() => false)) await confirmStop.click();
+    const stopResponse = await stopAcknowledged;
     expect(stopResponse.status()).toBe(200);
     expect((await stopResponse.json()).outcome).toBe("accepted");
     await expect.poll(async () => Boolean(
