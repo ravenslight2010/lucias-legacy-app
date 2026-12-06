@@ -950,6 +950,10 @@ test.describe("accessibility smoke", () => {
     await seedBreakSchedule(page);
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+    await expect(page.getByTestId("operational-state-badge")).toHaveText(
+      "Confirmed server baseline",
+      { timeout: 25_000 },
+    );
 
     await page.getByRole("button", { name: "More" }).click();
     const scheduleMenuItem = page.getByRole("menuitem", { name: "Schedule", exact: true });
