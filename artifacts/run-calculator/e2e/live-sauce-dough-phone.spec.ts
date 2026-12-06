@@ -277,11 +277,15 @@ test("manual batch reminder stays docked, actionable, and out of the station nav
 async function runAuthoritativeAutoTrackTick(
   page: Page,
   nowMs: number,
-  options: { rearm?: boolean } = {},
+  options: { rearm?: boolean; startOffsetMs?: number } = {},
 ): Promise<{ builtClaims: number; accepted: number; outcomes: Record<string, number> }> {
   const today = new Date().toISOString().slice(0, 10);
   const response = await page.request.post(`/api/sync/e2e/auto-track-tick?today=${today}`, {
-    data: { nowMs, ...(options.rearm ? { rearm: true } : {}) },
+    data: {
+      nowMs,
+      ...(options.rearm || options.startOffsetMs ? { rearm: true } : {}),
+      ...(options.startOffsetMs ? { startOffsetMs: options.startOffsetMs } : {}),
+    },
   });
   expect(
     response.ok(),
@@ -890,7 +894,12 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   // station is mounted, then the canonical value is visible on return.
   await page.getByTestId("tab-dough").click();
   await expect(page.getByTestId("text-target-ball-weight")).toHaveText("10 oz");
-  const tick = await runAuthoritativeAutoTrackTick(page, Date.now());
+  // The refill resets its consumption anchor. Advance only the server fixture
+  // clock so the authoritative tick is due without racing the client tracker.
+  const tick = await runAuthoritativeAutoTrackTick(page, Date.now(), {
+    rearm: true,
+    startOffsetMs: 60_000,
+  });
   expect(tick.accepted, JSON.stringify(tick)).toBeGreaterThan(0);
   await expect.poll(readCanonicalApp1BatchesMade, { timeout: 8_000 })
     .toBeGreaterThan(batchesBeforeTick);

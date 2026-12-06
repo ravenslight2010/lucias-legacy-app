@@ -1119,6 +1119,8 @@ test("frontline supply recovers across runs and converges with a second tab", as
     await expect(page.getByText("Offline actions", { exact: true }).locator("+ strong"))
       .toHaveText(/^0 active(?:\s*·.*)?$/);
     await statusButton.click();
+    const stopButton = page.getByRole("button", { name: /^stop.?run$/i }).first();
+    await stopButton.click();
     const stopAcknowledged = page.waitForResponse((response) => {
       if (response.request().method() !== "POST"
         || new URL(response.url()).pathname !== "/api/sync/operational-intents") return false;
@@ -1129,7 +1131,7 @@ test("frontline supply recovers across runs and converges with a second tab", as
     }, { timeout: 5_000 });
     const [stopResponse] = await Promise.all([
       stopAcknowledged,
-      page.getByRole("button", { name: /^stop.?run$/i }).first().click(),
+      page.getByRole("button", { name: "Yes", exact: true }).click(),
     ]);
     expect(stopResponse.status()).toBe(200);
     expect((await stopResponse.json()).outcome).toBe("accepted");

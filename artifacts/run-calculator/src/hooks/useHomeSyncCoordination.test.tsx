@@ -647,6 +647,7 @@ describe("useHomeSyncCoordination", () => {
 
   it("continues retrying failed recovery at a capped interval until disposed", async () => {
     useStableFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
     const { result, unmount } = renderHook(() => useHomeSyncCoordination());
     const recover = vi.fn<() => Promise<boolean>>().mockResolvedValue(false);
     const register = vi.fn(() => vi.fn());
