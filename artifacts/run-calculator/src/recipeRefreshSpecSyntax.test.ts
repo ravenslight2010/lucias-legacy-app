@@ -165,6 +165,46 @@ describe("recipe-refresh browser spec syntax validation", () => {
     }
   });
 
+  it("reports malformed specs in nested directories with relative paths", () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), "malformed-nested-browser-spec-"),
+    );
+    const nestedDirectory = path.join(directory, "nested", "fixtures");
+    fs.mkdirSync(nestedDirectory, { recursive: true });
+    fs.writeFileSync(
+      path.join(nestedDirectory, "release-webkit-smoke.spec.ts"),
+      "test('nested malformed', () => {\n  const value = ;\n});\n",
+    );
+    fs.writeFileSync(
+      path.join(directory, "release-webkit-smoke.spec.ts"),
+      "const intentionallyIgnored = ;\n",
+    );
+    fs.writeFileSync(
+      path.join(nestedDirectory, "nested-helper.ts"),
+      "const helper = ;\n",
+    );
+    const dependencyDirectory = path.join(directory, "node_modules", "fixture");
+    fs.mkdirSync(dependencyDirectory, { recursive: true });
+    fs.writeFileSync(
+      path.join(dependencyDirectory, "dependency-malformed.spec.ts"),
+      "const dependency = ;\n",
+    );
+
+    try {
+      expect(() =>
+        validateBrowserSpecSyntaxDirectory(
+          pathToFileURL(`${directory}${path.sep}`),
+          PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES,
+        ),
+      ).toThrow(
+        "Browser spec syntax validation failed before database setup:\n" +
+          "- nested/fixtures/release-webkit-smoke.spec.ts:2:17: Expression expected.",
+      );
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("discovers the configured browser-spec set", () => {
     expect(
       configuredBrowserSpecFiles().some(

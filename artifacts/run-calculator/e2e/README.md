@@ -137,8 +137,8 @@ Playwright config still fails closed unless the database identity is explicitly
 disposable, and the existing advisory lock plus fixture cleanup remain active.
 
 Check browser-spec syntax without starting Playwright or connecting to a
-database. With no path, the command checks every configured `e2e/*.spec.ts`
-file:
+database. With no path, the command checks every Playwright-matched
+`e2e/**/*.spec.ts` file:
 
 ```sh
 pnpm --filter @workspace/run-calculator run check:e2e:syntax

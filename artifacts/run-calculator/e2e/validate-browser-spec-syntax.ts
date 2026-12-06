@@ -1,4 +1,4 @@
-import { basename, dirname, resolve } from "node:path";
+import { basename, dirname, relative, resolve, sep } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as ts from "typescript/unstable/ast";
@@ -28,6 +28,43 @@ export function browserSpecSyntaxErrors(
 
 function browserSpecFileName(fileUrl: URL): string {
   return basename(fileURLToPath(fileUrl)) || "browser spec";
+}
+
+function browserSpecFiles(
+  directoryPath: string,
+  ignoredFileNames: ReadonlySet<string> = new Set(),
+): { filePath: string; fileName: string }[] {
+  const filePaths: string[] = [];
+  function discover(currentDirectoryPath: string): void {
+    for (const entry of readdirSync(currentDirectoryPath, {
+      withFileTypes: true,
+    })) {
+      const entryPath = resolve(currentDirectoryPath, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== "node_modules") {
+          discover(entryPath);
+        }
+      } else if (
+        entry.isFile() &&
+        entry.name.endsWith(".spec.ts")
+      ) {
+        const relativeFileName = relative(directoryPath, entryPath)
+          .split(sep)
+          .join("/");
+        if (!ignoredFileNames.has(relativeFileName)) {
+          filePaths.push(entryPath);
+        }
+      }
+    }
+  }
+  discover(directoryPath);
+
+  return filePaths
+    .map((filePath) => ({
+      filePath,
+      fileName: relative(directoryPath, filePath).split(sep).join("/"),
+    }))
+    .sort((left, right) => left.fileName.localeCompare(right.fileName));
 }
 
 export function browserSpecManagerDefaultsErrors(
@@ -92,9 +129,11 @@ export function browserSpecManagerDefaultsErrors(
   return errors;
 }
 
-function browserSpecErrors(fileUrl: URL): string[] {
+function browserSpecErrors(
+  fileUrl: URL,
+  fileName = browserSpecFileName(fileUrl),
+): string[] {
   const filePath = fileURLToPath(fileUrl);
-  const fileName = browserSpecFileName(fileUrl);
   let source: string;
   try {
     source = readFileSync(filePath, "utf8");
@@ -113,18 +152,26 @@ function browserSpecErrors(fileUrl: URL): string[] {
 
 export function configuredBrowserSpecFiles(): URL[] {
   const e2eDirectory = dirname(fileURLToPath(import.meta.url));
-  return readdirSync(e2eDirectory, { withFileTypes: true })
-    .filter(
-      (entry) =>
-        entry.isFile() &&
-        entry.name.endsWith(".spec.ts"),
-    )
-    .sort((left, right) => left.name.localeCompare(right.name))
-    .map((entry) => pathToFileURL(resolve(e2eDirectory, entry.name)));
+  return browserSpecFiles(e2eDirectory).map(({ filePath }) =>
+    pathToFileURL(filePath)
+  );
 }
 
 export function validateBrowserSpecSyntaxSet(fileUrls: readonly URL[]): void {
-  const errors = fileUrls.flatMap((fileUrl) => browserSpecErrors(fileUrl));
+  validateBrowserSpecSyntaxEntries(
+    fileUrls.map((fileUrl) => ({
+      fileUrl,
+      fileName: browserSpecFileName(fileUrl),
+    })),
+  );
+}
+
+function validateBrowserSpecSyntaxEntries(
+  entries: readonly { fileUrl: URL; fileName: string }[],
+): void {
+  const errors = entries.flatMap(({ fileUrl, fileName }) =>
+    browserSpecErrors(fileUrl, fileName)
+  );
   if (errors.length > 0) {
     throw new Error(
       [
@@ -145,18 +192,13 @@ export function validateBrowserSpecSyntaxDirectory(
 ): void {
   const ignored = new Set(ignoredFileNames);
   const directoryPath = fileURLToPath(directoryUrl);
-  const specFileNames = readdirSync(directoryPath, { withFileTypes: true })
-    .filter((entry) =>
-      entry.isFile() &&
-      entry.name.endsWith(".spec.ts") &&
-      !ignored.has(entry.name)
-    )
-    .map((entry) => entry.name)
-    .sort();
+  const entries = browserSpecFiles(directoryPath, ignored)
+    .map(({ filePath, fileName }) => ({
+      fileUrl: pathToFileURL(filePath),
+      fileName,
+    }));
 
-  validateBrowserSpecSyntaxSet(
-    specFileNames.map((fileName) => new URL(fileName, directoryUrl)),
-  );
+  validateBrowserSpecSyntaxEntries(entries);
 }
 
 function runSyntaxValidationCommand(): void {
