@@ -11,3 +11,7 @@
 - [TypeScript 7 API transition](typescript-7-api-transition.md) — its root package no longer exports the legacy compiler API; retain the v6 shim while consumers remain.
 - [Shared staff-device identity](shared-staff-device-identity.md) — audit attribution stays tied to each worker's signed-in account; the shared supervisor PIN is only a convenience unlock.
 - [Warehouse role permissions](warehouse-role-permissions.md) — owner-approved boundaries for stock receipts, cycle counts, adjustments, and schedule access.
+- [Hidden worktree file serving](hidden-worktree-serving.md) — Express absolute sendFile paths fail under hidden worktrees; use an explicit root and relative filename.
+- [Sync mutation evidence](sync-mutation-evidence.md) — prove canonical changes; unchanged metadata and temporarily stale forms must not create local edits.
+- [Browser test commands](browser-test-invocation.md) — put specs before projects and use disjoint output trees for parallel browser runs.
+- [PWA activation and navigation](pwa-activation-navigation.md) — installed workers and registration.waiting can differ briefly; helper completion is not activation or permission to reload.

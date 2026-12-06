@@ -16,6 +16,9 @@ Reviewed on 2026-12-06 for
 - GitHub lists `ravenslight2010` as the only collaborator with admin access.
   Recent pull requests were opened by that account, and no separate human
   reviewer was identified.
+- CodeRabbit's PR #21 comment said automatic reviews were unavailable below
+  10 repository stars and that no repository configuration had applied.
+  A manual trigger is needed to evaluate this guidance after it reaches `main`.
 - Before this change, `main` had no branch protection or repository rulesets.
 - Repository settings already had secret scanning and push protection enabled.
 - GitHub reported automatic merge disabled.

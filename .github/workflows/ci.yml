@@ -1,9 +1,7 @@
 name: CI
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -63,22 +61,38 @@ jobs:
         shell: bash
       - name: Run repository checks
         run: |
-          pnpm test
+          node scripts/src/legacy-ci-guards.mjs -- pnpm test
           node --test scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs
           node --experimental-strip-types --test scripts/src/start-api-development.test.mts
         shell: bash
       - name: Run library tests
         if: ${{ !cancelled() }}
-        run: pnpm --filter "./lib/**" -r --workspace-concurrency=1 --if-present test
+        run: node scripts/src/legacy-ci-guards.mjs -- pnpm --filter "./lib/**" -r --workspace-concurrency=1 --if-present test
         shell: bash
       - name: Run API unit and database integration tests
         if: ${{ !cancelled() }}
-        run: pnpm --filter @workspace/api-server test
+        run: node scripts/src/legacy-ci-guards.mjs -- pnpm --filter @workspace/api-server test
         shell: bash
       - name: Run web unit tests without machine-specific timing gates
         if: ${{ !cancelled() }}
-        run: pnpm --filter @workspace/run-calculator exec vitest run
+        run: node scripts/src/legacy-ci-guards.mjs -- pnpm --filter @workspace/run-calculator exec vitest run
         shell: bash
+      - name: Make PostgreSQL tools available for isolated workload tests
+        if: ${{ !cancelled() }}
+        run: echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
+        shell: bash
+      - name: Run bounded synthetic workload and contention regressions
+        if: ${{ !cancelled() }}
+        run: node scripts/src/run-api-load-workload.mjs
+        shell: bash
+      - name: Retain synthetic workload metrics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: legacy-synthetic-workload-metrics
+          path: generated-artifacts/api-load-workload/metrics.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Run dedicated API sync convergence tests
         if: ${{ !cancelled() }}
         env:

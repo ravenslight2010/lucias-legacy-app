@@ -543,7 +543,7 @@ async function seedPendingRun(page: Page): Promise<string> {
   return runId;
 }
 
-async function seedBreakSchedule(completeInputs = false): Promise<{
+async function seedBreakSchedule(page: Page, completeInputs = false): Promise<{
   runIds: [string, string];
   deletedRunId: string;
 }> {
@@ -551,6 +551,27 @@ async function seedBreakSchedule(completeInputs = false): Promise<{
   if (!process.env.DATABASE_URL) {
     throw new Error("DATABASE_URL must be configured for break scheduling browser tests.");
   }
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("run-calc")) localStorage.removeItem(key);
+    }
+  });
+  // Stop the old document's stream and writers before replacing its canonical
+  // day. Otherwise signup/bootstrap can republish the old day over this seed.
+  // Clear browser data in the next document's init script: clearing it while
+  // the app is still mounted lets a pending React/storage effect write the old
+  // day back before navigation tears that document down.
+  const appOrigin = new URL(page.url()).origin;
+  await page.goto("about:blank");
+  await page.addInitScript((expectedOrigin) => {
+    if (location.origin !== expectedOrigin) return;
+    const marker = "__break_schedule_seed_storage_cleared__";
+    if (sessionStorage.getItem(marker) === "1") return;
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("run-calc")) localStorage.removeItem(key);
+    }
+    sessionStorage.setItem(marker, "1");
+  }, appOrigin);
   const nowDate = new Date();
   const date = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, "0")}-${String(nowDate.getDate()).padStart(2, "0")}`;
   const runIds: [string, string] = [
@@ -908,8 +929,7 @@ test.describe("accessibility smoke", () => {
     await expect(selectedDay).toBeVisible();
     const selectedDate = await selectedDay.getAttribute("data-day");
     expect(selectedDate).toBeTruthy();
-    await selectedDay.focus();
-    await page.keyboard.press("ArrowRight");
+    await selectedDay.press("ArrowRight");
     // React Day Picker moves focus asynchronously. Enter before the new day
     // receives focus can activate the old day (or no day) and leave the
     // calendar open while the test appears to have exercised its keyboard path.
@@ -939,14 +959,13 @@ test.describe("accessibility smoke", () => {
   }) => {
     test.setTimeout(120_000);
     await signUp(page);
-    await seedBreakSchedule();
-    await page.evaluate(() => {
-      for (const key of Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))) {
-        if (key?.startsWith("run-calc")) localStorage.removeItem(key);
-      }
-    });
+    await seedBreakSchedule(page);
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+    await expect(page.getByTestId("operational-state-badge")).toHaveText(
+      "Confirmed server baseline",
+      { timeout: 25_000 },
+    );
 
     await page.getByRole("button", { name: "More" }).click();
     const scheduleMenuItem = page.getByRole("menuitem", { name: "Schedule", exact: true });
@@ -1100,15 +1119,42 @@ test.describe("accessibility smoke", () => {
       if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
     });
     await signUp(page);
-    await seedBreakSchedule(true);
-    await page.clock.setFixedTime(new Date());
-    await page.evaluate(() => {
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith("run-calc")) localStorage.removeItem(key);
-      }
-    });
-    await page.reload({ waitUntil: "domcontentloaded" });
+    const seededBreakSchedule = await seedBreakSchedule(page, true);
+    const plannerNow = new Date();
+    await page.clock.setFixedTime(plannerNow);
+    const breakAfterWork = new Date(plannerNow.getTime() + 4 * 60 * 60 * 1000);
+    const breakTwoTime = breakAfterWork.toDateString() === plannerNow.toDateString()
+      ? `${String(breakAfterWork.getHours()).padStart(2, "0")}:${String(breakAfterWork.getMinutes()).padStart(2, "0")}`
+      // Near midnight, use a clock time already passed. The planner places it
+      // at the current cursor instead of splitting either unfinished run.
+      : "00:00";
+    await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+    await expect.poll(
+      () => page.evaluate((runIds) => {
+        const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}");
+        const casesNeeded = runIds.map((id) => {
+          try {
+            return JSON.parse(localStorage.getItem(`run-calc-run-${id}`) ?? "{}").casesNeeded ?? null;
+          } catch {
+            return null;
+          }
+        });
+        return {
+          runIds: day.runs?.map((run: { id?: string }) => run.id) ?? [],
+          currentIndex: day.currentIndex ?? null,
+          casesNeeded,
+        };
+      }, seededBreakSchedule.runIds),
+      {
+        timeout: 25_000,
+        message: "the browser should adopt the fixture's canonical runs and estimates",
+      },
+    ).toEqual({
+      runIds: seededBreakSchedule.runIds,
+      currentIndex: 0,
+      casesNeeded: [100, 100],
+    });
     // Start diagnostics after signup/bootstrap and the fixture-backed reload so
     // expected pre-auth 401s are not misclassified as failures in this journey.
     const markNavigation = () => {
@@ -1228,6 +1274,8 @@ test.describe("accessibility smoke", () => {
         await page.getByRole("dialog", { name: `Break ${slot} placement`, exact: true }).getByRole("option", { name: label, exact: true }).click();
       }
     };
+    // Place the clock break well after both seeded runs and their after-run
+    // break, so the estimate stays valid at any CI start time.
     for (const slot of [1, 2, 3]) {
       const trigger = editor.getByLabel(`Break ${slot} placement`, { exact: true });
       const touch = await trigger.evaluate(node => node.tagName === "BUTTON");
@@ -1298,7 +1346,7 @@ test.describe("accessibility smoke", () => {
         await runControl.selectOption({ index: 1 });
       }
       await choose(slot, "at-time", "At a clock time");
-      await editor.getByLabel(`Break ${slot} time`).fill("23:00");
+      await editor.getByLabel(`Break ${slot} time`).fill(breakTwoTime);
       await choose(slot, "off", "Not scheduled");
       await expect(editor.getByLabel(`Break ${slot} time`)).toBeDisabled();
       await choose(slot, "after-run", "After a run");
@@ -1339,7 +1387,7 @@ test.describe("accessibility smoke", () => {
       await expect(reopened.getByLabel("Break 2 placement", { exact: true })).toHaveValue("at-time");
       await expect(reopened.getByLabel("Break 3 placement", { exact: true })).toHaveValue("off");
     }
-    await expect(reopened.getByLabel("Break 2 time")).toHaveValue("23:00");
+    await expect(reopened.getByLabel("Break 2 time")).toHaveValue(breakTwoTime);
     await expect.poll(() => reopened.getByTestId("schedule-break-preview").innerText()).toBe(preview);
     await choose(1, "off", "Not scheduled");
     await reopened.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -1466,13 +1514,8 @@ test.describe("accessibility smoke", () => {
 
   test("break planning enlarged-text keyboard controls", async ({ page }) => {
     await signUp(page);
-    await seedBreakSchedule();
-    await page.evaluate(() => {
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith("run-calc")) localStorage.removeItem(key);
-      }
-    });
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await seedBreakSchedule(page);
+    await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("32px");
@@ -1528,13 +1571,8 @@ test.describe("accessibility smoke", () => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 412, height: 915 });
     await signUp(page);
-    await seedBreakSchedule();
-    await page.evaluate(() => {
-      for (const key of Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))) {
-        if (key?.startsWith("run-calc")) localStorage.removeItem(key);
-      }
-    });
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await seedBreakSchedule(page);
+    await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
 
     const openScheduleEditor = async (): Promise<Locator> => {
@@ -1615,12 +1653,7 @@ test.describe("accessibility smoke", () => {
   }) => {
     test.setTimeout(120_000);
     await signUp(page, "supervisor");
-    await seedBreakSchedule();
-    await page.evaluate(() => {
-      for (const key of Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))) {
-        if (key?.startsWith("run-calc")) localStorage.removeItem(key);
-      }
-    });
+    await seedBreakSchedule(page);
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
 

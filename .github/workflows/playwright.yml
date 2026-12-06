@@ -1,12 +1,8 @@
 name: Playwright
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
-  schedule:
-    - cron: "30 7 * * 1-5"
 
 permissions:
   contents: read
@@ -25,14 +21,19 @@ jobs:
       max-parallel: 4
       matrix:
         include:
+          # Keep native-engine coverage early without losing versioned caches
+          # or the independently isolated authority cases.
+          - { lane: webkit, config: webkit, browsers: webkit, browser_cache: webkit }
+          - { lane: compatibility, config: compatibility, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: chromium-4, config: ci, shard: "4/4", browsers: chromium, browser_cache: chromium }
           - { lane: chromium-1, config: ci, shard: "1/4", browsers: chromium, browser_cache: chromium }
           - { lane: chromium-2, config: ci, shard: "2/4", browsers: chromium, browser_cache: chromium }
           - { lane: chromium-3, config: ci, shard: "3/4", browsers: chromium, browser_cache: chromium }
-          - { lane: chromium-4, config: ci, shard: "4/4", browsers: chromium, browser_cache: chromium }
-          - { lane: android-phone-emulation, config: phone, browsers: chromium, browser_cache: chromium }
+          - { lane: android-phone-emulation, config: phone, browsers: "chromium webkit", browser_cache: chromium-webkit }
           - { lane: accessibility, config: a11y, browsers: chromium, browser_cache: chromium }
           - { lane: sync-recovery, config: sync-convergence, browsers: chromium, browser_cache: chromium }
-          - { lane: webkit, config: webkit, browsers: webkit, browser_cache: webkit }
+          - { lane: firefox, config: firefox, browsers: firefox, browser_cache: firefox }
+          - { lane: legacy-transfer, config: legacy-transfer, browsers: chromium, browser_cache: chromium }
           - { lane: pwa, config: pwa, browsers: "chromium webkit", browser_cache: chromium-webkit }
           - { lane: calendar, config: calendar, browsers: chromium, browser_cache: chromium }
           - { lane: reduced-motion, config: reduced-motion, browsers: "chromium webkit", browser_cache: chromium-webkit }
@@ -50,6 +51,8 @@ jobs:
           - { lane: csp-security, config: csp-production, browsers: "chromium webkit", browser_cache: chromium-webkit }
           - { lane: import-gold, config: import-gold, browsers: chromium, browser_cache: chromium }
           - { lane: home-opening, config: home-opening-measurement, browsers: chromium, browser_cache: chromium }
+          - { lane: smoke, config: smoke, browsers: chromium, browser_cache: chromium }
+          - { lane: field-checks, config: field-checks, browsers: "chromium webkit", browser_cache: chromium-webkit }
     services:
       postgres:
         image: postgres:16
@@ -136,14 +139,31 @@ jobs:
           LANE_CONFIG: ${{ matrix.config }}
           LANE_SHARD: ${{ matrix.shard }}
           LIVE_AUTHORITY_CASE: ${{ matrix.authority }}
+          CSP_TRUST_DISPOSABLE_CA: ${{ matrix.config == 'csp-production' && '1' || '0' }}
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/ci
         run: |
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
-            pnpm run test:e2e:home-opening-measurement
+            node ../../scripts/src/legacy-ci-guards.mjs -- pnpm run test:e2e:home-opening-measurement
+          elif [[ "$LANE_CONFIG" == "live-authority-continuation" && -z "$LIVE_AUTHORITY_CASE" ]]; then
+            cases=(
+              desktop-scope-end
+              chromium-phone-lifecycle-end
+              chromium-tablet-portrait-end
+              chromium-tablet-landscape-recovery-end
+              webkit-desktop-recovery-lifecycle-end
+              webkit-phone-lifecycle-end
+              webkit-tablet-portrait-full-remaining
+              webkit-tablet-landscape-full-remaining
+            )
+            for case in "${cases[@]}"; do
+              echo "=== authority case: $case ==="
+              LIVE_AUTHORITY_CASE="$case" node ../../scripts/src/legacy-ci-guards.mjs -- \
+                pnpm exec playwright test --config playwright.live-authority-continuation.config.ts --reporter=list --trace=retain-on-failure
+            done
           else
             args=(--config "playwright.${LANE_CONFIG}.config.ts" --reporter=list,html)
             if [[ -n "$LANE_SHARD" ]]; then args+=(--shard "$LANE_SHARD"); fi
-            pnpm exec playwright test "${args[@]}" --trace=retain-on-failure
+            node ../../scripts/src/legacy-ci-guards.mjs -- pnpm exec playwright test "${args[@]}" --trace=retain-on-failure
           fi
         shell: bash
       - name: Upload Playwright evidence

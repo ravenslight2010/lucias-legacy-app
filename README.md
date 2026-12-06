@@ -25,6 +25,20 @@ pnpm build
 tests, type checks, build, and a disposable PostgreSQL database on Linux; it
 also builds and runs the portable checks on Windows.
 
+The **Legacy automated readiness** workflow coordinates the workspace, security,
+browser and mobile-web jobs into one fail-closed result for PRs, `main` and
+weekday schedules. Focused Firefox desktop and narrow-screen journeys complement
+the existing Chromium/WebKit coverage. See
+[automatic test coverage](docs/automated-test-coverage.md) for the suite map,
+maintenance rules and explicit limits. This is automated regression evidence,
+not production release approval.
+
+The [earlier-test transfer audit](docs/testing/earlier-transfer-audit.md)
+accounts for each of the 82 added/changed declaration sites from the earlier
+work in the other Lucia repository. It identifies exact native evidence,
+compatible ports and explicit architectural exclusions instead of claiming
+all tests were copied or every historical assertion is equivalent.
+
 The Playwright workflow splits ordinary Chromium regressions into four shards,
 each with its own disposable PostgreSQL service, API, web process, and one
 browser worker. Independent matrix jobs run the phone, accessibility,

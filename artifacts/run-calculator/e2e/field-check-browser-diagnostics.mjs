@@ -4,12 +4,26 @@
  * The caller must additionally verify fresh successful reads after each reload.
  */
 export function reloadNetworkPath(error, { engine, reloading, origin }) {
-  if (engine !== "webkit" || !reloading || !/^Fetch API cannot load https?$/.test(error.name)) return null;
+  if (engine !== "webkit" || !reloading) return null;
   const suffix = " due to access control checks.";
-  if (!error.message.endsWith(suffix)) return null;
+  let protocol;
+  let hostAndPath;
+  const splitConsoleError = error.name.match(/^Fetch API cannot load (https?)$/);
+  if (splitConsoleError && error.message.endsWith(suffix)) {
+    protocol = splitConsoleError[1];
+    hostAndPath = error.message.slice(0, -suffix.length);
+  } else if (error.name === "TypeError") {
+    const pageError = error.message.match(
+      /^Fetch API cannot load (https?):\s*(\/+\S+) due to access control checks\.$/,
+    );
+    if (!pageError) return null;
+    protocol = pageError[1];
+    hostAndPath = pageError[2];
+  } else {
+    return null;
+  }
   try {
-    const protocol = error.name.slice("Fetch API cannot load ".length);
-    const url = new URL(`${protocol}:/${error.message.slice(0, -suffix.length)}`);
+    const url = new URL(`${protocol}://${hostAndPath.replace(/^\/+/, "")}`);
     return url.origin === origin && ["/api/incidents", "/api/factory-data"].includes(url.pathname)
       ? url.pathname
       : null;

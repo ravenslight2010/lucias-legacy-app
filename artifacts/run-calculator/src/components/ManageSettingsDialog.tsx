@@ -2,6 +2,8 @@
 // The JSX moved here is kept behavior-identical to its original implementation.
 // @ts-nocheck
 import type { ReactElement } from "react";
+import { useEffect } from "react";
+import { useContainedDialogFocus } from "../hooks/useContainedDialogFocus";
 import { useHomeCtx } from "../contexts/HomeCtx";
 import type { SharedMasterDataCategory, SharedMasterDataCommand } from "../sharedMasterDataUndo";
 import type { RecipeRow } from "../types";
@@ -92,6 +94,7 @@ export default function ManageSettingsDialog(): ReactElement {
     HOME_DIALOG_OVERLAY_CLASS,
     setShowManageDialog,
     manageDialogRef,
+    manageDialogReturnFocusRef,
     role,
     HOME_DIALOG_CARD_CLASS,
     X,
@@ -455,6 +458,26 @@ export default function ManageSettingsDialog(): ReactElement {
               );
             });
         };
+
+        useContainedDialogFocus(manageDialogRef);
+
+        // Own cleanup in the deferred component, not Home's show-dialog
+        // effect: the first lazy mount can occur after that parent's effect.
+        useEffect(() => {
+          const active = document.activeElement;
+          const previous = manageDialogReturnFocusRef.current
+            ?? (active instanceof HTMLElement && active !== document.body
+              && !active.closest('[role="dialog"]') ? active : null);
+          manageDialogReturnFocusRef.current = null;
+          return () => {
+            window.requestAnimationFrame(() => {
+              if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+              const target = previous?.isConnected ? previous
+                : document.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+              target?.focus();
+            });
+          };
+        }, [manageDialogReturnFocusRef]);
 
         return (
           <div

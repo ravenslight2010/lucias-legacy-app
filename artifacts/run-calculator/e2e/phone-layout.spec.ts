@@ -788,7 +788,7 @@ test.describe("phone layout smoke", () => {
       // The dialog's own hit targets were checked above. Its intentional
       // backdrop must not count as covering controls behind the modal.
       await assertPhoneLayout(page, "setup/manage surface", { skipModalOverlayCoverage: true });
-      await assertKeyboardReachable(page, "setup/manage surface", 12);
+      await assertKeyboardReachable(page, "setup/manage surface", 12, manageDialog);
 
       // Exercise the manager's setup editor navigation without saving anything.
       // These tabs are present for the first signed-up manager and expose the
@@ -980,10 +980,12 @@ test.describe("phone layout smoke", () => {
 
       for (const viewport of responsiveViewports) {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
-        await expect(page.getByTestId("app-update-control"), viewport.name).toBeVisible();
         const more = page.getByRole("button", { name: "More", exact: true });
+        await expect(more, viewport.name).toBeVisible();
         await more.click();
-        await page.getByTestId("menu-app-updates").click();
+        const updates = page.getByTestId("menu-app-updates");
+        await expect(updates, viewport.name).toBeVisible();
+        await updates.click();
         const updateDialog = page.getByRole("dialog", { name: "App updates" });
         await expect(updateDialog, viewport.name).toBeVisible();
         await expect.poll(() => updateDialog.evaluate((element) => {
@@ -1070,14 +1072,60 @@ test.describe("phone layout smoke", () => {
         startRun,
         `Start Run at ${viewport.width}x${viewport.height}`,
       );
-      for (let attempt = 0; attempt < 2 && await startRun.isVisible(); attempt += 1) {
-        await startRun.click();
-        await page.waitForTimeout(500);
-      }
+      await expect(startRun).toBeEnabled();
+      await startRun.click();
       await expect(startRun).toBeHidden({ timeout: 20_000 });
-      await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible({
-        timeout: 20_000,
+      const regularPause = page.getByRole("button", { name: /pause.?run/i });
+      await expect(regularPause).toBeVisible({ timeout: 20_000 });
+      const runId = await page.evaluate(() => {
+        const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
+          runs?: Array<{ id?: string }>;
+          currentIndex?: number;
+        };
+        return day.runs?.[day.currentIndex ?? 0]?.id ?? null;
       });
+      expect(runId, "the started run should have a stable identity").toBeTruthy();
+      const canonicalRun = async () => page.evaluate(async (id) => {
+        const today = new Date().toISOString().slice(0, 10);
+        const response = await fetch(`/api/sync/today?today=${today}`, { cache: "no-store" });
+        if (!response.ok) return null;
+        const body = await response.json() as {
+          dayState?: { runs?: Array<{ id: string; startedAt?: number; pausedAt?: number }> };
+        };
+        const run = body.dayState?.runs?.find((candidate) => candidate.id === id);
+        return run ? { startedAt: run.startedAt ?? null, pausedAt: run.pausedAt ?? null } : null;
+      }, runId);
+      await expect.poll(async () => (await canonicalRun())?.startedAt ?? null, {
+        timeout: 25_000,
+        message: "Pause should wait until the server confirms the run start",
+      }).toBeGreaterThan(0);
+      await expect.poll(async () => (await canonicalRun())?.pausedAt ?? null, {
+        timeout: 25_000,
+        message: "the server should still consider the run active before Pause",
+      }).toBeNull();
+      await expect(regularPause).toBeVisible();
+      // A Pause is intentionally deferred while the live-run snapshot or its
+      // lifecycle receipt is still being adopted. This test covers Floor Mode
+      // controls, so wait for the canonical run start before exercising Pause
+      // rather than racing the in-flight start update.
+      const syncStatus = page.getByTestId("sync-status-button");
+      await expect(syncStatus).toHaveAttribute(
+        "aria-label",
+        "Sync status: Synchronized",
+        { timeout: 20_000 },
+      );
+      await syncStatus.click();
+      const syncPanel = page.locator("div.absolute.top-9");
+      const pendingWrites = syncPanel.getByText("Pending writes", { exact: true })
+        .locator("xpath=following-sibling::strong[1]");
+      const offlineActions = syncPanel.getByText("Offline actions", { exact: true })
+        .locator("xpath=following-sibling::strong[1]");
+      const operationalBaseline = syncPanel.getByText("Operational baseline", { exact: true })
+        .locator("xpath=following-sibling::strong[1]");
+      await expect(pendingWrites).toHaveText("0");
+      await expect(offlineActions).toHaveText("0 active");
+      await expect(operationalBaseline).toContainText(/^Confirmed/);
+      await syncStatus.click();
       await assertRunActionTouchTarget(
         page,
         page.getByRole("button", { name: /^stop run$/i }),
@@ -1112,9 +1160,9 @@ test.describe("phone layout smoke", () => {
         name: "Exit Floor Mode and return to calculator",
       });
       await expect(exit).toBeVisible();
-      const pause = page.getByTestId("floor-pause-run");
-      await expect(pause).toBeVisible();
-      await expect(pause).toHaveAccessibleName(/Pause$/);
+      const floorPause = page.getByTestId("floor-pause-run");
+      await expect(floorPause).toBeVisible();
+      await expect(floorPause).toHaveAccessibleName(/Pause$/);
       await expect(page.getByTestId("floor-cases-minus")).toBeVisible();
       await expect(page.getByTestId("floor-cases-plus")).toBeVisible();
       await expect(page.getByTestId("floor-skid-done")).toBeVisible();
@@ -1149,8 +1197,8 @@ test.describe("phone layout smoke", () => {
         );
       }
 
-      await pause.click();
-      await expect(pause).toBeHidden({ timeout: 15_000 });
+      await floorPause.click();
+      await expect(floorPause).toBeHidden({ timeout: 15_000 });
       await expect(page.getByTestId("floor-resume-run")).toBeVisible({ timeout: 15_000 });
       const resume = page.getByTestId("floor-resume-run");
       await resume.click();
@@ -2096,6 +2144,9 @@ test.describe("phone layout smoke", () => {
           .getByRole("button", { name: new RegExp(`${scheduleDate.dayLabel}$`) })
           .and(page.locator(`[data-day="${scheduleDate.calendarDay}"]`));
         await expect(nextDay).toBeVisible();
+        // The phone viewport was resized before opening the calendar; wait for
+        // its day button to settle before exercising the real touch selection.
+        await nextDay.click({ trial: true });
         await nextDay.tap();
         await expect(dateTrigger).toHaveAttribute("data-date-value", scheduleDate.value);
         if (viewport.name === "phone") {

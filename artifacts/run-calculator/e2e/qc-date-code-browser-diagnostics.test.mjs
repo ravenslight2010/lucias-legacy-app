@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isBackgroundWebKitNetworkDiagnostic as classified } from "./qc-date-code-browser-diagnostics.mjs";
+import {
+  isBackgroundWebKitNetworkDiagnostic as classified,
+  consumeWebKitUnloadTelemetryDiagnostic as unload,
+} from "./qc-date-code-browser-diagnostics.mjs";
 
 const diagnostic = (path) => ({
   name: "Fetch API cannot load http",
@@ -20,4 +23,60 @@ test("never excludes QC requests, unexpected JS failures, external origins or an
   assert.equal(classified({ ...diagnostic("/api/me"), message: "Unhandled exception" }, "webkit"), false);
   assert.equal(classified({ ...diagnostic("/api/me"), message: "/example.com/api/me due to access control checks." }, "webkit"), false);
   assert.equal(classified(diagnostic("/api/me"), "chromium"), false);
+});
+
+test("requires an explicit path allowance for a controlled offline sync diagnostic", () => {
+  const error = diagnostic("/api/sync/today?today=2026-12-05&epoch=0");
+  assert.equal(classified(error, "webkit"), false);
+  assert.equal(classified(error, "webkit", ["/api/incidents", "/api/sync/today"]), true);
+  assert.equal(classified(error, "chromium", ["/api/sync/today"]), false);
+  assert.equal(classified(diagnostic("/api/sync/today-extra"), "webkit", ["/api/sync/today"]), false);
+  assert.equal(classified({
+    ...error,
+    message: "/example.com/api/sync/today due to access control checks.",
+  }, "webkit", ["/api/sync/today"]), false);
+});
+
+const unloadContext = () => ({
+  now: 1_012,
+  pageHiddenAt: 1_000,
+  origin: "http://127.0.0.1:12345",
+  successfulOrigins: new Set(["http://127.0.0.1:12345"]),
+  paths: new Set(["/api/incidents", "/api/field-checks/observations"]),
+});
+
+test("consumes each exact pagehide telemetry diagnostic only once", () => {
+  const context = unloadContext();
+  assert.equal(unload(diagnostic("/api/incidents"), "webkit", context), "/api/incidents");
+  assert.equal(unload(diagnostic("/api/incidents"), "webkit", context), null);
+  assert.equal(unload(diagnostic("/api/field-checks/observations"), "webkit", context), "/api/field-checks/observations");
+});
+
+test("never classifies telemetry without a recent recorded pagehide", () => {
+  for (const pageHiddenAt of [-Infinity, -1_000, 2_000]) {
+    assert.equal(unload(diagnostic("/api/incidents"), "webkit", {
+      ...unloadContext(), pageHiddenAt,
+    }), null);
+  }
+});
+
+test("requires the exact successful origin, not just a loopback host", () => {
+  for (const origin of ["http://127.0.0.1:23456", "https://127.0.0.1:12345"]) {
+    assert.equal(unload(diagnostic("/api/incidents"), "webkit", {
+      ...unloadContext(), origin, successfulOrigins: new Set([origin]),
+    }), null);
+  }
+  assert.equal(unload(diagnostic("/api/incidents"), "webkit", {
+    ...unloadContext(), successfulOrigins: new Set(),
+  }), null);
+});
+
+test("keeps save/QC/unknown endpoints and other engine failures visible", () => {
+  for (const path of ["/api/sync/today", "/api/qc/date-code-checks", "/unknown"]) {
+    const context = unloadContext();
+    context.paths.add(path);
+    assert.equal(unload(diagnostic(path), "webkit", context), null);
+  }
+  assert.equal(unload(diagnostic("/api/incidents"), "chromium", unloadContext()), null);
+  assert.equal(unload({ ...diagnostic("/api/incidents"), name: "TypeError" }, "webkit", unloadContext()), null);
 });

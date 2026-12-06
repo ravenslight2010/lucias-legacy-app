@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, renderHook, act } from "@testing-library/react";
+import { render, screen, cleanup, renderHook, act, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useGetStartedOverview } from "@workspace/onboarding";
 import GetStartedDialog from "../GetStartedDialog";
@@ -53,7 +53,7 @@ describe("first-login Get Started overview (web)", () => {
 
     // Dismiss via the "Get started" button.
     await user.click(screen.getByRole("button", { name: "Get started" }));
-    expect(screen.queryByText(WELCOME)).toBeNull();
+    await waitFor(() => expect(screen.queryByText(WELCOME)).toBeNull());
 
     // It must not re-open on its own.
     expect(screen.queryByText(WELCOME)).toBeNull();
@@ -70,6 +70,56 @@ describe("first-login Get Started overview (web)", () => {
     ).toBeTruthy();
     expect(screen.queryByText("Stock", { exact: true })).toBeNull();
     expect(screen.queryByText("Whse", { exact: true })).toBeNull();
+  });
+
+  it("waits for the server acknowledgement before closing", async () => {
+    const user = userEvent.setup();
+    let acknowledge!: () => void;
+    const save = new Promise<void>((resolve) => {
+      acknowledge = resolve;
+    });
+    const onOpenChange = vi.fn();
+    render(
+      <GetStartedDialog
+        open
+        onOpenChange={onOpenChange}
+        onDismiss={() => save}
+        onStartTour={() => {}}
+        isManager={false}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Get started" }));
+    expect(onOpenChange).not.toHaveBeenCalled();
+    const savingButtons = screen.getAllByRole("button", { name: "Saving..." });
+    expect(savingButtons).toHaveLength(2);
+    for (const button of savingButtons) {
+      expect(button.hasAttribute("disabled")).toBe(true);
+    }
+
+    acknowledge();
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it("keeps the overview open and offers a retry when acknowledgement fails", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onDismiss = vi.fn().mockRejectedValue(new Error("request failed"));
+    render(
+      <GetStartedDialog
+        open
+        onOpenChange={onOpenChange}
+        onDismiss={onDismiss}
+        onStartTour={() => {}}
+        isManager={false}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Get started" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "We couldn’t save that this overview was seen. Check your connection and try again.",
+    );
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });
 
@@ -119,34 +169,53 @@ describe("useGetStartedOverview latch", () => {
     expect(result.current.open).toBe(false);
   });
 
-  it("marks onboarding seen once on dismiss, and is idempotent once seen", () => {
+  it("marks onboarding seen once on dismiss, and is idempotent once seen", async () => {
     const markSeen = vi.fn();
     const { result, rerender } = renderHook(
       ({ me }) => useGetStartedOverview(me, markSeen),
       { initialProps: { me: { onboardingSeen: false } as { onboardingSeen: boolean } } },
     );
 
-    act(() => result.current.dismiss());
+    await act(async () => result.current.dismiss());
     expect(markSeen).toHaveBeenCalledTimes(1);
 
     // Once the server reports it seen, dismissing again is a no-op.
     rerender({ me: { onboardingSeen: true } });
-    act(() => result.current.dismiss());
+    await act(async () => result.current.dismiss());
     expect(markSeen).toHaveBeenCalledTimes(1);
   });
 
-  it("does not send duplicate acknowledgements when dismiss callbacks race", () => {
+  it("does not send duplicate acknowledgements when dismiss callbacks race", async () => {
     const markSeen = vi.fn();
     const { result } = renderHook(() =>
       useGetStartedOverview({ onboardingSeen: false }, markSeen),
     );
 
-    act(() => {
-      result.current.dismiss();
-      result.current.dismiss();
+    await act(async () => {
+      await Promise.all([result.current.dismiss(), result.current.dismiss()]);
     });
 
     expect(markSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries the acknowledgement after a failed request", async () => {
+    let attempts = 0;
+    const markSeen = vi.fn(() => {
+      attempts += 1;
+      return attempts === 1
+        ? Promise.reject(new Error("network unavailable"))
+        : Promise.resolve();
+    });
+    const { result } = renderHook(() =>
+      useGetStartedOverview({ onboardingSeen: false }, markSeen),
+    );
+
+    await act(async () => {
+      await expect(result.current.dismiss()).rejects.toThrow("network unavailable");
+    });
+    await act(async () => result.current.dismiss());
+
+    expect(markSeen).toHaveBeenCalledTimes(2);
   });
 
   it("never auto-opens when the user has already seen it", () => {
@@ -170,7 +239,9 @@ describe("useGetStartedOverview latch", () => {
 
     expect(result.current.open).toBe(true);
     rerender({ me: { userId: "staff-one", onboardingSeen: true } });
-    act(() => result.current.dismiss());
+    act(() => {
+      void result.current.dismiss();
+    });
 
     expect(markSeen).toHaveBeenCalledTimes(1);
   });
@@ -189,7 +260,9 @@ describe("useGetStartedOverview latch", () => {
     expect(result.current.open).toBe(true);
     rerender({ me: { userId: "staff-two", onboardingSeen: true } });
     expect(result.current.open).toBe(false);
-    act(() => result.current.dismiss());
+    act(() => {
+      void result.current.dismiss();
+    });
 
     expect(markSeen).not.toHaveBeenCalled();
   });

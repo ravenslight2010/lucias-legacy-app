@@ -1,12 +1,8 @@
 name: Security and dependencies
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
-  schedule:
-    - cron: "15 8 * * 1"
 
 permissions:
   contents: read
@@ -27,6 +23,10 @@ jobs:
         run: node --test scripts/src/check-tracked-secrets.test.mjs
       - name: Scan tracked text files
         run: node scripts/src/check-tracked-secrets.mjs
+      - name: Test artifact and CI log guards
+        run: node --test scripts/src/legacy-ci-guards.test.mjs
+      - name: Reject retained private test inputs and sessions
+        run: node scripts/src/legacy-ci-guards.mjs
 
   dependency-audit:
     name: Dependency vulnerability audit
@@ -79,9 +79,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: javascript-typescript
           queries: security-extended,security-and-quality
       - name: Analyze source
-        uses: github/codeql-action/analyze@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

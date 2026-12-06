@@ -11,6 +11,10 @@ const diagnostic = (path) => ({
 test("retains exact same-origin WPE reload network diagnostics as route categories", () => {
   for (const path of ["/api/incidents", "/api/factory-data"]) {
     assert.equal(reloadNetworkPath(diagnostic(path), context), path);
+    assert.equal(reloadNetworkPath({
+      name: "TypeError",
+      message: `Fetch API cannot load http: /127.0.0.1:12345${path} due to access control checks.`,
+    }, context), path);
   }
 });
 test("does not classify normal-operation errors, other engines, origins, routes or JS exceptions", () => {
@@ -20,6 +24,6 @@ test("does not classify normal-operation errors, other engines, origins, routes 
   for (const path of ["/api/sync/today", "/api/field-checks", "/unknown"]) {
     assert.equal(reloadNetworkPath(diagnostic(path), context), null);
   }
-  assert.equal(reloadNetworkPath({ ...diagnostic("/api/incidents"), name: "TypeError" }, context), null);
+  assert.equal(reloadNetworkPath({ name: "TypeError", message: "Failed to fetch" }, context), null);
   assert.equal(reloadNetworkPath({ ...diagnostic("/api/incidents"), message: "Unhandled error" }, context), null);
 });

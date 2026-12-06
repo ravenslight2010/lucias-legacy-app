@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SyncPayload } from "./types";
+import { defaultDayBreaks } from "./dayTimeline";
 import {
   describeServerWinsConflictOutcome,
   rebaseStaleSyncIntent,
@@ -215,5 +216,49 @@ describe("stale-base intent recovery", () => {
       casesOnCurrentSkid: 22,
       casesPerSkid: 48,
     });
+  });
+});
+
+describe("JSON schedule equality during stale recovery", () => {
+  function schedules() {
+    const base = snapshot();
+    // PostgreSQL JSON object key order differs from the form's normalized rows.
+    base.dayState.breaks = [
+      { mode: "after-run", slot: 1, enabled: false, durationMin: 30 },
+      { mode: "after-run", slot: 2, enabled: false, durationMin: 30 },
+      { mode: "after-run", slot: 3, enabled: false, durationMin: 30 },
+    ];
+    base.dayState.breaksUpdatedAt = 10;
+    const local = structuredClone(base);
+    local.dayState.breaks = defaultDayBreaks();
+    local.runValues["run-1"] = {
+      ...local.runValues["run-1"], casesNeeded: 777, pizzasPerCase: 8,
+    };
+    const server = structuredClone(base);
+    server.runValues["run-1"] = { ...server.runValues["run-1"], casesNeeded: 999 };
+    server.runValuesUpdatedAt = { "run-1": 20 };
+    return { base, local, server };
+  }
+
+  it("does not invent another conflict for identical schedule values and clocks", () => {
+    const { base, local, server } = schedules();
+    const result = rebaseStaleSyncIntent(base, local, server, { enforceOperationalAuthority: true });
+    expect(result.retainedServerConflicts).toBe(1);
+    expect(result.reviewRequiredChanges).toBe(0);
+    expect(result.payload.dayState.breaks).toEqual(server.dayState.breaks);
+    expect(result.payload.dayState.breaksUpdatedAt).toBe(10);
+    expect(result.payload.runValues["run-1"]).toMatchObject({
+      casesNeeded: 999, pizzasPerCase: 8,
+    });
+  });
+
+  it("still retains the server schedule when the array order really differs", () => {
+    const { base, local, server } = schedules();
+    const [first, second, third] = local.dayState.breaks!;
+    local.dayState.breaks = [second, first, third];
+    const result = rebaseStaleSyncIntent(base, local, server, { enforceOperationalAuthority: true });
+    expect(result.retainedServerConflicts).toBe(2);
+    expect(result.payload.dayState.breaks).toEqual(server.dayState.breaks);
+    expect(result.payload.dayState.breaksUpdatedAt).toBe(10);
   });
 });

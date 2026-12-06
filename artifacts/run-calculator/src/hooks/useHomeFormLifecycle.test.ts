@@ -21,6 +21,18 @@ describe("Home form lifecycle fences", () => {
     expect(shouldAutosaveHomeForm(DEFAULT_VALUES, changed, "run-a", "run-a", false, true)).toBe(false);
   });
 
+  it("rejects a stale watch emission after canonical recovery advances the live form", () => {
+    const previousWatch = { ...DEFAULT_VALUES, casesNeeded: 63 };
+    const recovered = { ...DEFAULT_VALUES, casesNeeded: 64 };
+    expect(shouldAutosaveHomeForm(
+      recovered, previousWatch, "run-a", "run-a", false, false, recovered,
+    )).toBe(false);
+    const edited = { ...recovered, casesNeeded: 65 };
+    expect(shouldAutosaveHomeForm(
+      recovered, edited, "run-a", "run-a", false, false, edited,
+    )).toBe(true);
+  });
+
   it("does not invent an edit when registered optional controls are undefined", () => {
     const watched = { ...DEFAULT_VALUES, app1BatchesMade: undefined, skidsCompleted: undefined };
     const persisted = JSON.parse(JSON.stringify(watched));
@@ -41,9 +53,82 @@ describe("Home form lifecycle fences", () => {
     const cleared = { ...DEFAULT_VALUES, casesNeeded: 20, app1BatchesMade: undefined };
     expect(shouldAutosaveHomeForm(stored, cleared, "run-a", "run-a", false)).toBe(true);
   });
+
+  it.each([
+    "app1BatchAnchorNetSec", "app1BatchCorrectionGeneration",
+    "pep1StockAnchorNetSec", "pep1StockCorrectionGeneration",
+  ] as const)("does not restamp a confirmed runtime metadata change as a form edit: %s", (field) => {
+    const watched = { ...DEFAULT_VALUES, casesNeeded: 120, [field]: 1 };
+    const confirmed = { ...watched, [field]: 6 };
+    expect(shouldAutosaveHomeForm(confirmed, watched, "run-a", "run-a", false)).toBe(false);
+    expect(shouldAutosaveHomeForm(
+      confirmed, { ...watched, casesNeeded: 121 }, "run-a", "run-a", false,
+    )).toBe(true);
+  });
+
+  it("preserves confirmed timing metadata alongside an ordinary setup edit", () => {
+    const before = { ...DEFAULT_VALUES, casesNeeded: 120, app1BatchAnchorNetSec: 1 };
+    const watched = { ...before, casesNeeded: 121 };
+    const latest = { ...before, app1BatchAnchorNetSec: 6 };
+    expect(prepareHomeFormWrite(latest, watched, latest).values).toEqual({
+      ...latest, casesNeeded: 121,
+    });
+  });
 });
 
 describe("catalog backfill versus shared recipe edits", () => {
+  it("rebases an operator edit without restoring an older shared recipe", () => {
+    const baseline = {
+      ...DEFAULT_VALUES,
+      app1CheeseRecipe: [{ ingredient: "Cheese", lbs: 10 }],
+    };
+    const submitted = { ...baseline, casesNeeded: 150 };
+    const latest = {
+      ...baseline,
+      casesOnCurrentSkid: 7,
+      app1CheeseRecipe: [{ ingredient: "Cheese", lbs: 20 }],
+    };
+    const write = prepareHomeFormWrite(baseline, submitted, latest);
+    expect(write.values.casesNeeded).toBe(150);
+    expect(write.values.casesOnCurrentSkid).toBe(7);
+    expect(write.values.app1CheeseRecipe).toEqual(latest.app1CheeseRecipe);
+    expect(write.catalogBackfillOnly).toBe(false);
+  });
+
+  it("rebases a counter edit plus ID backfill without restoring old quantities", () => {
+    const baseline = {
+      ...DEFAULT_VALUES,
+      app1CheeseRecipe: [{ ingredient: "Cheese", lbs: 10 }],
+    };
+    const submitted = {
+      ...baseline,
+      casesOnCurrentSkid: 4,
+      app1CheeseRecipe: [{ ingredient: "Cheese", lbs: 10, ingredientId: "catalog-id" }],
+    };
+    const latest = {
+      ...baseline,
+      app1CheeseRecipe: [{ ingredient: "Cheese", lbs: 20 }],
+    };
+    const write = prepareHomeFormWrite(baseline, submitted, latest);
+    expect(write.values.casesOnCurrentSkid).toBe(4);
+    expect(write.values.app1CheeseRecipe).toEqual(latest.app1CheeseRecipe);
+    expect(write.catalogBackfillOnly).toBe(false);
+  });
+
+  it("still preserves explicit optional-field clearing and real recipe edits", () => {
+    const baseline = { ...DEFAULT_VALUES, app1BatchesMade: 5 };
+    const submitted = {
+      ...baseline,
+      app1BatchesMade: undefined,
+      app1CheeseRecipe: [{ ingredient: "Cheese", lbs: 20 }],
+    };
+    const latest = { ...baseline, casesOnCurrentSkid: 7 };
+    const write = prepareHomeFormWrite(baseline, submitted, latest);
+    expect(write.values.app1BatchesMade).toBeUndefined();
+    expect(write.values.app1CheeseRecipe).toEqual(submitted.app1CheeseRecipe);
+    expect(write.values.casesOnCurrentSkid).toBe(7);
+  });
+
   const fields = [
     "doughRecipe", "frontlineRecipe",
     "app1CheeseRecipe", "app2CheeseRecipe", "app3CheeseRecipe", "app4CheeseRecipe",

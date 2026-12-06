@@ -589,8 +589,17 @@ test.describe("multi-device convergence", () => {
           () => session.localRunExists("device-b", runId),
           { timeout: 15_000, message: "device-b re-adopted pre-reset state after wake" },
         ).toBe(false);
-        await session.page("device-b").reload({ waitUntil: "domcontentloaded" });
-        await session.page("device-b").getByTestId("tab-run").waitFor({ state: "attached" });
+        const recoveredPeer = session.page("device-b");
+        // Epoch recovery can replace the document. Wait for it to finish
+        // before requesting another navigation against the recovered page.
+        await recoveredPeer.getByTestId("tab-run").waitFor({ state: "attached" });
+        await expect(recoveredPeer.getByTestId("sync-status-button"))
+          .toHaveAttribute("title", "Sync connected", { timeout: 15_000 });
+        const documentBeforeReload = await recoveredPeer.evaluate(() => performance.timeOrigin);
+        await recoveredPeer.goto(recoveredPeer.url(), { waitUntil: "domcontentloaded" });
+        await recoveredPeer.getByTestId("tab-run").waitFor({ state: "attached" });
+        expect(await recoveredPeer.evaluate(() => performance.timeOrigin))
+          .not.toBe(documentBeforeReload);
         await expect.poll(
           () => session.localRunExists("device-b", runId),
           { timeout: 15_000, message: "device-b re-adopted pre-reset state after reload" },

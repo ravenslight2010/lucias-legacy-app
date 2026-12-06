@@ -6,7 +6,8 @@
  * reconnect recovery, and a manager's authoritative report preview.
  */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { Client } from "pg";
 import {
   AuthorizedBrowserFixtures,
@@ -16,6 +17,10 @@ import {
   DEFAULT_MANAGER_CAPABILITIES,
 } from "./isolation";
 import { dismissOnboardingIfPresent, signUpAndHandleOnboarding } from "./onboarding";
+import { cancelledDocumentMessage } from "./breakPlanningEvidence";
+import { observeWebKitUnloadTelemetry } from "./webkit-unload-diagnostics";
+import { observeWebKitResizeEvidence } from "./webkit-resize-observer-evidence";
+import { observeWebKitExitReads } from "./webkit-exit-reads";
 
 // The canonical sync fixtures and route-based recovery checks require live
 // network responses. Service-worker behavior has its own dedicated PWA lane.
@@ -28,7 +33,93 @@ const API_BASE =
   ?? process.env.PLAYWRIGHT_BASE_URL
   ?? `https://${process.env.REPLIT_DEV_DOMAIN}`;
 const testUsernames = new Set<string>();
+const runtimeErrors = new WeakMap<Page, string[]>();
+const backgroundNetworkDiagnostics = new WeakMap<Page, string[]>();
+const resizeObserverEvidence = new WeakMap<Page, string[]>();
+const exitReadEvidence = new WeakMap<Page, Awaited<ReturnType<typeof observeWebKitExitReads>>>();
 let authorizedFixtures: AuthorizedBrowserFixtures | undefined;
+
+// The shared fixture in the earlier transfer failed journeys on uncaught
+// exceptions. Apply the same rule to these real legacy browser contracts.
+test.beforeEach(async ({ page, browserName }, testInfo) => {
+  const errors: string[] = [];
+  const diagnostics: string[] = [];
+  const inFlight = new Set<Request>();
+  const navigationPaths = new Set<string>();
+  const successfulOrigins = new Set<string>();
+  let consumeUnloadDiagnostic: (error: Error) => string | null = () => null;
+  let navigationAt = -Infinity;
+  const exitReads = await observeWebKitExitReads(page, browserName, errors);
+  exitReadEvidence.set(page, exitReads);
+  runtimeErrors.set(page, errors);
+  backgroundNetworkDiagnostics.set(page, diagnostics);
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      navigationPaths.clear();
+      navigationAt = Date.now();
+      for (const pending of inFlight) navigationPaths.add(new URL(pending.url()).pathname);
+    }
+    if (new URL(request.url()).pathname.startsWith("/api/")) inFlight.add(request);
+  });
+  page.on("requestfinished", (request) => inFlight.delete(request));
+  page.on("requestfailed", (request) => inFlight.delete(request));
+  page.on("response", (response) => {
+    if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
+  });
+  page.on("pageerror", (error) => {
+    const text = `${error.name}: ${error.message}`;
+    const unloadPath = consumeUnloadDiagnostic(error);
+    if (unloadPath) {
+      diagnostics.push(`recorded unload telemetry diagnostic: ${unloadPath}`);
+      return;
+    }
+    // Only classify a known old-document path that was actually in flight at
+    // navigation, on an origin with successful responses. Uncorrelated online
+    // failures and real exceptions still fail, and lifecycle/save assertions
+    // independently verify their canonical responses.
+    const cancelledPath = Date.now() - navigationAt <= 2_000 ? cancelledDocumentMessage({
+      webkit: browserName === "webkit",
+      text,
+      successfulOrigins,
+      navigationPaths,
+      duringReload: false,
+    }) : undefined;
+    if (cancelledPath) {
+      navigationPaths.delete(cancelledPath);
+      diagnostics.push(`cancelled old-document diagnostic: ${cancelledPath}`);
+    }
+    else if (!exitReads.recordIfCandidate(error)) errors.push(text);
+  });
+  consumeUnloadDiagnostic = await observeWebKitUnloadTelemetry(page, browserName, successfulOrigins);
+  if (browserName === "webkit" && testInfo.title === "manager can preview an authoritative operational report") {
+    resizeObserverEvidence.set(page, await observeWebKitResizeEvidence(page));
+  }
+});
+
+test.afterEach(async ({ page }, testInfo) => {
+  const diagnostics = backgroundNetworkDiagnostics.get(page) ?? [];
+  const exitReads = exitReadEvidence.get(page);
+  diagnostics.push(...(exitReads?.consumeConfirmed() ?? []).map((path) => `confirmed exiting-document read: ${path}`));
+  if (exitReads) {
+    await testInfo.attach("webkit-exit-read-evidence.json", {
+      body: JSON.stringify(exitReads.summary()), contentType: "application/json",
+    });
+  }
+  if (diagnostics.length > 0) {
+    await testInfo.attach("webkit-background-network-diagnostics.json", {
+      body: JSON.stringify({ diagnostics }),
+      contentType: "application/json",
+    });
+  }
+  const resizeEvidence = resizeObserverEvidence.get(page) ?? [];
+  if (resizeEvidence.length > 0) {
+    await testInfo.attach("webkit-resize-observer-evidence.json", {
+      body: JSON.stringify({ evidence: resizeEvidence }),
+      contentType: "application/json",
+    });
+  }
+  expect(runtimeErrors.get(page) ?? [], "Uncaught browser exceptions").toEqual([]);
+});
 
 test.afterEach(async ({ page }, testInfo) => {
   if (testInfo.status === testInfo.expectedStatus) return;
@@ -350,6 +441,21 @@ test("manager can preview an authoritative operational report", async ({ page })
     `Operational view fixture returned ${operationalView.status()}: ${(await operationalView.text()).slice(0, 2_000)}`,
   ).toBe(200);
 
+  // Cover native keyboard selection as well as the pointer path below. The
+  // destination must mount after the floating menu relinquishes layout/focus.
+  await page.getByTitle("More").focus();
+  await page.keyboard.press("Enter");
+  const summaryItem = page.getByRole("menuitem", { name: "Summary", exact: true });
+  await expect(summaryItem).toBeVisible();
+  for (let index = 0; index < 20; index++) {
+    if (await summaryItem.evaluate((element) => element === document.activeElement)) break;
+    await page.keyboard.press("ArrowDown");
+  }
+  await expect(summaryItem).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(summaryItem).toBeHidden();
+  await expect(page.getByTestId("summary-tools-header")).toBeVisible();
+  await page.getByTestId("tab-run").click();
   await page.getByTitle("More").click();
   await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
   await expect(page.getByTestId("summary-tools-header")).toBeVisible();
@@ -381,4 +487,107 @@ test("manager can preview an authoritative operational report", async ({ page })
   ).toBe(200);
   await expect(report.getByText("CONFIRMED CANONICAL REPORT", { exact: true })).toBeVisible();
   await expect(report.getByText("Report ready. Statistics are authoritative and deterministic.", { exact: true })).toBeVisible();
+});
+
+test("earlier transfer: station workspaces fit six widths and expose named controls", async ({ page }) => {
+  test.setTimeout(180_000); // 36 authenticated station/viewport combinations.
+  const username = uniqueTestId("e2e_transfer_widths");
+  testUsernames.add(username);
+  await signUp(page, username);
+  await seedPendingRun(page);
+  await promoteToManager(username);
+  await page.reload({ waitUntil: "domcontentloaded" });
+
+  for (const width of [320, 360, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    for (const station of ["run", "dough", "sauce", "frontline", "packaging", "warehouse"]) {
+      await test.step(`${station} at ${width}px`, async () => {
+        const tab = page.getByTestId(`tab-${station}`);
+        await tab.click();
+        await expect(tab).toHaveAttribute("data-state", "active");
+        await expect(page.locator('[role="tabpanel"][data-state="active"]')).toBeVisible();
+        const dimensions = await page.evaluate(() => ({
+          viewport: innerWidth,
+          document: document.documentElement.scrollWidth,
+        }));
+        expect(dimensions.document, `${station} at ${width}px`).toBeLessThanOrEqual(dimensions.viewport + 1);
+        // Use computed accessibility semantics instead of guessing names from
+        // textContent; native inputs and multi-ID labels need real name rules.
+        const result = await new AxeBuilder({ page })
+          .withRules(["button-name", "label", "select-name"])
+          .analyze();
+        expect(result.violations.map((violation) => ({
+          id: violation.id, targets: violation.nodes.map((node) => node.target),
+        })), `${station} at ${width}px`).toEqual([]);
+      });
+    }
+  }
+});
+
+test("earlier transfer: settings keyboard containment restores focus after Escape", async ({ page }) => {
+  const username = uniqueTestId("e2e_transfer_keyboard");
+  testUsernames.add(username);
+  await signUp(page, username);
+  await seedPendingRun(page);
+  await promoteToManager(username);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const bootstrapStatus = await page.evaluate(async () => {
+    const response = await fetch("/api/master-data/bootstrap");
+    await response.json();
+    return response.status;
+  });
+  expect(bootstrapStatus).toBe(200);
+  // Manager attention counts legitimately extend this button's accessible name.
+  const opener = page.getByRole("button", { name: /^More(?: —|$)/ });
+  await opener.click();
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Manage Lists & Settings" });
+  await expect(dialog).toBeVisible();
+  const controls = dialog.locator("button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex='0']")
+    .filter({ visible: true });
+  expect(await controls.count()).toBeGreaterThan(0);
+  await controls.last().focus();
+  await page.keyboard.press("Tab");
+  await expect.poll(() => dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  await controls.first().focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect.poll(() => dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+  await expect(opener).toBeFocused();
+});
+
+test("earlier transfer: reconnect adopts peer values without stale autosave overwrite", async ({ page, context }) => {
+  const username = uniqueTestId("e2e_transfer_peer");
+  testUsernames.add(username);
+  await signUp(page, username);
+  const runId = await seedPendingRun(page);
+  const appUrl = page.url();
+  const cookie = (await context.cookies(appUrl)).find((value) => value.name === "rc_auth");
+  expect(cookie).toBeTruthy();
+  await context.setOffline(true);
+  const stamp = Date.now() + 1000;
+  try {
+    if (!authorizedFixtures || !cookie) throw new Error("Transfer fixture was not initialized");
+    await authorizedFixtures.seedTodaySync({
+      token: cookie.value, senderId: `peer:${runId}`, date: today(),
+      payload: {
+        dayState: {
+          runs: [{ id: runId, brand: "WebKit", flavor: "Release Smoke", seeded: false, metaUpdatedAt: stamp }],
+          currentIndex: 0, currentRunId: runId, date: today(), resetAt: 0,
+        },
+        runValues: { [runId]: { casesNeeded: 47, pizzasPerCase: 12 } },
+        runValuesUpdatedAt: { [runId]: stamp },
+        syncVersion: 1, completeness: "complete",
+      },
+    });
+  } finally {
+    await context.setOffline(false);
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByTestId("input-casesNeeded")).toHaveValue("47", { timeout: 25_000 });
+  await expect(page.locator('[title="Sync connected"]')).toBeVisible();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("input-casesNeeded")).toHaveValue("47");
+  await expect.poll(async () => (await selectedRun(page)).id).toBe(runId);
 });

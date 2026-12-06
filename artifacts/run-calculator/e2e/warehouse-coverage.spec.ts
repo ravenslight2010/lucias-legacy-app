@@ -429,6 +429,9 @@ test("operator staging check and uncheck converge across devices and reload", as
         brand,
         flavor: "Staging",
         startedAt: seededAt,
+        // This journey owns staging, not live production-clock catch-up.
+        // Keep its canonical base stable while all staging writes remain real.
+        pausedAt: seededAt,
         metaUpdatedAt: seededAt,
       }],
       currentIndex: 0,
