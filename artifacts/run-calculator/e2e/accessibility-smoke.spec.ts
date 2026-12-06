@@ -1226,13 +1226,10 @@ test.describe("accessibility smoke", () => {
         await page.getByRole("dialog", { name: `Break ${slot} placement`, exact: true }).getByRole("option", { name: label, exact: true }).click();
       }
     };
-    // Keep the synthetic clock break outside the seeded run window regardless
-    // of when CI executes. If the offset crosses midnight, the same-day time
-    // is already past and the planner places it at the current cursor.
-    const breakTwoTime = await page.evaluate(() => {
-      const time = new Date(Date.now() + 6 * 60 * 60_000);
-      return `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}`;
-    });
+    // Place the clock break after the short seeded run window, regardless of
+    // when CI executes. If 18:00 has already passed, the planner places it at
+    // the current cursor instead of treating it as a break during production.
+    const breakTwoTime = "18:00";
     for (const slot of [1, 2, 3]) {
       const trigger = editor.getByLabel(`Break ${slot} placement`, { exact: true });
       const touch = await trigger.evaluate(node => node.tagName === "BUTTON");
