@@ -4864,14 +4864,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       .toBe(afterServerClaim.coordination?.generation);
     expect(caseRequestCount()).toBe(clientCaseRequestCountAfterRecovery);
 
-    const nextClientCaseDueMs = Math.max(
+    const nextCaseDueMs = Math.max(
       Number(afterDuplicateTick.coordination?.nextDueAt ?? 0),
       Number(afterDuplicateTick.book?.caseNextDueMs ?? 0),
     );
-    expect(nextClientCaseDueMs).toBeGreaterThan(clientRecoveryAtMs);
-    await stopFollowingRealDateNow(page);
-    await mockDateNow(page, nextClientCaseDueMs, { tick: false });
-    await followRealDateNow(page);
+    expect(nextCaseDueMs).toBeGreaterThan(clientRecoveryAtMs);
     const duplicateTickServerTimeMs = Number(duplicateTick.serverTime ?? 0);
     expect(
       duplicateTickServerTimeMs,
@@ -4879,7 +4876,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     ).toBeGreaterThan(0);
     const nextCanonicalDueDelayMs = Math.max(
       0,
-      nextClientCaseDueMs - duplicateTickServerTimeMs,
+      nextCaseDueMs - duplicateTickServerTimeMs,
     );
     const nextClaimWaitMs = Math.min(
       // Server-owned Packaging deadlines can be more than 30 seconds away
@@ -4889,6 +4886,13 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     );
     const sequenceBeforeNextDue =
       Number(afterDuplicateTick.coordination?.sequence ?? 0);
+    // Keep the browser on the canonical server clock. Advancing only the
+    // browser creates an artificial early claim that the server correctly
+    // rejects; use the fixture server tick to advance this due point.
+    await stopFollowingRealDateNow(page);
+    await mockDateNow(page, duplicateTickServerTimeMs, { tick: false });
+    await followRealDateNow(page);
+    await tickServerWithoutAdvancingBrowserClock(page, nextCaseDueMs);
     try {
       await expect
         .poll(async () => Number((await readAfterDueBeat()).coordination?.sequence ?? 0), {
@@ -4897,7 +4901,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         .toBeGreaterThan(sequenceBeforeNextDue);
     } catch (error) {
       console.error("[paired-packaging next-claim diagnostic]", JSON.stringify({
-        nextClientCaseDueMs,
+        nextCaseDueMs,
         duplicateTickServerTimeMs,
         nextCanonicalDueDelayMs,
         nextClaimWaitMs,
