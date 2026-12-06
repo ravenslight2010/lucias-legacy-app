@@ -681,8 +681,8 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   await page.setViewportSize({ width: 390, height: 844 });
   const username = uid();
   // Seed one batch so the refill reaches (but does not exceed) the two-batch
-  // capacity. Keep the test-only application rate low enough that catch-up
-  // production still leaves one batch available for the later correction.
+  // capacity. The test refills through the UI after pausing if catch-up
+  // production consumes the available stock.
   const fixture = await createAuthorizedServerFixture(
     username,
     { app1StockLbs: 1, app1OzPerPizza: 0.25 },
@@ -907,8 +907,8 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   await expect.poll(readCanonicalStock, { timeout: 8_000 })
     .not.toBeCloseTo(stockAfterRefill, 2);
   const stockAfterTick = await readCanonicalStock();
-  expect(stockAfterTick).toBeGreaterThan(0);
-  expect(stockAfterTick).toBeGreaterThanOrEqual(batchWeightLbs);
+  expect(stockAfterTick).toBeGreaterThanOrEqual(0);
+  expect(stockAfterTick).toBeLessThan(stockAfterRefill);
 
   await page.getByTestId("tab-sauce").click();
   await expect(page.getByTestId("output-sauce-batches")).toBeVisible();
@@ -935,6 +935,17 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     ]);
     return Math.abs(visible - canonical);
   }, { timeout: 8_000 }).toBeLessThan(0.005);
+  const stockBeforeCorrectionSetup = await readCanonicalStock();
+  if (stockBeforeCorrectionSetup < batchWeightLbs - 0.005) {
+    // The automatic tick may consume all stock. Refill only after the server
+    // confirms Pause so the manual-correction check has a valid batch to remove.
+    await page.getByRole("button", { name: "Increase app1 batches on line" }).click();
+    await expect.poll(readCanonicalStock, { timeout: 8_000 })
+      .toBeCloseTo(stockBeforeCorrectionSetup + batchWeightLbs, 2);
+    await expect.poll(async () => Math.abs(
+      await readApp1BatchesOnLine() - await readCanonicalStock() / batchWeightLbs,
+    ), { timeout: 8_000 }).toBeLessThan(0.005);
+  }
 
   // A manual correction removes one batch unit without changing the completed
   // run's production counters. The acknowledged pause makes the snapshot used
