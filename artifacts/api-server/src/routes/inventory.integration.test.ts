@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   describe,
   it,
@@ -402,6 +402,15 @@ describe("inventory manual adjust against a real database", () => {
       throw new Error(`schema upgrade failed:\n${push.stdout}\n${push.stderr}`);
     }
 
+    await db.insert(inventoryLedgerTable).values({
+      itemId,
+      type: "restock",
+      qtyDelta: 4,
+      note: "Restock",
+      actorId: adjustmentActor.id,
+      actorName: adjustmentActor.name,
+    });
+
     const [legacyRow] = await db.select().from(inventoryLedgerTable);
     expect(legacyRow).toMatchObject({
       itemId,
@@ -410,6 +419,17 @@ describe("inventory manual adjust against a real database", () => {
       note: "legacy correction",
       actorId: null,
       actorName: null,
+    });
+    const [attributedReceipt] = await db
+      .select()
+      .from(inventoryLedgerTable)
+      .where(eq(inventoryLedgerTable.type, "restock"));
+    expect(attributedReceipt).toMatchObject({
+      itemId,
+      type: "restock",
+      qtyDelta: 4,
+      actorId: adjustmentActor.id,
+      actorName: adjustmentActor.name,
     });
   });
 

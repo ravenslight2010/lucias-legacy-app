@@ -20,11 +20,11 @@ const baseEntry: LedgerEntry = {
 };
 
 describe("inventory history attribution", () => {
-  it("shows the staff username beside an attributed stock correction", () => {
-    render(<InventoryHistory history={[baseEntry]} />);
+  it("shows the staff username beside an attributed stock receipt", () => {
+    render(<InventoryHistory history={[{ ...baseEntry, type: "restock", note: "Restock" }]} />);
 
     expect(screen.getByTestId("inventory-history-actor").textContent).toContain("by warehouse");
-    expect(screen.getByText(/Count correction/)).toBeTruthy();
+    expect(screen.getByText(/Restock/)).toBeTruthy();
   });
 
   it("keeps older history readable when attribution is unavailable", () => {

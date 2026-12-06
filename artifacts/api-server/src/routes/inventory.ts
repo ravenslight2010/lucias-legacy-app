@@ -567,6 +567,20 @@ router.post("/inventory/restock", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+  const actorId = req.userId;
+  if (!actorId) {
+    res.status(401).json({ error: "Sign in to record a stock receipt." });
+    return;
+  }
+  const [actor] = await db
+    .select({ username: usersTable.username })
+    .from(usersTable)
+    .where(eq(usersTable.id, actorId))
+    .limit(1);
+  if (!actor) {
+    res.status(401).json({ error: "The signed-in staff account is unavailable." });
+    return;
+  }
   const { itemKey, category, name, unit, qty, lotNumber, receivedDate, expirationDate, locationId } =
     parsed.data;
   if (qty <= 0) {
@@ -643,6 +657,8 @@ router.post("/inventory/restock", async (req, res): Promise<void> => {
     type: "restock",
     qtyDelta: qty,
     note: lotNumber ? `Restock — lot ${lotNumber}` : "Restock",
+    actorId,
+    actorName: actor.username,
   });
   broadcast(headerSenderId(req), currentScope());
   res.json(await loadItemResponse(item.id));

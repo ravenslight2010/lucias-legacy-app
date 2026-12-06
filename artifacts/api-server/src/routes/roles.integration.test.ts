@@ -1735,8 +1735,8 @@ describe("approved Warehouse role-to-action matrix", () => {
       expect.objectContaining({
         itemId,
         type: "restock",
-        actorId: null,
-        actorName: null,
+        actorId: WAREHOUSE,
+        actorName: "warehouse",
       }),
     ]));
 

@@ -102,7 +102,7 @@ export const inventoryLedgerTable = pgTable("inventory_ledger", {
   qtyDelta: doublePrecision("qty_delta").notNull(),
   runId: text("run_id"), // set for auto-consumption; idempotency key
   note: text("note").notNull().default(""),
-  // Nullable for historical ledger rows written before staff attribution.
+  // Nullable for historical ledger rows written before receipt/adjustment attribution.
   actorId: text("actor_id").references(() => usersTable.id, { onDelete: "set null" }),
   actorName: text("actor_name"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
