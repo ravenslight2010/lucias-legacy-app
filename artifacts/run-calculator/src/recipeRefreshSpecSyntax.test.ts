@@ -30,14 +30,14 @@ describe("recipe-refresh browser spec syntax validation", () => {
     ).toBe(true);
   });
 
-  it("rejects a malformed spec before setup with its exact parser location", () => {
+  it("reports every malformed-spec error before setup with exact parser locations", () => {
     const directory = fs.mkdtempSync(
       path.join(os.tmpdir(), "malformed-browser-spec-"),
     );
     const fixture = path.join(directory, "malformed-browser-fixture.spec.ts");
     fs.writeFileSync(
       fixture,
-      "test('malformed', () => {\n  const value = ;\n});\n",
+      "test('malformed', () => {\n  const first = ;\n  const second = ;\n});\n",
     );
 
     try {
@@ -45,7 +45,8 @@ describe("recipe-refresh browser spec syntax validation", () => {
         validateBrowserSpecSyntaxSet([pathToFileURL(fixture)]),
       ).toThrow(
         "Browser spec syntax validation failed before database setup:\n" +
-          "- malformed-browser-fixture.spec.ts:2:17: Expression expected.",
+          "- malformed-browser-fixture.spec.ts:2:17: Expression expected.\n" +
+          "- malformed-browser-fixture.spec.ts:3:18: Expression expected.",
       );
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
