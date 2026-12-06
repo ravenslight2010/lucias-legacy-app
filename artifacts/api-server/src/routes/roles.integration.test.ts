@@ -38,6 +38,7 @@ import type { Capability } from "../lib/roles";
 const ALL_CAPS: Capability[] = [
   "manage-staff",
   "manage-inventory",
+  "receive-inventory",
   "adjust-inventory",
   "edit-production-rules",
   "approve-password-resets",
@@ -56,9 +57,9 @@ const ROLE_CAPS: Record<string, Capability[]> = {
   manager: [...ALL_CAPS],
   operator: [],
   supervisor: ["review-incidents", "edit-production-rules", "approve-password-resets"],
-  "qc-operator": ["use-ai-tools", "record-qc"],
-  "qc-manager": ["use-ai-tools", "review-incidents", "manage-allergens", "record-qc", "manage-qc"],
-  warehouse: ["adjust-inventory"],
+  "qc-operator": ["use-ai-tools", "record-qc", "receive-inventory"],
+  "qc-manager": ["use-ai-tools", "review-incidents", "manage-allergens", "record-qc", "manage-qc", "receive-inventory"],
+  warehouse: ["adjust-inventory", "receive-inventory"],
   inventory: ["manage-inventory"],
 };
 
@@ -354,6 +355,20 @@ function routeCapabilities(
 }
 
 const ROUTES: GatedRoute[] = [
+  {
+    name: "POST /inventory/restock",
+    capability: "receive-inventory",
+    method: "POST",
+    path: () => "/api/inventory/restock",
+    body: () => ({
+      itemKey: "ingredient:Target:lbs",
+      category: "ingredient",
+      name: "Target",
+      unit: "lbs",
+      qty: 2,
+    }),
+    okStatus: 200,
+  },
   // --- manage-inventory ---
   {
     name: "POST /inventory/consume-day-start",
@@ -1691,6 +1706,34 @@ describe("Warehouse adjustment capability repair", () => {
   });
 });
 
+describe("approved inventory receipt capability repair", () => {
+  it("adds receipt access only to the approved starter roles and preserves other grants", async () => {
+    const before = new Map([
+      ["warehouse", ["manage-profiles", "adjust-inventory"]],
+      ["qc-operator", ["use-ai-tools", "record-qc"]],
+      ["qc-manager", ["use-ai-tools", "manage-qc"]],
+    ]);
+    for (const [name, capabilities] of before) {
+      await db.update(rolesTable).set({ capabilities }).where(eq(rolesTable.name, name));
+    }
+    await db.delete(dataHealsTable).where(eq(dataHealsTable.id, "inventory-receipt-capability-v1"));
+    const [{ inventoryReceiptCapabilityRepair }, { runRegisteredRepair }] = await Promise.all([
+      import("../lib/repairs/inventoryReceiptCapabilityRepair"),
+      import("../lib/repairRegistry"),
+    ]);
+
+    const applied = await runRegisteredRepair(inventoryReceiptCapabilityRepair, db);
+    expect(applied).toMatchObject({ id: "inventory-receipt-capability-v1", status: "applied" });
+    for (const [name, capabilities] of before) {
+      const [role] = await db.select().from(rolesTable).where(eq(rolesTable.name, name));
+      expect(role!.capabilities).toEqual([...capabilities, "receive-inventory"]);
+    }
+
+    const repeated = await runRegisteredRepair(inventoryReceiptCapabilityRepair, db);
+    expect(repeated).toMatchObject({ id: "inventory-receipt-capability-v1", status: "skipped" });
+  });
+});
+
 describe("approved Warehouse role-to-action matrix", () => {
   it("accepts the approved capability when managers create another role", async () => {
     const response = await req(MANAGER, "POST", "/api/roles", {
@@ -1765,6 +1808,47 @@ describe("approved Warehouse role-to-action matrix", () => {
       unit: "lbs",
     })).status).toBe(403);
   });
+
+  it("limits existing-item receipts to managers, Warehouse, and both QC roles", async () => {
+    const itemKey = "ingredient:Approved Receipt Item:lbs";
+    await makeItem(itemKey);
+    for (const userId of [MANAGER, WAREHOUSE, QC_OPERATOR, QC_MANAGER]) {
+      const receipt = await req(userId, "POST", "/api/inventory/restock", {
+        itemKey,
+        category: "ingredient",
+        name: "Approved Receipt Item",
+        unit: "lbs",
+        qty: 1,
+      });
+      expect(receipt.status, `${userId} should receive stock`).toBe(200);
+    }
+    for (const userId of [OPERATOR, SUPERVISOR, INVENTORY]) {
+      const receipt = await req(userId, "POST", "/api/inventory/restock", {
+        itemKey,
+        category: "ingredient",
+        name: "Approved Receipt Item",
+        unit: "lbs",
+        qty: 1,
+      });
+      expect(receipt.status, `${userId} should not receive stock`).toBe(403);
+    }
+  });
+
+  it.each([WAREHOUSE, QC_OPERATOR, QC_MANAGER])(
+    "keeps catalog creation and editing manager-gated for %s",
+    async (userId) => {
+      const itemId = await makeItem("ingredient:Existing Catalog Item:lbs");
+      expect((await req(userId, "POST", "/api/inventory/items", {
+        key: "ingredient:Unapproved Catalog Item:lbs",
+        category: "ingredient",
+        name: "Unapproved Catalog Item",
+        unit: "lbs",
+      })).status).toBe(403);
+      expect((await req(userId, "PATCH", `/api/inventory/items/${itemId}`, {
+        name: "Renamed Without Approval",
+      })).status).toBe(403);
+    },
+  );
 });
 
 describe("POST /ingredients/merge endpoint behavior", () => {

@@ -4,6 +4,12 @@ import { describe, expect, it } from "vitest";
 import { canReviewGoldRetention, hasRoleSurfaceAccess } from "./roleSurfaceAccess";
 
 describe("role surface access", () => {
+  it("shows stock receipt controls only to roles with the receipt capability", () => {
+    expect(hasRoleSurfaceAccess("inventoryReceipt", ["receive-inventory"])).toBe(true);
+    expect(hasRoleSurfaceAccess("inventoryReceipt", ["manage-inventory"])).toBe(false);
+    expect(hasRoleSurfaceAccess("inventoryReceipt", [])).toBe(false);
+  });
+
   it("requires both an approved role and capability for retention metadata", () => {
     for (const role of ["manager", "qc-manager"]) {
       expect(canReviewGoldRetention(role, ["manage-staff"])).toBe(true);

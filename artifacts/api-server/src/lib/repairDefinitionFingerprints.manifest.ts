@@ -65,4 +65,5 @@ export const RELEASED_AUTOMATIC_REPAIR_FINGERPRINTS: Readonly<Record<string, str
   "qc-manager-allergen-capability-v1": "e9c11eab800271f9b1a2d3c4600e42c0ac9d4fed9a4cb6203c152f576736a6f0",
   "qc-first-release-capabilities-v1": "e67b0eb1dd4b49b590959e321910f569baed7b531cd14704db7531160615aea7",
   "warehouse-adjust-inventory-capability-v1": "b712434fedceb19912505f4f1323511b6089f3623a27012a99aed4f1529a8801",
+  "inventory-receipt-capability-v1": "53351dea409681adf150087710c8a3cff032649cefc1cf77db58a9d3dade4754",
 });

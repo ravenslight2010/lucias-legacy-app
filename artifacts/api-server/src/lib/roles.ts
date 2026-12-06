@@ -14,6 +14,7 @@ import { getSandboxCopiedAt, isSandboxCopyStale } from "./sandbox";
 export const CAPABILITIES = [
   "manage-staff",
   "manage-inventory",
+  "receive-inventory",
   "adjust-inventory",
   "edit-production-rules",
   "approve-password-resets",
@@ -56,13 +57,13 @@ export const ROLE_SEEDS: readonly RoleSeed[] = [
     capabilities: ["review-incidents", "edit-production-rules", "approve-password-resets"],
     builtin: false,
   },
-  { name: "qc-operator", capabilities: ["use-ai-tools", "record-qc"], builtin: false },
+  { name: "qc-operator", capabilities: ["use-ai-tools", "record-qc", "receive-inventory"], builtin: false },
   {
     name: "qc-manager",
-    capabilities: ["use-ai-tools", "review-incidents", "manage-allergens", "record-qc", "manage-qc"],
+    capabilities: ["use-ai-tools", "review-incidents", "manage-allergens", "record-qc", "manage-qc", "receive-inventory"],
     builtin: false,
   },
-  { name: "warehouse", capabilities: ["adjust-inventory"], builtin: false },
+  { name: "warehouse", capabilities: ["adjust-inventory", "receive-inventory"], builtin: false },
   { name: "inventory", capabilities: ["manage-inventory"], builtin: false },
 ] as const;
 

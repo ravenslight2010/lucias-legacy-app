@@ -1,6 +1,7 @@
 import type { Capability } from "./inventoryShared";
 
 export const ROLE_SURFACE_CAPABILITIES = {
+  inventoryReceipt: ["receive-inventory"],
   productionSchedule: ["manage-factory-settings"],
   inventoryAdjustment: ["manage-inventory", "adjust-inventory"],
   setupProfiles: ["manage-profiles"],

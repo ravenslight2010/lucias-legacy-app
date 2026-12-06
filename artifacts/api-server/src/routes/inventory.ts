@@ -561,7 +561,7 @@ router.delete("/inventory/items/:id", requireCapability("manage-inventory"), asy
   res.sendStatus(204);
 });
 
-router.post("/inventory/restock", async (req, res): Promise<void> => {
+router.post("/inventory/restock", requireCapability("receive-inventory"), async (req, res): Promise<void> => {
   const parsed = RestockInventoryBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -604,12 +604,10 @@ router.post("/inventory/restock", async (req, res): Promise<void> => {
     }
     targetLocationId = loc.id;
   }
-  // Restock is a daily-ops, quantity-only action open to operators. It must NOT
-  // mutate master data: we never overwrite an existing item's name/unit/category
-  // here (that is the manager-only PATCH /inventory/items path). Creating a
-  // brand-new item is master-data creation, so it is gated to managers — an
-  // operator restocking an unknown key gets a 403 rather than silently minting
-  // a new item.
+  // Restock is a quantity-only action for roles with receive-inventory. It must
+  // NOT mutate master data: we never overwrite an existing item's
+  // name/unit/category here. Creating a brand-new item is master-data creation,
+  // so it remains manager-only.
   let [item] = await db
     .select()
     .from(inventoryItemsTable)
