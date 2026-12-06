@@ -126,6 +126,21 @@ type NamedFunction = {
   node: ts.FunctionLikeDeclaration;
 };
 
+type AnalyzedModule = {
+  databaseNames: Set<string>;
+  namespaceNames: Set<string>;
+  transactionAliases: Set<string>;
+  functions: NamedFunction[];
+  functionsByName: Map<string, NamedFunction[]>;
+  exportedFunctions: Map<string, NamedFunction[]>;
+  importedFunctions: Map<string, NamedFunction[]>;
+  imports: {
+    localName: string;
+    specifier: string;
+    exportedName: string;
+  }[];
+};
+
 function namedFunctions(sourceFile: ts.SourceFile): NamedFunction[] {
   const functions: NamedFunction[] = [];
 
@@ -160,6 +175,50 @@ function namedFunctions(sourceFile: ts.SourceFile): NamedFunction[] {
   };
   visit(sourceFile);
   return functions;
+}
+
+function exportedFunctionBindings(
+  sourceFile: ts.SourceFile,
+  functions: NamedFunction[],
+): Map<string, NamedFunction[]> {
+  const exportedFunctions = new Map<string, NamedFunction[]>();
+  const addExport = (exportName: string, localName: string): void => {
+    const matchingFunctions = functions.filter((fn) => fn.name === localName);
+    if (matchingFunctions.length > 0) {
+      exportedFunctions.set(exportName, matchingFunctions);
+    }
+  };
+
+  for (const statement of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name) {
+      const isExported = statement.modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+      );
+      if (isExported) addExport(statement.name.text, statement.name.text);
+    } else if (ts.isVariableStatement(statement)) {
+      const isExported = statement.modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+      );
+      if (isExported) {
+        for (const declaration of statement.declarationList.declarations) {
+          if (ts.isIdentifier(declaration.name)) {
+            addExport(declaration.name.text, declaration.name.text);
+          }
+        }
+      }
+    } else if (
+      ts.isExportDeclaration(statement) &&
+      statement.exportClause &&
+      ts.isNamedExports(statement.exportClause) &&
+      !statement.moduleSpecifier
+    ) {
+      for (const element of statement.exportClause.elements) {
+        addExport(element.name.text, element.propertyName?.text ?? element.name.text);
+      }
+    }
+  }
+
+  return exportedFunctions;
 }
 
 function aliasedDatabaseTransactions(
@@ -321,12 +380,16 @@ function functionOpensDatabaseTransaction(
   return opensTransaction;
 }
 
-function hasDatabaseTransactionOnPathFromDiagnosticWriter(source: string): boolean {
+function analyzeModule(source: string): AnalyzedModule {
   return withParsedSourceFile(source, (sourceFile) => {
     const { databaseNames: importedNames, namespaceNames } =
       importedDatabaseBindings(source);
     const { databaseNames, transactionNames: transactionAliases } =
-      aliasedDatabaseTransactions(sourceFile, importedNames, namespaceNames);
+      aliasedDatabaseTransactions(
+        sourceFile,
+        importedNames,
+        namespaceNames,
+      );
     const functions = namedFunctions(sourceFile);
     const functionsByName = new Map<string, NamedFunction[]>();
     for (const fn of functions) {
@@ -335,42 +398,134 @@ function hasDatabaseTransactionOnPathFromDiagnosticWriter(source: string): boole
       functionsByName.set(fn.name, sameName);
     }
 
-    const transactionFunctions = new Set(
-      functions
-        .filter((fn) =>
-          functionOpensDatabaseTransaction(
-            fn.node,
-            databaseNames,
-            transactionAliases,
-            new Set(namespaceNames),
-          )
-        )
-        .map((fn) => fn.name),
-    );
-    const callsByFunction = new Map(
-      functions.map((fn) => [fn, functionCalls(fn.node)]),
-    );
-    const isTransactionReachable = (
-      fn: NamedFunction,
-      visited: Set<NamedFunction>,
-    ): boolean => {
-      if (transactionFunctions.has(fn.name)) return true;
-      if (visited.has(fn)) return false;
-      visited.add(fn);
-      for (const calledName of callsByFunction.get(fn) ?? []) {
-        for (const calledFunction of functionsByName.get(calledName) ?? []) {
-          if (isTransactionReachable(calledFunction, visited)) return true;
-        }
+    const imports: AnalyzedModule["imports"] = [];
+    for (const statement of sourceFile.statements) {
+      if (
+        !ts.isImportDeclaration(statement) ||
+        !ts.isStringLiteral(statement.moduleSpecifier) ||
+        !statement.importClause
+      ) continue;
+      const bindings = statement.importClause.namedBindings;
+      if (!bindings || !ts.isNamedImports(bindings)) continue;
+      for (const element of bindings.elements) {
+        imports.push({
+          localName: element.name.text,
+          specifier: statement.moduleSpecifier.text,
+          exportedName: element.propertyName?.text ?? element.name.text,
+        });
       }
-      return false;
-    };
+    }
 
-    return functions.some(
-      (fn) =>
-        diagnosticWriterName(fn.name) &&
-        isTransactionReachable(fn, new Set()),
-    );
+    return {
+      databaseNames,
+      namespaceNames: new Set(namespaceNames),
+      transactionAliases,
+      functions,
+      functionsByName,
+      exportedFunctions: exportedFunctionBindings(sourceFile, functions),
+      importedFunctions: new Map(),
+      imports,
+    };
   });
+}
+
+function hasDatabaseTransactionOnPathFromDiagnosticWriter(
+  source: string,
+  modulePath = path.join(tmpdir(), "shared-diagnostic-persistence-entry.ts"),
+  sourceFiles = new Map<string, string>(),
+): boolean {
+  const analyzedModules = new Map<string, AnalyzedModule>();
+  const getModule = (currentPath: string, currentSource: string): AnalyzedModule => {
+    const existing = analyzedModules.get(currentPath);
+    if (existing) return existing;
+    const analyzed = analyzeModule(currentSource);
+    analyzedModules.set(currentPath, analyzed);
+    return analyzed;
+  };
+  const entryModule = getModule(modulePath, source);
+
+  const resolveLocalModule = (currentPath: string, specifier: string) => {
+    const basePath = path.resolve(path.dirname(currentPath), specifier);
+    const extension = path.extname(basePath);
+    const typedExtensionCandidates = [".js", ".jsx", ".mjs", ".cjs"].includes(extension)
+      ? [
+          `${basePath.slice(0, -extension.length)}.ts`,
+          `${basePath.slice(0, -extension.length)}.tsx`,
+          `${basePath.slice(0, -extension.length)}.mts`,
+          `${basePath.slice(0, -extension.length)}.cts`,
+        ]
+      : [];
+    return [
+      basePath,
+      ...typedExtensionCandidates,
+      `${basePath}.ts`,
+      `${basePath}.tsx`,
+      `${basePath}.mts`,
+      `${basePath}.cts`,
+      `${basePath}.js`,
+      path.join(basePath, "index.ts"),
+      path.join(basePath, "index.tsx"),
+    ].find((candidate) => sourceFiles.has(candidate));
+  };
+
+  const loadedModules = new Set<string>();
+  const loadImports = (currentPath: string, currentSource: string): void => {
+    if (loadedModules.has(currentPath)) return;
+    loadedModules.add(currentPath);
+    const currentModule = getModule(currentPath, currentSource);
+    for (const imported of currentModule.imports) {
+      const importedPath = resolveLocalModule(currentPath, imported.specifier);
+      if (!importedPath) continue;
+      const importedSource = sourceFiles.get(importedPath);
+      if (!importedSource) continue;
+      const importedModule = getModule(importedPath, importedSource);
+      const importedFunctions = importedModule.exportedFunctions.get(
+        imported.exportedName,
+      );
+      if (importedFunctions) {
+        currentModule.importedFunctions.set(imported.localName, importedFunctions);
+      }
+      loadImports(importedPath, importedSource);
+    }
+  };
+  loadImports(modulePath, source);
+
+  const moduleForFunction = new Map<NamedFunction, AnalyzedModule>();
+  for (const module of analyzedModules.values()) {
+    for (const fn of module.functions) moduleForFunction.set(fn, module);
+  }
+  const isReachable = (
+    fn: NamedFunction,
+    module: AnalyzedModule,
+    visited: Set<NamedFunction>,
+  ): boolean => {
+    if (
+      functionOpensDatabaseTransaction(
+        fn.node,
+        module.databaseNames,
+        module.transactionAliases,
+        module.namespaceNames,
+      )
+    ) return true;
+    if (visited.has(fn)) return false;
+    visited.add(fn);
+    for (const calledName of functionCalls(fn.node)) {
+      for (const callee of [
+        ...(module.functionsByName.get(calledName) ?? []),
+        ...(module.importedFunctions.get(calledName) ?? []),
+      ]) {
+        const ownerModule = moduleForFunction.get(callee);
+        if (ownerModule && isReachable(callee, ownerModule, visited)) return true;
+      }
+    }
+    return false;
+  };
+
+  return entryModule.functions.some(
+    (fn) =>
+      diagnosticWriterName(fn.name) &&
+      isReachable(fn, entryModule, new Set()),
+  );
 }
 
 function diagnosticWriterName(name: string): boolean {
@@ -384,9 +539,17 @@ function diagnosticWriterName(name: string): boolean {
     && tokens.some((token) => writerVerbs.has(token));
 }
 
-function diagnosticPersistenceViolation(source: string): boolean {
+function diagnosticPersistenceViolation(
+  source: string,
+  modulePath?: string,
+  sourceFiles?: Map<string, string>,
+): boolean {
   if (!isHealthDiagnosticModule(source)) return false;
-  return hasDatabaseTransactionOnPathFromDiagnosticWriter(source);
+  return hasDatabaseTransactionOnPathFromDiagnosticWriter(
+    source,
+    modulePath,
+    sourceFiles,
+  );
 }
 
 describe("shared health-diagnostic persistence architecture", () => {
@@ -456,6 +619,63 @@ describe("shared health-diagnostic persistence architecture", () => {
     expect(diagnosticPersistenceViolation(helperMediatedTransaction)).toBe(true);
   });
 
+  it("rejects diagnostic writers that reach transactions through imported helpers", () => {
+    const entryPath = path.join(tmpdir(), "diagnostic-writer-import-test.ts");
+    const helperPath = path.join(tmpdir(), "diagnostic-transaction-helper-test.ts");
+    const sourceFiles = new Map([
+      [
+        helperPath,
+        `
+          import { db } from "@workspace/db";
+          export async function openDiagnosticTransaction() {
+            return db.transaction(async (tx) => tx);
+          }
+        `,
+      ],
+    ]);
+    const writer = `
+      import { openDiagnosticTransaction } from "./diagnostic-transaction-helper-test";
+      export type WorkerDiagnostic = { status: "ok" };
+      export async function persistDiagnostic() {
+        return openDiagnosticTransaction();
+      }
+    `;
+
+    expect(diagnosticPersistenceViolation(writer, entryPath, sourceFiles)).toBe(true);
+  });
+
+  it("ignores unrelated imported helpers beside diagnostic writers", () => {
+    const entryPath = path.join(tmpdir(), "diagnostic-writer-unrelated-import-test.ts");
+    const helperPath = path.join(tmpdir(), "ordinary-helper-test.ts");
+    const sourceFiles = new Map([
+      [
+        helperPath,
+        `
+          export function formatDiagnosticStatus() {
+            return "healthy";
+          }
+          export async function updateInventory() {
+            return "updated";
+          }
+        `,
+      ],
+    ]);
+    const writer = `
+      import { formatDiagnosticStatus } from "./ordinary-helper-test";
+      import { db } from "@workspace/db";
+      export type WorkerDiagnostic = { status: "ok" };
+      export async function persistDiagnostic() {
+        const status = formatDiagnosticStatus();
+        return { status };
+      }
+      export async function updateInventory() {
+        return db.transaction(async (tx) => tx);
+      }
+    `;
+
+    expect(diagnosticPersistenceViolation(writer, entryPath, sourceFiles)).toBe(false);
+  });
+
   it("permits coordinator-backed diagnostic stores and ordinary transactions", () => {
     const coordinated = `
       import { db } from "@workspace/db";
@@ -509,9 +729,19 @@ describe("shared health-diagnostic persistence architecture", () => {
   });
 
   it("keeps production diagnostic stores behind the shared coordinator", () => {
-    const violations = listProductionTypeScriptFiles(sourceRoot)
-      .filter((file) => file !== coordinatorPath)
-      .filter((file) => diagnosticPersistenceViolation(readFileSync(file, "utf8")))
+    const productionFiles = listProductionTypeScriptFiles(sourceRoot)
+      .filter((file) => file !== coordinatorPath);
+    const sourceFiles = new Map(
+      productionFiles.map((file) => [path.resolve(file), readFileSync(file, "utf8")]),
+    );
+    const violations = productionFiles
+      .filter((file) =>
+        diagnosticPersistenceViolation(
+          sourceFiles.get(path.resolve(file))!,
+          path.resolve(file),
+          sourceFiles,
+        ),
+      )
       .map((file) => path.relative(sourceRoot, file));
 
     expect(
