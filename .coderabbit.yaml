@@ -1,0 +1,21 @@
+version: 2
+language: en-US
+
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+    drafts: false
+  auto_approvals:
+    enabled: false
+  path_instructions:
+    - path: "**/*"
+      instructions: |
+        This repository is a standalone archive of the V1 web calculator and API.
+        Do not suggest importing V2/V3 product features or production data.
+        Prioritize concrete correctness and security issues involving authorization,
+        validation, persistence, secrets, and client/server synchronization ownership.
+        For behavior changes, look for focused regression evidence and identify missing
+        tests for failure paths or edge cases.
+        Report actionable findings tied to changed code. Explain user impact and a
+        minimal safe fix; avoid style-only or speculative comments.
