@@ -25,31 +25,31 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { lane: chromium-1, config: ci, shard: "1/4" }
-          - { lane: chromium-2, config: ci, shard: "2/4" }
-          - { lane: chromium-3, config: ci, shard: "3/4" }
-          - { lane: chromium-4, config: ci, shard: "4/4" }
-          - { lane: android-phone-emulation, config: phone }
-          - { lane: accessibility, config: a11y }
-          - { lane: sync-recovery, config: sync-convergence }
-          - { lane: webkit, config: webkit }
-          - { lane: pwa, config: pwa }
-          - { lane: calendar, config: calendar }
-          - { lane: reduced-motion, config: reduced-motion }
-          - { lane: recipe-picker, config: recipe-picker-webkit }
-          - { lane: audited-import, config: audited-import-focus }
-          - { lane: live-authority, config: live-authority }
-          - { lane: authority-desktop, config: live-authority-continuation, authority: desktop-scope-end }
-          - { lane: authority-phone, config: live-authority-continuation, authority: chromium-phone-lifecycle-end }
-          - { lane: authority-tablet, config: live-authority-continuation, authority: chromium-tablet-portrait-end }
-          - { lane: authority-landscape, config: live-authority-continuation, authority: chromium-tablet-landscape-recovery-end }
-          - { lane: authority-webkit-desktop, config: live-authority-continuation, authority: webkit-desktop-recovery-lifecycle-end }
-          - { lane: authority-webkit-phone, config: live-authority-continuation, authority: webkit-phone-lifecycle-end }
-          - { lane: authority-webkit-tablet, config: live-authority-continuation, authority: webkit-tablet-portrait-full-remaining }
-          - { lane: authority-webkit-landscape, config: live-authority-continuation, authority: webkit-tablet-landscape-full-remaining }
-          - { lane: csp-security, config: csp-production }
-          - { lane: import-gold, config: import-gold }
-          - { lane: home-opening, config: home-opening-measurement }
+          - { lane: chromium-1, config: ci, shard: "1/4", browsers: chromium, browser_cache: chromium }
+          - { lane: chromium-2, config: ci, shard: "2/4", browsers: chromium, browser_cache: chromium }
+          - { lane: chromium-3, config: ci, shard: "3/4", browsers: chromium, browser_cache: chromium }
+          - { lane: chromium-4, config: ci, shard: "4/4", browsers: chromium, browser_cache: chromium }
+          - { lane: android-phone-emulation, config: phone, browsers: chromium, browser_cache: chromium }
+          - { lane: accessibility, config: a11y, browsers: chromium, browser_cache: chromium }
+          - { lane: sync-recovery, config: sync-convergence, browsers: chromium, browser_cache: chromium }
+          - { lane: webkit, config: webkit, browsers: webkit, browser_cache: webkit }
+          - { lane: pwa, config: pwa, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: calendar, config: calendar, browsers: chromium, browser_cache: chromium }
+          - { lane: reduced-motion, config: reduced-motion, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: recipe-picker, config: recipe-picker-webkit, browsers: webkit, browser_cache: webkit }
+          - { lane: audited-import, config: audited-import-focus, browsers: chromium, browser_cache: chromium }
+          - { lane: live-authority, config: live-authority, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: authority-desktop, config: live-authority-continuation, authority: desktop-scope-end, browsers: chromium, browser_cache: chromium }
+          - { lane: authority-phone, config: live-authority-continuation, authority: chromium-phone-lifecycle-end, browsers: chromium, browser_cache: chromium }
+          - { lane: authority-tablet, config: live-authority-continuation, authority: chromium-tablet-portrait-end, browsers: chromium, browser_cache: chromium }
+          - { lane: authority-landscape, config: live-authority-continuation, authority: chromium-tablet-landscape-recovery-end, browsers: chromium, browser_cache: chromium }
+          - { lane: authority-webkit-desktop, config: live-authority-continuation, authority: webkit-desktop-recovery-lifecycle-end, browsers: webkit, browser_cache: webkit }
+          - { lane: authority-webkit-phone, config: live-authority-continuation, authority: webkit-phone-lifecycle-end, browsers: webkit, browser_cache: webkit }
+          - { lane: authority-webkit-tablet, config: live-authority-continuation, authority: webkit-tablet-portrait-full-remaining, browsers: webkit, browser_cache: webkit }
+          - { lane: authority-webkit-landscape, config: live-authority-continuation, authority: webkit-tablet-landscape-full-remaining, browsers: webkit, browser_cache: webkit }
+          - { lane: csp-security, config: csp-production, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: import-gold, config: import-gold, browsers: chromium, browser_cache: chromium }
+          - { lane: home-opening, config: home-opening-measurement, browsers: chromium, browser_cache: chromium }
     services:
       postgres:
         image: postgres:16
@@ -78,6 +78,9 @@ jobs:
       INITIAL_MANAGER_ACCESS_CODE: ci-disposable-manager-code
       SESSION_SECRET: ci-only-disposable-session-key-not-for-production
       RAYON_NUM_THREADS: "1"
+      # The 35-case Mix Plan suite measured about 18 minutes when kept together.
+      # This fixed weighting places shard boundaries through that duration hotspot.
+      PWTEST_SHARD_WEIGHTS: "19:3:14:14"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,16 +101,28 @@ jobs:
       - name: Initialize disposable test database
         run: pnpm --filter @workspace/db run push
         shell: bash
-      - name: Install Chromium and WebKit
-        run: pnpm --filter @workspace/run-calculator exec playwright install --with-deps chromium webkit
+      - name: Restore versioned Playwright browser cache
+        uses: actions/cache@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu-latest-node24-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}
+          restore-keys: |
+            playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu-latest-node24-${{ hashFiles('pnpm-lock.yaml') }}-
+      - name: Install lane browser engines and verify cached revisions
+        run: pnpm --filter @workspace/run-calculator exec playwright install --with-deps ${{ matrix.browsers }}
         shell: bash
       - name: Set the Playwright Chromium executable
+        if: contains(matrix.browsers, 'chromium')
         working-directory: artifacts/run-calculator
         run: |
           echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(node --input-type=module -e 'import { chromium } from "@playwright/test"; console.log(chromium.executablePath())')" >> "$GITHUB_ENV"
         shell: bash
       - name: Validate browser test syntax
         run: pnpm --filter @workspace/run-calculator run check:e2e:syntax
+        shell: bash
+      - name: Verify complete Chromium shard inventory
+        if: matrix.config == 'ci' && matrix.lane == 'chromium-1'
+        run: pnpm --filter @workspace/run-calculator run check:e2e:ci-shards
         shell: bash
       - name: Prepare publish build for the measured-opening harness
         if: matrix.config == 'home-opening-measurement'

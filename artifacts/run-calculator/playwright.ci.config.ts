@@ -6,6 +6,9 @@ import releaseConfig from "./playwright.config";
 // serial run, and its retention infrastructure is not part of this archive.
 // CI reports are test results, not signed/retained production release evidence.
 export default defineConfig(releaseConfig, {
+  // Keep the CI runner concurrency unchanged; shard distribution is controlled
+  // by the individually parallel-capable, database-isolated test suites.
+  workers: 1,
   // This read-only archive journey is excluded from the retained legacy
   // release inventory, but belongs in ordinary GitHub regression coverage.
   testIgnore: (releaseConfig.testIgnore as string[]).filter(
