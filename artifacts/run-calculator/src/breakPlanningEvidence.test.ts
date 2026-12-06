@@ -13,11 +13,14 @@ describe("bounded browser navigation evidence classification", () => {
     expect(cancelledDocumentMessage(input)).toBe("/api/factory-data");
     expect(cancelledDocumentMessage({ ...input, text: "Fetch API cannot load http://127.0.0.1:55395/api/incidents due to access control checks." })).toBe("/api/incidents");
     expect(cancelledDocumentMessage({ ...input, text: "Fetch API cannot load http://127.0.0.1:55395/api/incidents/actionable-count due to access control checks." })).toBe("/api/incidents/actionable-count");
+    expect(cancelledDocumentMessage({ ...input, text: "Fetch API cannot load http://127.0.0.1:55395/api/master-data/bootstrap due to access control checks." })).toBe("/api/master-data/bootstrap");
     expect(cancelledDocumentMessage({ ...input, text: "/127.0.0.1:55395/api/sync/auto-track/claim?today=fixture&epoch=0 due to access control checks." })).toBe("/api/sync/auto-track/claim");
   });
   it("requires a known navigation, not merely an access-control message", () => {
     expect(cancelledDocumentMessage({ ...input, duringReload: false })).toBeUndefined();
     expect(cancelledDocumentMessage({ ...input, duringReload: false, navigationPaths: new Set(["/api/factory-data"]) })).toBe("/api/factory-data");
+    expect(cancelledDocumentMessage({ ...input, duringReload: false, text: "Fetch API cannot load http://127.0.0.1:55395/api/master-data/bootstrap due to access control checks." })).toBeUndefined();
+    expect(cancelledDocumentMessage({ ...input, duringReload: false, navigationPaths: new Set(["/api/master-data/bootstrap"]), text: "Fetch API cannot load http://127.0.0.1:55395/api/master-data/bootstrap due to access control checks." })).toBe("/api/master-data/bootstrap");
     expect(cancelledDocumentMessage({ ...input, duringReload: false, text: "/127.0.0.1:55395/api/sync/auto-track/claim due to access control checks." })).toBeUndefined();
   });
   it("does not hide another origin, engine, path, HTTP error or application error", () => {

@@ -17,6 +17,7 @@ export function cancelledDocumentMessage(input: {
     "/api/sync/today",
     "/api/sync/auto-track/claim",
     "/api/factory-data",
+    "/api/master-data/bootstrap",
   ];
   for (const origin of input.successfulOrigins) {
     const host = new URL(origin).host;
