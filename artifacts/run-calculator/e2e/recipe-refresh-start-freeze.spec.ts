@@ -555,6 +555,28 @@ async function readBrowserNamedRecipeRowsAtLbs(
   });
 }
 
+async function readBrowserRecipeRows(
+  page: Page,
+  runId: string,
+  field: string,
+): Promise<Array<{ ingredient: string; lbs: number }> | null> {
+  return page.evaluate(({ storageKey, fieldName }) => {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const values = JSON.parse(raw) as Record<string, unknown>;
+    const rows = values[fieldName];
+    return Array.isArray(rows)
+      ? rows.map((row) => ({
+          ingredient: String((row as { ingredient?: unknown }).ingredient ?? ""),
+          lbs: Number((row as { lbs?: unknown }).lbs),
+        }))
+      : null;
+  }, {
+    storageKey: `run-calc-run-${runId}`,
+    fieldName: field,
+  });
+}
+
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(stableJson).join(",")}]`;
@@ -1667,6 +1689,32 @@ for (const scenario of sharedRecipeFreezeScenarios) {
             { cause: error },
           );
         }
+      } else if (scenario.kind === "mixes") {
+        const expectedRows = [
+          { ingredient: "Mix Ingredient A", lbs: Number(scenario.firstLbs) },
+          { ingredient: "Mix Ingredient B", lbs: 1 },
+        ];
+        await expect
+          .poll(
+            () => readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
+            {
+              timeout: 20_000,
+              message: "the canonical pending run should adopt the saved mix rows",
+            },
+          )
+          .toEqual(expectedRows);
+        await expect
+          .poll(
+            () => Promise.all([
+              readBrowserRecipeRows(page, upcomingRunId, "app1CheeseRecipe"),
+              readBrowserRecipeRows(peer, upcomingRunId, "app1CheeseRecipe"),
+            ]),
+            {
+              timeout: 20_000,
+              message: "both browsers should adopt the canonical mix rows",
+            },
+          )
+          .toEqual([expectedRows, expectedRows]);
       }
       const [pendingAfterFirstEdit, peerPendingAfterFirstEdit] =
         await Promise.all([

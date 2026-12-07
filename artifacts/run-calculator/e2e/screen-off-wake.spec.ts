@@ -384,6 +384,9 @@ async function readSanitizedSyncDiagnosticCodes(
 /** Wait for the online wake pull to be adopted before reading live counters. */
 async function simulateOnlineWake(page: Page): Promise<void> {
   const ackBeforeWake = await currentForegroundSyncAck(page);
+  // Home coalesces focus/visibility signals for 500ms. Make this a distinct
+  // wake from setup's initial visible-page signal in fast Chromium runs.
+  await page.waitForTimeout(550);
   const wakePull = page.waitForResponse(
     (response) =>
       response.request().method() === "GET" &&
@@ -5049,7 +5052,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         .poll(() => blockedWrites, { timeout: 15_000 })
         .toBeGreaterThanOrEqual(1);
 
-      const localPair = await page.evaluate((id) => {
+      const readLocalPair = () => page.evaluate((id) => {
         const values = JSON.parse(
           localStorage.getItem(`run-calc-run-${id}`) ?? "{}",
         ) as { skidsCompleted?: number; casesOnCurrentSkid?: number };
@@ -5061,6 +5064,16 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         >;
         return { values, progress: progress[id] };
       }, runId);
+      await expect
+        .poll(readLocalPair, {
+          timeout: 15_000,
+          message: "the retained Packaging correction should finish its local write",
+        })
+        .toMatchObject({
+          values: { skidsCompleted: 0, casesOnCurrentSkid: 45 },
+          progress: { skidsCompleted: 0, casesOnCurrentSkid: 45 },
+        });
+      const localPair = await readLocalPair();
       expect(localPair.values).toMatchObject({
         skidsCompleted: 0,
         casesOnCurrentSkid: 45,

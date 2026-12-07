@@ -4351,6 +4351,13 @@ export default function Home() {
     if (openAlertSettingsAfterMenuCloseRef.current) return;
     openAlertSettingsAfterMenuCloseRef.current = true;
     setHeaderMoreMenuOpen(false);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if (!openAlertSettingsAfterMenuCloseRef.current) return;
+        openAlertSettingsAfterMenuCloseRef.current = false;
+        setShowAlertSettings(true);
+      });
+    });
   };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
@@ -14416,12 +14423,6 @@ export default function Home() {
                 setHeaderMoreMenuOpen(open);
                 if (open && (canManageStaff || canApproveResets)) {
                   preloadStaffManagementSurface();
-                }
-                if (!open && openAlertSettingsAfterMenuCloseRef.current) {
-                  window.requestAnimationFrame(() => {
-                    openAlertSettingsAfterMenuCloseRef.current = false;
-                    setShowAlertSettings(true);
-                  });
                 }
               }}
             >
