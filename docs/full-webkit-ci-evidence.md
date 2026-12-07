@@ -333,17 +333,14 @@ confirmed that the installing worker's manual `SKIP_WAITING` message handler
 left its own `waitUntil` promise pending until the 15-second activation timeout.
 The worker recorded two `skipWaiting` calls, but only the install-time promise
 settled; the message event remained alive while activation stayed in `installed`.
-The app was also unconditionally calling `skipWaiting()` during every install,
-before a manager confirmed a safe update. That automatic call was removed:
-new workers now wait until the app explicitly requests the handoff. The message
-then requests activation without extending its event lifetime and reports
-genuine request failures. The coordinator still requires the worker's actual
-`activated` state before continuing. Focused lifecycle tests and application
-type checking pass, but the change did not fully resolve native activation:
+An experiment separated the message event from the pending promise and removed
+the install-time automatic request, but neither change resolved the native
+activation stall:
 run [47738238154](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47738238154)
-still had one failing phone-Chromium case. Its waiting worker received one
-manual request but remained installed after the original 15-second bound. The
-remaining lifecycle cause is open; this change is not claimed as a complete fix.
+still had one failing phone-Chromium case. The unsupported product change was
+reverted; no unproven PWA behavior change is retained. The bounded diagnostic
+scope remains available for any future repair, while the three PWA journeys in
+the 248-case full-browser contract stay unchanged.
 The same run isolated the three affected cases to desktop Chromium, phone
 Chromium and tablet-portrait Chromium. The next diagnostic scope selects just
 those projects rather than spending CI time on twelve already-passing variants.
