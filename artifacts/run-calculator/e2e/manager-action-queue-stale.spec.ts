@@ -390,6 +390,7 @@ test.afterAll(async () => {
 
 test("loads the active view without hiding large queue history", async ({
   page,
+  browserName,
 }, testInfo: TestInfo) => {
   // Rendering and paging the intentionally large history fixture is a bounded
   // performance scenario, not a unit-sized interaction. Keep the timeout
@@ -515,23 +516,56 @@ test("loads the active view without hiding large queue history", async ({
     pageNumber < 10 && (await oldestHistoryItem.count()) === 0;
     pageNumber += 1
   ) {
-    const nextPageResponse = page.waitForResponse(
-      (response) => {
-        const url = new URL(response.url());
-        return (
-          response.request().method() === "GET" &&
-          url.pathname.endsWith("/api/manager-action-queue") &&
-          url.searchParams.has("cursor")
-        );
-      },
-      { timeout: 30_000 },
-    );
+    const loadOlderHistoryButton = page.getByRole("button", {
+      name: "Load older history",
+      exact: true,
+    });
+    if (browserName === "webkit") {
+      await loadOlderHistoryButton.evaluate((element) => {
+        element.scrollIntoView({
+          block: "center",
+          inline: "nearest",
+          behavior: "instant",
+        });
+      });
+      await expect
+        .poll(() =>
+          loadOlderHistoryButton.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const hitTarget = document.elementFromPoint(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2,
+            );
+            return hitTarget === element || element.contains(hitTarget);
+          }),
+        )
+        .toBe(true);
+    }
+    let cursorWaitError: unknown;
+    const nextPageResponse = page
+      .waitForResponse(
+        (response) => {
+          const url = new URL(response.url());
+          return (
+            response.request().method() === "GET" &&
+            url.pathname.endsWith("/api/manager-action-queue") &&
+            url.searchParams.has("cursor")
+          );
+        },
+        { timeout: 30_000 },
+      )
+      .catch((error: unknown) => {
+        cursorWaitError = error;
+        return null;
+      });
     let cursorResponse: PlaywrightResponse;
     try {
-      await page
-        .getByRole("button", { name: "Load older history", exact: true })
-        .click({ timeout: 30_000 });
-      cursorResponse = await nextPageResponse;
+      await loadOlderHistoryButton.click({ timeout: 30_000 });
+      const response = await nextPageResponse;
+      if (!response) {
+        throw cursorWaitError ?? new Error("Cursor response was not observed.");
+      }
+      cursorResponse = response;
     } catch (error) {
       let buttonState: unknown = "unavailable";
       try {

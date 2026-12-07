@@ -138,3 +138,26 @@ test("unknown request failures add evidence without suppressing unlisted errors"
     `${message} [failed requests: GET (Load failed)]`,
   ]);
 });
+
+test("unclassified reload network evidence is attached without query values", async () => {
+  const f = fixture();
+  const message =
+    "/127.0.0.1:12345/api/sync/events?clientId=private-value due to access control checks.";
+  f.navigate();
+  f.page.emit("requestfailed", {
+    url: () => "http://127.0.0.1:12345/api/sync/events?clientId=private-value",
+    method: () => "GET",
+    failure: () => ({ errorText: "net::ERR_ABORTED" }),
+  });
+  f.page.emit("pageerror", { ...f.diagnostic, message });
+  await verifyReloadDiagnostics(f.errors, f.info);
+  assert.equal(f.errors.length, 1);
+  assert.match(f.errors[0], /net::ERR_ABORTED/);
+  const evidence = JSON.parse(f.attachments[0].value.body.toString());
+  assert.deepEqual(evidence.events, [{
+    path: "/api/sync/events",
+    duringNavigation: true,
+    recentFailures: ["GET (net::ERR_ABORTED)"],
+  }]);
+  assert.equal(JSON.stringify(evidence).includes("private-value"), false);
+});

@@ -16,7 +16,14 @@ export function trackPageErrorsWithReloadProof(
     ?? testInfo.project.use.defaultBrowserType ?? "chromium";
   const readPaths = new Map(paths.map((entry) => typeof entry === "string"
     ? [entry, entry] : [entry.path, entry.readPath]));
-  const collector = { page, engine, events: [], failures: new Map(), navigating: false };
+  const collector = {
+    page,
+    engine,
+    events: [],
+    failures: new Map(),
+    unclassifiedNetworkErrors: [],
+    navigating: false,
+  };
   const group = collectors.get(errors) ?? [];
   group.push(collector);
   collectors.set(errors, group);
@@ -55,8 +62,16 @@ export function trackPageErrorsWithReloadProof(
         .find((pathname) => error.message.includes(pathname));
       const recentFailures = failurePath
         ? (collector.failures.get(failurePath) ?? [])
-          .filter((failure) => Date.now() - failure.at <= 1_000)
+          .filter((failure) => Date.now() - failure.at <= 5_000)
         : [];
+      const path = error.message.match(/(\/api\/[^?\s]+)/)?.[1] ?? null;
+      if (path) {
+        collector.unclassifiedNetworkErrors.push({
+          path,
+          duringNavigation: collector.navigating,
+          recentFailures: recentFailures.map(({ detail }) => detail),
+        });
+      }
       if (recentFailures.length) {
         errorText = `${errorText} [failed requests: ${recentFailures.map((failure) => failure.detail).join(", ")}]`;
       }
@@ -66,7 +81,8 @@ export function trackPageErrorsWithReloadProof(
 }
 
 export async function verifyReloadDiagnostics(errors, testInfo) {
-  for (const [index, collector] of (collectors.get(errors) ?? []).entries()) {
+  const groupedCollectors = collectors.get(errors) ?? [];
+  for (const [index, collector] of groupedCollectors.entries()) {
     if (collector.events.length === 0) continue;
     const routes = [...new Map(collector.events.map((event) =>
       [`${event.origin}${event.readPath}`, event])).values()];
@@ -101,5 +117,19 @@ export async function verifyReloadDiagnostics(errors, testInfo) {
         }, null, 2)),
       });
     }
+  }
+  for (const [index, collector] of groupedCollectors.entries()) {
+    if (
+      collector.engine !== "webkit"
+      || collector.unclassifiedNetworkErrors.length === 0
+    ) continue;
+    await testInfo.attach(`reload-unclassified-network-${index}.json`, {
+      contentType: "application/json",
+      body: Buffer.from(JSON.stringify({
+        engine: collector.engine,
+        events: collector.unclassifiedNetworkErrors,
+        queryValues: "omitted",
+      }, null, 2)),
+    });
   }
 }
