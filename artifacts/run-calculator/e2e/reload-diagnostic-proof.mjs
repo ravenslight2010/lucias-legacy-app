@@ -16,13 +16,29 @@ export function trackPageErrorsWithReloadProof(
     ?? testInfo.project.use.defaultBrowserType ?? "chromium";
   const readPaths = new Map(paths.map((entry) => typeof entry === "string"
     ? [entry, entry] : [entry.path, entry.readPath]));
-  const collector = { page, engine, events: [], navigating: false };
+  const collector = { page, engine, events: [], failures: new Map(), navigating: false };
   const group = collectors.get(errors) ?? [];
   group.push(collector);
   collectors.set(errors, group);
   page.on("request", (request) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
       collector.navigating = true;
+    }
+  });
+  page.on("requestfailed", (request) => {
+    let pathname;
+    try {
+      pathname = new URL(request.url()).pathname;
+    } catch {
+      return;
+    }
+    const failure = `${request.method()} (${request.failure()?.errorText ?? "unknown"})`;
+    const recent = collector.failures.get(pathname) ?? [];
+    recent.push({ at: Date.now(), detail: failure });
+    collector.failures.set(pathname, recent.slice(-4));
+    const errorIndex = errors.findLastIndex((entry) => entry.includes(pathname));
+    if (errorIndex >= 0) {
+      errors[errorIndex] = `${errors[errorIndex]} [failed requests: ${failure}]`;
     }
   });
   page.on("domcontentloaded", () => { collector.navigating = false; });
@@ -34,7 +50,17 @@ export function trackPageErrorsWithReloadProof(
     if (path) {
       collector.events.push({ path, origin, readPath: readPaths.get(path) });
     } else {
-      errors.push(formatError(error));
+      let errorText = formatError(error);
+      const failurePath = [...collector.failures.keys()]
+        .find((pathname) => error.message.includes(pathname));
+      const recentFailures = failurePath
+        ? (collector.failures.get(failurePath) ?? [])
+          .filter((failure) => Date.now() - failure.at <= 1_000)
+        : [];
+      if (recentFailures.length) {
+        errorText = `${errorText} [failed requests: ${recentFailures.map((failure) => failure.detail).join(", ")}]`;
+      }
+      errors.push(errorText);
     }
   });
 }

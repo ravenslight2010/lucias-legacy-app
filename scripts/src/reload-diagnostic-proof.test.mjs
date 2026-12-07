@@ -124,3 +124,17 @@ test("unlisted paths and foreign origins remain fatal during navigation", () => 
   });
   assert.equal(f.errors.length, 2);
 });
+
+test("unknown request failures add evidence without suppressing unlisted errors", () => {
+  const f = fixture();
+  const message = "/127.0.0.1:12345/api/sync/events due to access control checks.";
+  f.page.emit("requestfailed", {
+    url: () => "http://127.0.0.1:12345/api/sync/events?today=2026-12-07",
+    method: () => "GET",
+    failure: () => ({ errorText: "Load failed" }),
+  });
+  f.page.emit("pageerror", { ...f.diagnostic, message });
+  assert.deepEqual(f.errors, [
+    `${message} [failed requests: GET (Load failed)]`,
+  ]);
+});
