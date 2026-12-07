@@ -2665,6 +2665,10 @@ test(
 
       // Use the context request client so the reset broadcast can navigate the
       // page without destroying an in-flight page.evaluate execution context.
+      const resetNavigation = peer.waitForEvent("framenavigated", {
+        predicate: (frame) => frame === peer.mainFrame(),
+        timeout: 20_000,
+      });
       const resetRequestedAt = Date.now();
       const resetResponse = await page.request.post("/api/sync/reset", {
         data: { reason: "sync convergence test" },
@@ -2688,8 +2692,12 @@ test(
       ).toMatchObject({ epoch: reset.body.epoch, runCount: 0, containsTestRun: false });
 
       // The stale device must reconcile the new epoch on wake, not republish
-      // its pre-reset run.  Failed/reset-stale responses are safe no-ops.
+      // its pre-reset run. Register for the reset-triggered reload before the
+      // peer wakes; the existing tab can otherwise pass readiness checks while
+      // its old document still has a queued write.
       await peerContext.setOffline(false);
+      await resetNavigation;
+      await peer.waitForLoadState("domcontentloaded");
       await expect.poll(async () => peer.evaluate(() => {
         const raw = localStorage.getItem("run-calc-reset-epoch");
         return raw === null ? 0 : JSON.parse(raw) as number;

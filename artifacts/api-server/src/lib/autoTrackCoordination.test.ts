@@ -130,6 +130,7 @@ describe("auto-track coordination", () => {
             caseNextDueMs: NOW - 6_000,
             lastExpectedCases: 45,
             caseClaimRetry: true,
+            serverSequences: { case: 2, "app1-stock": 7 },
           },
           "other-run": { caseNextDueMs: NOW + 10_000 },
         },
@@ -139,6 +140,7 @@ describe("auto-track coordination", () => {
     const updated = attachClientCaseClaimToServerBookkeeping(data, {
       runId: "run-1",
       channel: "case",
+      sequence: 3,
       nextDueAt: NOW + 6_000,
     });
     const state = updated.autoTrackServerState as Record<string, any>;
@@ -147,12 +149,14 @@ describe("auto-track coordination", () => {
         caseNextDueMs: NOW + 6_000,
         lastExpectedCases: 46,
         caseClaimRetry: false,
+        serverSequences: { case: 3, "app1-stock": 7 },
       },
       "other-run": { caseNextDueMs: NOW + 10_000 },
     });
     expect(attachClientCaseClaimToServerBookkeeping(data, {
       runId: "run-1",
       channel: "tray-consume",
+      sequence: 1,
       nextDueAt: NOW + 6_000,
     })).toBe(data);
   });

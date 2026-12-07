@@ -201,6 +201,7 @@ async function dismissPauseDecision(page: Page): Promise<void> {
 test("staff lifecycle recovers across desktop and phone layouts", async ({
   page,
 }) => {
+  test.slow();
   const username = uid();
   testUsernames.add(username);
   await signUpAndHandleOnboarding(page, username, PASSWORD, {

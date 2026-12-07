@@ -1665,7 +1665,10 @@ export const LiveSummaryTabContent = memo(function LiveSummaryTabContent() {
       const pkgRows = aggregatePackagingNeeds([dv]);
       return (
         <Dialog open={!!ingredientDetailRunId} onOpenChange={open => { if (!open) setIngredientDetailRunId(null); }}>
-          <DialogContent className="max-w-md max-h-[80vh] overflow-y-auto">
+          <DialogContent
+            className="max-w-md max-h-[80vh] overflow-y-auto"
+            onEscapeKeyDown={() => setIngredientDetailRunId(null)}
+          >
             <DialogHeader>
               <DialogTitle>Ingredient Detail — {runLabel(detailRun)}</DialogTitle>
             </DialogHeader>

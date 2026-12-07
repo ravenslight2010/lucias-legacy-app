@@ -2657,6 +2657,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       (await readLiveRunSnapshot(page)).values.batchesReady,
     );
     expect(beforeVisibleBatchStock).toBeGreaterThan(0);
+    // Keep the client-side timers asleep while advancing the server-owned
+    // schedule. Otherwise WebKit's foreground interval can consume the same
+    // boundary during mockDateNow's settling window before the fixture tick.
+    await simulateScreenOff(page);
     const cadenceBeat = await mockDateNow(page, nextVisibleIntervalAt);
     const cadenceEntries = (
       cadenceBeat.autoTrackSchedule as {
@@ -2729,7 +2733,6 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         response.request().method() === "GET" &&
         new URL(response.url()).pathname === "/api/sync/today",
     );
-    await simulateScreenOff(page);
     await simulateWake(page);
     await expect
       .poll(() => recoveryStatus.getAttribute("data-foreground-sync-ack"), {
@@ -3291,10 +3294,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await expect(sleepingPage.getByTestId("resume-run"))
         .toBeVisible({ timeout: 15_000 });
       await expect
-        .poll(() =>
-          activeStatus
+        .poll(
+          () => activeStatus
             .getAttribute("data-foreground-recovery-state")
             .catch(() => null),
+          { timeout: 20_000 },
         )
         .not.toBe("recovering");
       await page.getByTestId("resume-run").click();

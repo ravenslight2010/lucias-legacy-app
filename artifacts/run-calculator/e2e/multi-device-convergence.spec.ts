@@ -579,13 +579,23 @@ test.describe("multi-device convergence", () => {
       await session.withDiagnostics(testInfo, async () => {
         await session.page("device-b").goto("/sign-in", { waitUntil: "domcontentloaded" });
         await session.setOffline("device-b", true);
-        const response = await session.page("device-a").request.post("/api/sync/reset", {
+        const resetPage = session.page("device-a");
+        // The tab already exists before the server broadcasts reset. Register
+        // for the reset-triggered reload first; waiting for the existing tab
+        // alone can race the page's navigation and make localStorage unreadable.
+        const resetNavigation = resetPage.waitForEvent("framenavigated", {
+          predicate: (frame) => frame === resetPage.mainFrame(),
+          timeout: 20_000,
+        });
+        const response = await resetPage.request.post("/api/sync/reset", {
           data: { reason: "multi-device convergence fixture" },
         });
         expect(response.status(), "manager reset response").toBe(200);
         const resetBody = await response.json() as { epoch?: number };
         expect(resetBody.epoch, "reset epoch").toBeGreaterThan(0);
-        await session.page("device-a").getByTestId("tab-run")
+        await resetNavigation;
+        await resetPage.waitForLoadState("domcontentloaded");
+        await resetPage.getByTestId("tab-run")
           .waitFor({ state: "attached", timeout: 15_000 });
         await expect.poll(
           () => session.localRunExists("device-a", runId),

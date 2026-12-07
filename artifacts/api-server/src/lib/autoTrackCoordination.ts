@@ -409,16 +409,18 @@ export function attachServerOwnedAutoTrackClaim(
 }
 
 /**
- * Keep the server's wall-clock case arm aligned with an accepted client claim.
- * The case claim already advances canonical progress and its next due time;
- * leaving the private server arm behind lets a later worker takeover replay
- * those same elapsed intervals.
+ * Keep the server's wall-clock case arm and sequence aligned with an accepted
+ * case claim. The claim already advances canonical progress and its next due
+ * time; leaving private bookkeeping behind lets a later worker replay it.
  */
 export function attachClientCaseClaimToServerBookkeeping(
   data: Record<string, unknown>,
-  claim: Pick<AutoTrackClaim, "runId" | "channel" | "nextDueAt">,
+  claim: Pick<AutoTrackClaim, "runId" | "channel" | "sequence" | "nextDueAt">,
 ): Record<string, unknown> {
   if (claim.channel !== "case") return data;
+  if (!Number.isSafeInteger(claim.sequence) || claim.sequence < 1) {
+    throw new Error("Accepted case claims require a positive sequence");
+  }
   if (!finiteNumber(claim.nextDueAt) || claim.nextDueAt <= 0) {
     throw new Error("Accepted case claims require a positive next due time");
   }
@@ -426,6 +428,7 @@ export function attachClientCaseClaimToServerBookkeeping(
   const serverState = object(data.autoTrackServerState);
   const wallClockBookkeeping = object(serverState.wallClockBookkeeping);
   const priorRunBookkeeping = object(wallClockBookkeeping[claim.runId]);
+  const priorServerSequences = object(priorRunBookkeeping.serverSequences);
   const values = object(object(data.runValues)[claim.runId]);
   const casesPerSkid = Number(values.casesPerSkid);
   const skidsCompleted = Number(values.skidsCompleted);
@@ -435,6 +438,10 @@ export function attachClientCaseClaimToServerBookkeeping(
     ...priorRunBookkeeping,
     caseNextDueMs: claim.nextDueAt,
     caseClaimRetry: false,
+    serverSequences: {
+      ...priorServerSequences,
+      case: claim.sequence,
+    },
     ...(Number.isFinite(casesPerSkid)
       && casesPerSkid > 0
       && Number.isFinite(skidsCompleted)

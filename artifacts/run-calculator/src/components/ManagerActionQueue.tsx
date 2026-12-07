@@ -45,7 +45,7 @@ const ActionQueueItemCard = memo(function ActionQueueItemCard({
   const openSource = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
     if (item.sourcePath.startsWith("#")) {
-      window.history.pushState(null, "", item.sourcePath);
+      window.location.hash = item.sourcePath.slice(1);
     } else {
       window.location.assign(item.sourcePath);
       return;

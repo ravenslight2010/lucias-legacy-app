@@ -572,14 +572,23 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
   );
 
   // Cast displays are also opened through the supported screen query route.
-  // The authenticated browser session is retained across this navigation.
+  // Keep the interactive run page alive in the shared authenticated context;
+  // a full navigation here can cancel its background sync request.
   const screenUrl = new URL(page.url());
   screenUrl.search = "?screen=dashboard";
   screenUrl.hash = "";
-  await page.goto(screenUrl.toString(), { waitUntil: "domcontentloaded" });
-  await expect(page.getByText("Production Dashboard", { exact: true })).toBeVisible({
-    timeout: 20_000,
-  });
+  const dashboardPage = await page.context().newPage();
+  const dashboardPageErrors: string[] = [];
+  dashboardPage.on("pageerror", (error) => dashboardPageErrors.push(error.message));
+  try {
+    await dashboardPage.goto(screenUrl.toString(), { waitUntil: "domcontentloaded" });
+    await expect(dashboardPage.getByText("Production Dashboard", { exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
+    expect(dashboardPageErrors).toEqual([]);
+  } finally {
+    await dashboardPage.close();
+  }
 
   expect(pageErrors).toEqual([]);
   expect(failedScriptRequests).toEqual([]);

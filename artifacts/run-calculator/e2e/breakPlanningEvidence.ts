@@ -42,7 +42,7 @@ export function cancelledDocumentMessage(input: {
   }
 }
 
-/** Retain browser errors except exact WebKit API reads cancelled by navigation. */
+/** Retain browser errors except exact WebKit API reads proven to be cancelled. */
 export function captureNavigationPageErrors(
   page: Page,
   webkit: boolean,
@@ -52,6 +52,7 @@ export function captureNavigationPageErrors(
   const successfulOrigins = new Set<string>();
   const navigationPaths = new Set<string>();
   const cancelledPaths = new Set<string>();
+  const cancelledReadPathCounts = new Map<string, { count: number; lastAt: number }>();
   const navigationMethods = new Map<string, Set<string>>();
   const navigationFailures = new Map<string, string[]>();
   const inFlight = new Set<Request>();
@@ -87,6 +88,7 @@ export function captureNavigationPageErrors(
       mainFrameNavigationPending = true;
       navigationPaths.clear();
       cancelledPaths.clear();
+      cancelledReadPathCounts.clear();
       navigationMethods.clear();
       navigationFailures.clear();
       for (const pending of inFlight) {
@@ -133,26 +135,59 @@ export function captureNavigationPageErrors(
       failures.push(`${request.method()} (${failure ?? "unknown"})`);
       navigationFailures.set(path, failures);
     }
-    if (
-      !navigationRequests.has(request)
-      || (failure !== "Load request cancelled" && failure !== "net::ERR_ABORTED")
-    ) {
-      return;
+    if (failure !== "Load request cancelled" && failure !== "net::ERR_ABORTED") return;
+    if (!path) return;
+    cancelledPaths.add(path);
+    // WebKit can emit the same access-control console message when a React
+    // surface unmounts an in-flight GET, not only during a full document
+    // navigation. Correlate only explicitly aborted reads on the exact
+    // allow-listed path; writes remain subject to navigation evidence.
+    if (request.method() === "GET") {
+      const previous = cancelledReadPathCounts.get(path);
+      cancelledReadPathCounts.set(path, {
+        count: (previous?.count ?? 0) + 1,
+        lastAt: Date.now(),
+      });
     }
-    if (path) cancelledPaths.add(path);
   });
   page.on("pageerror", (error) => {
+    const recentCancelledReadPaths = new Set(
+      [...cancelledReadPathCounts]
+        .filter(([, cancellation]) => Date.now() - cancellation.lastAt <= 1_000)
+        .map(([path]) => path),
+    );
     const path = cancelledDocumentMessage({
       webkit,
       text: error.message,
       successfulOrigins,
-      navigationPaths,
+      navigationPaths: new Set([...navigationPaths, ...recentCancelledReadPaths]),
       duringReload: false,
     });
-    if (path && cancelledPaths.has(path)) {
+    const recentReadCancellation = path
+      ? cancelledReadPathCounts.get(path)
+      : undefined;
+    const hasRecentReadCancellation = Boolean(
+      recentReadCancellation
+      && Date.now() - recentReadCancellation.lastAt <= 1_000
+      && recentReadCancellation.count > 0,
+    );
+    if (
+      path
+      && (
+        hasRecentReadCancellation
+        || (navigationPaths.has(path) && cancelledPaths.has(path))
+      )
+    ) {
+      if (hasRecentReadCancellation && recentReadCancellation) {
+        if (recentReadCancellation.count === 1) cancelledReadPathCounts.delete(path);
+        else cancelledReadPathCounts.set(path, {
+          ...recentReadCancellation,
+          count: recentReadCancellation.count - 1,
+        });
+      }
       classifiedPaths.push(path);
     } else {
-      const details = path && navigationPaths.has(path)
+      const details = path && (navigationPaths.has(path) || hasRecentReadCancellation)
         ? ` [navigation methods: ${[...(navigationMethods.get(path) ?? [])].join(", ") || "none"}; failed requests: ${(navigationFailures.get(path) ?? []).join(", ") || "none"}]`
         : "";
       errors.push(`${error.message}${details}`);

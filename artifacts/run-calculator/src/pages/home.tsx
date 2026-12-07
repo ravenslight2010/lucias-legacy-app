@@ -4351,6 +4351,21 @@ export default function Home() {
     openAlertSettingsAfterMenuCloseRef.current = true;
     setHeaderMoreMenuOpen(false);
   };
+  const openAlertSettingsAfterMenuClose = useCallback(() => {
+    // Give the menu portal two paint turns to release its focus layer before
+    // the dialog mounts; WebKit phone layouts can otherwise drop the handoff.
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => setShowAlertSettings(true));
+    });
+  }, []);
+  useEffect(() => {
+    // Auto-focus close events can be omitted when a menu item closes a
+    // controlled Radix menu on WebKit. The closed-state transition is the
+    // fallback; the shared ref ensures this and onCloseAutoFocus open once.
+    if (headerMoreMenuOpen || !openAlertSettingsAfterMenuCloseRef.current) return;
+    openAlertSettingsAfterMenuCloseRef.current = false;
+    openAlertSettingsAfterMenuClose();
+  }, [headerMoreMenuOpen, openAlertSettingsAfterMenuClose]);
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
   const [showManagerAttention, setShowManagerAttention] = useState(false);
@@ -14476,7 +14491,7 @@ export default function Home() {
                   if (openAlertSettingsAfterMenuCloseRef.current) {
                     openAlertSettingsAfterMenuCloseRef.current = false;
                     event.preventDefault();
-                    window.requestAnimationFrame(() => setShowAlertSettings(true));
+                    openAlertSettingsAfterMenuClose();
                   }
                 }}
               >

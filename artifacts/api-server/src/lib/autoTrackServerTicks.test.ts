@@ -958,6 +958,7 @@ describe("server auto-track claim builders", () => {
     const rebased = attachClientCaseClaimToServerBookkeeping(source, {
       runId: RUN,
       channel: "case",
+      sequence: 1,
       nextDueAt: NOW + 6_000,
     });
     const takeover = buildWallClockServerClaims(rebased, NOW + 6_001)!;
@@ -971,6 +972,7 @@ describe("server auto-track claim builders", () => {
         { field: "casesOnCurrentSkid", from: 46, to: 47 },
       ],
     });
+    expect(takeover.bookkeeping.serverSequences.case).toBe(2);
   });
 
   it("rearms persisted timers when the lifecycle generation changes", () => {

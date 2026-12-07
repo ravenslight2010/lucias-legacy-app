@@ -1,5 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { cancelledDocumentMessage } from "../e2e/breakPlanningEvidence";
+import type { Page } from "@playwright/test";
+import {
+  cancelledDocumentMessage,
+  captureNavigationPageErrors,
+} from "../e2e/breakPlanningEvidence";
+
+function fakePage() {
+  const listeners = new Map<string, Array<(value: unknown) => void>>();
+  const mainFrame = {};
+  return {
+    page: {
+      url: () => "http://127.0.0.1:55395/",
+      mainFrame: () => mainFrame,
+      on: (event: string, listener: (value: unknown) => void) => {
+        const callbacks = listeners.get(event) ?? [];
+        callbacks.push(listener);
+        listeners.set(event, callbacks);
+      },
+    } as unknown as Page,
+    emit: (event: string, value: unknown) => {
+      for (const listener of listeners.get(event) ?? []) listener(value);
+    },
+  };
+}
 
 describe("bounded browser navigation evidence classification", () => {
   const input = {
@@ -31,5 +54,37 @@ describe("bounded browser navigation evidence classification", () => {
       "404 GET /api/factory-data",
       "Save failed",
     ]) expect(cancelledDocumentMessage({ ...input, text })).toBeUndefined();
+  });
+
+  it("classifies only a recent, explicitly cancelled same-origin GET", () => {
+    const source = fakePage();
+    const errors: string[] = [];
+    const classified: string[] = [];
+    captureNavigationPageErrors(source.page, true, errors, classified);
+    source.emit("requestfailed", {
+      url: () => "http://127.0.0.1:55395/api/incidents",
+      method: () => "GET",
+      failure: () => ({ errorText: "Load request cancelled" }),
+    });
+    source.emit("pageerror", {
+      message: "/127.0.0.1:55395/api/incidents due to access control checks.",
+    });
+    expect(errors).toEqual([]);
+    expect(classified).toEqual(["/api/incidents"]);
+
+    const unproven = fakePage();
+    const unprovenErrors: string[] = [];
+    captureNavigationPageErrors(unproven.page, true, unprovenErrors);
+    unproven.emit("requestfailed", {
+      url: () => "http://127.0.0.1:55395/api/incidents",
+      method: () => "GET",
+      failure: () => ({ errorText: "net::ERR_CONNECTION_RESET" }),
+    });
+    unproven.emit("pageerror", {
+      message: "/127.0.0.1:55395/api/incidents due to access control checks.",
+    });
+    expect(unprovenErrors).toEqual([
+      "/127.0.0.1:55395/api/incidents due to access control checks.",
+    ]);
   });
 });
