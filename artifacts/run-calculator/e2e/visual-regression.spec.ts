@@ -1,10 +1,12 @@
-import { test, expect, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 import { Client } from "pg";
 import * as XLSX from "xlsx";
 import { requireIsolatedTestDatabase } from "./isolation";
 import { signUpAndHandleOnboarding } from "./onboarding";
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
+const test = testForRoutedTransport();
 const suffix = Math.random().toString(36).slice(2, 10);
 const username = `visual_${suffix}`;
 const phoneUsername = `visual_phone_${suffix}`;
@@ -72,9 +74,8 @@ async function signUp(page: Page, account = username): Promise<void> {
     onboarding: {
       dialog: (currentPage) => currentPage.getByRole("dialog"),
       visibilityTimeout: 10_000,
-      button: (dialog) => dialog.getByRole("button").last(),
-      clickOptions: { force: true },
-      actionLabel: "final onboarding action",
+      button: (dialog) => dialog.getByRole("button", { name: "Get started", exact: true }),
+      actionLabel: "Get started",
       afterComplete: async (currentPage) => {
         // Radix keeps the closing overlay mounted during its exit animation.
         await currentPage
@@ -259,7 +260,7 @@ test.describe("intentional visual regression baselines", () => {
   test("desktop production states: live run, Mix Plan, import review, and alert dialog", async ({
     page,
   }) => {
-    await signUp(page, phoneUsername);
+    await signUp(page, username);
     const startRun = page.getByRole("button", { name: /start run/i });
     if (await startRun.isVisible({ timeout: 2_000 }).catch(() => false)) {
       await startRun.click();

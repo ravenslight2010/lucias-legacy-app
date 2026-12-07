@@ -206,6 +206,7 @@ async function runSyntheticLocalScoringJourney(
       capabilities: DEFAULT_MANAGER_CAPABILITIES,
       onboardingSeen: true,
     });
+    await fixtures.assignManagerRole(account);
     accountToken = account.token;
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.context().addCookies([{
@@ -249,6 +250,7 @@ async function runSyntheticLocalScoringJourney(
       sourceLabel: "Synthetic local scoring fixture",
     }));
 
+    await expect(lab.getByRole("button", { name: "Score locally" })).toBeEnabled();
     const scoreResponsePromise = page.waitForResponse((response) =>
       response.url().endsWith("/api/import-gold/score"),
     );

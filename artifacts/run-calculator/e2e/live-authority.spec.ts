@@ -1,4 +1,5 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
+import { trackPageErrorsWithReloadProof, verifyReloadDiagnostics } from "./reload-diagnostic-proof.mjs";
 import { Client } from "pg";
 import { randomBytes } from "node:crypto";
 import { DEFAULT_VALUES } from "../src/types";
@@ -220,10 +221,15 @@ async function addSanitizedDiagnostics(
   page: Page,
   errors: string[],
   consoleErrorCounts: { value: number },
+  testInfo: TestInfo,
 ): Promise<void> {
-  page.on("pageerror", (error) => {
+  trackPageErrorsWithReloadProof(page, errors, testInfo, [
+    "/api/me", "/api/incidents", "/api/field-checks/observations",
+    "/api/brand-profiles", "/api/factory-data/operational",
+    "/api/die-types", "/api/supervisor-pin",
+  ], (error) => {
     const name = SAFE_PAGE_ERROR_NAMES.has(error.name) ? error.name : "Other";
-    errors.push(`pageerror:${name}`);
+    return `pageerror:${name}`;
   });
   page.on("console", (message) => {
     // Offline recovery intentionally causes browser network-console errors.
@@ -265,8 +271,8 @@ test("server-authoritative live controls converge across two accounts, stale/off
     const accounts = await signUpAndPromote(browser, baseURL!, viewport, date, runIds);
     a = accounts.a;
     b = accounts.b;
-    await addSanitizedDiagnostics(a.page, errors, consoleErrorCounts);
-    await addSanitizedDiagnostics(b.page, errors, consoleErrorCounts);
+    await addSanitizedDiagnostics(a.page, errors, consoleErrorCounts, testInfo);
+    await addSanitizedDiagnostics(b.page, errors, consoleErrorCounts, testInfo);
     const pageA = a.page;
     const pageB = b.page;
 
@@ -348,6 +354,11 @@ test("server-authoritative live controls converge across two accounts, stale/off
     }).toBe(acceptedTrays);
     await pageB.getByTestId("tab-dough").click();
     await expect(pageB.getByTestId("input-traysOnLine")).toHaveValue(String(acceptedTrays));
+    // Refocusing a background client starts its foreground recovery barrier.
+    // Issue the next control only after that client confirms its own baseline.
+    await pageA.bringToFront();
+    await expect(pageA.getByTestId("operational-state-badge").first())
+      .toHaveText("Confirmed server baseline");
     const doughTimerResumeResponse = pageA.waitForResponse((response) =>
       response.url().includes("/api/sync/operational-intents")
       && response.request().method() === "POST", { timeout: 15_000 });
@@ -538,6 +549,7 @@ test("server-authoritative live controls converge across two accounts, stale/off
       }),
       contentType: "application/json",
     });
+    await verifyReloadDiagnostics(errors, testInfo);
     expect(errors, "page errors and HTTP 5xx must be absent").toEqual([]);
   } finally {
     if (b) await releaseManualFetchGate(b.page).catch(() => {});

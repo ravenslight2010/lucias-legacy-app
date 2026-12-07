@@ -5,6 +5,14 @@ import {
   releaseBrowserWebServers,
 } from "./playwright.release-servers";
 
+if (process.env.RELEASE_BROWSER_LOCAL_SERVERS === "1"
+  && process.env.IMPORT_GOLD_LOCAL_LIVE !== "true") {
+  // Exercise a configured-but-unavailable local provider without contacting
+  // a real evaluator. An unconfigured provider correctly has no scoring UI.
+  process.env.IMPORT_GOLD_LOCAL_ENABLED = "true";
+  process.env.IMPORT_GOLD_LOCAL_BASE_URL = "http://127.0.0.1:1/v1";
+}
+
 export default defineConfig({
   webServer: releaseBrowserWebServers(),
   testDir: "./e2e",

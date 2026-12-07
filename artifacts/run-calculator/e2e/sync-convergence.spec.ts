@@ -7,7 +7,8 @@
  * canonical server response after wake.
  */
 
-import { expect, test, type Browser, type Page, type Route, type TestInfo } from "@playwright/test";
+import { expect, type Browser, type Page, type Route, type TestInfo } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 import { Client } from "pg";
 import { DEFAULT_VALUES } from "../src/types";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
@@ -22,6 +23,9 @@ import {
 } from "./onboarding";
 
 const PASSWORD = "TestPass123!";
+const test = testForRoutedTransport([
+  "stale-base recovery keeps the server conflict, reapplies independent edits and settles after reload",
+]);
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const users = new Set<string>();
 const MANAGER_CAPABILITIES = DEFAULT_MANAGER_CAPABILITIES;
@@ -1108,7 +1112,12 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
   users.add(username);
   await signUp(page, username);
   const runId = `latency-${Date.now()}`;
-  expect((await putToday(page, seededPayload(runId))).responseStatus).toBe(200);
+  const latencySeed = seededPayload(runId);
+  latencySeed.runValues[runId] = {
+    ...DEFAULT_VALUES,
+    ...latencySeed.runValues[runId],
+  };
+  expect((await putToday(page, latencySeed)).responseStatus).toBe(200);
   // Verify the canonical fixture before reload so a missing seed is distinct
   // from a client hydration/convergence failure.
   const seededCanonical = await getToday(page) as {
@@ -1314,8 +1323,9 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     { timeout: 10_000 }).toBe(true);
     const recoveryPutOutcomes = peerPutOutcomes
       .filter((outcome) => outcome.phase === "foreground-recovery");
-    await expect(page.getByTestId("input-casesNeeded")).toHaveValue("64");
-    await expect(peer.getByTestId("input-casesNeeded")).toHaveValue("64");
+    const finalCasesNeeded = String(60 + wakeCount);
+    await expect(page.getByTestId("input-casesNeeded")).toHaveValue(finalCasesNeeded);
+    await expect(peer.getByTestId("input-casesNeeded")).toHaveValue(finalCasesNeeded);
     const stageMeasurements = await page.evaluate((date) =>
       JSON.parse(localStorage.getItem(`run-calc-sync-measurements:${date}`) ?? "[]"), today());
     // Measurements are fixed numeric fields; never attach cookies or payloads.
@@ -1642,6 +1652,23 @@ test(
       (window as unknown as { blockSyncEvents: () => void }).blockSyncEvents();
     });
 
+    let staleBaseRouteIntercepted = false;
+    const staleRead = await page.request.get(`/api/sync/today?today=${today()}`, {
+      headers: { "cache-control": "no-store" },
+    });
+    expect(staleRead.status()).toBe(200);
+    // Closing SSE alone does not make a tab stale: foreground recovery can
+    // still refresh its baseline over HTTP. Hold that read at the original
+    // canonical document until the real stale UI write reaches the server.
+    // API-context fixture assertions continue to read the actual server row.
+    await page.route("**/api/sync/today**", async (route) => {
+      if (route.request().method() === "GET" && !staleBaseRouteIntercepted) {
+        await route.fulfill({ response: staleRead });
+      } else {
+        await route.fallback();
+      }
+    });
+
     // Advance the canonical server field without notifying this intentionally
     // stale tab. Its next real UI write must receive the server's fallback.
     const current = await getToday(page) as unknown as SyncPayload;
@@ -1747,11 +1774,14 @@ test(
       }).catch(() => {});
     });
     let recoveryCopyFaultInjected = false;
-    let staleBaseRouteIntercepted = false;
     let staleBaseObserved = false;
     let queuedIntentBaseCasesNeeded: number | null = null;
     await page.route("**/api/sync/today**", async (route) => {
       const request = route.request();
+      if (request.method() === "GET") {
+        await route.fallback();
+        return;
+      }
       if (staleBaseRouteIntercepted || request.method() !== "PUT") {
         await route.continue();
         return;
@@ -1801,8 +1831,8 @@ test(
         }
         return null;
       }, runId);
-      const response = await route.fetch();
       staleBaseRouteIntercepted = true;
+      const response = await route.fetch();
       if (injectRecoveryCopyStorageFailure) {
         await page.evaluate(() => {
           (window as unknown as { armRecoveryCopyStorageFailure: () => void })
@@ -2325,6 +2355,10 @@ test(
     await promoteToManager(page);
     const runId = `reset-wake-${Date.now()}`;
     const seeded = seededPayload(runId);
+    // A no-op fixture must already contain the complete client form shape.
+    // Otherwise startup legitimately materializes missing defaults and races
+    // the exact snapshot-preservation assertion below.
+    seeded.runValues[runId] = { ...DEFAULT_VALUES, ...seeded.runValues[runId] };
     const first = await putToday(page, seeded);
     expect(first.responseStatus).toBe(200);
     const firstSnapshot = first.body.snapshotId;

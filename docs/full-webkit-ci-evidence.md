@@ -209,8 +209,42 @@ parity or runtime acceptance:
   setting; TLS verification stays enabled. The production-built desktop
   Chromium CSP journey passes locally.
 
-Manual `baseline-repairs` dispatch selects eight existing focused lanes.
+Manual `baseline-repairs` dispatch selects eight existing focused lanes plus
+two isolated manager-reload diagnostic jobs. Those two single-file jobs are
+not full-browser coverage and cannot satisfy the full-inventory report guard.
 Manual `visual-baselines` dispatch captures candidate images in both engines
 on the pinned runner for review. It never runs by default or contributes a
 full-browser coverage claim. Final cold/warm parity and duration calibration
 are still pending.
+
+### Follow-up to the focused baseline run
+
+Run [47721254213](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47721254213)
+passed reduced-motion checks, reached 30 passing phone cases, and exposed
+additional baseline failures; it was not an accepted parity run.
+
+- The public update fallback overlapped a sign-in input at short viewport
+  heights. It now flows with the page at those heights; the narrow-landscape
+  and keyboard-reduced phone cases both pass locally.
+- The unavailable-scorer fixture was actually unconfigured, so the UI correctly
+  withheld its score button. The isolated non-live configuration now targets
+  a deliberately unreachable loopback provider and assigns the required
+  manager role. The original safe-error and persistence journey passes locally.
+- The PWA configuration now preserves inherited browser environment variables
+  when native WebKit needs no special launch options.
+- WebKit's CSP lane still rejected the test certificate after Node trusted it.
+  A Linux GitHub Actions-only opt-in installs and removes the disposable public
+  CA in the runner's system trust store. Certificate verification is not disabled.
+- Reload-time native WebKit network-console diagnostics are retained separately
+  only for exact known same-origin paths during document navigation. Each such
+  path must subsequently pass a fresh credentialed browser JSON read; otherwise
+  the test fails. Genuine JavaScript errors, Chromium errors, other origins,
+  normal-operation diagnostics and HTTP failures retain their original checks.
+- Sync fixtures now use complete canonical defaults where an exact no-op is
+  required, and the fifth desktop latency sample has its actual final expected
+  value. The stale-base fixture holds client HTTP reads as well as SSE until its
+  real stale write is intercepted; server API-context checks remain live.
+
+These changes still require native CI verification. Local Chromium uses a
+different installed revision and is not a substitute for either pinned CI
+Chromium or Playwright WebKit. Candidate visual references remain unaccepted.

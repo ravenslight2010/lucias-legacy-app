@@ -121,12 +121,29 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
   assert.ok(captures.every((lane) => lane.baseline_capture && !lane.shard));
   assert.ok(browserCiMatrix().include.every((lane) => !lane.baseline_capture));
   const repairs = browserCiMatrix("baseline-repairs").include;
-  assert.equal(repairs.length, 8);
-  assert.ok(repairs.every((lane) => BROWSER_CI_LANES.includes(lane) && !lane.shard));
+  assert.equal(repairs.length, 10);
+  assert.equal(repairs.filter((lane) => !lane.diagnostic_spec).length, 8);
+  assert.ok(repairs.filter((lane) => !lane.diagnostic_spec)
+    .every((lane) => BROWSER_CI_LANES.includes(lane) && !lane.shard));
+  assert.deepEqual(repairs.filter((lane) => lane.diagnostic_spec).map((lane) => lane.config),
+    ["ci", "webkit-ci"]);
   assert.throws(() => browserCiMatrix("chromium-1"), /Unknown browser CI scope/);
   assert.match(read("playwright.yml"), /BROWSER_SUITE: \$\{\{ inputs\.suite \|\| 'all' \}\}/);
   assert.match(read("playwright.yml"), /!matrix\.baseline_capture/);
   assert.match(read("playwright.yml"), /args\+=\(e2e\/visual-regression\.spec\.ts --update-snapshots\)/);
+});
+
+test("CSP checks trust a disposable CA without disabling certificate verification", () => {
+  const config = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.csp-production.config.ts", import.meta.url,
+  ), "utf8");
+  assert.match(config, /ignoreHTTPSErrors: false/);
+  assert.doesNotMatch(config, /ignoreHTTPSErrors: true|NODE_TLS_REJECT_UNAUTHORIZED/);
+  assert.match(config, /NODE_EXTRA_CA_CERTS = trustedBundlePath/);
+  assert.match(config, /process\.env\.GITHUB_ACTIONS !== "true"/);
+  assert.match(config, /process\.platform !== "linux"/);
+  assert.match(config, /removeDisposableSystemCa\(\)/);
+  assert.match(read("playwright.yml"), /CSP_TRUST_DISPOSABLE_CA: \$\{\{ matrix\.config == 'csp-production'/);
 });
 
 test("workspace lanes keep the lockfile-keyed pnpm cache fallback", () => {

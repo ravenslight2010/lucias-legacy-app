@@ -314,7 +314,8 @@ to bypass browser restoration. Routine CI retains all 29 lanes. Measurement
 results and unresolved parity blockers are recorded in
 [`docs/full-webkit-ci-evidence.md`](../../../docs/full-webkit-ci-evidence.md).
 Two diagnostic-only scopes help repair a broken baseline without rerunning all
-lanes: `baseline-repairs` selects eight existing focused lanes, while
+lanes: `baseline-repairs` selects eight existing focused lanes plus two isolated
+manager-reload diagnostic jobs (one per engine), while
 `visual-baselines` captures candidate reference images in both engines on the
 pinned CI image. Candidate capture explicitly uses `--update-snapshots`, uploads
 the images for visual review, and is never selected by routine CI or reported

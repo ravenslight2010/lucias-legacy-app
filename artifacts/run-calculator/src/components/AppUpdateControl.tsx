@@ -246,7 +246,7 @@ export function AppUpdateControl({
 
   return (
     <div
-      className="dark fixed bottom-3 right-3 z-40 max-w-[calc(100vw-1.5rem)]"
+      className="dark fixed bottom-3 right-3 z-40 max-w-[calc(100vw-1.5rem)] [@media(max-height:480px)]:static [@media(max-height:480px)]:ml-auto [@media(max-height:480px)]:mr-3 [@media(max-height:480px)]:my-3 [@media(max-height:480px)]:w-fit"
       data-testid="app-update-fallback"
     >
       <button

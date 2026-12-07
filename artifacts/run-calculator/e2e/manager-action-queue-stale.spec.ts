@@ -16,6 +16,9 @@ import {
 import { Client } from "pg";
 import { captureFullPageEvidence } from "./full-page-evidence.mjs";
 import {
+  trackPageErrorsWithReloadProof, verifyReloadDiagnostics,
+} from "./reload-diagnostic-proof.mjs";
+import {
   DEFAULT_MANAGER_CAPABILITIES,
   cleanupTestUsers,
   requireIsolatedTestDatabase,
@@ -27,6 +30,11 @@ import {
 } from "./onboarding";
 
 const PASSWORD = "TestPass123!";
+const reloadDiagnosticPaths = [
+  "/api/me", "/api/incidents", "/api/field-checks/observations",
+  "/api/brand-profiles", "/api/factory-data/operational",
+  "/api/die-types", "/api/supervisor-pin",
+];
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const testUsernames = new Set<string>();
 let fixtureId: number | null = null;
@@ -381,7 +389,7 @@ test("loads the active view without hiding large queue history", async ({
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -506,6 +514,7 @@ test("loads the active view without hiding large queue history", async ({
   await page.screenshot({
     path: testInfo.outputPath("queue-large-history-all.png"),
   });
+  await verifyReloadDiagnostics(browserErrors, testInfo);
   expect(browserErrors).toEqual([]);
 });
 
@@ -521,7 +530,7 @@ test("shows a stale update error, then refreshes and safely retries", async ({
   const second = await secondContext.newPage();
   const browserErrors: string[] = [];
   for (const page of [first, second]) {
-    page.on("pageerror", (error) => browserErrors.push(error.message));
+    trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
     page.on("response", (response) => {
       if (response.status() >= 500) {
         browserErrors.push(
@@ -669,6 +678,7 @@ test("shows a stale update error, then refreshes and safely retries", async ({
     } finally {
       await db.end().catch(() => {});
     }
+    await verifyReloadDiagnostics(browserErrors, testInfo);
     expect(browserErrors).toEqual([]);
   } finally {
     await first.close();
@@ -684,7 +694,7 @@ test("opens a scoped sync queue item in the sync diagnostics workflow", async ({
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -741,6 +751,7 @@ test("opens a scoped sync queue item in the sync diagnostics workflow", async ({
   await page.screenshot({
     path: testInfo.outputPath("queue-source-sync-workflow.png"),
   });
+  await verifyReloadDiagnostics(browserErrors, testInfo);
   expect(browserErrors).toEqual([]);
 });
 
@@ -750,7 +761,7 @@ test("keeps a completed sync merge in resolved review history", async ({
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -785,6 +796,7 @@ test("keeps a completed sync merge in resolved review history", async ({
   await page.screenshot({
     path: testInfo.outputPath("queue-resolved-sync-review.png"),
   });
+  await verifyReloadDiagnostics(browserErrors, testInfo);
   expect(browserErrors).toEqual([]);
 });
 
@@ -794,7 +806,7 @@ test("opens an incident queue item in the matching incident review surface", asy
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -875,6 +887,7 @@ test("opens an incident queue item in the matching incident review surface", asy
       exact: true,
     }),
   ).toBeVisible();
+  await verifyReloadDiagnostics(browserErrors, testInfo);
   expect(browserErrors).toEqual([]);
 });
 
@@ -885,7 +898,7 @@ test("keeps a direct sync diagnostics panel focused after reload", async ({
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -904,7 +917,7 @@ test("keeps a direct sync diagnostics panel focused after reload", async ({
   // Use a new page in the authenticated context so this is a true direct
   // entry, rather than a hash-only navigation on the already-mounted shell.
   const directPage = await page.context().newPage();
-  directPage.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(directPage, browserErrors, testInfo, reloadDiagnosticPaths);
   directPage.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -958,6 +971,7 @@ test("keeps a direct sync diagnostics panel focused after reload", async ({
     }),
   ).toBeVisible();
   await captureFullPageEvidence(directPage, testInfo, "incident-direct-link-reload.png", browserName);
+  await verifyReloadDiagnostics(browserErrors, testInfo);
   await directPage.close();
   expect(browserErrors).toEqual([]);
 });
@@ -968,7 +982,7 @@ test("keeps a direct sync diagnostics link focused after reload", async ({
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -985,7 +999,7 @@ test("keeps a direct sync diagnostics link focused after reload", async ({
   // Use a new page in the authenticated context so this is a true direct
   // entry, rather than a hash-only navigation on the already-mounted shell.
   const directPage = await page.context().newPage();
-  directPage.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(directPage, browserErrors, testInfo, reloadDiagnosticPaths);
   directPage.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -1032,6 +1046,7 @@ test("keeps a direct sync diagnostics link focused after reload", async ({
     await directPage.screenshot({
       path: testInfo.outputPath("sync-diagnostics-direct-link-reload.png"),
     });
+    await verifyReloadDiagnostics(browserErrors, testInfo);
     expect(browserErrors).toEqual([]);
   } finally {
     await directPage.close();

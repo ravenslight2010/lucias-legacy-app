@@ -3,11 +3,14 @@ import { resolveChromiumExecutable } from "./e2e/chromium";
 import { webkitLaunchOptions } from "./e2e/webkit-runtime";
 
 const webkitOptions = webkitLaunchOptions();
+const webkitEnvironment = webkitOptions.env ?? Object.fromEntries(
+  Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+);
 const webkitLocalBypass = ["localhost", "127.0.0.1", "::1"];
 const webkitNoProxy = [
   ...webkitLocalBypass,
-  ...(webkitOptions?.env.NO_PROXY ?? "").split(","),
-  ...(webkitOptions?.env.no_proxy ?? "").split(","),
+  ...(webkitEnvironment.NO_PROXY ?? "").split(","),
+  ...(webkitEnvironment.no_proxy ?? "").split(","),
 ].map((host) => host.trim()).filter(Boolean).filter((host, index, hosts) => (
   hosts.indexOf(host) === index
 )).join(",");
@@ -18,7 +21,7 @@ const pwaWebkitOptions = webkitOptions
       // Keep that proxy for public HTTPS checks while sending the local PWA
       // fixture directly to its loopback server.
       env: {
-        ...webkitOptions.env,
+        ...webkitEnvironment,
         NO_PROXY: webkitNoProxy,
         no_proxy: webkitNoProxy,
       },

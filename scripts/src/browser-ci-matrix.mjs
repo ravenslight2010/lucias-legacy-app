@@ -50,7 +50,15 @@ export function browserCiMatrix(scope = "all") {
       "android-phone-emulation", "pwa", "sync-recovery", "reduced-motion",
       "live-authority", "authority-webkit-phone", "csp-security", "import-gold",
     ]);
-    return { include: BROWSER_CI_LANES.filter((lane) => lanes.has(lane.lane)) };
+    const diagnostics = ["ci", "webkit-ci"].map((config) => {
+      const source = BROWSER_CI_LANES.find((lane) => lane.config === config);
+      return {
+        lane: `${config === "ci" ? "chromium" : "webkit"}-manager-reload-proof`,
+        config, browsers: source.browsers, browser_cache: source.browser_cache,
+        diagnostic_spec: "e2e/manager-action-queue-stale.spec.ts",
+      };
+    });
+    return { include: [...diagnostics, ...BROWSER_CI_LANES.filter((lane) => lanes.has(lane.lane))] };
   }
   if (!["all", "full-browsers", "webkit"].includes(scope)) {
     throw new Error(`Unknown browser CI scope: ${scope}`);

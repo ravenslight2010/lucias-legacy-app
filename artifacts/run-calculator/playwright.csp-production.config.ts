@@ -23,6 +23,13 @@ const leafExtensionsPath = path.join(tlsAssetsDirectory, "localhost.ext");
 const leafCertificatePath = path.join(tlsAssetsDirectory, "localhost.crt");
 const trustedBundlePath = path.join(tlsAssetsDirectory, "trusted-ca-bundle.pem");
 let chromiumCertificatePin = process.env.CSP_TLS_EXPECTED_SPKI ?? "";
+let installedSystemCaPath: string | undefined;
+const removeDisposableSystemCa = () => {
+  if (!installedSystemCaPath) return;
+  execFileSync("sudo", ["rm", "--", installedSystemCaPath], { stdio: "pipe" });
+  installedSystemCaPath = undefined;
+  execFileSync("sudo", ["update-ca-certificates"], { stdio: "pipe" });
+};
 const systemCaPath = [
   process.env.SSL_CERT_FILE,
   process.env.NIX_SSL_CERT_FILE,
@@ -93,6 +100,17 @@ try {
     // processes inherit this before their APIRequestContext is constructed.
     // Keep certificate verification enabled; trust only this disposable CA.
     process.env.NODE_EXTRA_CA_CERTS = trustedBundlePath;
+    if (process.env.CSP_TRUST_DISPOSABLE_CA === "1") {
+      if (process.env.GITHUB_ACTIONS !== "true" || process.platform !== "linux") {
+        throw new Error("System CA installation is restricted to the disposable Linux Actions runner.");
+      }
+      // WebKit's native TLS backend uses the OS store, not Node's extra roots
+      // or Chromium's SPKI pin. Trust this one generated CA only in this job.
+      const destination = `/usr/local/share/ca-certificates/playwright-csp-${process.pid}.crt`;
+      execFileSync("sudo", ["install", "-m", "0644", caCertificatePath, destination], { stdio: "pipe" });
+      installedSystemCaPath = destination;
+      execFileSync("sudo", ["update-ca-certificates"], { stdio: "pipe" });
+    }
 
     const publicKey = execFileSync(
       "openssl",
@@ -117,12 +135,16 @@ try {
     throw new Error("The inherited CSP browser TLS assets are incomplete.");
   }
 } catch (error) {
+  removeDisposableSystemCa();
   if (ownsTlsAssets) rmSync(tlsAssetsDirectory, { recursive: true, force: true });
   throw error;
 }
 
 const cleanupTlsAssets = () => {
-  if (ownsTlsAssets) rmSync(tlsAssetsDirectory, { recursive: true, force: true });
+  if (ownsTlsAssets) {
+    removeDisposableSystemCa();
+    rmSync(tlsAssetsDirectory, { recursive: true, force: true });
+  }
 };
 process.once("exit", cleanupTlsAssets);
 const cspProductionServer =

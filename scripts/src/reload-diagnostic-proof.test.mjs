@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { runInNewContext } from "node:vm";
+import { test } from "node:test";
+import {
+  trackPageErrorsWithReloadProof, verifyReloadDiagnostics,
+} from "../../artifacts/run-calculator/e2e/reload-diagnostic-proof.mjs";
+
+function fixture(engine = "webkit", healthy = true, options = {}) {
+  const errors = [], attachments = [];
+  const page = new EventEmitter();
+  page.url = () => "http://127.0.0.1:12345/";
+  page.mainFrame = () => page;
+  page.evaluate = async (fn, routes) => runInNewContext(`(${fn.toString()})(routes)`, {
+    routes, location: { origin: options.origin ?? "http://127.0.0.1:12345" },
+    fetch: async (_path, init) => {
+      assert.equal(init.cache, "no-store");
+      assert.equal(init.credentials, "same-origin");
+      if (!healthy) throw new Error("Fresh browser read failed");
+      const status = options.status ?? 200;
+      return {
+        ok: status >= 200 && status < 300, status,
+        headers: { get: () => options.contentType ?? "application/json" },
+        json: async () => {
+          if (options.badJson) throw new Error("Invalid JSON");
+          return {};
+        },
+      };
+    },
+  });
+  const info = {
+    project: { use: { defaultBrowserType: engine } },
+    attach: async (name, value) => attachments.push({ name, value }),
+  };
+  trackPageErrorsWithReloadProof(page, errors, info, ["/api/incidents"]);
+  const navigate = () => page.emit("request", {
+    isNavigationRequest: () => true, frame: () => page,
+  });
+  const diagnostic = {
+    name: "Fetch API cannot load http",
+    message: "/127.0.0.1:12345/api/incidents due to access control checks.",
+  };
+  return { errors, attachments, page, info, navigate, diagnostic };
+}
+
+test("retains native reload diagnostics with fresh browser-read proof", async () => {
+  const f = fixture();
+  f.navigate();
+  f.page.emit("pageerror", f.diagnostic);
+  f.page.emit("domcontentloaded");
+  await verifyReloadDiagnostics(f.errors, f.info);
+  assert.deepEqual(f.errors, []);
+  const proof = JSON.parse(f.attachments[0].value.body.toString());
+  assert.equal(proof.events[0].path, "/api/incidents");
+  assert.equal(proof.freshBrowserReadProof[0].status, 200);
+});
+
+test("a failed fresh browser read remains fatal", async () => {
+  const f = fixture("webkit", false);
+  f.navigate();
+  f.page.emit("pageerror", f.diagnostic);
+  await assert.rejects(verifyReloadDiagnostics(f.errors, f.info), /Fresh browser read failed/);
+  assert.equal(JSON.parse(f.attachments[0].value.body.toString()).verified, false);
+});
+
+test("Chromium retains the identical error even during navigation", async () => {
+  const f = fixture("chromium");
+  f.navigate();
+  f.page.emit("pageerror", f.diagnostic);
+  await verifyReloadDiagnostics(f.errors, f.info);
+  assert.deepEqual(f.errors, [f.diagnostic.message]);
+  assert.equal(f.attachments.length, 0);
+});
+
+test("the actual browser proof rejects bad HTTP, content, JSON and origin", async () => {
+  for (const options of [
+    { status: 403 }, { contentType: "text/html" }, { badJson: true },
+    { origin: "https://foreign.invalid" },
+  ]) {
+    const f = fixture("webkit", true, options);
+    f.navigate();
+    f.page.emit("pageerror", f.diagnostic);
+    await assert.rejects(verifyReloadDiagnostics(f.errors, f.info));
+    assert.equal(JSON.parse(f.attachments[0].value.body.toString()).verified, false);
+  }
+});
+
+test("normal-operation diagnostics, genuine JS errors, and Chromium remain fatal", async () => {
+  for (const engine of ["chromium", "webkit"]) {
+    const f = fixture(engine);
+    f.page.emit("pageerror", f.diagnostic);
+    f.navigate();
+    f.page.emit("pageerror", { name: "TypeError", message: "real JS exception" });
+    f.page.emit("domcontentloaded");
+    f.page.emit("pageerror", f.diagnostic);
+    assert.equal(f.errors.length, 3);
+  }
+});
+
+test("unlisted paths and foreign origins remain fatal during navigation", () => {
+  const f = fixture();
+  f.navigate();
+  f.page.emit("pageerror", {
+    ...f.diagnostic, message: "/127.0.0.1:12345/api/sync/today due to access control checks.",
+  });
+  f.page.emit("pageerror", {
+    ...f.diagnostic, message: "/localhost:12345/api/incidents due to access control checks.",
+  });
+  assert.equal(f.errors.length, 2);
+});

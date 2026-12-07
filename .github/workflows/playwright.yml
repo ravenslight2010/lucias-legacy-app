@@ -35,7 +35,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check browser orchestration and streaming throttle
-        run: node --test scripts/src/ci-workflows.test.mjs scripts/src/ci-browser-report.test.mjs scripts/src/slow-network-proxy.test.mjs scripts/src/full-page-evidence.test.mjs
+        run: node --test scripts/src/ci-workflows.test.mjs scripts/src/ci-browser-report.test.mjs scripts/src/slow-network-proxy.test.mjs scripts/src/full-page-evidence.test.mjs scripts/src/reload-diagnostic-proof.test.mjs
       - name: Select complete lanes for this run
         id: lanes
         env:
@@ -156,6 +156,8 @@ jobs:
           CI_BROWSER_SHARD: ${{ matrix.shard || 'unsharded' }}
           PLAYWRIGHT_JSON_REPORT: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit-results.json' || 'playwright-report/ci-results.json' }}
           RECORD_VISUAL_BASELINES: ${{ matrix.baseline_capture && '1' || '' }}
+          CSP_TRUST_DISPOSABLE_CA: ${{ matrix.config == 'csp-production' && '1' || '' }}
+          DIAGNOSTIC_SPEC: ${{ matrix.diagnostic_spec }}
         run: |
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
             pnpm run test:e2e:home-opening-measurement
@@ -165,6 +167,7 @@ jobs:
               args+=(--reporter=list,html)
             fi
             if [[ -n "$LANE_SHARD" ]]; then args+=(--shard "$LANE_SHARD"); fi
+            if [[ -n "$DIAGNOSTIC_SPEC" ]]; then args+=("$DIAGNOSTIC_SPEC"); fi
             # Manual candidate capture only; never updates references in routine
             # CI and is not reported as full-browser coverage.
             if [[ "$RECORD_VISUAL_BASELINES" == "1" ]]; then
@@ -174,7 +177,7 @@ jobs:
           fi
         shell: bash
       - name: Summarize browser coverage, reliability, and timing
-        if: always() && !matrix.baseline_capture && (matrix.config == 'ci' || matrix.config == 'webkit-ci')
+        if: always() && !matrix.baseline_capture && !matrix.diagnostic_spec && (matrix.config == 'ci' || matrix.config == 'webkit-ci')
         working-directory: artifacts/run-calculator
         env:
           CI_BROWSER_ENGINE: ${{ matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}
