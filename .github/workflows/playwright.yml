@@ -161,7 +161,7 @@ jobs:
           DIAGNOSTIC_SPEC: ${{ matrix.diagnostic_spec }}
           # Observe worker lifetimes only in the explicit repair run. Routine
           # PWA coverage verifies the original uninstrumented worker behavior.
-          PWA_WORKER_DIAGNOSTICS: ${{ (inputs.suite == 'baseline-repairs' || inputs.suite == 'pwa-diagnostic') && matrix.config == 'pwa' && '1' || '' }}
+          PWA_WORKER_DIAGNOSTICS: ${{ inputs.suite == 'pwa-diagnostic' && matrix.config == 'pwa' && '1' || '' }}
           PWA_TEST_GREP: ${{ matrix.grep }}
           PWA_TEST_PROJECTS: ${{ matrix.projects && join(matrix.projects, ',') || '' }}
         run: |

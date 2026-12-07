@@ -124,7 +124,8 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
     projects: ["chromium", "phone-chromium", "tablet-portrait-chromium"],
     worker_diagnostics: true,
   }]);
-  assert.match(read("playwright.yml"), /inputs\.suite == 'baseline-repairs' \|\| inputs\.suite == 'pwa-diagnostic'/);
+  assert.match(read("playwright.yml"), /PWA_WORKER_DIAGNOSTICS: \$\{\{ inputs\.suite == 'pwa-diagnostic'/);
+  assert.doesNotMatch(read("playwright.yml"), /PWA_WORKER_DIAGNOSTICS:.*baseline-repairs/);
   assert.match(read("playwright.yml"), /args\+=\(--grep "\$PWA_TEST_GREP"\)/);
   const calibration = browserCiMatrix("webkit-calibration").include;
   assert.equal(calibration.length, 4);

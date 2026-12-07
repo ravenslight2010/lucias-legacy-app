@@ -413,6 +413,17 @@ test("server-authoritative live controls converge across two accounts, stale/off
       expect(response.status(), "Packaging Resume must receive an HTTP success, not a local-only click").toBeLessThan(300);
     }
 
+    // The previous assertions prove server-owned Dough timers pause and resume.
+    // Re-pause before the stale-snapshot race so a scheduled stock event cannot
+    // change the canonical tray total between the snapshot and its comparison.
+    await pageA.getByTestId("tab-dough").click();
+    const stableDoughPause = pageA.waitForResponse((response) =>
+      response.url().includes("/api/sync/operational-intents")
+      && response.request().method() === "POST", { timeout: 15_000 });
+    await pageA.getByTestId("btn-pause-dough-timers").click();
+    await expect(pageA.getByTestId("dough-timers-paused-banner")).toBeVisible();
+    expect((await stableDoughPause).status(), "Dough timers must be paused before stale-snapshot fixture").toBe(200);
+
     // Retain B's complete pre-correction snapshot and submit it through the
     // real sync API after A accepts a newer Dough command.
     const staleSnapshotResponse = await pageB.request.get(`/api/sync/today?today=${date}`, {

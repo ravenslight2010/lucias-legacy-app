@@ -339,7 +339,11 @@ new workers now wait until the app explicitly requests the handoff. The message
 then requests activation without extending its event lifetime and reports
 genuine request failures. The coordinator still requires the worker's actual
 `activated` state before continuing. Focused lifecycle tests and application
-type checking pass; native PWA verification remains pending.
+type checking pass, but the change did not fully resolve native activation:
+run [47738238154](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47738238154)
+still had one failing phone-Chromium case. Its waiting worker received one
+manual request but remained installed after the original 15-second bound. The
+remaining lifecycle cause is open; this change is not claimed as a complete fix.
 The same run isolated the three affected cases to desktop Chromium, phone
 Chromium and tablet-portrait Chromium. The next diagnostic scope selects just
 those projects rather than spending CI time on twelve already-passing variants.
@@ -350,3 +354,11 @@ passed its Chromium lane but found that two WebKit tests report a same-origin
 `/api/merged-away` read during reload. This is a real public GET route; manager
 diagnostics now include it in their fresh-read proof instead of treating it as
 an unexplained browser error.
+
+The same repair batch found two deterministic fixture races. The live-authority
+case now re-pauses Dough tracking before its stale-snapshot comparison, so an
+automatic timer tick cannot change the expected tray count mid-test. The latency
+case now holds a retry behind the intentionally timed-out GET, so concurrent
+foreground wake requests cannot return the newer value before the pending
+recovery state is observed. Both updated scenarios pass locally in the desktop
+Chromium project; native CI rechecks remain pending.

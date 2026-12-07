@@ -1171,6 +1171,10 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
   let failNextPull = false;
   let timeoutNextPull = false;
   let timedOutPulls = 0;
+  let holdTimedOutRetries = false;
+  let heldTimedOutRetryPulls = 0;
+  let releaseTimedOutRetry: (() => void) | undefined;
+  let timedOutRetryGate: Promise<void> | undefined;
   let failedPulls = 0;
   let peerPulls = 0;
   let peerWrites = 0;
@@ -1206,6 +1210,18 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       // The next request is not stalled, so canonical recovery can succeed.
       await new Promise((resolve) => setTimeout(resolve, 11_000));
       await route.abort().catch(() => {});
+    } else if (
+      request.method() === "GET"
+      && holdTimedOutRetries
+      && timedOutRetryGate
+    ) {
+      // Keep any retry behind the timed-out read until the UI's pending
+      // recovery state has been observed. Otherwise a duplicate focus wake
+      // can complete a second GET and make the stale-display check depend on
+      // which of two concurrent reads wins.
+      heldTimedOutRetryPulls++;
+      await timedOutRetryGate;
+      await route.continue();
     } else if (request.method() === "GET" && failNextPull) {
       failNextPull = false;
       failedPulls++;
@@ -1302,6 +1318,12 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       await (await ack).finished();
       failNextPull = sample === 1;
       timeoutNextPull = sample === 4;
+      if (sample === 4) {
+        holdTimedOutRetries = true;
+        timedOutRetryGate = new Promise<void>((resolve) => {
+          releaseTimedOutRetry = resolve;
+        });
+      }
       const startedAt = Date.now();
       await peerContext.setOffline(false);
       await peer.evaluate(() => {
@@ -1316,6 +1338,10 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
         const notice = peer.getByTestId("foreground-recovery-status");
         await expect(notice).toHaveAttribute("data-foreground-recovery-state", "recovering");
         await expect(peer.getByTestId("input-casesNeeded")).not.toHaveValue(String(value));
+        await expect.poll(() => heldTimedOutRetryPulls, { timeout: 15_000 })
+          .toBeGreaterThan(0);
+        releaseTimedOutRetry?.();
+        holdTimedOutRetries = false;
       }
       await expect(peer.getByTestId("input-casesNeeded")).toHaveValue(String(value), { timeout: sample === 4 ? 18_000 : 12_000 });
       // A displayed value is not enough: the recovery owner must finish.
@@ -1337,7 +1363,7 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     // Measurements are fixed numeric fields; never attach cookies or payloads.
     const evidence = { environment: "isolated-browser", project: testInfo.project.name,
       network: "loopback, 0/40ms injected request delay, no bandwidth cap",
-      samples, wakeSamples, serverTiming: timings, stageMeasurements, failedPulls, peerPulls, peerWrites, timedOutPulls, peerPutOutcomes, browserSignals };
+      samples, wakeSamples, serverTiming: timings, stageMeasurements, failedPulls, peerPulls, peerWrites, timedOutPulls, heldTimedOutRetryPulls, peerPutOutcomes, browserSignals };
     console.info(`sync-browser-latency ${JSON.stringify(evidence)}`);
     await testInfo.attach("sync-latency.json", { body: JSON.stringify(evidence), contentType: "application/json" });
     await testInfo.attach("authenticated-peer-converged.png", {
@@ -1354,6 +1380,8 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     expect(peerPutOutcomes.every((outcome) => outcome.status === 200 && outcome.phase !== "unclassified")).toBe(true);
     expect(recoveryPutOutcomes.every((outcome) => outcome.unchanged)).toBe(true);
   } finally {
+    releaseTimedOutRetry?.();
+    holdTimedOutRetries = false;
     await peerContext.close();
   }
 });
