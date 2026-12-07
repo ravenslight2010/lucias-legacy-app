@@ -35,7 +35,7 @@ export class SynchronizationStateMachine<T> {
 
   /** A same-scope SSE restart is not a new owner of foreground recovery. */
   beginStreamConnection(): void {
-    if (this.phaseValue === "waking") {
+    if (this.phaseValue === "waking" || this.phaseValue === "resetting") {
       this.baselineReady = false;
       return;
     }

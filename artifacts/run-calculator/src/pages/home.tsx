@@ -8525,7 +8525,14 @@ export default function Home() {
             requestedSnapshotId: snapshot,
             adoptReset: ({ resetEpoch, rollover }) => {
               failurePhase = "reset-adoption";
-              if (resetEpoch <= getStoredResetEpoch()) return false;
+              const stateMachine = synchronizationStateMachineRef.current;
+              if (
+                resetEpoch <= getStoredResetEpoch()
+                && (
+                  stateMachine.phase !== "resetting"
+                  || resetEpoch > stateMachine.resetEpoch
+                )
+              ) return false;
               return adoptClientResetEpoch(resetEpoch, rollover);
             },
             isCurrent: () => isCurrentRecovery() && !requestSignal.aborted,
@@ -9032,6 +9039,10 @@ export default function Home() {
   function adoptClientResetEpoch(epoch: number, rollover = false): boolean {
     const stateMachine = synchronizationStateMachineRef.current;
     if (stateMachine.phase === "resetting" && epoch <= stateMachine.resetEpoch) {
+      // A reload requested by the original reset frame can be cancelled while
+      // offline. Retry it on the next canonical read instead of accepting an
+      // empty snapshot and replaying the pre-reset in-memory day.
+      if (navigator.onLine) window.location.reload();
       return true;
     }
     const generation = stateMachine.beginReset(epoch);

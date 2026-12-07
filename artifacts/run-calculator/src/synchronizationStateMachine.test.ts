@@ -73,6 +73,19 @@ describe("SynchronizationStateMachine", () => {
     expect(machine.phase).toBe("connecting");
   });
 
+  it("keeps a reset barrier across a same-scope stream restart", () => {
+    const machine = new SynchronizationStateMachine<string>();
+    machine.completeInitialSnapshot();
+    const generation = machine.beginReset(7);
+
+    machine.beginStreamConnection();
+    expect(machine.phase).toBe("resetting");
+    expect(machine.resetEpoch).toBe(7);
+    expect(machine.completeInitialSnapshot()).toBe(false);
+    expect(machine.beginPush("pre-reset snapshot")).toBe(false);
+    expect(machine.completeReset(generation)).toBe(true);
+  });
+
   it("does not let a reconnect baseline release an active wake barrier", () => {
     const machine = new SynchronizationStateMachine<string>();
     machine.completeInitialSnapshot();
