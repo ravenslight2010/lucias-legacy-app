@@ -11,7 +11,7 @@ import {
   dismissOnboardingIfPresent,
   signUpAndHandleOnboarding,
 } from "./onboarding";
-import { cancelledDocumentMessage } from "./breakPlanningEvidence";
+import { cancelledDocumentMessage, captureNavigationPageErrors } from "./breakPlanningEvidence";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -265,13 +265,17 @@ test.afterAll(async () => {
 
 test("Home opens each deferred panel in the selected browser and viewport", async ({
   page,
-}) => {
+}, testInfo) => {
   const username = uniqueTestId("e2e_home_deferred");
   const pageErrors: string[] = [];
   const failedScriptRequests: string[] = [];
   const scriptRequests: string[] = [];
   testUsernames.add(username);
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  captureNavigationPageErrors(
+    page,
+    testInfo.project.name.endsWith("webkit"),
+    pageErrors,
+  );
   page.on("request", (request) => {
     if (request.resourceType() === "script") {
       scriptRequests.push(new URL(request.url()).pathname);
