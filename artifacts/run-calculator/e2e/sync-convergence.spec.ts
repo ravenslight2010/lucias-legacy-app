@@ -10,7 +10,7 @@
 import { expect, type Browser, type Page, type Route, type TestInfo } from "@playwright/test";
 import { testForRoutedTransport } from "./routed-transport-fixture";
 import { Client } from "pg";
-import { DEFAULT_VALUES } from "../src/types";
+import { DEFAULT_VALUES, type FormValues } from "../src/types";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
 import {
   DEFAULT_MANAGER_CAPABILITIES,
@@ -1167,6 +1167,8 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
   const samples: Array<Record<string, number | string>> = [];
   const wakeSamples: Array<Record<string, number | string>> = [];
   const ownerAcknowledgements: Array<{ casesNeeded: number; canonicalRevision?: number }> = [];
+  const ownerCanonicalValues = new Map<number, FormValues>();
+  const ownerCanonicalValueStamps = new Map<number, number | undefined>();
   const timings: string[] = [];
   let injectedDelayMs = 0;
   let failNextPull = false;
@@ -1187,6 +1189,10 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     requestedCasesNeeded?: number;
     canonicalCasesNeeded?: number;
     canonicalRevision?: number;
+    requestedBaseSnapshotId?: string;
+    requestedValueStamp?: number;
+    ownerValueStamp?: number;
+    requestValueDifferenceKeys?: string[];
   };
   let peerWritePhase: Exclude<PeerWritePhase, "unclassified"> = "warmup";
   let peerPutActivityAt = Date.now();
@@ -1244,9 +1250,30 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
         ? (body as { data?: SyncPayload }).data
         : undefined;
       let requestedCasesNeeded: number | undefined;
+      let requestBaseSnapshotId: string | undefined;
+      let requestedValueStamp: number | undefined;
+      let requestValueDifferenceKeys: string[] | undefined;
       try {
-        const requestBody = request.postDataJSON() as { payload?: SyncPayload };
-        requestedCasesNeeded = requestBody.payload?.runValues?.[runId]?.casesNeeded;
+        const requestBody = request.postDataJSON() as {
+          payload?: SyncPayload;
+          snapshotId?: string;
+        };
+        const payload = requestBody.payload;
+        const requestedValues = payload?.runValues?.[runId];
+        requestedCasesNeeded = requestedValues?.casesNeeded;
+        requestBaseSnapshotId = requestBody.snapshotId;
+        requestedValueStamp = payload?.runValuesUpdatedAt?.[runId];
+        if (typeof requestedCasesNeeded === "number" && requestedValues) {
+          const ownerValues = ownerCanonicalValues.get(requestedCasesNeeded);
+          if (ownerValues) {
+            requestValueDifferenceKeys = [...new Set([
+              ...Object.keys(requestedValues),
+              ...Object.keys(ownerValues),
+            ])].filter((key) =>
+              JSON.stringify((requestedValues as Record<string, unknown>)[key])
+              !== JSON.stringify((ownerValues as unknown as Record<string, unknown>)[key]));
+          }
+        }
       } catch {
         // Keep response evidence even when a request body is unavailable.
       }
@@ -1261,6 +1288,12 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
           : undefined,
         requestedCasesNeeded,
         canonicalCasesNeeded: responseData?.runValues?.[runId]?.casesNeeded,
+        requestedBaseSnapshotId: requestBaseSnapshotId,
+        requestedValueStamp,
+        ownerValueStamp: typeof requestedCasesNeeded === "number"
+          ? ownerCanonicalValueStamps.get(requestedCasesNeeded)
+          : undefined,
+        requestValueDifferenceKeys,
       });
     }).catch(() => peerPutOutcomes.push({
       status: response.status(),
@@ -1296,6 +1329,10 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
           ? Number(canonical.canonicalRevision)
           : undefined,
       });
+      if (canonical.data?.runValues?.[runId]) {
+        ownerCanonicalValues.set(value, canonical.data.runValues[runId]);
+      }
+      ownerCanonicalValueStamps.set(value, canonical.data?.runValuesUpdatedAt?.[runId]);
       const ackMs = Date.now() - start;
       await expect(peer.getByTestId("input-casesNeeded")).toHaveValue(String(value), { timeout: 10_000 });
       const peerMs = Date.now() - start;
@@ -1337,6 +1374,10 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
           ? Number(canonical.canonicalRevision)
           : undefined,
       });
+      if (canonical.data?.runValues?.[runId]) {
+        ownerCanonicalValues.set(value, canonical.data.runValues[runId]);
+      }
+      ownerCanonicalValueStamps.set(value, canonical.data?.runValuesUpdatedAt?.[runId]);
       failNextPull = sample === 1;
       timeoutNextPull = sample === 4;
       if (sample === 4) {

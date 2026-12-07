@@ -2487,13 +2487,15 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     if (typeof nextBatchConsumption?.dueAt !== "number") {
       throw new Error("server schedule is missing the next batch-consumption boundary");
     }
-    awaitingWakePull = true;
-    await simulateWake(page);
     // The earlier startup notice may have expired during fixture editing.
-    // Establish a fresh acknowledged foreground cycle before testing the
-    // offline cycle; do not depend on a transient startup notice still existing.
+    // First finish a normal foreground cycle without holding its pull. Then
+    // hold the next cycle, so two overlapping wakes cannot replace the
+    // expected "still recovering" state with a later completed outcome.
     await simulateScreenOff(page);
     await simulateOnlineWake(page);
+    awaitingWakePull = true;
+    await simulateScreenOff(page);
+    await simulateWake(page);
     const recoveryStatus = page.getByTestId("foreground-recovery-status");
     await expect.poll(() => heldWakePulls, { timeout: 10_000 }).toBe(1);
     await expect(recoveryStatus).toContainText("Still recovering");
@@ -2923,6 +2925,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         batchesReady: 2,
       });
 
+    // Establish the acknowledged baseline explicitly. The recovery-status
+    // element only exists after a foreground sync cycle has started.
+    await simulateScreenOff(page);
+    await simulateOnlineWake(page);
     const recoveryStatus = page.getByTestId("foreground-recovery-status");
     await expect(recoveryStatus).toBeVisible({ timeout: 15_000 });
     const ackBeforeOffline = Number(
