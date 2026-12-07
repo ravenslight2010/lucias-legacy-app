@@ -44,10 +44,13 @@ export type ApiRequestOutcome =
   | "timeout"
   | "cancelled";
 
+export type ApiRequestMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OTHER";
+
 export type ApiFailureEvent = {
   operationCategory: ApiOperationCategory;
   requestRoute: ApiRequestRoute;
   requestOutcome: ApiRequestOutcome;
+  requestMethod?: ApiRequestMethod;
   retryCount?: number;
   cancellationClassification?: "expected_auth_lifecycle" | "expected_read_lifecycle";
   elapsedMs: number;
@@ -196,6 +199,20 @@ function requestRoute(url: string, method: string): ApiRequestRoute {
   if (path === "/api/sync/scheduled") return "sync_scheduled";
   if (path.startsWith("/api/sync/")) return "sync_other";
   return "other";
+}
+
+function safeRequestMethod(method: string): ApiRequestMethod {
+  switch (method) {
+    case "GET":
+    case "HEAD":
+    case "POST":
+    case "PUT":
+    case "PATCH":
+    case "DELETE":
+      return method;
+    default:
+      return "OTHER";
+  }
 }
 
 async function responseReasonCode(
@@ -500,6 +517,7 @@ async function fetchWithFailurePolicy(
       operationCategory: operation,
       requestRoute: route,
       requestOutcome,
+      requestMethod: safeRequestMethod(method),
       retryCount: fields.retryCount ?? retryCount,
       elapsedMs: duration,
       observedAt: new Date().toISOString(),

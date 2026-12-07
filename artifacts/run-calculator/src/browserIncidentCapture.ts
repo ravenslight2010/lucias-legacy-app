@@ -77,7 +77,9 @@ export function installBrowserFailureCapture(): () => void {
         transport_failure: "API transport failure",
         offline_failure: "API request failed while browser reported offline",
         timeout: "API request timed out",
-        cancelled: "API request cancelled",
+        cancelled: detail.requestMethod
+          ? `API ${detail.requestMethod} request cancelled`
+          : "API request cancelled",
         http_server_error: "API server error",
         http_client_error: "API client error",
         authentication_rejected: "API authentication rejected",

@@ -246,6 +246,7 @@ describe("calculator performance diagnostics", () => {
     expect((listener.mock.calls[0]?.[0] as CustomEvent).detail).toMatchObject({
       operationCategory: "sync",
       requestOutcome: "cancelled",
+      requestMethod: "GET",
     });
     window.removeEventListener("app:api-failure", listener);
   });

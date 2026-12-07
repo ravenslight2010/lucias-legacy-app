@@ -139,9 +139,10 @@ describe("browser incident capture", () => {
 
     window.dispatchEvent(new CustomEvent("app:api-failure", {
       detail: {
-        operationCategory: "authentication",
-        requestRoute: "authentication",
+        operationCategory: "other",
+        requestRoute: "other",
         requestOutcome: "cancelled",
+        requestMethod: "GET",
         elapsedMs: 47,
         observedAt: "2026-10-20T15:27:53.000Z",
         backgroundObserved: false,
@@ -150,7 +151,7 @@ describe("browser incident capture", () => {
     }));
     expect(reportIncident).toHaveBeenCalledOnce();
     expect(reportIncident).toHaveBeenCalledWith(expect.objectContaining({
-      errorMessage: "API request cancelled",
+      errorMessage: "API GET request cancelled",
       diagnostics: expect.objectContaining({ requestOutcome: "cancelled" }),
     }));
     expect(reportIncident.mock.calls[0]?.[0].diagnostics).not.toHaveProperty("correlationId");
