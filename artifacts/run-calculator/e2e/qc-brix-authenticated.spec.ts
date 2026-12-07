@@ -38,6 +38,7 @@ async function openAuthenticatedPage(
   account: AuthorizedTestAccount,
   baseURL: string,
   viewport: ViewportSize | null | undefined,
+  observePage?: (page: Page) => void,
 ): Promise<AuthenticatedPage> {
   const context = await browser.newContext({
     viewport: viewport ?? { width: 1440, height: 900 },
@@ -51,6 +52,7 @@ async function openAuthenticatedPage(
     sameSite: "Lax",
   }]);
   const page = await context.newPage();
+  observePage?.(page);
   await page.goto(baseURL, { waitUntil: "domcontentloaded" });
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
   return { context, page };
@@ -190,12 +192,7 @@ test("QC manager and operator record, correct, and sign off Brix evidence", asyn
       },
     });
 
-    operatorPage = await openAuthenticatedPage(browser, operator, webOrigin, viewport);
-    managerPage = await openAuthenticatedPage(browser, manager, webOrigin, viewport);
-    for (const [page, label] of [
-      [operatorPage.page, "operator"],
-      [managerPage.page, "manager"],
-    ] as const) {
+    const observePage = (label: string) => (page: Page) => {
       page.on("response", (response) => {
         try {
           const pathname = new URL(response.url()).pathname;
@@ -218,7 +215,21 @@ test("QC manager and operator record, correct, and sign off Brix evidence", asyn
         }
       });
       page.on("pageerror", (error) => browserEvidence.push(`${label} pageerror ${error.message.slice(0, 160)}`));
-    }
+    };
+    operatorPage = await openAuthenticatedPage(
+      browser,
+      operator,
+      webOrigin,
+      viewport,
+      observePage("operator"),
+    );
+    managerPage = await openAuthenticatedPage(
+      browser,
+      manager,
+      webOrigin,
+      viewport,
+      observePage("manager"),
+    );
 
     await openQc(managerPage.page);
     await expect(managerPage.page.getByTestId("text-qc-run-id")).toHaveText(runId);
