@@ -38,6 +38,9 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /trace_policy=off/);
   assert.doesNotMatch(source, /--trace=retain-on-failure/);
   assert.match(source, /--trace=\$trace_policy/);
+  const mobileWorkflow = read("mobile-platforms.yml");
+  assert.match(mobileWorkflow, /--trace=off/);
+  assert.doesNotMatch(mobileWorkflow, /--trace=retain-on-failure/);
   assert.match(source, /artifacts\/run-calculator\/test-results\//);
   assert.match(source, /artifacts\/run-calculator\/playwright-report\//);
   assert.match(source, /name: playwright-\$\{\{ matrix\.lane \}\}-evidence/);
@@ -65,6 +68,15 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   ), "utf8");
   assert.match(baseConfig, /screenshot: "only-on-failure"/);
   assert.match(baseConfig, /trace: "retain-on-failure"/);
+  for (const name of [
+    "playwright.android-chrome-device.config.ts",
+    "playwright.ios-safari-pwa.config.ts",
+  ]) {
+    const deviceConfig = readFileSync(new URL(
+      `../../artifacts/run-calculator/${name}`, import.meta.url,
+    ), "utf8");
+    assert.match(deviceConfig, /trace: process\.env\.CI \? "off" : "retain-on-failure"/);
+  }
   const mixPlan = readFileSync(new URL(
     "../../artifacts/run-calculator/e2e/mix-plan.spec.ts", import.meta.url,
   ), "utf8");

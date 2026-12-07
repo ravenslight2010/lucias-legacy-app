@@ -34,7 +34,7 @@ export default defineConfig({
     browserName: "webkit",
     baseURL,
     headless: true,
-    trace: "retain-on-failure",
+    trace: process.env.CI ? "off" : "retain-on-failure",
     screenshot: "only-on-failure",
     video: "off",
     connectOptions: {
