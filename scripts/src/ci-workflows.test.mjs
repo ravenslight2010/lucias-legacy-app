@@ -135,6 +135,11 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
   assert.deepEqual(browserCiMatrix("full-browsers").include,
     BROWSER_CI_LANES.filter((lane) => ["ci", "webkit-ci"].includes(lane.config)));
   assert.equal(browserCiMatrix("full-browsers").include.length, 8);
+  assert.deepEqual(
+    browserCiMatrix("full-browsers").include.slice(0, 4).map((lane) => lane.lane),
+    ["chromium-1", "webkit-full-1", "chromium-2", "webkit-full-2"],
+    "the first runner wave should include both engines to limit added wall time",
+  );
   assert.deepEqual(browserCiMatrix("webkit").include,
     BROWSER_CI_LANES.filter((lane) => lane.config === "webkit-ci"));
   assert.equal(browserCiMatrix("webkit").include.length, 4);

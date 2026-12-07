@@ -4,12 +4,12 @@ import { pathToFileURL } from "node:url";
 // scopes never change the inventory of any selected full-browser shard.
 export const BROWSER_CI_LANES = [
   { lane: "chromium-1", config: "ci", shard: "1/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "chromium-2", config: "ci", shard: "2/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "chromium-3", config: "ci", shard: "3/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "chromium-4", config: "ci", shard: "4/4", browsers: "chromium", browser_cache: "chromium" },
   { lane: "webkit-full-1", config: "webkit-ci", shard: "1/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
+  { lane: "chromium-2", config: "ci", shard: "2/4", browsers: "chromium", browser_cache: "chromium" },
   { lane: "webkit-full-2", config: "webkit-ci", shard: "2/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
+  { lane: "chromium-3", config: "ci", shard: "3/4", browsers: "chromium", browser_cache: "chromium" },
   { lane: "webkit-full-3", config: "webkit-ci", shard: "3/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
+  { lane: "chromium-4", config: "ci", shard: "4/4", browsers: "chromium", browser_cache: "chromium" },
   { lane: "webkit-full-4", config: "webkit-ci", shard: "4/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
   { lane: "android-phone-emulation", config: "phone", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
   { lane: "accessibility", config: "a11y", browsers: "chromium", browser_cache: "chromium" },
