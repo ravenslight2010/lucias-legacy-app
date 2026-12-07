@@ -2323,9 +2323,30 @@ test("remembered non-default pepperoni batch weights rehydrate in a peer without
 test("remembered plain ingredient batch weights survive a fresh sign-in", async ({
   browser,
   page,
-}) => {
+}, testInfo) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 390, height: 844 });
+  const profileApiEvidence: Array<{ method: string; status?: number }> = [];
+  const isBrandProfileRequest = (url: string) => {
+    try {
+      return new URL(url).pathname === "/api/brand-profiles";
+    } catch {
+      return false;
+    }
+  };
+  page.on("request", (request) => {
+    if (isBrandProfileRequest(request.url())) {
+      profileApiEvidence.push({ method: request.method() });
+    }
+  });
+  page.on("response", (response) => {
+    if (isBrandProfileRequest(response.url())) {
+      profileApiEvidence.push({
+        method: response.request().method(),
+        status: response.status(),
+      });
+    }
+  });
 
   const username = uniqueTestId("e2e_batch_weight_sign_in");
   const rememberedIngredient = `Remembered Ingredient ${uniqueTestId("ingredient")}`;
@@ -2473,14 +2494,22 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
       timeout: 25_000,
     })
     .toBe(12);
-  await expect
-    .poll(
-      async () =>
-        (await readServerProfileValue(page, pendingBrand, pendingFlavor))
-          ?.app1BatchLbs,
-      { timeout: 25_000 },
-    )
-    .toBe(12);
+  try {
+    await expect
+      .poll(
+        async () =>
+          (await readServerProfileValue(page, pendingBrand, pendingFlavor))
+            ?.app1BatchLbs,
+        { timeout: 25_000 },
+      )
+      .toBe(12);
+  } catch (error) {
+    await testInfo.attach("batch-weight-profile-api-evidence.json", {
+      body: JSON.stringify(profileApiEvidence),
+      contentType: "application/json",
+    });
+    throw error;
+  }
   await expect
     .poll(() => readServerRunField(page, pendingRunId, "app1BatchLbs"), {
       timeout: 25_000,
