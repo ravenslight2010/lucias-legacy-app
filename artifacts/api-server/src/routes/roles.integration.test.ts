@@ -60,7 +60,7 @@ const ROLE_CAPS: Record<string, Capability[]> = {
   "qc-operator": ["use-ai-tools", "record-qc", "receive-inventory"],
   "qc-manager": ["use-ai-tools", "review-incidents", "manage-allergens", "record-qc", "manage-qc", "receive-inventory"],
   warehouse: ["adjust-inventory", "receive-inventory"],
-  inventory: ["manage-inventory"],
+  inventory: ["manage-inventory", "receive-inventory"],
 };
 
 // Mock the OpenAI vision client so POST /inventory/identify-photo returns a
@@ -1734,6 +1734,37 @@ describe("approved inventory receipt capability repair", () => {
   });
 });
 
+describe("approved Inventory role receipt capability repair", () => {
+  it("adds receipt access only to the Inventory starter role and preserves its other grants", async () => {
+    await db.update(rolesTable).set({ capabilities: ["manage-inventory"] })
+      .where(eq(rolesTable.name, "inventory"));
+    await db.delete(dataHealsTable)
+      .where(eq(dataHealsTable.id, "inventory-role-receipt-capability-v1"));
+    const [{ inventoryRoleReceiptCapabilityRepair }, { runRegisteredRepair }] = await Promise.all([
+      import("../lib/repairs/inventoryRoleReceiptCapabilityRepair"),
+      import("../lib/repairRegistry"),
+    ]);
+
+    const applied = await runRegisteredRepair(inventoryRoleReceiptCapabilityRepair, db);
+    expect(applied).toMatchObject({
+      id: "inventory-role-receipt-capability-v1",
+      status: "applied",
+    });
+    let [role] = await db.select().from(rolesTable).where(eq(rolesTable.name, "inventory"));
+    expect(role!.capabilities).toEqual(["manage-inventory", "receive-inventory"]);
+
+    await db.update(rolesTable).set({ capabilities: ["manage-inventory"] })
+      .where(eq(rolesTable.name, "inventory"));
+    const repeated = await runRegisteredRepair(inventoryRoleReceiptCapabilityRepair, db);
+    expect(repeated).toMatchObject({
+      id: "inventory-role-receipt-capability-v1",
+      status: "skipped",
+    });
+    [role] = await db.select().from(rolesTable).where(eq(rolesTable.name, "inventory"));
+    expect(role!.capabilities).toEqual(["manage-inventory"]);
+  });
+});
+
 describe("approved Warehouse role-to-action matrix", () => {
   it("accepts the approved capability when managers create another role", async () => {
     const response = await req(MANAGER, "POST", "/api/roles", {
@@ -1809,10 +1840,10 @@ describe("approved Warehouse role-to-action matrix", () => {
     })).status).toBe(403);
   });
 
-  it("limits existing-item receipts to managers, Warehouse, and both QC roles", async () => {
+  it("limits existing-item receipts to managers, Inventory, Warehouse, and both QC roles", async () => {
     const itemKey = "ingredient:Approved Receipt Item:lbs";
     await makeItem(itemKey);
-    for (const userId of [MANAGER, WAREHOUSE, QC_OPERATOR, QC_MANAGER]) {
+    for (const userId of [MANAGER, INVENTORY, WAREHOUSE, QC_OPERATOR, QC_MANAGER]) {
       const receipt = await req(userId, "POST", "/api/inventory/restock", {
         itemKey,
         category: "ingredient",
@@ -1822,7 +1853,7 @@ describe("approved Warehouse role-to-action matrix", () => {
       });
       expect(receipt.status, `${userId} should receive stock`).toBe(200);
     }
-    for (const userId of [OPERATOR, SUPERVISOR, INVENTORY]) {
+    for (const userId of [OPERATOR, SUPERVISOR]) {
       const receipt = await req(userId, "POST", "/api/inventory/restock", {
         itemKey,
         category: "ingredient",

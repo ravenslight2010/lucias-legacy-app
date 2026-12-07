@@ -1011,9 +1011,10 @@ function aggregateNeedRows(
       }
     }
     // Named bought/ready-made sauce (name, no mixed recipe rows) is pulled
-    // as-is by name in LBS — mirrors computeRunLines in @workspace/inventory-math.
-    // Warehouse view: sauces WITH recipe rows expand to per-ingredient lbs;
-    // bought-as-is sauces (no recipe rows) stay suppressed (warehouse doesn't pull those).
+    // as-is by name — mirrors computeRunLines in @workspace/inventory-math.
+    // Warehouse view: sauces WITH recipe rows expand to per-ingredient lbs.
+    // Bought-as-is sauces show calculated pounds when ounces per pizza are set,
+    // and the batch count when they are not.
     {
       const sauceName = (vals.frontlineRecipeName ?? "").trim();
       const sauceRecipeRows = (vals.frontlineRecipe ?? []).filter(r => Number(r.lbs ?? 0) > 0);

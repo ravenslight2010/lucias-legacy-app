@@ -66,4 +66,5 @@ export const RELEASED_AUTOMATIC_REPAIR_FINGERPRINTS: Readonly<Record<string, str
   "qc-first-release-capabilities-v1": "e67b0eb1dd4b49b590959e321910f569baed7b531cd14704db7531160615aea7",
   "warehouse-adjust-inventory-capability-v1": "b712434fedceb19912505f4f1323511b6089f3623a27012a99aed4f1529a8801",
   "inventory-receipt-capability-v1": "53351dea409681adf150087710c8a3cff032649cefc1cf77db58a9d3dade4754",
+  "inventory-role-receipt-capability-v1": "634aed8ed8d29609247a2d7817dfe64cbae05e7671ebe0bf4262fd5869df0565",
 });
