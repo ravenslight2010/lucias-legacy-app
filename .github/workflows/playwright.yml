@@ -9,7 +9,7 @@ on:
       suite:
         description: Calibration scope; routine CI always runs all lanes
         type: choice
-        options: [all, full-browsers, webkit, baseline-repairs, visual-baselines]
+        options: [all, full-browsers, webkit, webkit-calibration, baseline-repairs, visual-baselines]
         default: all
       cold_browser_cache:
         description: Ignore browser caches to measure a clean installation
@@ -35,7 +35,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check browser orchestration and streaming throttle
-        run: node --test scripts/src/ci-workflows.test.mjs scripts/src/ci-browser-report.test.mjs scripts/src/slow-network-proxy.test.mjs scripts/src/full-page-evidence.test.mjs scripts/src/reload-diagnostic-proof.test.mjs scripts/src/webkit-shard-calibration.test.mjs
+        run: node --test scripts/src/ci-workflows.test.mjs scripts/src/ci-browser-report.test.mjs scripts/src/slow-network-proxy.test.mjs scripts/src/full-page-evidence.test.mjs scripts/src/reload-diagnostic-proof.test.mjs scripts/src/webkit-shard-calibration.test.mjs scripts/src/webkit-shard-selection.test.mjs
       - name: Select complete lanes for this run
         id: lanes
         env:
@@ -82,6 +82,7 @@ jobs:
       # Chromium measured the 35-case Mix Plan hotspot at about 18 minutes.
       # WebKit starts with the same partition and reports its own shard timings.
       PWTEST_SHARD_WEIGHTS: ${{ matrix.shard_weights || '19:3:14:14' }}
+      CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'builtin' }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -159,6 +160,7 @@ jobs:
           CSP_TRUST_DISPOSABLE_CA: ${{ matrix.config == 'csp-production' && '1' || '' }}
           DIAGNOSTIC_SPEC: ${{ matrix.diagnostic_spec }}
         run: |
+          set -euo pipefail
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
             pnpm run test:e2e:home-opening-measurement
           else
@@ -166,7 +168,17 @@ jobs:
             if [[ "$LANE_CONFIG" != "ci" && "$LANE_CONFIG" != "webkit-ci" ]]; then
               args+=(--reporter=list,html)
             fi
-            if [[ -n "$LANE_SHARD" ]]; then args+=(--shard "$LANE_SHARD"); fi
+            if [[ -n "$LANE_SHARD" ]]; then
+              if [[ "$LANE_CONFIG" == "webkit-ci" ]]; then
+                # Capture the exit status before mapfile: process substitution
+                # would hide a failed manifest check and run unsharded instead.
+                selection="$(node scripts/webkit-shard-selection.mjs "$LANE_SHARD")"
+                mapfile -t shard_args <<< "$selection"
+                args+=("${shard_args[@]}")
+              else
+                args+=(--shard "$LANE_SHARD")
+              fi
+            fi
             if [[ -n "$DIAGNOSTIC_SPEC" ]]; then args+=("$DIAGNOSTIC_SPEC"); fi
             # Manual candidate capture only; never updates references in routine
             # CI and is not reported as full-browser coverage.

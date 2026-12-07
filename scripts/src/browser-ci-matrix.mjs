@@ -35,6 +35,12 @@ export const BROWSER_CI_LANES = [
 ];
 
 export function browserCiMatrix(scope = "all") {
+  if (scope === "webkit-calibration") {
+    // Explicit bootstrap for a new browser version or changed contract. Routine
+    // measured lanes must never silently substitute an uncalibrated partition.
+    return { include: BROWSER_CI_LANES.filter((lane) => lane.config === "webkit-ci")
+      .map((lane) => ({ ...lane, shard_strategy: "builtin" })) };
+  }
   if (scope === "visual-baselines") {
     return { include: ["ci", "webkit-ci"].map((config) => {
       const source = BROWSER_CI_LANES.find((lane) => lane.config === config);

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ciShardArguments } from "./webkit-shard-selection.mjs";
 
 const calculatorRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const playwrightCli = resolve(calculatorRoot, "node_modules/.bin/playwright");
@@ -147,7 +148,9 @@ const shardCounts = [];
 const shardFiles = [];
 
 for (let shard = 1; shard <= shardCount; shard += 1) {
-  const discovered = discoverTests(["--shard", `${shard}/${shardCount}`]);
+  const discovered = discoverTests(ciShardArguments({
+    engine, shard: `${shard}/${shardCount}`, calculatorRoot,
+  }));
   shardCounts.push(discovered.length);
   shardFiles.push(new Set(
     discovered.map((identity) => identity.match(/\/([^/]+\.spec\.ts) ::/u)?.[1])

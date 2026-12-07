@@ -6,6 +6,8 @@ import { pathToFileURL } from "node:url";
 
 const prefix = "artifacts/run-calculator/e2e/";
 const compareText = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+export const WEBKIT_CALIBRATION_STRATEGY =
+  "longest-processing-time; whole-file except explicitly parallel Mix Plan cases";
 
 export function reviewedBrowserIdentities(source = readFileSync(new URL(
   "../../../scripts/src/full-browser-case-contract.mts", import.meta.url,
@@ -154,7 +156,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     runner: { image: "ubuntu-24.04", architecture: "x64", nodeMajor: 24, workers: 1 },
     sourceRun: values["source-run"],
     sourceRevision: values["source-revision"],
-    strategy: "longest-processing-time; whole-file except explicitly parallel Mix Plan cases",
+    strategy: WEBKIT_CALIBRATION_STRATEGY,
     shards: balanceWebkitCases(measurements.cases, expected),
   };
   writeFileSync(values.output, JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });

@@ -6,6 +6,9 @@ import { resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { summarizeBrowserReport } from "../../artifacts/run-calculator/scripts/ci-browser-report.mjs";
+import {
+  balanceWebkitCases, reviewedBrowserIdentities, WEBKIT_CALIBRATION_STRATEGY,
+} from "../../artifacts/run-calculator/scripts/webkit-shard-calibration.mjs";
 
 const result = (status, attempts) => ({
   tests: [{ status, results: attempts.map(([status, duration]) => ({ status, duration })) }],
@@ -96,6 +99,43 @@ console.log("  [webkit] › example.spec.ts:1:1 › example");
     });
     assert.equal(missing.status, 1);
     assert.match(missing.stdout, /Result report: unavailable/);
+    mkdirSync(resolve(cwd, "scripts"));
+    mkdirSync(resolve(cwd, "node_modules/@playwright/test"), { recursive: true });
+    const expected = reviewedBrowserIdentities();
+    const shards = balanceWebkitCases(expected.map((identity, index) => ({
+      identity, durationMs: index + 1, // Synthetic, never CI duration evidence.
+    })), expected);
+    writeFileSync(resolve(cwd, "scripts/webkit-shards.json"), JSON.stringify({
+      schemaVersion: 1, engine: "webkit", playwrightVersion: "1.65.2",
+      runner: { image: "ubuntu-24.04", architecture: "x64", nodeMajor: 24, workers: 1 },
+      sourceRun: "https://github.com/example/example/actions/runs/123",
+      sourceRevision: "a".repeat(40), strategy: WEBKIT_CALIBRATION_STRATEGY, shards,
+    }));
+    writeFileSync(resolve(cwd, "node_modules/@playwright/test/package.json"),
+      JSON.stringify({ version: "1.65.2" }));
+    writeFileSync(resolve(cwd, "node_modules/.bin/playwright"), `#!/usr/bin/env node
+const fs = require("node:fs");
+if (!process.argv.includes("--reporter=list") || process.argv.includes("--shard")) process.exit(10);
+const list = process.argv[process.argv.indexOf("--test-list") + 1];
+for (const line of fs.readFileSync(list, "utf8").trim().split("\\n"))
+  console.log("  [webkit] › " + line.replace(" › ", ":1:1 › "));
+`);
+    const measuredReport = JSON.stringify({
+      suites: [{ specs: shards[0].cases.map(() => result("expected", [["passed", 1]])) }],
+    });
+    writeFileSync(reportPath, measuredReport);
+    const measured = spawnSync(process.execPath, [script], {
+      cwd,
+      env: {
+        PATH: process.env.PATH, CI_BROWSER_ENGINE: "webkit",
+        CI_BROWSER_SHARD: "1/4", CI_WEBKIT_SHARD_STRATEGY: "measured",
+      },
+      encoding: "utf8",
+    });
+    assert.equal(measured.status, 0, measured.stderr);
+    assert.ok(measured.stdout.includes(
+      `Coverage: ${shards[0].cases.length}/${shards[0].cases.length} assigned cases attempted (complete)`));
+    assert.equal(readFileSync(reportPath, "utf8"), measuredReport);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

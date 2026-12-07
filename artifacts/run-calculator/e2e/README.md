@@ -308,6 +308,14 @@ These are Playwright WebKit results, not physical iPhone or iPad Safari
 validation. The initial WebKit split reuses Chromium's measured Mix Plan
 partition; a full WebKit run must provide the first engine-specific timing data
 before those weights can be treated as calibrated.
+The measured-selection path validates its manifest against the installed
+Playwright version and the complete reviewed inventory, recomputes its duration
+balancing, and passes exact test lists to execution, inventory checks and
+reporting. It never adds built-in sharding on top of those lists. Until accepted
+successful measurements are committed, the matrix remains explicitly provisional.
+Manual `suite: webkit-calibration` provides an explicit four-shard bootstrap
+when changing browser versions or the reviewed inventory; measured mode fails
+rather than silently falling back when its manifest is missing or stale.
 Manual dispatch supports `suite: full-browsers` (all eight full-engine shards)
 or `suite: webkit` (all four full-WebKit shards), plus `cold_browser_cache: true`
 to bypass browser restoration. Routine CI retains all 29 lanes. Measurement

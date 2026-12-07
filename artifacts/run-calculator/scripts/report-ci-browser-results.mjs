@@ -2,6 +2,7 @@ import { appendFile, readFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { summarizeBrowserReport } from "./ci-browser-report.mjs";
+import { ciShardArguments } from "./webkit-shard-selection.mjs";
 
 const calculatorRoot = process.cwd();
 const reportPath = resolve(
@@ -25,7 +26,9 @@ function discoverAssignedCaseCount() {
     resolve(calculatorRoot, "node_modules/.bin/playwright"),
     // Discovery must never load the configured JSON/HTML reporters: doing so
     // replaces the actual failure evidence with a successful discovery report.
-    ["test", "--list", "--reporter=list", "--config", config, "--shard", shard],
+    ["test", "--list", "--reporter=list", "--config", config, ...ciShardArguments({
+      engine: isWebkit ? "webkit" : "chromium", shard, calculatorRoot,
+    })],
     {
       cwd: calculatorRoot,
       env: {

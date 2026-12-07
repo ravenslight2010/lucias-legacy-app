@@ -73,7 +73,9 @@ test("browser shards retain independent database services and failure artifacts"
     "../../artifacts/run-calculator/scripts/check-ci-shards.mjs", import.meta.url,
   ), "utf8");
   assert.match(inventoryScript, /--list/);
-  assert.match(inventoryScript, /--shard/);
+  assert.match(inventoryScript, /ciShardArguments/);
+  assert.match(source, /selection="\$\(node scripts\/webkit-shard-selection\.mjs/);
+  assert.match(source, /CI_WEBKIT_SHARD_STRATEGY: \$\{\{ matrix\.shard_strategy \|\| 'builtin' \}\}/);
   assert.match(inventoryScript, /playwright\.config\.ts/);
   assert.match(inventoryScript, /playwright\.webkit-ci\.config\.ts/);
   assert.match(inventoryScript, /exactly once/);
@@ -115,6 +117,12 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
   assert.deepEqual(browserCiMatrix("webkit").include,
     BROWSER_CI_LANES.filter((lane) => lane.config === "webkit-ci"));
   assert.equal(browserCiMatrix("webkit").include.length, 4);
+  const calibration = browserCiMatrix("webkit-calibration").include;
+  assert.equal(calibration.length, 4);
+  assert.ok(calibration.every((lane) =>
+    lane.config === "webkit-ci" && lane.shard_strategy === "builtin"));
+  assert.deepEqual(calibration.map(({ shard_strategy: _strategy, ...lane }) => lane),
+    BROWSER_CI_LANES.filter((lane) => lane.config === "webkit-ci"));
   const captures = browserCiMatrix("visual-baselines").include;
   assert.equal(captures.length, 2);
   assert.deepEqual(captures.map((lane) => lane.config), ["ci", "webkit-ci"]);

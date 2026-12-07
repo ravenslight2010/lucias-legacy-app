@@ -289,3 +289,20 @@ This tool is unit-tested but is **not yet activated** in the matrix. Complete
 successful native WebKit reports are required before replacing the provisional
 weights. Final native parity, calibrated assignments and cold/warm cost evidence
 remain pending.
+
+Run [47730409637](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47730409637)
+passed all seven manager-queue journeys in **each** engine after the method-correct
+read proof. The visual candidate run
+[47730413193](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47730413193)
+passed all three Chromium cases and WebKit's desktop and phone cases. WebKit
+still failed the original Saved-fade assertion after the tablet portrait resize:
+its trace contained 131 successful sync PUTs, with late requests changing only
+edit/queue timestamps. This is not accepted visual parity; the remaining resize
+write loop is being investigated without masking Saved or relaxing its checks.
+
+The measured-selection consumer now shares the same manifest validation and
+exact test-list arguments between execution, inventory verification and result
+reporting. Its 38 orchestration/unit checks pass. A real Playwright discovery
+probe also selected all 248 identities exactly once using four **synthetic**
+duration-based lists. That checks selection mechanics only, not timing,
+reliability or calibrated CI cost. The matrix still uses provisional weights.

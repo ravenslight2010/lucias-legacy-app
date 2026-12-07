@@ -54,3 +54,12 @@ web-server working directories, causing several failures before a browser ran.
 
 **How to apply:** prefer the existing configs plus command-line test selectors
 for local reproductions instead of copying configs into a generated directory.
+
+Resolve external resource references before comparing Playwright trace bodies.
+An empty inline `text` is not evidence of an empty or unchanged request.
+
+**Why:** newer trace archives used `_file` references where older readers
+expected `_sha1`; ignoring them made distinct sync payloads look identical.
+
+**How to apply:** support the archive's actual resource-reference format and
+check decoded payload keys before drawing conclusions about repeated writes.

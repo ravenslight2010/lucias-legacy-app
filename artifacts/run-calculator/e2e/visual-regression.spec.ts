@@ -4,6 +4,7 @@ import { Client } from "pg";
 import * as XLSX from "xlsx";
 import { requireIsolatedTestDatabase } from "./isolation";
 import { signUpAndHandleOnboarding } from "./onboarding";
+import { observeVisualRunWrites, attachVisualRunWrites } from "./run-value-write-diagnostics";
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const test = testForRoutedTransport();
@@ -31,6 +32,7 @@ const visualMixFixture = {
 };
 
 async function signUp(page: Page, account = username): Promise<void> {
+  await observeVisualRunWrites(page);
   // The facility-wide badge depends on unrelated import reviews left by
   // earlier serial browser cases. Fix its display state for these screenshots;
   // live badge/API behavior is covered by the QC review browser cases.
@@ -191,6 +193,7 @@ test.describe("intentional visual regression baselines", () => {
   // Desktop Chrome's device preset defaults to 1280×720, which would make
   // the baseline contract fail before comparing the rendered application.
   test.use({ viewport: { width: 1280, height: 900 } });
+  test.afterEach(async ({ page }, info) => attachVisualRunWrites(page, info));
 
   test.beforeAll(async () => {
     if (!process.env.DATABASE_URL) return;
