@@ -167,7 +167,12 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
-            pnpm run test:e2e:home-opening-measurement
+            pnpm exec playwright test \
+              --config playwright.home-opening-measurement.config.ts \
+              --project=phone-chromium \
+              --grep "measures five cold authenticated Home openings and deferred-panel first use" \
+              --reporter=list,html \
+              --trace=off
           else
             args=(--config "playwright.${LANE_CONFIG}.config.ts")
             if [[ "$LANE_CONFIG" != "ci" && "$LANE_CONFIG" != "webkit-ci" ]]; then
@@ -195,10 +200,10 @@ jobs:
             if [[ "$RECORD_VISUAL_BASELINES" == "1" ]]; then
               args+=(e2e/visual-regression.spec.ts --update-snapshots)
             fi
-            trace_policy=retain-on-failure
-            if [[ "$LANE_CONFIG" == "ci" || "$LANE_CONFIG" == "webkit-ci" ]]; then
-              trace_policy=off
-            fi
+            # GitHub artifacts are shared; Playwright traces can serialize
+            # authenticated cookies. Keep screenshots, reports and error
+            # context, but omit raw trace archives from every uploaded lane.
+            trace_policy=off
             pnpm exec playwright test "${args[@]}" "--trace=$trace_policy"
           fi
         shell: bash

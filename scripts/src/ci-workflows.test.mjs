@@ -35,9 +35,8 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /POSTGRES_DB: run_calc_e2e/);
   assert.match(source, /E2E_APPROVED_DESTRUCTIVE_MODE: "1"/);
   assert.match(source, /if: always\(\)/);
-  assert.match(source, /trace_policy=retain-on-failure/);
   assert.match(source, /trace_policy=off/);
-  assert.match(source, /LANE_CONFIG" == "ci".*LANE_CONFIG" == "webkit-ci"/);
+  assert.doesNotMatch(source, /--trace=retain-on-failure/);
   assert.match(source, /--trace=\$trace_policy/);
   assert.match(source, /artifacts\/run-calculator\/test-results\//);
   assert.match(source, /artifacts\/run-calculator\/playwright-report\//);
@@ -61,11 +60,11 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   ), "utf8");
   assert.match(config, /workers: 1/);
   assert.match(config, /Keep the CI runner concurrency unchanged/);
-  assert.match(config, /trace: "off"/);
   const baseConfig = readFileSync(new URL(
     "../../artifacts/run-calculator/playwright.config.ts", import.meta.url,
   ), "utf8");
   assert.match(baseConfig, /screenshot: "only-on-failure"/);
+  assert.match(baseConfig, /trace: "retain-on-failure"/);
   const mixPlan = readFileSync(new URL(
     "../../artifacts/run-calculator/e2e/mix-plan.spec.ts", import.meta.url,
   ), "utf8");
@@ -223,7 +222,8 @@ test("the release Home-opening lane runs the guarded phone-only measurement", ()
 
   assert.equal(BROWSER_CI_LANES.find((lane) => lane.lane === "home-opening")?.config, "home-opening-measurement");
   assert.match(workflow, /POSTGRES_DB: run_calc_e2e/);
-  assert.match(workflow, /pnpm run test:e2e:home-opening-measurement/);
+  assert.match(workflow, /playwright\.home-opening-measurement\.config\.ts/);
+  assert.match(workflow, /--trace=off/);
   assert.match(command, /--project=phone-chromium/);
   assert.match(command, /measures five cold authenticated Home openings and deferred-panel first use/);
   assert.match(command, /--reporter=list,html --trace=retain-on-failure/);
