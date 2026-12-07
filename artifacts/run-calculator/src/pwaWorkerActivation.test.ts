@@ -1,7 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { requestWorkerSkipWaiting } from "./pwaWorkerActivation";
 
 describe("manual service worker activation request", () => {
+  it("keeps newly installed updates waiting until the app sends an explicit request", () => {
+    const source = readFileSync(
+      resolve(process.cwd(), "src/service-worker.ts"),
+      "utf8",
+    );
+    expect(source).not.toMatch(/addEventListener\(\s*["']install["'][\s\S]*?skipWaiting/u);
+  });
+
   it("requests waiting-worker activation without extending the message event", async () => {
     let resolve!: (value: void) => void;
     const pending = new Promise<void>((done) => { resolve = done; });

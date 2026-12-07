@@ -12,7 +12,6 @@ declare const self: ServiceWorkerGlobalScope & {
 };
 
 precacheAndRoute(self.__WB_MANIFEST);
-self.addEventListener("install", (event) => { event.waitUntil(self.skipWaiting()); });
 self.addEventListener("message", (event) => {
   requestWorkerSkipWaiting(event.data, () => self.skipWaiting(), (error) => {
     console.error("Unable to request service worker activation", error);

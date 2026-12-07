@@ -333,10 +333,13 @@ confirmed that the installing worker's manual `SKIP_WAITING` message handler
 left its own `waitUntil` promise pending until the 15-second activation timeout.
 The worker recorded two `skipWaiting` calls, but only the install-time promise
 settled; the message event remained alive while activation stayed in `installed`.
-The message now requests activation without extending that message-event
-lifetime, and reports genuine request failures. The coordinator still requires
-the worker's actual `activated` state before continuing. Focused lifecycle tests
-and application type checking pass; native PWA verification remains pending.
+The app was also unconditionally calling `skipWaiting()` during every install,
+before a manager confirmed a safe update. That automatic call was removed:
+new workers now wait until the app explicitly requests the handoff. The message
+then requests activation without extending its event lifetime and reports
+genuine request failures. The coordinator still requires the worker's actual
+`activated` state before continuing. Focused lifecycle tests and application
+type checking pass; native PWA verification remains pending.
 The same run isolated the three affected cases to desktop Chromium, phone
 Chromium and tablet-portrait Chromium. The next diagnostic scope selects just
 those projects rather than spending CI time on twelve already-passing variants.
