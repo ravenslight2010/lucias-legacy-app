@@ -454,6 +454,10 @@ test.describe("intentional visual regression baselines", () => {
 
     await page.setViewportSize({ width: 768, height: 1024 });
     await waitForSavedFlashToSettle(page);
+    await expect(page.locator('button[title="Sync connected"]')).toHaveText(
+      "Synchronized",
+      { timeout: 15_000 },
+    );
     await resetScreenshotScroll(page);
     await expect(page).toHaveScreenshot("run-overview-tablet-portrait.png", {
       fullPage: false,
@@ -464,6 +468,10 @@ test.describe("intentional visual regression baselines", () => {
 
     await page.setViewportSize({ width: 1024, height: 768 });
     await waitForSavedFlashToSettle(page);
+    await expect(page.locator('button[title="Sync connected"]')).toHaveText(
+      "Synchronized",
+      { timeout: 15_000 },
+    );
     await resetScreenshotScroll(page);
     await expect(page).toHaveScreenshot("run-overview-tablet-landscape.png", {
       fullPage: false,

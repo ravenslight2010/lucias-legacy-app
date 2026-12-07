@@ -24,6 +24,7 @@ export function cancelledDocumentMessage(input: {
     "/api/sync/today",
     "/api/sync/auto-track/claim",
     "/api/factory-data",
+    "/app-build.json",
   ];
   for (const origin of input.successfulOrigins) {
     const host = new URL(origin).host;
@@ -47,21 +48,36 @@ export function captureNavigationPageErrors(
   const navigationFailures = new Map<string, string[]>();
   const inFlight = new Set<Request>();
   const navigationRequests = new WeakSet<Request>();
+  try {
+    // The collector may be attached immediately before a full navigation, so
+    // the current document itself is evidence that its origin was reachable.
+    successfulOrigins.add(new URL(page.url()).origin);
+  } catch {
+    // about:blank has no API origin to classify.
+  }
 
   const apiPath = (request: Request): string | undefined => {
     try {
       const url = new URL(request.url());
-      return /^\/api(?:\/|$)/.test(url.pathname) ? url.pathname : undefined;
+      return /^\/api(?:\/|$)/.test(url.pathname) || url.pathname === "/app-build.json"
+        ? url.pathname
+        : undefined;
     } catch {
       return undefined;
     }
   };
+  let mainFrameNavigationPending = false;
 
   page.on("request", (request) => {
     if (
       request.isNavigationRequest()
       && request.frame() === page.mainFrame()
     ) {
+      mainFrameNavigationPending = true;
+      navigationPaths.clear();
+      cancelledPaths.clear();
+      navigationMethods.clear();
+      navigationFailures.clear();
       for (const pending of inFlight) {
         const path = apiPath(pending);
         if (!path) continue;
@@ -72,7 +88,17 @@ export function captureNavigationPageErrors(
         navigationMethods.set(path, methods);
       }
     }
+    if (mainFrameNavigationPending) {
+      const path = apiPath(request);
+      if (path) {
+        navigationRequests.add(request);
+        navigationPaths.add(path);
+      }
+    }
     inFlight.add(request);
+  });
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) mainFrameNavigationPending = false;
   });
   page.on("response", (response) => {
     inFlight.delete(response.request());

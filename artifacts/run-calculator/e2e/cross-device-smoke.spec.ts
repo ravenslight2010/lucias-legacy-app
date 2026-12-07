@@ -264,6 +264,10 @@ test("staff lifecycle recovers across desktop and phone layouts", async ({
   });
 
   await page.bringToFront();
+  // The initial page-load focus can consume the scheduler's 500 ms wake
+  // coalescing window. Wait for that boundary before injecting the wake this
+  // scenario is intended to verify.
+  await page.waitForTimeout(550);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await failedPullObserved;
   await page.unroute("**/api/sync/today?*");

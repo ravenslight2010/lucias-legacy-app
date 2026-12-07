@@ -65,11 +65,14 @@ collected the first comparable results. Completion still requires:
 3. A warm-cache run of the final matrix and reported reliability, added
    wall-clock time, and summed runner time.
 
-Raw JSON, HTML, traces, and screenshots remain in per-lane GitHub artifacts
-for 14 days. Job summaries distinguish attempted coverage from skipped or
-never-started cases, include retry time, and identify cold, compatible-restored,
-and exact-hit caches. The summary's discovery command explicitly uses the
-list reporter so it cannot overwrite the actual JSON/HTML failure evidence.
+JSON and HTML reports, safe error context, and failure screenshots remain in
+per-lane GitHub artifacts for 14 days. Raw Playwright traces are not uploaded
+from either GitHub browser workflow because they can contain authenticated
+cookies; local debug runs retain their trace settings. Job summaries
+distinguish attempted coverage from skipped or never-started cases, include
+retry time, and identify cold, compatible-restored, and exact-hit caches. The
+summary's discovery command explicitly uses the list reporter so it cannot
+overwrite the actual JSON/HTML failure evidence.
 
 ## First cold-cache findings
 

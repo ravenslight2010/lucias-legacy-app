@@ -576,10 +576,12 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
   const screenUrl = new URL(page.url());
   screenUrl.search = "?screen=dashboard";
   screenUrl.hash = "";
+  markExpectedNavigation(true);
   await page.goto(screenUrl.toString(), { waitUntil: "domcontentloaded" });
   await expect(page.getByText("Production Dashboard", { exact: true })).toBeVisible({
     timeout: 20_000,
   });
+  markExpectedNavigation(false);
 
   expect(pageErrors).toEqual([]);
   expect(failedScriptRequests).toEqual([]);
@@ -713,8 +715,13 @@ test("manager removes saved copies repeatedly without touching pending or active
   await expect(factoryReview).toBeVisible();
   await expect(sharedReview).toBeVisible();
   markExpectedNavigation(false);
-  await factoryReview.locator("summary").click();
-  await sharedReview.locator("summary").click();
+  for (const section of [factoryReview, sharedReview]) {
+    const isOpen = await section.evaluate((element) =>
+      (element as HTMLDetailsElement).open,
+    );
+    if (!isOpen) await section.locator("summary").click();
+    await expect(section).toHaveAttribute("open", "");
+  }
   await expect(factoryReview).toContainText("4 saved facility-list edits need review");
   await expect(sharedReview).toContainText("4 saved local items to review");
   await expect(factoryReview.getByRole("button", { name: "Removal unavailable" })).toBeDisabled();

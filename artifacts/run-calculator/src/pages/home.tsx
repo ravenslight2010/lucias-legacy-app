@@ -7048,19 +7048,37 @@ export default function Home() {
     if (!managerAttentionFocusDestination || activeTab !== managerAttentionFocusDestination) return;
 
     let observer: MutationObserver | null = null;
-    const focusDestinationAfterDialogCloses = () => {
+    let focusFrame: number | null = null;
+    const cancelScheduledFocus = () => {
+      if (focusFrame === null) return;
+      window.cancelAnimationFrame(focusFrame);
+      focusFrame = null;
+    };
+    const scheduleDestinationFocus = () => {
       if (document.querySelector('[data-testid="manager-attention-dialog"]')) return false;
       const panel = document.querySelector<HTMLElement>(
         ".station-tabs [role='tabpanel'][data-state='active']",
       );
       if (!panel) return false;
-      panel.focus({ preventScroll: true });
-      setManagerAttentionFocusDestination(null);
+      if (focusFrame !== null) return true;
+      // Radix completes its close/focus-scope teardown after the portal leaves
+      // the DOM. Focus on the next frame so its cleanup cannot steal the
+      // destination focus back to the closed dialog trigger.
+      focusFrame = window.requestAnimationFrame(() => {
+        focusFrame = null;
+        if (document.querySelector('[data-testid="manager-attention-dialog"]')) return;
+        const activePanel = document.querySelector<HTMLElement>(
+          ".station-tabs [role='tabpanel'][data-state='active']",
+        );
+        if (!activePanel) return;
+        activePanel.focus({ preventScroll: true });
+        setManagerAttentionFocusDestination(null);
+      });
       return true;
     };
-    if (focusDestinationAfterDialogCloses()) return;
+    if (scheduleDestinationFocus()) return cancelScheduledFocus;
     observer = new MutationObserver(() => {
-      if (focusDestinationAfterDialogCloses()) observer?.disconnect();
+      if (scheduleDestinationFocus()) observer?.disconnect();
     });
     observer.observe(document.body, {
       childList: true,
@@ -7069,13 +7087,14 @@ export default function Home() {
       attributeFilter: ["data-state"],
     });
     const timeout = window.setTimeout(() => {
-      if (!focusDestinationAfterDialogCloses()) {
+      if (!scheduleDestinationFocus()) {
         setManagerAttentionFocusDestination(null);
       }
       observer?.disconnect();
     }, 5_000);
     return () => {
       window.clearTimeout(timeout);
+      cancelScheduledFocus();
       observer?.disconnect();
     };
   }, [activeTab, managerAttentionFocusDestination]);

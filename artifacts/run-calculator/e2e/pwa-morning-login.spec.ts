@@ -15,6 +15,7 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { signUpAndHandleOnboarding } from "./onboarding";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -106,11 +107,15 @@ test("keeps one morning sign-in authenticated through stale-day rollover", async
   page.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(message.text().slice(0, 300));
   });
-  page.on("pageerror", (error) => pageErrors.push(error.message.slice(0, 300)));
 
   await signUp(page, username);
   await signOut(page);
   capture = true;
+  captureNavigationPageErrors(
+    page,
+    testInfo.project.name === "webkit",
+    pageErrors,
+  );
 
   await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
   await page.evaluate(() => {
