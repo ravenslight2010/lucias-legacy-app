@@ -66,8 +66,20 @@ export function trackPageErrorsWithReloadProof(
         : [];
       const path = error.message.match(/(\/api\/[^?\s]+)/)?.[1] ?? null;
       if (path) {
+        const protocol = error.name.startsWith("Fetch API cannot load ")
+          ? error.name.slice("Fetch API cannot load ".length)
+          : null;
+        const host = error.message.match(/\/([^/\s]+:\d+)\/api\//)?.[1] ?? null;
+        let pageOrigin = null;
+        try {
+          pageOrigin = new URL(page.url()).origin;
+        } catch {
+          // A navigation may have failed before a document origin was available.
+        }
         collector.unclassifiedNetworkErrors.push({
           path,
+          pageOrigin,
+          requestOrigin: protocol && host ? `${protocol}://${host}` : null,
           duringNavigation: collector.navigating,
           recentFailures: recentFailures.map(({ detail }) => detail),
         });

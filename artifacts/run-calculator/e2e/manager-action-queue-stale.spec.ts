@@ -541,6 +541,9 @@ test("loads the active view without hiding large queue history", async ({
         )
         .toBe(true);
     }
+    const buttonBox = await loadOlderHistoryButton.boundingBox();
+    expect(buttonBox).not.toBeNull();
+    if (!buttonBox) throw new Error("Load older history button is not visible.");
     let cursorWaitError: unknown;
     const nextPageResponse = page
       .waitForResponse(
@@ -560,7 +563,23 @@ test("loads the active view without hiding large queue history", async ({
       });
     let cursorResponse: PlaywrightResponse;
     try {
-      await loadOlderHistoryButton.click({ timeout: 30_000 });
+      if (browserName === "webkit") {
+        const clickPoint = {
+          x: buttonBox.x + buttonBox.width / 2,
+          y: buttonBox.y + buttonBox.height / 2,
+        };
+        const clickTargetIsButton = await loadOlderHistoryButton.evaluate(
+          (element, point) => {
+            const hitTarget = document.elementFromPoint(point.x, point.y);
+            return hitTarget === element || element.contains(hitTarget);
+          },
+          clickPoint,
+        );
+        expect(clickTargetIsButton).toBe(true);
+        await page.mouse.click(clickPoint.x, clickPoint.y);
+      } else {
+        await loadOlderHistoryButton.click({ timeout: 30_000 });
+      }
       const response = await nextPageResponse;
       if (!response) {
         throw cursorWaitError ?? new Error("Cursor response was not observed.");

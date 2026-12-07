@@ -156,6 +156,8 @@ test("unclassified reload network evidence is attached without query values", as
   const evidence = JSON.parse(f.attachments[0].value.body.toString());
   assert.deepEqual(evidence.events, [{
     path: "/api/sync/events",
+    pageOrigin: "http://127.0.0.1:12345",
+    requestOrigin: "http://127.0.0.1:12345",
     duringNavigation: true,
     recentFailures: ["GET (net::ERR_ABORTED)"],
   }]);
