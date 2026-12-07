@@ -163,6 +163,7 @@ jobs:
           # PWA coverage verifies the original uninstrumented worker behavior.
           PWA_WORKER_DIAGNOSTICS: ${{ (inputs.suite == 'baseline-repairs' || inputs.suite == 'pwa-diagnostic') && matrix.config == 'pwa' && '1' || '' }}
           PWA_TEST_GREP: ${{ matrix.grep }}
+          PWA_TEST_PROJECTS: ${{ matrix.projects && join(matrix.projects, ',') || '' }}
         run: |
           set -euo pipefail
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
@@ -185,6 +186,10 @@ jobs:
             fi
             if [[ -n "$DIAGNOSTIC_SPEC" ]]; then args+=("$DIAGNOSTIC_SPEC"); fi
             if [[ -n "$PWA_TEST_GREP" ]]; then args+=(--grep "$PWA_TEST_GREP"); fi
+            if [[ -n "$PWA_TEST_PROJECTS" ]]; then
+              IFS=',' read -r -a projects <<< "$PWA_TEST_PROJECTS"
+              for project in "${projects[@]}"; do args+=(--project "$project"); done
+            fi
             # Manual candidate capture only; never updates references in routine
             # CI and is not reported as full-browser coverage.
             if [[ "$RECORD_VISUAL_BASELINES" == "1" ]]; then

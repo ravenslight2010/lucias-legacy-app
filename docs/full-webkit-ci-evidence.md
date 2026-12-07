@@ -337,3 +337,13 @@ The message now requests activation without extending that message-event
 lifetime, and reports genuine request failures. The coordinator still requires
 the worker's actual `activated` state before continuing. Focused lifecycle tests
 and application type checking pass; native PWA verification remains pending.
+The same run isolated the three affected cases to desktop Chromium, phone
+Chromium and tablet-portrait Chromium. The next diagnostic scope selects just
+those projects rather than spending CI time on twelve already-passing variants.
+
+Native manager reload proof in run
+[47736429500](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47736429500)
+passed its Chromium lane but found that two WebKit tests report a same-origin
+`/api/merged-away` read during reload. This is a real public GET route; manager
+diagnostics now include it in their fresh-read proof instead of treating it as
+an unexplained browser error.

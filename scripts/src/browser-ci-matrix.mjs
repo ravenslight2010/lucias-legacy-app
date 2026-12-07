@@ -47,6 +47,7 @@ export function browserCiMatrix(scope = "all") {
       ...source,
       lane: "pwa-worker-lifecycle-diagnostic",
       grep: "confirmed manual two-build handoff",
+      projects: ["chromium", "phone-chromium", "tablet-portrait-chromium"],
       worker_diagnostics: true,
     }] };
   }

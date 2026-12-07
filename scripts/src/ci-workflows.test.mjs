@@ -121,6 +121,7 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
     ...BROWSER_CI_LANES.find((lane) => lane.config === "pwa"),
     lane: "pwa-worker-lifecycle-diagnostic",
     grep: "confirmed manual two-build handoff",
+    projects: ["chromium", "phone-chromium", "tablet-portrait-chromium"],
     worker_diagnostics: true,
   }]);
   assert.match(read("playwright.yml"), /inputs\.suite == 'baseline-repairs' \|\| inputs\.suite == 'pwa-diagnostic'/);
