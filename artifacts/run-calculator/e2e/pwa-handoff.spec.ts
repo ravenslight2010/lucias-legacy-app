@@ -97,7 +97,7 @@ async function stampBuild(buildDir: string, version: Version) {
   await writeFile(indexPath, stampedIndex);
   await writeFile(
     workerPath,
-    `${stampedWorker}\n// pwa-handoff-smoke:${version}\n`,
+    `${stampedWorker}\nself.__PWA_SMOKE_BUILD = ${JSON.stringify(version)};\n// pwa-handoff-smoke:${version}\n`,
   );
 }
 
@@ -1382,6 +1382,10 @@ test.describe("PWA update handoff", () => {
       await other.goto(`${server.baseUrl}/sign-in`, { waitUntil: "domcontentloaded" });
       await other.getByLabel(/username/i).fill("unsaved-fixture");
       server.publish("new");
+      // A real manual update is requested in the foreground tab. Chromium can
+      // defer worker lifecycle notifications for the background document left
+      // behind by newPage(); keep the other tab's unsaved form intact.
+      await page.bringToFront();
       const check = page.getByRole("button", { name: "Check for updates", exact: true });
       await check.click();
       const update = page.getByRole("button", { name: "Update app", exact: true }).first();
@@ -1404,10 +1408,31 @@ test.describe("PWA update handoff", () => {
           return {
             active: registration?.active?.state, waiting: registration?.waiting?.state,
             installing: registration?.installing?.state,
+            visibility: document.visibilityState, focused: document.hasFocus(),
             events: JSON.parse(sessionStorage.getItem("run-calc:pwa-update-diagnostics:v1") ?? "[]"),
           };
         });
-        throw new Error(`Manual handoff not confirmed: ${JSON.stringify(diagnostic)}`);
+        // Read-only evidence after the assertion has already failed. Never
+        // retry activation here or turn a failed handoff into a passing test.
+        const workerEvidence = page.context().browser()?.browserType().name() === "chromium"
+          ? await Promise.all(page.context().serviceWorkers().map(async (worker) => Promise.race([
+            worker.evaluate(() => {
+              const scope = self as unknown as {
+                __PWA_SMOKE_BUILD?: string;
+                registration: ServiceWorkerRegistration;
+              };
+              return {
+                build: scope.__PWA_SMOKE_BUILD ?? "unknown",
+                active: scope.registration.active?.state,
+                waiting: scope.registration.waiting?.state,
+                installing: scope.registration.installing?.state,
+              };
+            }).catch(() => ({ unavailable: true })),
+            new Promise<{ unavailable: boolean }>((resolve) =>
+              setTimeout(() => resolve({ unavailable: true }), 500)),
+          ])))
+          : [];
+        throw new Error(`Manual handoff not confirmed: ${JSON.stringify({ ...diagnostic, workerEvidence })}`);
       }
       await openAppUpdateDialog(page);
       await expect(page.getByTestId("running-build")).toHaveText("pwa-new-build");

@@ -8,7 +8,7 @@ import {
   shouldHealFormFromStored,
   shouldResetFormOnRunSwitch,
 } from "../domain/runSyncPolicy";
-import { loadRunValues, markRunValuesUpdated, saveRunValues } from "../adapters/browserRunPersistence";
+import { loadRunValues, markRunValuesUpdated, normalizeRunValuesSnapshot, saveRunValues } from "../adapters/browserRunPersistence";
 import { KeyedDurableWriter } from "../keyedDurableWriter";
 
 const AUTOSAVE_DURABLE_DELAY_MS = 120;
@@ -42,9 +42,12 @@ export function shouldAutosaveHomeForm(
     // Browser persistence omits those properties. Comparing the raw watch
     // object with its JSON round-trip would otherwise invent another edit on
     // every render, restamp the run and keep lifecycle commands waiting on sync.
+    // Compare the read-normalized representation too: a legacy alias or zero
+    // machine duration is already normalized by loadRunValues/buildPayload.
+    // Rewriting its equivalent raw form cannot change the canonical values.
     && !deepEqual(
-      JSON.parse(JSON.stringify(stored)),
-      JSON.parse(JSON.stringify(incoming)),
+      normalizeRunValuesSnapshot(stored),
+      normalizeRunValuesSnapshot(incoming),
     )
     && !isEmptyOverPopulated(incoming, stored);
 }

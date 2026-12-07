@@ -35,3 +35,22 @@ intact, while holding outgoing daily-sync writes nearly eliminated them.
 **How to apply:** use only disposable test accounts/databases for interruption
 experiments, keep ownership and recovery protections in the real app, and
 remove temporary React-internal instrumentation after collecting evidence.
+
+Match Playwright's expected browser revision before treating local navigation
+protocol failures as fixture or product defects.
+
+**Why:** a lagging Nix system Chromium reported detached-page/reload errors while
+the same seven manager journeys passed unchanged in the pinned native CI browser.
+
+**How to apply:** use local system-browser runs diagnostically; reproduce such
+failures in the matching native CI engine before changing authentication or
+navigation fixtures.
+
+Keep temporary Playwright configs beside the original artifact config, or make
+all path-based settings absolute.
+
+**Why:** relocating a generated config changed the bases for setup modules and
+web-server working directories, causing several failures before a browser ran.
+
+**How to apply:** prefer the existing configs plus command-line test selectors
+for local reproductions instead of copying configs into a generated directory.

@@ -237,8 +237,10 @@ additional baseline failures; it was not an accepted parity run.
   CA in the runner's system trust store. Certificate verification is not disabled.
 - Reload-time native WebKit network-console diagnostics are retained separately
   only for exact known same-origin paths during document navigation. Each such
-  path must subsequently pass a fresh credentialed browser JSON read; otherwise
-  the test fails. Genuine JavaScript errors, Chromium errors, other origins,
+  read resource must subsequently pass a fresh credentialed browser JSON read;
+  otherwise the test fails. POST-only telemetry is never replayed: it uses an
+  explicitly configured authorized report/session read instead. Genuine
+  JavaScript errors, Chromium errors, other origins,
   normal-operation diagnostics and HTTP failures retain their original checks.
 - Sync fixtures now use complete canonical defaults where an exact no-op is
   required, and the fifth desktop latency sample has its actual final expected
@@ -248,3 +250,42 @@ additional baseline failures; it was not an accepted parity run.
 These changes still require native CI verification. Local Chromium uses a
 different installed revision and is not a substitute for either pinned CI
 Chromium or Playwright WebKit. Candidate visual references remain unaccepted.
+
+Run [47726063770](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47726063770)
+subsequently passed the phone, reduced-motion, Import Gold, CSP and isolated
+Chromium manager-queue lanes. The manager lane completed all seven Chromium
+journeys. The CSP lane passed both engines while retaining strict certificate
+verification. This was still a failed diagnostic run, not a final parity run:
+sync passed 71 cases with one failed timeout-fixture assertion, while PWA passed
+119 with three manual-activation failures. The added WebKit manager probe used
+GET against a POST-only telemetry endpoint; its authorized read counterpart
+is now explicit instead of replaying the write or accepting a 404.
+
+The next repair batch also addresses:
+
+- Future SSE reconnects could bypass the latency fixture's deliberately delayed
+  HTTP read. The fixture now holds both existing and future sync streams during
+  its HTTP-only wake phase, keeping the original stale-display assertion.
+- The visual WebKit trace showed 120 sync writes with identical canonical run
+  values and changing edit stamps. Autosave now compares the same normalized
+  representation used by persistence, rather than repeatedly saving equivalent
+  raw form values. Existing blank-run protection and genuine-edit checks remain.
+- Foregrounding the requesting tab and experimentally rechecking worker
+  activation did not resolve the remaining PWA manual-handoff failures.
+  The unsuccessful product change was removed; the original activation
+  deadline and assertions remain. Further worker-state evidence is required.
+
+### Duration calibration tooling
+
+`artifacts/run-calculator/scripts/webkit-shard-calibration.mjs` prepares a
+deterministic longest-processing-time assignment. It keeps serial files intact
+and splits only the already parallel, independently seeded Mix Plan cases.
+It rejects missing or duplicate identities, failures, skips, retries, mixed
+versions, mixed revisions and results without the pinned CI platform provenance.
+Only case identities, successful durations and public run provenance enter its
+output; it does not copy raw report configuration or fixture data.
+
+This tool is unit-tested but is **not yet activated** in the matrix. Complete
+successful native WebKit reports are required before replacing the provisional
+weights. Final native parity, calibrated assignments and cold/warm cost evidence
+remain pending.

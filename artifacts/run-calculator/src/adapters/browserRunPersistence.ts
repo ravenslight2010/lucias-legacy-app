@@ -53,6 +53,13 @@ export function loadRunValues(id: string): FormValues {
     ? normalize({ ...DEFAULT_VALUES, ...parsed } as Record<string, unknown>, parsed)
     : DEFAULT_VALUES;
 }
+
+/** Compare effective persisted values without mutating a live form snapshot. */
+export function normalizeRunValuesSnapshot(values: FormValues): FormValues {
+  const raw = JSON.parse(JSON.stringify(values)) as Record<string, unknown>;
+  return normalize({ ...DEFAULT_VALUES, ...raw }, raw);
+}
+
 export function saveRunValues(id: string, values: FormValues): boolean {
   const written = browserRecordStore.record(RUN_KEY(id), () => values, { decode: () => null }).write(values);
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(WRITE_EVENT, { detail: { id } }));

@@ -12,7 +12,7 @@ function fixture(engine = "webkit", healthy = true, options = {}) {
   page.url = () => "http://127.0.0.1:12345/";
   page.mainFrame = () => page;
   page.evaluate = async (fn, routes) => runInNewContext(`(${fn.toString()})(routes)`, {
-    routes, location: { origin: options.origin ?? "http://127.0.0.1:12345" },
+    routes, URL, location: { origin: options.origin ?? "http://127.0.0.1:12345" },
     fetch: async (_path, init) => {
       assert.equal(init.cache, "no-store");
       assert.equal(init.credentials, "same-origin");
@@ -32,7 +32,7 @@ function fixture(engine = "webkit", healthy = true, options = {}) {
     project: { use: { defaultBrowserType: engine } },
     attach: async (name, value) => attachments.push({ name, value }),
   };
-  trackPageErrorsWithReloadProof(page, errors, info, ["/api/incidents"]);
+  trackPageErrorsWithReloadProof(page, errors, info, options.paths ?? ["/api/incidents"]);
   const navigate = () => page.emit("request", {
     isNavigationRequest: () => true, frame: () => page,
   });
@@ -74,7 +74,7 @@ test("Chromium retains the identical error even during navigation", async () => 
 
 test("the actual browser proof rejects bad HTTP, content, JSON and origin", async () => {
   for (const options of [
-    { status: 403 }, { contentType: "text/html" }, { badJson: true },
+    { status: 403 }, { status: 404 }, { contentType: "text/html" }, { badJson: true },
     { origin: "https://foreign.invalid" },
   ]) {
     const f = fixture("webkit", true, options);
@@ -83,6 +83,22 @@ test("the actual browser proof rejects bad HTTP, content, JSON and origin", asyn
     await assert.rejects(verifyReloadDiagnostics(f.errors, f.info));
     assert.equal(JSON.parse(f.attachments[0].value.body.toString()).verified, false);
   }
+});
+
+test("a POST-only diagnostic uses its explicitly configured safe read counterpart", async () => {
+  const f = fixture("webkit", true, { paths: [{
+    path: "/api/field-checks/observations", readPath: "/api/field-checks",
+  }] });
+  f.navigate();
+  f.page.emit("pageerror", {
+    ...f.diagnostic,
+    message: "/127.0.0.1:12345/api/field-checks/observations due to access control checks.",
+  });
+  await verifyReloadDiagnostics(f.errors, f.info);
+  assert.deepEqual(f.errors, []);
+  const proof = JSON.parse(f.attachments[0].value.body.toString());
+  assert.equal(proof.events[0].path, "/api/field-checks/observations");
+  assert.equal(proof.freshBrowserReadProof[0].path, "/api/field-checks");
 });
 
 test("normal-operation diagnostics, genuine JS errors, and Chromium remain fatal", async () => {

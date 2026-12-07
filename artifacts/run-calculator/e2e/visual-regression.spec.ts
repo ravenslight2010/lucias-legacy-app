@@ -360,7 +360,7 @@ test.describe("intentional visual regression baselines", () => {
 
   test("phone compact presentation and stop dialog", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await signUp(page);
+    await signUp(page, phoneUsername);
     await page.locator('[data-testid="tab-run"]').click();
     const startRun = page.getByRole("button", { name: /start run/i });
     if (await startRun.isVisible({ timeout: 2_000 }).catch(() => false)) {

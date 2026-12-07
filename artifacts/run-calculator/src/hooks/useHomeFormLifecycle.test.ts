@@ -27,6 +27,17 @@ describe("Home form lifecycle fences", () => {
     expect(shouldAutosaveHomeForm(persisted, watched, "run-a", "run-a", false)).toBe(false);
   });
 
+  it("does not repeatedly stamp a watch value equivalent to the persisted normalization", () => {
+    const stored = { ...DEFAULT_VALUES, casesNeeded: 20 };
+    const watched = { ...stored, mixerLowSec: 0 };
+    const before = structuredClone(watched);
+    expect(shouldAutosaveHomeForm(stored, watched, "run-a", "run-a", false)).toBe(false);
+    expect(watched).toEqual(before);
+    expect(shouldAutosaveHomeForm(stored, {
+      ...watched, mixerLowSec: stored.mixerLowSec + 1,
+    }, "run-a", "run-a", false)).toBe(true);
+  });
+
   it("compares optional recipe properties using the actual persistence representation", () => {
     const watched = {
       ...DEFAULT_VALUES,

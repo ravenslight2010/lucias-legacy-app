@@ -31,7 +31,8 @@ import {
 
 const PASSWORD = "TestPass123!";
 const reloadDiagnosticPaths = [
-  "/api/me", "/api/incidents", "/api/field-checks/observations",
+  "/api/me", "/api/incidents",
+  { path: "/api/field-checks/observations", readPath: "/api/field-checks" },
   "/api/brand-profiles", "/api/factory-data/operational",
   "/api/die-types", "/api/supervisor-pin",
 ];

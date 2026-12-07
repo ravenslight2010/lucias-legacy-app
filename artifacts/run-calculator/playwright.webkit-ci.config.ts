@@ -14,6 +14,17 @@ const { launchOptions: _chromiumLaunchOptions, ...useWithoutChromium } =
 export default defineConfig(
   { ...ciConfigWithoutUse, use: useWithoutChromium },
   {
+    metadata: {
+      ...ciConfig.metadata,
+      browserCiCalibration: {
+        githubActions: process.env.GITHUB_ACTIONS === "true",
+        imageOS: process.env.ImageOS ?? "unknown",
+        architecture: process.arch,
+        nodeMajor: Number(process.versions.node.split(".")[0]),
+        sourceRun: `https://github.com/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
+        sourceRevision: process.env.GITHUB_SHA ?? "",
+      },
+    },
     outputDir: "test-results/ci-webkit",
     reporter: [
       ["list"],

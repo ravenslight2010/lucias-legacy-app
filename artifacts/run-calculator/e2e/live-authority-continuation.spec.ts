@@ -848,16 +848,15 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
       await a.page.bringToFront();
       await expect(a.page.getByTestId("operational-state-badge").first())
         .toHaveText("Confirmed server baseline");
-      // WPE's mobile scroll can finish after the initial actionability check.
-      // Observe the post-scroll viewport before delivering the phone's touch
-      // input; keep the same required canonical Resume receipt below.
+      // Observe the post-scroll viewport before delivering the original click;
+      // this fixture creates a viewport-sized context, not a touch context.
       await resumeButton.scrollIntoViewIfNeeded();
       await expect(resumeButton).toBeInViewport({ ratio: 1 });
       const resumeReceiptPromise = a.page.waitForResponse(
         (response) => intentResponse(response, "resume", undefined, runIds[0]),
         { timeout: API_TIMEOUT },
       );
-      await resumeButton.tap({ timeout: ACTION_TIMEOUT });
+      await resumeButton.click({ timeout: ACTION_TIMEOUT });
       const resumeReceipt = await resumeReceiptPromise;
       expect(resumeReceipt.status()).toBe(200);
       const resumeBody = await resumeReceipt.json() as { outcome?: string };

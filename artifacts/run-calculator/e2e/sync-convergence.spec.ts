@@ -1158,6 +1158,8 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       constructor(url: string | URL, init?: EventSourceInit) {
         super(url, init);
         sources.push(this);
+        if ((window as unknown as { fixtureBlockSyncSources?: boolean }).fixtureBlockSyncSources
+          && new URL(url, location.href).pathname === "/api/sync/events") this.close();
       }
     };
     (window as unknown as { fixtureSyncSources: EventSource[] }).fixtureSyncSources = sources;
@@ -1282,9 +1284,13 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     for (let sample = 0; sample < wakeCount; sample++) {
       await peer.evaluate(() => {
         // Playwright offline mode does not terminate existing SSE sockets.
-        // Close the owned fixture streams so wake MUST adopt the HTTP row.
-        (window as unknown as { fixtureSyncSources: EventSource[] })
-          .fixtureSyncSources.forEach((source) => source.close());
+        // Close existing AND future sync streams so wake MUST adopt the HTTP
+        // row, rather than racing its deliberately timed-out read with SSE.
+        const fixtureWindow = window as unknown as {
+          fixtureSyncSources: EventSource[]; fixtureBlockSyncSources: boolean;
+        };
+        fixtureWindow.fixtureBlockSyncSources = true;
+        fixtureWindow.fixtureSyncSources.forEach((source) => source.close());
         Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
         Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
         document.dispatchEvent(new Event("visibilitychange"));

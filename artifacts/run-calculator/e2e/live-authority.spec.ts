@@ -224,7 +224,10 @@ async function addSanitizedDiagnostics(
   testInfo: TestInfo,
 ): Promise<void> {
   trackPageErrorsWithReloadProof(page, errors, testInfo, [
-    "/api/me", "/api/incidents", "/api/field-checks/observations",
+    "/api/me", "/api/incidents",
+    // Observations is POST-only. Do not replay telemetry or probe it with GET;
+    // both actors can instead prove their authenticated session is readable.
+    { path: "/api/field-checks/observations", readPath: "/api/me" },
     "/api/brand-profiles", "/api/factory-data/operational",
     "/api/die-types", "/api/supervisor-pin",
   ], (error) => {
@@ -357,8 +360,11 @@ test("server-authoritative live controls converge across two accounts, stale/off
     // Refocusing a background client starts its foreground recovery barrier.
     // Issue the next control only after that client confirms its own baseline.
     await pageA.bringToFront();
-    await expect(pageA.getByTestId("operational-state-badge").first())
-      .toHaveText("Confirmed server baseline");
+    await expect(pageA.getByTestId("sync-status-button"))
+      .toHaveAttribute("title", "Sync connected");
+    await expect(pageA.locator(
+      '[data-testid="foreground-recovery-status"][data-foreground-recovery-state="recovering"]',
+    )).toHaveCount(0);
     const doughTimerResumeResponse = pageA.waitForResponse((response) =>
       response.url().includes("/api/sync/operational-intents")
       && response.request().method() === "POST", { timeout: 15_000 });

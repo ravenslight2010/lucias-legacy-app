@@ -14,6 +14,8 @@ export function trackPageErrorsWithReloadProof(
 ) {
   const engine = testInfo.project.use.browserName
     ?? testInfo.project.use.defaultBrowserType ?? "chromium";
+  const readPaths = new Map(paths.map((entry) => typeof entry === "string"
+    ? [entry, entry] : [entry.path, entry.readPath]));
   const collector = { page, engine, events: [], navigating: false };
   const group = collectors.get(errors) ?? [];
   group.push(collector);
@@ -27,10 +29,10 @@ export function trackPageErrorsWithReloadProof(
   page.on("pageerror", (error) => {
     const origin = new URL(page.url()).origin;
     const path = reloadNetworkPath(error, {
-      engine, reloading: collector.navigating, origin, paths,
+      engine, reloading: collector.navigating, origin, paths: [...readPaths.keys()],
     });
     if (path) {
-      collector.events.push({ path, origin });
+      collector.events.push({ path, origin, readPath: readPaths.get(path) });
     } else {
       errors.push(formatError(error));
     }
@@ -41,13 +43,13 @@ export async function verifyReloadDiagnostics(errors, testInfo) {
   for (const [index, collector] of (collectors.get(errors) ?? []).entries()) {
     if (collector.events.length === 0) continue;
     const routes = [...new Map(collector.events.map((event) =>
-      [`${event.origin}${event.path}`, event])).values()];
+      [`${event.origin}${event.readPath}`, event])).values()];
     let proof = [];
     let verified = false;
     try {
       proof = await collector.page.evaluate(async (routes) => {
-        return Promise.all(routes.map(async ({ path, origin }) => {
-          if (location.origin !== origin) {
+        return Promise.all(routes.map(async ({ readPath: path, origin }) => {
+          if (location.origin !== origin || new URL(path, origin).origin !== origin) {
             throw new Error("Cannot verify a reload diagnostic after an origin change");
           }
           const response = await fetch(path, {
