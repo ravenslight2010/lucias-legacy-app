@@ -351,7 +351,9 @@ passed its Chromium lane but found that two WebKit tests report a same-origin
 `/api/merged-away` read during reload. This is a real public GET route; manager
 diagnostics now include it in their fresh-read proof instead of treating it as
 an unexplained browser error. Its next run surfaced the same case for the public
-`/api/run-templates` GET, which is now included as well.
+`/api/run-templates` GET, which is now included as well. The follow-up
+[manager diagnostic](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47740667610)
+passed all seven journeys in Chromium and all seven in WebKit.
 
 The same repair batch found two deterministic fixture races. The live-authority
 case now re-pauses Dough tracking before its stale-snapshot comparison, so an
@@ -359,4 +361,7 @@ automatic timer tick cannot change the expected tray count mid-test. The latency
 case now holds a retry behind the intentionally timed-out GET, so concurrent
 foreground wake requests cannot return the newer value before the pending
 recovery state is observed. Both updated scenarios pass locally in the desktop
-Chromium project; native CI rechecks remain pending.
+Chromium project. The live-authority lane also now passes all eight native
+projects in run
+[47739946013](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47739946013);
+the sync-recovery lane is still running.
