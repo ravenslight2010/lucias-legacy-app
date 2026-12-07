@@ -2803,10 +2803,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       { timeout: 20_000 },
     );
     await expect(page.locator('input[name="traysOnLine"]')).toHaveValue(
-      String(authoritativeTrays),
+      String(wakeAuthoritativeTrays),
     );
     await expect(page.locator('input[name="batchesReady"]')).toHaveValue(
-      String(authoritativeBatches),
+      String(wakeAuthoritativeBatches),
     );
 
     await page.locator('[data-testid="tab-run"]').click();
