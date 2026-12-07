@@ -61,6 +61,16 @@ export function browserCiMatrix(scope = "all") {
       };
     }) };
   }
+  if (scope === "sync-diagnostic") {
+    const source = BROWSER_CI_LANES.find((lane) => lane.config === "sync-convergence");
+    return { include: [{
+      ...source,
+      lane: "sync-recovery-phone-write-diagnostic",
+      diagnostic_spec: "e2e/sync-convergence.spec.ts",
+      grep: "measures canonical edit and foreground recovery latency",
+      projects: ["phone-chromium", "tablet-landscape-chromium"],
+    }] };
+  }
   if (scope === "visual-baselines") {
     return { include: ["ci", "webkit-ci"].map((config) => {
       const source = BROWSER_CI_LANES.find((lane) => lane.config === config);

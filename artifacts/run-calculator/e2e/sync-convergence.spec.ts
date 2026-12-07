@@ -1166,6 +1166,7 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
   });
   const samples: Array<Record<string, number | string>> = [];
   const wakeSamples: Array<Record<string, number | string>> = [];
+  const ownerAcknowledgements: Array<{ casesNeeded: number; canonicalRevision?: number }> = [];
   const timings: string[] = [];
   let injectedDelayMs = 0;
   let failNextPull = false;
@@ -1185,6 +1186,7 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     phase: PeerWritePhase;
     requestedCasesNeeded?: number;
     canonicalCasesNeeded?: number;
+    canonicalRevision?: number;
   };
   let peerWritePhase: Exclude<PeerWritePhase, "unclassified"> = "warmup";
   let peerPutActivityAt = Date.now();
@@ -1252,6 +1254,11 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
         status: response.status(),
         unchanged,
         phase,
+        canonicalRevision: typeof body === "object" && body !== null
+          && "canonicalRevision" in body
+          && Number.isSafeInteger((body as { canonicalRevision?: unknown }).canonicalRevision)
+          ? Number((body as { canonicalRevision: number }).canonicalRevision)
+          : undefined,
         requestedCasesNeeded,
         canonicalCasesNeeded: responseData?.runValues?.[runId]?.casesNeeded,
       });
@@ -1281,8 +1288,14 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       const start = Date.now();
       await page.getByTestId("input-casesNeeded").fill(String(value));
       const response = await ack;
-      const canonical = await response.json() as { data?: SyncPayload };
+      const canonical = await response.json() as { data?: SyncPayload; canonicalRevision?: number };
       expect(canonical.data?.runValues?.[runId]?.casesNeeded).toBe(value);
+      ownerAcknowledgements.push({
+        casesNeeded: value,
+        canonicalRevision: Number.isSafeInteger(canonical.canonicalRevision)
+          ? Number(canonical.canonicalRevision)
+          : undefined,
+      });
       const ackMs = Date.now() - start;
       await expect(peer.getByTestId("input-casesNeeded")).toHaveValue(String(value), { timeout: 10_000 });
       const peerMs = Date.now() - start;
@@ -1315,7 +1328,15 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       const value = 61 + sample;
       const ack = page.waitForResponse((response) => isWriteFor(response, value));
       await page.getByTestId("input-casesNeeded").fill(String(value));
-      await (await ack).finished();
+      const response = await ack;
+      await response.finished();
+      const canonical = await response.json() as { canonicalRevision?: number };
+      ownerAcknowledgements.push({
+        casesNeeded: value,
+        canonicalRevision: Number.isSafeInteger(canonical.canonicalRevision)
+          ? Number(canonical.canonicalRevision)
+          : undefined,
+      });
       failNextPull = sample === 1;
       timeoutNextPull = sample === 4;
       if (sample === 4) {
@@ -1361,9 +1382,23 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     const stageMeasurements = await page.evaluate((date) =>
       JSON.parse(localStorage.getItem(`run-calc-sync-measurements:${date}`) ?? "[]"), today());
     // Measurements are fixed numeric fields; never attach cookies or payloads.
-    const evidence = { environment: "isolated-browser", project: testInfo.project.name,
+    const evidence = {
+      environment: "isolated-browser",
+      project: testInfo.project.name,
       network: "loopback, 0/40ms injected request delay, no bandwidth cap",
-      samples, wakeSamples, serverTiming: timings, stageMeasurements, failedPulls, peerPulls, peerWrites, timedOutPulls, heldTimedOutRetryPulls, peerPutOutcomes, browserSignals };
+      samples,
+      wakeSamples,
+      ownerAcknowledgements,
+      serverTiming: timings,
+      stageMeasurements,
+      failedPulls,
+      peerPulls,
+      peerWrites,
+      timedOutPulls,
+      heldTimedOutRetryPulls,
+      peerPutOutcomes,
+      browserSignals,
+    };
     console.info(`sync-browser-latency ${JSON.stringify(evidence)}`);
     await testInfo.attach("sync-latency.json", { body: JSON.stringify(evidence), contentType: "application/json" });
     await testInfo.attach("authenticated-peer-converged.png", {

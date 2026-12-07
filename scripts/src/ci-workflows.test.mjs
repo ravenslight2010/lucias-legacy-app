@@ -126,11 +126,18 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
   }]);
   assert.match(read("playwright.yml"), /PWA_WORKER_DIAGNOSTICS: \$\{\{ inputs\.suite == 'pwa-diagnostic'/);
   assert.doesNotMatch(read("playwright.yml"), /PWA_WORKER_DIAGNOSTICS:.*baseline-repairs/);
-  assert.match(read("playwright.yml"), /args\+=\(--grep "\$PWA_TEST_GREP"\)/);
+  assert.match(read("playwright.yml"), /args\+=\(--grep "\$LANE_TEST_GREP"\)/);
   assert.deepEqual(browserCiMatrix("manager-diagnostic").include.map((lane) => lane.config),
     ["ci", "webkit-ci"]);
   assert.ok(browserCiMatrix("manager-diagnostic").include.every((lane) =>
     lane.diagnostic_spec === "e2e/manager-action-queue-stale.spec.ts"));
+  assert.deepEqual(browserCiMatrix("sync-diagnostic").include, [{
+    ...BROWSER_CI_LANES.find((lane) => lane.config === "sync-convergence"),
+    lane: "sync-recovery-phone-write-diagnostic",
+    diagnostic_spec: "e2e/sync-convergence.spec.ts",
+    grep: "measures canonical edit and foreground recovery latency",
+    projects: ["phone-chromium", "tablet-landscape-chromium"],
+  }]);
   const calibration = browserCiMatrix("webkit-calibration").include;
   assert.equal(calibration.length, 4);
   assert.ok(calibration.every((lane) =>
