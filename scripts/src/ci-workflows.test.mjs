@@ -37,6 +37,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /if: always\(\)/);
   assert.match(source, /trace_policy=retain-on-failure/);
   assert.match(source, /trace_policy=off/);
+  assert.match(source, /LANE_CONFIG" == "ci".*LANE_CONFIG" == "webkit-ci"/);
   assert.match(source, /--trace=\$trace_policy/);
   assert.match(source, /artifacts\/run-calculator\/test-results\//);
   assert.match(source, /artifacts\/run-calculator\/playwright-report\//);

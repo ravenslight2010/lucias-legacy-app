@@ -297,7 +297,8 @@ same versioned Playwright browser cache only for immutable browser downloads
 matching the lockfile; each lane still runs Playwright's installer to validate
 cached browser revisions and install anything missing. Every shard has its own
 disposable PostgreSQL service and retains test results, HTML/JSON reports,
-traces, and screenshots.
+failure context, and screenshots. Raw Playwright traces are not uploaded from
+the full-engine jobs because they can contain authenticated session cookies.
 
 The `check:e2e:ci-shards` and `check:e2e:ci-webkit-shards` commands compare
 discovery with the owner-reviewed case identities and verify that every case is
