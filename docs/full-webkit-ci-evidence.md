@@ -342,11 +342,12 @@ reverted. A newer focused diagnostic
 [run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47743880809)
 confirmed that the install-time `skipWaiting()` promise settled, while the
 manual message handler's `waitUntil(skipWaiting())` remained pending and the
-new worker stayed installed. The current repair keeps the existing install
-behavior but no longer ties the message event's lifetime to its own activation
-request; the app still waits for the actual `activated` state before offering a
-reload. The 248-case PWA journeys remain unchanged, and the full manual-handoff
-suite still needs a native rerun before this repair can be claimed.
+new worker stayed installed. Removing that `waitUntil` did not activate the
+worker in the next focused
+[run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47744484437),
+so the unproven handler change was reverted. The 248-case PWA journeys remain
+unchanged; this manual two-build handoff issue is outside that inventory and
+needs separate diagnosis.
 The same run isolated the three affected cases to desktop Chromium, phone
 Chromium and tablet-portrait Chromium. The next diagnostic scope selects just
 those projects rather than spending CI time on twelve already-passing variants.
