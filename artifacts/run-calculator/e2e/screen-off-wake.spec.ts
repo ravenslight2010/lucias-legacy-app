@@ -2493,6 +2493,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // expected "still recovering" state with a later completed outcome.
     await simulateScreenOff(page);
     await simulateOnlineWake(page);
+    // The visible-tab scheduler intentionally coalesces visibility and focus
+    // events within 500ms. Ensure this is a distinct wake after the baseline
+    // cycle rather than a duplicate that is correctly ignored.
+    await page.waitForTimeout(510);
     awaitingWakePull = true;
     await simulateScreenOff(page);
     await simulateWake(page);
