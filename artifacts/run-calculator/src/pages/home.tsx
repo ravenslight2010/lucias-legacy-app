@@ -4347,7 +4347,7 @@ export default function Home() {
     openPwaInstallGuideAfterMenuCloseRef.current = true;
     setHeaderMoreMenuOpen(false);
   };
-  const queueAlertSettingsOpenAfterMenuClose = (source: "click" | "select") => {
+  const queueAlertSettingsOpenAfterMenuClose = () => {
     openAlertSettingsAfterMenuCloseRef.current = true;
     setHeaderMoreMenuOpen(false);
   };
@@ -14550,8 +14550,7 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
-                  onSelect={() => queueAlertSettingsOpenAfterMenuClose("select")}
-                  onClick={() => queueAlertSettingsOpenAfterMenuClose("click")}
+                  onSelect={queueAlertSettingsOpenAfterMenuClose}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
                 </DropdownMenuItem>
