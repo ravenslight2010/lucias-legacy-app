@@ -576,12 +576,10 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
   const screenUrl = new URL(page.url());
   screenUrl.search = "?screen=dashboard";
   screenUrl.hash = "";
-  markExpectedNavigation(true);
   await page.goto(screenUrl.toString(), { waitUntil: "domcontentloaded" });
   await expect(page.getByText("Production Dashboard", { exact: true })).toBeVisible({
     timeout: 20_000,
   });
-  markExpectedNavigation(false);
 
   expect(pageErrors).toEqual([]);
   expect(failedScriptRequests).toEqual([]);
