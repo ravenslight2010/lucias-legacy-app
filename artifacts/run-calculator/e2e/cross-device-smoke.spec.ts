@@ -263,6 +263,7 @@ test("staff lifecycle recovers across desktop and phone layouts", async ({
     await route.continue();
   });
 
+  await page.bringToFront();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await failedPullObserved;
   await page.unroute("**/api/sync/today?*");

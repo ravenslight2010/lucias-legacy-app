@@ -4348,6 +4348,7 @@ export default function Home() {
     setHeaderMoreMenuOpen(false);
   };
   const queueAlertSettingsOpenAfterMenuClose = () => {
+    if (openAlertSettingsAfterMenuCloseRef.current) return;
     openAlertSettingsAfterMenuCloseRef.current = true;
     setHeaderMoreMenuOpen(false);
   };
@@ -14442,9 +14443,11 @@ export default function Home() {
                     return;
                   }
                   if (openAlertSettingsAfterMenuCloseRef.current) {
-                    openAlertSettingsAfterMenuCloseRef.current = false;
                     event.preventDefault();
-                    window.requestAnimationFrame(() => setShowAlertSettings(true));
+                    window.requestAnimationFrame(() => {
+                      openAlertSettingsAfterMenuCloseRef.current = false;
+                      setShowAlertSettings(true);
+                    });
                   }
                 }}
               >
@@ -14551,6 +14554,7 @@ export default function Home() {
                 )}
                 <DropdownMenuItem
                   onSelect={queueAlertSettingsOpenAfterMenuClose}
+                  onClick={queueAlertSettingsOpenAfterMenuClose}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
                 </DropdownMenuItem>
