@@ -5,6 +5,7 @@ import { CacheFirst } from "workbox-strategies";
 import { ExpirationPlugin } from "workbox-expiration";
 import { parsePushAlertPayload } from "./pushPayload";
 import { claimAlertReceipt } from "./alertReceipts";
+import { requestWorkerSkipWaiting } from "./pwaWorkerActivation";
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision?: string | null }>;
@@ -13,7 +14,9 @@ declare const self: ServiceWorkerGlobalScope & {
 precacheAndRoute(self.__WB_MANIFEST);
 self.addEventListener("install", (event) => { event.waitUntil(self.skipWaiting()); });
 self.addEventListener("message", (event) => {
-  if (event.data?.type === "SKIP_WAITING") event.waitUntil(self.skipWaiting());
+  requestWorkerSkipWaiting(event.data, () => self.skipWaiting(), (error) => {
+    console.error("Unable to request service worker activation", error);
+  });
 });
 
 // Retain the runtime font behavior from the previous generated worker.

@@ -307,7 +307,7 @@ probe also selected all 248 identities exactly once using four **synthetic**
 duration-based lists. That checks selection mechanics only, not timing,
 reliability or calibrated CI cost. The matrix still uses provisional weights.
 
-The next visual probe
+The visual probe
 [47731890575](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47731890575)
 localized the loop: raw persisted values alternated only
 `sauceStockInitialized: false/true`. A stale first sauce-stock claim returned
@@ -319,16 +319,21 @@ still initializes its own register. All 119 focused auto-track, form, domain
 and blank-template tests and the application type check pass.
 
 The seven Chromium references were visually reviewed against two native CI
-captures before acceptance. WebKit's remaining references and the complete
-matrix still require verification after the register fix.
-
-The latest native visual candidate run
+captures before acceptance. After the root fix, candidate run
 [47733110673](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47733110673)
-also failed while the unrecognized stale-flag loop still existed. After its
-root fix, run [47733110673](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47733110673)
-passed both baseline-candidate lanes; those WebKit references have now been
-reviewed against the latest Chromium captures. The separate 120-case PWA suite
-continues to expose five unrelated PWA and old-state failures. A new
+passed both baseline-candidate lanes; all seven WebKit references have now been
+reviewed against the latest Chromium captures. The separate 122-case PWA suite
+continues to expose five PWA and old-state failures. A new
 `pwa-diagnostic` manual scope isolates the confirmed manual two-build journey
 and captures bounded, read-only service-worker lifetime evidence; ordinary PWA
 coverage continues to use the original uninstrumented worker.
+
+Native run [47736429307](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47736429307)
+confirmed that the installing worker's manual `SKIP_WAITING` message handler
+left its own `waitUntil` promise pending until the 15-second activation timeout.
+The worker recorded two `skipWaiting` calls, but only the install-time promise
+settled; the message event remained alive while activation stayed in `installed`.
+The message now requests activation without extending that message-event
+lifetime, and reports genuine request failures. The coordinator still requires
+the worker's actual `activated` state before continuing. Focused lifecycle tests
+and application type checking pass; native PWA verification remains pending.
