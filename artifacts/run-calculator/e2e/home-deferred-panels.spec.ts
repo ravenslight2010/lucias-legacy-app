@@ -586,6 +586,12 @@ test("manager removes saved copies repeatedly without touching pending or active
 }, testInfo) => {
   const username = uniqueTestId("e2e_saved_copy_removal");
   const fixtureId = uniqueTestId("savedcopy");
+  const firstFixtureDate = new Date(Date.now() + 10 * 365 * 24 * 60 * 60 * 1000);
+  const historyDates = Array.from({ length: 4 }, (_, index) => {
+    const date = new Date(firstFixtureDate);
+    date.setUTCDate(date.getUTCDate() + index);
+    return date.toISOString().slice(0, 10);
+  });
   const {
     pageErrors,
     responseStatuses: apiResponseStatuses,
@@ -608,6 +614,21 @@ test("manager removes saved copies repeatedly without touching pending or active
   });
   expect(signupResponse.status()).toBe(201);
   await promoteToManager(username);
+  const historyWindow = `/api/completed-history?from=${historyDates[0]}&to=${historyDates[historyDates.length - 1]}`;
+  const existingHistory = await page.request.get(historyWindow);
+  expect(existingHistory.ok(), "fixture history window should be readable").toBe(true);
+  const existingHistoryBody = await existingHistory.json() as {
+    history?: Array<{ date?: string }>;
+  };
+  expect(existingHistoryBody.history ?? [], "fixture dates must not overlap canonical facility history")
+    .toHaveLength(0);
+  await page.route("**/api/completed-history**", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const url = new URL(route.request().url());
+    url.searchParams.set("from", historyDates[0]);
+    url.searchParams.set("to", historyDates[historyDates.length - 1]);
+    await route.continue({ url: url.href });
+  });
   startApiCapture();
   // Initial document/bootstrap requests need the same bounded cancellation
   // tracking as the explicit reloads below. Close it before any run action.
@@ -637,7 +658,6 @@ test("manager removes saved copies repeatedly without touching pending or active
     g: 1,
   }]);
   const historyKey = "run-calc-history";
-  const historyDates = ["2026-02-11", "2026-02-12", "2026-02-13", "2026-02-14"];
   const history = historyDates.map((date, index) => ({
     date,
     runs: [],
