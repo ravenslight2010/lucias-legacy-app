@@ -305,6 +305,21 @@ async function simulateWake(page: Page): Promise<void> {
   });
 }
 
+/** Keep server-pushed updates from bypassing tests of the HTTP wake pull. */
+async function blockSyncEventStream(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const OriginalEventSource = window.EventSource;
+    window.EventSource = class extends OriginalEventSource {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        if (new URL(url, location.href).pathname === "/api/sync/events") {
+          this.close();
+        }
+      }
+    };
+  });
+}
+
 async function currentForegroundSyncAck(page: Page): Promise<number> {
   const status = page.getByTestId("foreground-recovery-status");
   if (await status.count() === 0) return 0;
@@ -2245,6 +2260,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     "speed adjustment during a dough run stays aligned across screen wake",
     async ({ page }, testInfo) => {
       test.slow();
+      await blockSyncEventStream(page);
       const safeBaseMs = await setupAndStartRun(
         page,
         "10",
@@ -2890,6 +2906,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     "offline wake waits for reconnect acknowledgement before sending tray and batch claims",
     async ({ page }) => {
       test.slow();
+      await blockSyncEventStream(page);
       const safeBaseMs = await setupAndStartRun(
         page,
         "10",
@@ -3991,6 +4008,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     page,
   }) => {
     test.slow();
+    await blockSyncEventStream(page);
     const autoTrackClaimChannels: string[] = [];
     const caseClaimResponses: Array<{
       receivedAt: number;
