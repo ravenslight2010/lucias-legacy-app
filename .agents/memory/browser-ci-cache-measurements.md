@@ -17,3 +17,15 @@ the subsequent measurement on the same ref. Cache saves can report a
 reservation conflict without failing the action when another shard already
 owns that key; check the repository's cache inventory rather than assuming
 every green save step wrote a new asset.
+
+Full-engine CI artifacts must not include raw Playwright traces unless they are
+sanitized first. Traces can serialize HTTP-only session cookies in network
+snapshots, even when the test account is disposable. Keep failure screenshots,
+error context, and HTML/JSON reports available for shared CI review.
+
+**Why:** A downloaded failed-run trace contained a temporary authenticated
+session cookie, so shared browser evidence needed a safer default.
+
+**How to apply:** Keep raw tracing off in shared full-browser jobs. If a focused
+diagnostic genuinely needs a trace, sanitize it before upload and keep the
+unsanitized copy local to the isolated runner.
