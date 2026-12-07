@@ -88,7 +88,8 @@ async function openLineSetup(page: Page): Promise<void> {
 async function setNumberField(page: Page, testId: string, value: string): Promise<void> {
   const input = page.getByTestId(testId);
   await input.fill(value);
-  await input.blur();
+  await input.press("Tab");
+  await expect(input).toHaveValue(value);
 }
 
 async function setRunInputs(page: Page): Promise<void> {
