@@ -676,9 +676,44 @@ test("Dough and Sauce phone quick checks share line-speed feedback across tab sw
 
 test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and reload", async ({
   page,
-}) => {
+}, testInfo) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
+  const manualSectionNetworkEvidence: string[] = [];
+  page.on("request", (request) => {
+    try {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/sync/manual-section") {
+        manualSectionNetworkEvidence.push(`${request.method()} ${url.pathname}`);
+      }
+    } catch {
+      // Ignore non-URL requests.
+    }
+  });
+  page.on("response", (response) => {
+    try {
+      const url = new URL(response.url());
+      if (url.pathname === "/api/sync/manual-section") {
+        manualSectionNetworkEvidence.push(
+          `${response.request().method()} ${url.pathname} ${response.status()}`,
+        );
+      }
+    } catch {
+      // Ignore non-URL responses.
+    }
+  });
+  page.on("requestfailed", (request) => {
+    try {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/sync/manual-section") {
+        manualSectionNetworkEvidence.push(
+          `${request.method()} ${url.pathname} failed: ${request.failure()?.errorText ?? "unknown"}`,
+        );
+      }
+    } catch {
+      // Ignore non-URL requests.
+    }
+  });
   const username = uid();
   const fixture = await createAuthorizedServerFixture(username, {}, { startedAtOffsetMs: 60_000 });
   await page.context().addCookies([{
@@ -930,7 +965,20 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     }
   });
   await page.getByRole("button", { name: "Decrease app1 batches on line" }).click();
-  const manualCorrectionResponse = await manualCorrectionResponsePromise;
+  let manualCorrectionResponse: import("@playwright/test").Response;
+  try {
+    manualCorrectionResponse = await manualCorrectionResponsePromise;
+  } catch (error) {
+    await testInfo.attach("frontline-manual-section-network-evidence.json", {
+      body: Buffer.from(JSON.stringify({
+        browser: testInfo.project.name,
+        events: manualSectionNetworkEvidence,
+        data: "synthetic fixture; request bodies and credentials omitted",
+      }, null, 2)),
+      contentType: "application/json",
+    }).catch(() => {});
+    throw error;
+  }
   const correctionRequest = manualCorrectionResponse.request().postDataJSON() as {
     baseValues?: { app1StockLbs?: unknown };
     stockAdjustment?: { deltaLbs?: unknown };

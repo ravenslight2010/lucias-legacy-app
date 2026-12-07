@@ -11,6 +11,7 @@ import {
   test,
   type Browser,
   type Page,
+  type Response as PlaywrightResponse,
   type TestInfo,
 } from "@playwright/test";
 import { Client } from "pg";
@@ -398,7 +399,33 @@ test("loads the active view without hiding large queue history", async ({
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
   const browserErrors: string[] = [];
+  const cursorRequestEvidence: string[] = [];
   trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
+  const queueUrlDetail = (urlText: string) => {
+    try {
+      const url = new URL(urlText);
+      if (!url.pathname.endsWith("/api/manager-action-queue")) return null;
+      return `${url.pathname} queryKeys=${[...url.searchParams.keys()].sort().join(",") || "none"}`;
+    } catch {
+      return null;
+    }
+  };
+  page.on("request", (request) => {
+    const detail = queueUrlDetail(request.url());
+    if (detail) cursorRequestEvidence.push(`${request.method()} ${detail}`);
+  });
+  page.on("response", (response) => {
+    const detail = queueUrlDetail(response.url());
+    if (detail) cursorRequestEvidence.push(`${response.request().method()} ${detail} ${response.status()}`);
+  });
+  page.on("requestfailed", (request) => {
+    const detail = queueUrlDetail(request.url());
+    if (detail) {
+      cursorRequestEvidence.push(
+        `${request.method()} ${detail} failed: ${request.failure()?.errorText ?? "unknown"}`,
+      );
+    }
+  });
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -499,7 +526,21 @@ test("loads the active view without hiding large queue history", async ({
     await page
       .getByRole("button", { name: "Load older history", exact: true })
       .click();
-    await expect((await nextPageResponse).ok()).toBe(true);
+    let cursorResponse: PlaywrightResponse;
+    try {
+      cursorResponse = await nextPageResponse;
+    } catch (error) {
+      await testInfo.attach("manager-queue-cursor-network-evidence.json", {
+        body: Buffer.from(JSON.stringify({
+          browser: testInfo.project.name,
+          events: cursorRequestEvidence,
+          data: "synthetic fixture; query values, request bodies, and credentials omitted",
+        }, null, 2)),
+        contentType: "application/json",
+      }).catch(() => {});
+      throw error;
+    }
+    await expect(cursorResponse.ok()).toBe(true);
     // The click starts an async cursor request. Do not issue the next click
     // while this one is disabled: on the final page the button is removed as
     // soon as item 1 mounts, which can strand a pending Playwright click.

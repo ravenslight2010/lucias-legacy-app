@@ -2607,6 +2607,7 @@ test(
           ? Number(url.searchParams.get("epoch"))
           : null,
         status: null,
+        error: request.failure()?.errorText ?? "unknown",
       });
     });
     try {
@@ -2700,7 +2701,28 @@ test(
       // not consistently dispatch the browser's online event. Mirror the
       // signal real Safari sends so the app performs its foreground pull.
       await peer.evaluate(() => window.dispatchEvent(new Event("online")));
-      await resetNavigation;
+      try {
+        await resetNavigation;
+      } catch (error) {
+        const wakeState = await peer.evaluate(() => ({
+          online: navigator.onLine,
+          visibility: document.visibilityState,
+          resetEpoch: localStorage.getItem("run-calc-reset-epoch"),
+          readyState: document.readyState,
+        })).catch(() => ({ pageUnavailable: true }));
+        const diagnostics = {
+          wakeState,
+          serverImmediatelyAfterReset: resetServerSummary,
+          syncRequests: peerSyncRequests,
+        };
+        await testInfo.attach("peer-reset-navigation-diagnostics.json", {
+          body: JSON.stringify(diagnostics),
+          contentType: "application/json",
+        }).catch(() => {});
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)}\nReset navigation evidence: ${JSON.stringify(diagnostics)}`,
+        );
+      }
       await peer.waitForLoadState("domcontentloaded");
       await expect.poll(async () => peer.evaluate(() => {
         const raw = localStorage.getItem("run-calc-reset-epoch");

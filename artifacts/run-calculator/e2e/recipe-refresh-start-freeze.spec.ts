@@ -1840,9 +1840,44 @@ for (const scenario of sharedRecipeFreezeScenarios) {
 
   test(`${scenario.label} recipe refresh stays with its original run after a rapid switch`, async ({
     page,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 390, height: 844 });
+    const refreshNetworkEvidence: string[] = [];
+    page.on("request", (request) => {
+      try {
+        const url = new URL(request.url());
+        if (url.pathname === "/api/mixes" || url.pathname === "/api/brand-profiles") {
+          refreshNetworkEvidence.push(`${request.method()} ${url.pathname}`);
+        }
+      } catch {
+        // Ignore non-URL requests.
+      }
+    });
+    page.on("response", (response) => {
+      try {
+        const url = new URL(response.url());
+        if (url.pathname === "/api/mixes" || url.pathname === "/api/brand-profiles") {
+          refreshNetworkEvidence.push(
+            `${response.request().method()} ${url.pathname} ${response.status()}`,
+          );
+        }
+      } catch {
+        // Ignore non-URL responses.
+      }
+    });
+    page.on("requestfailed", (request) => {
+      try {
+        const url = new URL(request.url());
+        if (url.pathname === "/api/mixes" || url.pathname === "/api/brand-profiles") {
+          refreshNetworkEvidence.push(
+            `${request.method()} ${url.pathname} failed: ${request.failure()?.errorText ?? "unknown"}`,
+          );
+        }
+      } catch {
+        // Ignore non-URL requests.
+      }
+    });
 
     const username = uniqueTestId("e2e_batch_weight_sign_in");
 
@@ -2042,6 +2077,14 @@ for (const scenario of sharedRecipeFreezeScenarios) {
         .toBe(switchedServerBefore);
       await expectIngredientDetailStable(page, switchedRunId, switchedBefore);
     } finally {
+      await testInfo.attach("recipe-refresh-network-evidence.json", {
+        body: Buffer.from(JSON.stringify({
+          browser: testInfo.project.name,
+          requests: refreshNetworkEvidence,
+          data: "synthetic fixture; request bodies and credentials omitted",
+        }, null, 2)),
+        contentType: "application/json",
+      }).catch(() => {});
       await refreshGate?.release();
       await saveGate?.release();
     }

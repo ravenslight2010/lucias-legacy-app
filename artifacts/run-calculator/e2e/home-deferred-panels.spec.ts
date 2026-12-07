@@ -292,6 +292,7 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
 }, testInfo) => {
   const username = uniqueTestId("e2e_home_deferred");
   const pageErrors: string[] = [];
+  const pageErrorStacks: string[] = [];
   const failedScriptRequests: string[] = [];
   const scriptRequests: string[] = [];
   testUsernames.add(username);
@@ -300,6 +301,9 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
     testInfo.project.name.endsWith("webkit"),
     pageErrors,
   );
+  page.on("pageerror", (error) => {
+    pageErrorStacks.push((error.stack ?? error.message).slice(0, 1_000));
+  });
   page.on("request", (request) => {
     if (request.resourceType() === "script") {
       scriptRequests.push(new URL(request.url()).pathname);
@@ -603,18 +607,28 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
   screenUrl.hash = "";
   const dashboardPage = await page.context().newPage();
   const dashboardPageErrors: string[] = [];
-  dashboardPage.on("pageerror", (error) => dashboardPageErrors.push(error.message));
+  const dashboardPageErrorStacks: string[] = [];
+  dashboardPage.on("pageerror", (error) => {
+    dashboardPageErrors.push(error.message);
+    dashboardPageErrorStacks.push((error.stack ?? error.message).slice(0, 1_000));
+  });
   try {
     await dashboardPage.goto(screenUrl.toString(), { waitUntil: "domcontentloaded" });
     await expect(dashboardPage.getByText("Production Dashboard", { exact: true })).toBeVisible({
       timeout: 20_000,
     });
-    expect(dashboardPageErrors).toEqual([]);
+    expect(
+      dashboardPageErrors,
+      `Dashboard page error stacks: ${JSON.stringify(dashboardPageErrorStacks)}`,
+    ).toEqual([]);
   } finally {
     await dashboardPage.close();
   }
 
-  expect(pageErrors).toEqual([]);
+  expect(
+    pageErrors,
+    `Home page error stacks: ${JSON.stringify(pageErrorStacks)}`,
+  ).toEqual([]);
   expect(failedScriptRequests).toEqual([]);
 });
 
