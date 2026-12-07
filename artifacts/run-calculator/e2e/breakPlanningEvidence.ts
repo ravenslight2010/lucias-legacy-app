@@ -13,6 +13,7 @@ export function cancelledDocumentMessage(input: {
 }): string | undefined {
   if (!input.webkit || !input.text.endsWith("due to access control checks.")) return;
   const paths = [
+    "/api/run-templates",
     "/api/incidents/actionable-count",
     "/api/incidents",
     "/api/field-checks/observations",
@@ -27,7 +28,14 @@ export function cancelledDocumentMessage(input: {
     "/app-build.json",
   ];
   for (const origin of input.successfulOrigins) {
-    const host = new URL(origin).host;
+    let parsedOrigin: URL;
+    try {
+      parsedOrigin = new URL(origin);
+    } catch {
+      continue;
+    }
+    if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") continue;
+    const host = parsedOrigin.host;
     const path = paths.find(path =>
       input.text.includes(`${host}${path} `) || input.text.includes(`${host}${path}?`));
     if (path && (input.duringReload || input.navigationPaths.has(path))) return path;
@@ -51,7 +59,10 @@ export function captureNavigationPageErrors(
   try {
     // The collector may be attached immediately before a full navigation, so
     // the current document itself is evidence that its origin was reachable.
-    successfulOrigins.add(new URL(page.url()).origin);
+    const url = new URL(page.url());
+    if (url.protocol === "http:" || url.protocol === "https:") {
+      successfulOrigins.add(url.origin);
+    }
   } catch {
     // about:blank has no API origin to classify.
   }
@@ -102,7 +113,15 @@ export function captureNavigationPageErrors(
   });
   page.on("response", (response) => {
     inFlight.delete(response.request());
-    if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
+    if (!response.ok()) return;
+    try {
+      const url = new URL(response.url());
+      if (url.protocol === "http:" || url.protocol === "https:") {
+        successfulOrigins.add(url.origin);
+      }
+    } catch {
+      // Non-URL response identifiers cannot establish an API origin.
+    }
   });
   page.on("requestfinished", (request) => inFlight.delete(request));
   page.on("requestfailed", (request) => {

@@ -92,8 +92,9 @@ async function pressBrowserBack(page: Page): Promise<void> {
 
 async function scrollPageDown(page: Page): Promise<void> {
   await page.evaluate(() => {
-    document.body.style.minHeight = `${window.innerHeight * 2}px`;
-    window.scrollTo(0, Math.max(document.body.scrollHeight, document.documentElement.scrollHeight));
+    const pageScroller = document.scrollingElement ?? document.documentElement;
+    pageScroller.style.minHeight = `${window.innerHeight * 2}px`;
+    window.scrollTo(0, pageScroller.scrollHeight);
   });
   await expect
     .poll(() => page.evaluate(() => window.scrollY))

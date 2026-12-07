@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { computeSauceRunRequirement, computeServerCalc } from "@workspace/live-calc";
 import { buildNetSecondServerClaims, buildWallClockServerClaims } from "./autoTrackServerTicks";
-import { applyAutoTrackClaim, parseAutoTrackClaim } from "./autoTrackCoordination";
+import {
+  applyAutoTrackClaim,
+  attachClientCaseClaimToServerBookkeeping,
+  parseAutoTrackClaim,
+} from "./autoTrackCoordination";
 import { buildServerWallClockPlans, fitServerWallClockPlans } from "./serverWallClockPlans";
 
 const NOW = 1_800_000_000_000;
@@ -918,6 +922,55 @@ describe("server auto-track claim builders", () => {
     expect(earlyNext.claims.find((item) => item.channel === "case")).toBeUndefined();
     const continued = buildWallClockServerClaims(data, nominalNextAt + 1)!;
     expect(continued.claims.find((item) => item.channel === "case")?.sequence).toBe(3);
+  });
+
+  it("does not replay client-owned case intervals when the server takes over", () => {
+    const source = payload() as any;
+    source.dayState.runs[0].startedAt = NOW - 13 * 60_000;
+    source.runValues[RUN].casesNeeded = 10_000;
+    source.runValues[RUN].casesOnCurrentSkid = 46;
+    source.runValuesUpdatedAt[RUN] = NOW;
+    source.autoTrackCoordination = {
+      version: 1,
+      runs: {
+        [RUN]: {
+          case: {
+            generation: `${RUN}:1`,
+            sequence: 1,
+            nextDueAt: NOW + 6_000,
+            acceptedEventId: "client-case-1",
+            updatedAt: NOW,
+          },
+        },
+      },
+    };
+    source.autoTrackServerState = {
+      version: 1,
+      wallClockBookkeeping: {
+        [RUN]: {
+          lifecycleGeneration: `${RUN}:1`,
+          caseNextDueMs: NOW - 6_000,
+          lastExpectedCases: 45,
+        },
+      },
+    };
+
+    const rebased = attachClientCaseClaimToServerBookkeeping(source, {
+      runId: RUN,
+      channel: "case",
+      nextDueAt: NOW + 6_000,
+    });
+    const takeover = buildWallClockServerClaims(rebased, NOW + 6_001)!;
+    const caseClaim = takeover.claims.find((item) => item.channel === "case");
+
+    expect(caseClaim).toMatchObject({
+      sequence: 2,
+      dueAt: NOW + 6_001,
+      mutations: [
+        { field: "skidsCompleted", from: 0, to: 0 },
+        { field: "casesOnCurrentSkid", from: 46, to: 47 },
+      ],
+    });
   });
 
   it("rearms persisted timers when the lifecycle generation changes", () => {

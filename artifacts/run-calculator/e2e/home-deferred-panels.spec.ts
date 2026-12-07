@@ -713,7 +713,9 @@ test("manager removes saved copies repeatedly without touching pending or active
   await expect(factoryReview).toBeVisible();
   await expect(sharedReview).toBeVisible();
   markExpectedNavigation(false);
-  for (const section of [factoryReview, sharedReview]) {
+  for (const panel of [factoryReview, sharedReview]) {
+    const section = panel.locator("details");
+    await expect(section).toHaveCount(1);
     const isOpen = await section.evaluate((element) =>
       (element as HTMLDetailsElement).open,
     );

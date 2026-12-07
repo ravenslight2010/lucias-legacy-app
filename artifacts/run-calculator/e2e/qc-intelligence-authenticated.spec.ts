@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Client } from "pg";
 import { expect, test, type Page } from "@playwright/test";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 import { AuthorizedBrowserFixtures, requireDedicatedTestDatabase, uniqueTestId } from "./isolation";
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 
@@ -90,7 +91,7 @@ test("QC manager filters, exports and reloads effective reports while staff are 
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame()) managerNavigations.push(new URL(frame.url()).pathname);
     });
-    page.on("pageerror", (error) => errors.push(error.message.slice(0, 300)));
+    captureNavigationPageErrors(page, testInfo.project.name === "webkit", errors);
     page.on("response", (response) => {
       const path = new URL(response.url()).pathname;
       if (path.startsWith("/api/qc/intelligence")) responses.push({ status: response.status(), path });

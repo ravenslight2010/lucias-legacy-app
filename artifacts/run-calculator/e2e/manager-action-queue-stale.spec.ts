@@ -34,6 +34,7 @@ const reloadDiagnosticPaths = [
   "/api/me", "/api/incidents",
   "/api/merged-away",
   "/api/run-templates",
+  "/api/factory-data",
   { path: "/api/field-checks/observations", readPath: "/api/field-checks" },
   "/api/brand-profiles", "/api/factory-data/operational",
   "/api/master-data/bootstrap",

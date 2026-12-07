@@ -8,6 +8,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ActionItem } from "../actionQueue";
 
 const mocks = vi.hoisted(() => ({
   hasCapability: vi.fn(),
@@ -35,16 +36,16 @@ vi.mock("../inventoryShared", () => ({
 
 import ManagerActionQueue from "./ManagerActionQueue";
 
-function renderQueue() {
+function renderQueue(onNavigate?: (item: ActionItem) => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <ManagerActionQueue />
+      <ManagerActionQueue onNavigate={onNavigate} />
     </QueryClientProvider>,
   );
 }
 
-function item(id: number, title: string) {
+function item(id: number, title: string): ActionItem {
   return {
     id, scope: "live", dedupKey: `report:${id}`, category: "report" as const,
     severity: "warning" as const, title, description: "Fixture",
@@ -57,6 +58,7 @@ function item(id: number, title: string) {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState({}, "", "/");
   mocks.hasCapability.mockReset();
   mocks.fetchActionQueue.mockReset();
   mocks.fetchIncidentAssignees.mockReset();
@@ -89,6 +91,28 @@ describe("ManagerActionQueue access visibility", () => {
     expect(await screen.findByTestId("manager-action-queue")).toBeTruthy();
     await waitFor(() => expect(mocks.fetchActionQueue).toHaveBeenCalledOnce());
     expect(mocks.fetchIncidentAssignees).toHaveBeenCalledOnce();
+  });
+
+  it("updates the source hash before switching to the destination surface", async () => {
+    mocks.hasCapability.mockReturnValue(true);
+    const sourceItem = {
+      ...item(3, "Open incident source"),
+      category: "incident",
+      sourceType: "incident",
+      sourcePath: "#incidents/fixture-1",
+    };
+    mocks.fetchActionQueue.mockResolvedValue({
+      items: [sourceItem],
+      counts: { open: 1, in_progress: 0, deferred: 0, resolved: 0 },
+    });
+    mocks.fetchIncidentAssignees.mockResolvedValue([]);
+    const onNavigate = vi.fn();
+    renderQueue(onNavigate);
+
+    fireEvent.click(await screen.findByRole("link", { name: "Open source" }));
+
+    expect(window.location.hash).toBe("#incidents/fixture-1");
+    expect(onNavigate).toHaveBeenCalledWith(sourceItem);
   });
 
   it("collects required transition text and keeps drafts isolated per queue item", async () => {

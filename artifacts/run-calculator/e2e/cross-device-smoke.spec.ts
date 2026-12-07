@@ -276,6 +276,9 @@ test("staff lifecycle recovers across desktop and phone layouts", async ({
       response.request().method() === "GET" &&
       response.url().includes("/api/sync/today"),
   );
+  // The foreground scheduler coalesces wake signals for 500 ms. Let the
+  // failed pull finish its recovery window before asking for a new attempt.
+  await page.waitForTimeout(550);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await recoveredPull;
   expect(failedPull).toBe(true);

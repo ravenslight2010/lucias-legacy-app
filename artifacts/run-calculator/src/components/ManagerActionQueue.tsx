@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { ChevronDown, ClipboardCheck, ExternalLink, Lock, RefreshCw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -42,6 +42,16 @@ const ActionQueueItemCard = memo(function ActionQueueItemCard({
   const [noteOpen, setNoteOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [pendingStatus, setPendingStatus] = useState<"deferred" | "resolved" | null>(null);
+  const openSource = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    if (item.sourcePath.startsWith("#")) {
+      window.history.pushState(null, "", item.sourcePath);
+    } else {
+      window.location.assign(item.sourcePath);
+      return;
+    }
+    onNavigate?.(item);
+  };
   useEffect(() => {
     if (!mutationErrorAt) return;
     setPendingStatus(null);
@@ -65,19 +75,11 @@ const ActionQueueItemCard = memo(function ActionQueueItemCard({
     <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0">
       <div className="flex flex-wrap items-center gap-1.5"><span className="font-medium text-sm">{item.title}</span><span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${ATTENTION_STATE_CLASS[state]}`} data-testid={`attention-state-${item.id}`}>{ATTENTION_STATE_LABEL[state]}</span><span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">{labels[item.category] ?? item.category}</span></div>
       <p className="mt-1 text-xs text-muted-foreground">{item.description} · {age(item.createdAt)} · {item.assigneeName ?? "Unassigned"}</p>
-    </div><a className="hidden shrink-0 items-center gap-1 text-xs text-primary hover:underline sm:inline-flex" href={item.sourcePath} onClick={(event) => {
-      event.preventDefault();
-      window.location.hash = item.sourcePath.replace(/^#/, "");
-      onNavigate?.(item);
-    }}>Open source <ExternalLink className="h-3 w-3" /></a></div>
+    </div><a className="hidden shrink-0 items-center gap-1 text-xs text-primary hover:underline sm:inline-flex" href={item.sourcePath} onClick={openSource}>Open source <ExternalLink className="h-3 w-3" /></a></div>
     <p className="mt-2 text-[11px] font-semibold text-muted-foreground">Next: {item.nextAction ?? nextActionForAttention(state, item.status)}</p>
     <div className="mt-3 grid grid-cols-[1fr_auto] gap-2 sm:flex sm:flex-wrap">
       {item.status === "open" ? <Button className="min-h-11 sm:min-h-9" disabled={mutationPending} onClick={() => onUpdate(item, { version: item.version, status: "in_progress", assigneeId: "me" })}>{primaryLabel}</Button> :
-        <Button asChild className="min-h-11 sm:min-h-9"><a href={item.sourcePath} onClick={(event) => {
-          event.preventDefault();
-          window.location.hash = item.sourcePath.replace(/^#/, "");
-          onNavigate?.(item);
-        }}>{primaryLabel}</a></Button>}
+        <Button asChild className="min-h-11 sm:min-h-9"><a href={item.sourcePath} onClick={openSource}>{primaryLabel}</a></Button>}
       <Button type="button" variant="outline" className="min-h-11 min-w-11 sm:min-h-9" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}>
         Details <ChevronDown className={`ml-1 h-4 w-4 transition-transform ${detailsOpen ? "rotate-180" : ""}`} />
       </Button>

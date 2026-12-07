@@ -4348,16 +4348,8 @@ export default function Home() {
     setHeaderMoreMenuOpen(false);
   };
   const queueAlertSettingsOpenAfterMenuClose = () => {
-    if (openAlertSettingsAfterMenuCloseRef.current) return;
     openAlertSettingsAfterMenuCloseRef.current = true;
     setHeaderMoreMenuOpen(false);
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        if (!openAlertSettingsAfterMenuCloseRef.current) return;
-        openAlertSettingsAfterMenuCloseRef.current = false;
-        setShowAlertSettings(true);
-      });
-    });
   };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
@@ -10233,12 +10225,14 @@ export default function Home() {
 
   const propagateSigRef = useRef<Map<string, string>>(new Map());
   const profilePropagationChainsRef = useRef<Map<string, Promise<void>>>(new Map());
+  const profilePropagationKey = (brand: string, flavor: string) =>
+    `${brand.trim().toLowerCase()}::${flavor.trim().toLowerCase()}`;
   async function propagateProfileToPendingRuns(brand: string, flavor: string) {
     if (screenMode !== null) return;
     const b = (brand ?? "").trim();
     const f = (flavor ?? "").trim();
     if (!b && !f) return;
-    const chainKey = `${b.toLowerCase()}::${f.toLowerCase()}`;
+    const chainKey = profilePropagationKey(b, f);
     const previous = profilePropagationChainsRef.current.get(chainKey) ?? Promise.resolve();
     const next = previous
       .catch(() => {})
@@ -10258,7 +10252,7 @@ export default function Home() {
     if (!profile) return;
     // Cheap dedup: nav-saves fire on every tab change — skip the fan-out when
     // the profile hasn't actually changed since the last propagation.
-    const sigKey = `${b.toLowerCase()}::${f.toLowerCase()}`;
+    const sigKey = profilePropagationKey(b, f);
     const sig = JSON.stringify(profile);
     if (propagateSigRef.current.get(sigKey) === sig) return;
     // The signature is only recorded AFTER the full fan-out succeeds — a
@@ -10619,7 +10613,7 @@ export default function Home() {
         // A recipe edit must always publish its dependent pending-run snapshot,
         // even if an earlier same-session profile propagation recorded an
         // identical signature before the manager acknowledgement completed.
-        propagateSigRef.current.delete(canonicalProfileKey(profile.brand, profile.flavor));
+        propagateSigRef.current.delete(profilePropagationKey(profile.brand, profile.flavor));
         await handleSetupProfileSaved(profile.brand, profile.flavor);
       }
       for (const recipe of canonicalItems) {
@@ -14480,7 +14474,9 @@ export default function Home() {
                     return;
                   }
                   if (openAlertSettingsAfterMenuCloseRef.current) {
+                    openAlertSettingsAfterMenuCloseRef.current = false;
                     event.preventDefault();
+                    window.requestAnimationFrame(() => setShowAlertSettings(true));
                   }
                 }}
               >
@@ -14587,7 +14583,6 @@ export default function Home() {
                 )}
                 <DropdownMenuItem
                   onSelect={queueAlertSettingsOpenAfterMenuClose}
-                  onClick={queueAlertSettingsOpenAfterMenuClose}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
                 </DropdownMenuItem>

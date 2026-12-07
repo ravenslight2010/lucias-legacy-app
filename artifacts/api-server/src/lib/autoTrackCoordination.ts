@@ -408,6 +408,56 @@ export function attachServerOwnedAutoTrackClaim(
   };
 }
 
+/**
+ * Keep the server's wall-clock case arm aligned with an accepted client claim.
+ * The case claim already advances canonical progress and its next due time;
+ * leaving the private server arm behind lets a later worker takeover replay
+ * those same elapsed intervals.
+ */
+export function attachClientCaseClaimToServerBookkeeping(
+  data: Record<string, unknown>,
+  claim: Pick<AutoTrackClaim, "runId" | "channel" | "nextDueAt">,
+): Record<string, unknown> {
+  if (claim.channel !== "case") return data;
+  if (!finiteNumber(claim.nextDueAt) || claim.nextDueAt <= 0) {
+    throw new Error("Accepted case claims require a positive next due time");
+  }
+
+  const serverState = object(data.autoTrackServerState);
+  const wallClockBookkeeping = object(serverState.wallClockBookkeeping);
+  const priorRunBookkeeping = object(wallClockBookkeeping[claim.runId]);
+  const values = object(object(data.runValues)[claim.runId]);
+  const casesPerSkid = Number(values.casesPerSkid);
+  const skidsCompleted = Number(values.skidsCompleted);
+  const casesOnCurrentSkid = Number(values.casesOnCurrentSkid);
+  const totalCases = skidsCompleted * casesPerSkid + casesOnCurrentSkid;
+  const nextRunBookkeeping = {
+    ...priorRunBookkeeping,
+    caseNextDueMs: claim.nextDueAt,
+    caseClaimRetry: false,
+    ...(Number.isFinite(casesPerSkid)
+      && casesPerSkid > 0
+      && Number.isFinite(skidsCompleted)
+      && Number.isFinite(casesOnCurrentSkid)
+      && Number.isFinite(totalCases)
+      && totalCases >= 0
+      ? { lastExpectedCases: Math.floor(totalCases) }
+      : {}),
+  };
+
+  return {
+    ...data,
+    autoTrackServerState: {
+      ...serverState,
+      version: 1,
+      wallClockBookkeeping: {
+        ...wallClockBookkeeping,
+        [claim.runId]: nextRunBookkeeping,
+      },
+    },
+  };
+}
+
 export function applyAutoTrackClaim(
   stored: unknown,
   claim: AutoTrackClaim,

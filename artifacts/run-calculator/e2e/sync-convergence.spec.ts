@@ -2689,13 +2689,14 @@ test(
 
       // The stale device must reconcile the new epoch on wake, not republish
       // its pre-reset run.  Failed/reset-stale responses are safe no-ops.
-      const resetNavigation = peer.waitForEvent("framenavigated", {
-        predicate: (frame) => frame === peer.mainFrame(),
-        timeout: 20_000,
-      });
       await peerContext.setOffline(false);
-      await resetNavigation;
-      await peer.waitForLoadState("domcontentloaded");
+      await expect.poll(async () => peer.evaluate(() => {
+        const raw = localStorage.getItem("run-calc-reset-epoch");
+        return raw === null ? 0 : JSON.parse(raw) as number;
+      }), {
+        message: "the waking peer adopts the server reset epoch",
+        timeout: 20_000,
+      }).toBe(reset.body.epoch);
       await peer.getByTestId("tab-run").waitFor({
         state: "attached",
         timeout: 20_000,
