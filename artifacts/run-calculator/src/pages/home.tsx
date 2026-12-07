@@ -7040,26 +7040,37 @@ export default function Home() {
   useEffect(() => {
     if (!managerAttentionFocusDestination || activeTab !== managerAttentionFocusDestination) return;
 
-    let frame = 0;
-    let attempts = 0;
+    let observer: MutationObserver | null = null;
     const focusDestinationAfterDialogCloses = () => {
-      const dialog = document.querySelector('[data-testid="manager-attention-dialog"]');
-      if (dialog && attempts < 120) {
-        attempts += 1;
-        frame = window.requestAnimationFrame(focusDestinationAfterDialogCloses);
-        return;
-      }
-      if (!dialog) {
-        document
-          .querySelector<HTMLElement>(
-            ".station-tabs [role='tabpanel'][data-state='active']",
-          )
-          ?.focus();
-      }
+      if (document.querySelector('[data-testid="manager-attention-dialog"]')) return false;
+      const panel = document.querySelector<HTMLElement>(
+        ".station-tabs [role='tabpanel'][data-state='active']",
+      );
+      if (!panel) return false;
+      panel.focus({ preventScroll: true });
       setManagerAttentionFocusDestination(null);
+      return true;
     };
-    frame = window.requestAnimationFrame(focusDestinationAfterDialogCloses);
-    return () => window.cancelAnimationFrame(frame);
+    if (focusDestinationAfterDialogCloses()) return;
+    observer = new MutationObserver(() => {
+      if (focusDestinationAfterDialogCloses()) observer?.disconnect();
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-state"],
+    });
+    const timeout = window.setTimeout(() => {
+      if (!focusDestinationAfterDialogCloses()) {
+        setManagerAttentionFocusDestination(null);
+      }
+      observer?.disconnect();
+    }, 5_000);
+    return () => {
+      window.clearTimeout(timeout);
+      observer?.disconnect();
+    };
   }, [activeTab, managerAttentionFocusDestination]);
 
   function resolveManagerAttention(item: ManagerAttentionItem) {
@@ -14406,6 +14417,12 @@ export default function Home() {
                 if (open && (canManageStaff || canApproveResets)) {
                   preloadStaffManagementSurface();
                 }
+                if (!open && openAlertSettingsAfterMenuCloseRef.current) {
+                  window.requestAnimationFrame(() => {
+                    openAlertSettingsAfterMenuCloseRef.current = false;
+                    setShowAlertSettings(true);
+                  });
+                }
               }}
             >
               <DropdownMenuTrigger asChild>
@@ -14444,10 +14461,6 @@ export default function Home() {
                   }
                   if (openAlertSettingsAfterMenuCloseRef.current) {
                     event.preventDefault();
-                    window.requestAnimationFrame(() => {
-                      openAlertSettingsAfterMenuCloseRef.current = false;
-                      setShowAlertSettings(true);
-                    });
                   }
                 }}
               >
