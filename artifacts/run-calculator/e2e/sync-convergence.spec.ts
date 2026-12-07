@@ -1195,6 +1195,7 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     status: number;
     unchanged: boolean;
     phase: PeerWritePhase;
+    failure?: string;
     requestedCasesNeeded?: number;
     canonicalCasesNeeded?: number;
     canonicalRevision?: number;
@@ -1310,6 +1311,19 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       phase,
     })).finally(() => {
       peerPutResponsesPending--;
+    });
+  });
+  peer.on("requestfailed", (request) => {
+    if (!request.url().includes("/api/sync/today") || request.method() !== "PUT") return;
+    const failure = request.failure()?.errorText;
+    const safeFailure = failure && /^(?:Load request cancelled|net::ERR_ABORTED|net::ERR_CONNECTION_RESET|net::ERR_FAILED|net::ERR_BLOCKED_BY_CLIENT|net::ERR_TIMED_OUT|net::ERR_INTERNET_DISCONNECTED)$/u.test(failure)
+      ? failure
+      : "other";
+    peerPutOutcomes.push({
+      status: 0,
+      unchanged: false,
+      phase: peerPutPhaseByRequest.get(request) ?? "unclassified",
+      failure: safeFailure,
     });
   });
   const isWriteFor = (response: import("@playwright/test").Response, value: number) => {
