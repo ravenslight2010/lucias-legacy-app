@@ -320,6 +320,8 @@ Manual `suite: pwa-diagnostic` collects bounded service-worker lifecycle
 evidence for the manual two-build handoff only. Its read-only worker observer
 is absent from routine PWA runs and does not change activation, consume response
 bodies, or record request query data.
+Manual `suite: manager-diagnostic` runs the complete manager reload spec in
+both browser engines to verify its authorized read-only error proofs.
 Manual dispatch supports `suite: full-browsers` (all eight full-engine shards)
 or `suite: webkit` (all four full-WebKit shards), plus `cold_browser_cache: true`
 to bypass browser restoration. Routine CI retains all 29 lanes. Measurement

@@ -353,7 +353,8 @@ Native manager reload proof in run
 passed its Chromium lane but found that two WebKit tests report a same-origin
 `/api/merged-away` read during reload. This is a real public GET route; manager
 diagnostics now include it in their fresh-read proof instead of treating it as
-an unexplained browser error.
+an unexplained browser error. Its next run surfaced the same case for the public
+`/api/run-templates` GET, which is now included as well.
 
 The same repair batch found two deterministic fixture races. The live-authority
 case now re-pauses Dough tracking before its stale-snapshot comparison, so an

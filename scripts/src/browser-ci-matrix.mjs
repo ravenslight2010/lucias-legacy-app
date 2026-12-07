@@ -51,6 +51,16 @@ export function browserCiMatrix(scope = "all") {
       worker_diagnostics: true,
     }] };
   }
+  if (scope === "manager-diagnostic") {
+    return { include: ["ci", "webkit-ci"].map((config) => {
+      const source = BROWSER_CI_LANES.find((lane) => lane.config === config);
+      return {
+        lane: `${config === "ci" ? "chromium" : "webkit"}-manager-reload-proof`,
+        config, browsers: source.browsers, browser_cache: source.browser_cache,
+        diagnostic_spec: "e2e/manager-action-queue-stale.spec.ts",
+      };
+    }) };
+  }
   if (scope === "visual-baselines") {
     return { include: ["ci", "webkit-ci"].map((config) => {
       const source = BROWSER_CI_LANES.find((lane) => lane.config === config);

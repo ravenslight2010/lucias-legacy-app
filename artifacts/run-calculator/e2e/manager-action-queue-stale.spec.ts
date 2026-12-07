@@ -33,6 +33,7 @@ const PASSWORD = "TestPass123!";
 const reloadDiagnosticPaths = [
   "/api/me", "/api/incidents",
   "/api/merged-away",
+  "/api/run-templates",
   { path: "/api/field-checks/observations", readPath: "/api/field-checks" },
   "/api/brand-profiles", "/api/factory-data/operational",
   "/api/die-types", "/api/supervisor-pin",
