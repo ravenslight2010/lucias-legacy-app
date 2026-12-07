@@ -19,7 +19,7 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
   }
 });
 
-test("browser shards retain independent database services and failure artifacts", () => {
+test("browser shards retain isolated data and safe failure evidence", () => {
   const source = read("playwright.yml");
   assert.match(source, /fromJSON\(needs\.browser-matrix\.outputs\.matrix\)/);
   for (let n = 1; n <= 4; n++) {
@@ -35,7 +35,11 @@ test("browser shards retain independent database services and failure artifacts"
   assert.match(source, /POSTGRES_DB: run_calc_e2e/);
   assert.match(source, /E2E_APPROVED_DESTRUCTIVE_MODE: "1"/);
   assert.match(source, /if: always\(\)/);
-  assert.match(source, /--trace=retain-on-failure/);
+  assert.match(source, /trace_policy=retain-on-failure/);
+  assert.match(source, /trace_policy=off/);
+  assert.match(source, /--trace=\$trace_policy/);
+  assert.match(source, /artifacts\/run-calculator\/test-results\//);
+  assert.match(source, /artifacts\/run-calculator\/playwright-report\//);
   assert.match(source, /name: playwright-\$\{\{ matrix\.lane \}\}-evidence/);
   assert.match(source, /Restore versioned Playwright browser cache/);
   assert.match(source, /hashFiles\('pnpm-lock\.yaml'\)/);
@@ -56,6 +60,11 @@ test("browser shards retain independent database services and failure artifacts"
   ), "utf8");
   assert.match(config, /workers: 1/);
   assert.match(config, /Keep the CI runner concurrency unchanged/);
+  assert.match(config, /trace: "off"/);
+  const baseConfig = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.config.ts", import.meta.url,
+  ), "utf8");
+  assert.match(baseConfig, /screenshot: "only-on-failure"/);
   const mixPlan = readFileSync(new URL(
     "../../artifacts/run-calculator/e2e/mix-plan.spec.ts", import.meta.url,
   ), "utf8");

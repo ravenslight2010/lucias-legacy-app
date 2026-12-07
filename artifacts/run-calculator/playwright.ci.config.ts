@@ -20,4 +20,9 @@ export default defineConfig(releaseConfig, {
     ["html", { outputFolder: "playwright-report/ci", open: "never" }],
     ["json", { outputFile: "playwright-report/ci-results.json" }],
   ],
+  // CI evidence is shared as an Actions artifact. Keep screenshots and reports,
+  // but do not upload raw traces that can contain authenticated session cookies.
+  use: {
+    trace: "off",
+  },
 });

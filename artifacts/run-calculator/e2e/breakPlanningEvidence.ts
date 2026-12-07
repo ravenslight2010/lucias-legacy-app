@@ -43,6 +43,8 @@ export function captureNavigationPageErrors(
   const successfulOrigins = new Set<string>();
   const navigationPaths = new Set<string>();
   const cancelledPaths = new Set<string>();
+  const navigationMethods = new Map<string, Set<string>>();
+  const navigationFailures = new Map<string, string[]>();
   const inFlight = new Set<Request>();
   const navigationRequests = new WeakSet<Request>();
 
@@ -65,6 +67,9 @@ export function captureNavigationPageErrors(
         if (!path) continue;
         navigationRequests.add(pending);
         navigationPaths.add(path);
+        const methods = navigationMethods.get(path) ?? new Set<string>();
+        methods.add(pending.method());
+        navigationMethods.set(path, methods);
       }
     }
     inFlight.add(request);
@@ -77,13 +82,18 @@ export function captureNavigationPageErrors(
   page.on("requestfailed", (request) => {
     inFlight.delete(request);
     const failure = request.failure()?.errorText;
+    const path = apiPath(request);
+    if (navigationRequests.has(request) && path) {
+      const failures = navigationFailures.get(path) ?? [];
+      failures.push(`${request.method()} (${failure ?? "unknown"})`);
+      navigationFailures.set(path, failures);
+    }
     if (
       !navigationRequests.has(request)
       || (failure !== "Load request cancelled" && failure !== "net::ERR_ABORTED")
     ) {
       return;
     }
-    const path = apiPath(request);
     if (path) cancelledPaths.add(path);
   });
   page.on("pageerror", (error) => {
@@ -97,7 +107,10 @@ export function captureNavigationPageErrors(
     if (path && cancelledPaths.has(path)) {
       classifiedPaths.push(path);
     } else {
-      errors.push(error.message);
+      const details = path && navigationPaths.has(path)
+        ? ` [navigation methods: ${[...(navigationMethods.get(path) ?? [])].join(", ") || "none"}; failed requests: ${(navigationFailures.get(path) ?? []).join(", ") || "none"}]`
+        : "";
+      errors.push(`${error.message}${details}`);
     }
   });
 }

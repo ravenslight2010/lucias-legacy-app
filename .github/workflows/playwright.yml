@@ -195,7 +195,11 @@ jobs:
             if [[ "$RECORD_VISUAL_BASELINES" == "1" ]]; then
               args+=(e2e/visual-regression.spec.ts --update-snapshots)
             fi
-            pnpm exec playwright test "${args[@]}" --trace=retain-on-failure
+            trace_policy=retain-on-failure
+            if [[ "$LANE_CONFIG" == "ci" || "$LANE_CONFIG" == "webkit-ci" ]]; then
+              trace_policy=off
+            fi
+            pnpm exec playwright test "${args[@]}" "--trace=$trace_policy"
           fi
         shell: bash
       - name: Summarize browser coverage, reliability, and timing
