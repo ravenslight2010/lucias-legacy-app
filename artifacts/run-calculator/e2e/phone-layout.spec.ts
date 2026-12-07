@@ -578,9 +578,15 @@ async function signInToManagerSandbox(page: Page): Promise<void> {
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
   const manager = await page.evaluate(async () => {
     const response = await fetch("/api/me", { cache: "no-store" });
-    return response.ok ? (await response.json()) as { role?: string } : null;
+    return response.ok
+      ? (await response.json()) as { role?: string; capabilities?: string[] }
+      : null;
   });
   expect(manager?.role, "browser session role").toBe("manager");
+  expect(
+    manager?.capabilities,
+    "manager must have factory-schedule access for the operational dialog journey",
+  ).toContain("manage-factory-settings");
 }
 
 async function promoteToManager(username: string): Promise<void> {

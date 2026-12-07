@@ -4352,11 +4352,12 @@ export default function Home() {
     setHeaderMoreMenuOpen(false);
   };
   const openAlertSettingsAfterMenuClose = useCallback(() => {
-    // Give the menu portal two paint turns to release its focus layer before
-    // the dialog mounts; WebKit phone layouts can otherwise drop the handoff.
-    window.requestAnimationFrame(() => {
+    // Open in a fresh task after the menu selection and its pointer/focus
+    // cleanup finish. Scheduling only in animation frames can let WebKit
+    // deliver the menu's final outside interaction to the new modal.
+    window.setTimeout(() => {
       window.requestAnimationFrame(() => setShowAlertSettings(true));
-    });
+    }, 0);
   }, []);
   useEffect(() => {
     // Auto-focus close events can be omitted when a menu item closes a
@@ -14562,17 +14563,17 @@ export default function Home() {
                   <LifeBuoy className="w-4 h-4 mr-2" /> Report an issue
                 </DropdownMenuItem>
                 {canReviewIncidents && (
-                  <DropdownMenuItem onClick={() => setActiveTab("incidents")}>
+                  <DropdownMenuItem onSelect={() => setActiveTab("incidents")}>
                     <LifeBuoy className="w-4 h-4 mr-2" /> Reported issues
                   </DropdownMenuItem>
                 )}
                 {isManager && (
-                  <DropdownMenuItem onClick={() => setActiveTab("summary")}>
+                  <DropdownMenuItem onSelect={() => setActiveTab("summary")}>
                     <ClipboardList className="w-4 h-4 mr-2" /> Manager action queue
                   </DropdownMenuItem>
                 )}
                 {canAccessQcWorkflow && (
-                  <DropdownMenuItem onClick={() => setActiveTab("quality")}>
+                  <DropdownMenuItem onSelect={() => setActiveTab("quality")}>
                     <ShieldCheck className="w-4 h-4 mr-2" /> QC workflows &amp; history
                   </DropdownMenuItem>
                 )}
@@ -14587,7 +14588,7 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 {canManageFactorySettings && (
-                  <DropdownMenuItem onClick={openScheduleManager}>
+                  <DropdownMenuItem onSelect={openScheduleManager}>
                     <CalendarPlus className="w-4 h-4 mr-2" /> Schedule
                     {scheduledDays.length > 0 && (
                       <span className="ml-auto min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center leading-none">

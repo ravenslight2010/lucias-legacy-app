@@ -59,9 +59,12 @@ async function openAuthenticatedPage(
 }
 
 async function openQc(page: Page): Promise<void> {
-  await page.getByTitle("More").click();
+  const moreTrigger = page.getByTitle("More");
+  await moreTrigger.click();
   await page.getByRole("menuitem", { name: "QC workflows & history", exact: true }).click();
   await expect(page.getByTestId("qc-workflow-tab")).toBeVisible();
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(moreTrigger).toBeFocused();
 }
 
 test("QC manager and operator record, correct, and sign off Brix evidence", async ({

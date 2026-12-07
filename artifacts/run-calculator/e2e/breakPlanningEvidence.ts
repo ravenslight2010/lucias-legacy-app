@@ -1,5 +1,22 @@
 import type { Page, Request } from "@playwright/test";
 
+const CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS = [
+  "/api/run-templates",
+  "/api/incidents/actionable-count",
+  "/api/incidents",
+  "/api/field-checks/observations",
+  "/api/brand-profiles",
+  "/api/die-types",
+  "/api/factory-data/operational",
+  "/api/qc/import-review-badges",
+  "/api/supervisor-pin",
+  "/api/sync/today",
+  "/api/sync/auto-track/claim",
+  "/api/factory-data",
+  "/app-build.json",
+] as const;
+const SAFE_REQUEST_EVIDENCE_PATHS = new Set<string>(CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS);
+
 /** WebKit reports cancelled old-document fetches as access-control messages.
  * Only recognize observed API origins, exact paths and a recorded navigation.
  * Real request failures and save responses are checked independently.
@@ -12,21 +29,6 @@ export function cancelledDocumentMessage(input: {
   duringReload: boolean;
 }): string | undefined {
   if (!input.webkit || !input.text.endsWith("due to access control checks.")) return;
-  const paths = [
-    "/api/run-templates",
-    "/api/incidents/actionable-count",
-    "/api/incidents",
-    "/api/field-checks/observations",
-    "/api/brand-profiles",
-    "/api/die-types",
-    "/api/factory-data/operational",
-    "/api/qc/import-review-badges",
-    "/api/supervisor-pin",
-    "/api/sync/today",
-    "/api/sync/auto-track/claim",
-    "/api/factory-data",
-    "/app-build.json",
-  ];
   for (const origin of input.successfulOrigins) {
     let parsedOrigin: URL;
     try {
@@ -36,7 +38,7 @@ export function cancelledDocumentMessage(input: {
     }
     if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") continue;
     const host = parsedOrigin.host;
-    const path = paths.find(path =>
+    const path = CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS.find(path =>
       input.text.includes(`${host}${path} `) || input.text.includes(`${host}${path}?`));
     if (path && (input.duringReload || input.navigationPaths.has(path))) return path;
   }
@@ -60,6 +62,7 @@ export function captureNavigationPageErrors(
   }> = [];
   const navigationMethods = new Map<string, Set<string>>();
   const navigationFailures = new Map<string, string[]>();
+  const requestEvidence = new Map<string, string[]>();
   const inFlight = new Set<Request>();
   const navigationRequests = new WeakSet<Request>();
   const recentRequestFailures = new Map<string, { at: number; details: string[] }>();
@@ -84,9 +87,17 @@ export function captureNavigationPageErrors(
       return undefined;
     }
   };
+  const recordRequestEvidence = (path: string, event: string): void => {
+    if (!SAFE_REQUEST_EVIDENCE_PATHS.has(path)) return;
+    const entries = requestEvidence.get(path) ?? [];
+    entries.push(event);
+    requestEvidence.set(path, entries.slice(-8));
+  };
   let mainFrameNavigationPending = false;
 
   page.on("request", (request) => {
+    const requestedPath = apiPath(request);
+    if (requestedPath) recordRequestEvidence(requestedPath, `${request.method()} started`);
     if (
       request.isNavigationRequest()
       && request.frame() === page.mainFrame()
@@ -121,6 +132,8 @@ export function captureNavigationPageErrors(
   });
   page.on("response", (response) => {
     inFlight.delete(response.request());
+    const path = apiPath(response.request());
+    if (path) recordRequestEvidence(path, `${response.request().method()} response ${response.status()}`);
     if (!response.ok()) return;
     try {
       const url = new URL(response.url());
@@ -137,6 +150,10 @@ export function captureNavigationPageErrors(
     const failure = request.failure()?.errorText;
     const path = apiPath(request);
     if (path) {
+      const safeFailure = failure && /^(?:Load request cancelled|net::ERR_ABORTED|net::ERR_CONNECTION_RESET|net::ERR_FAILED|net::ERR_BLOCKED_BY_CLIENT|net::ERR_TIMED_OUT|net::ERR_INTERNET_DISCONNECTED)$/u.test(failure)
+        ? failure
+        : "other";
+      recordRequestEvidence(path, `${request.method()} failed (${safeFailure})`);
       const now = Date.now();
       const previous = recentRequestFailures.get(path);
       const details = previous && now - previous.at <= 1_000
@@ -259,14 +276,20 @@ export function captureNavigationPageErrors(
         ].join(", ") || "none"}]`
         : "";
       const recordedError = `${error.message}${details}`;
-      errors.push(recordedError);
+      const observedRequests = path
+        ? requestEvidence.get(path)?.join("; ") ?? "none observed"
+        : undefined;
+      const diagnosticError = observedRequests === undefined
+        ? recordedError
+        : `${recordedError} [same-path request evidence: ${observedRequests}]`;
+      errors.push(diagnosticError);
       if (webkit && error.message.endsWith("due to access control checks.")) {
         // WebKit can emit its fetch error before Playwright reports the matching
         // request cancellation. Keep the error visible immediately; remove it
         // only if an explicit, same-path aborted GET arrives within one second.
         pendingWebKitReadErrors.push({
           text: error.message,
-          recorded: recordedError,
+          recorded: diagnosticError,
           at: Date.now(),
         });
       }
