@@ -9,7 +9,7 @@ on:
       suite:
         description: Calibration scope; routine CI always runs all lanes
         type: choice
-        options: [all, full-browsers, webkit, webkit-calibration, baseline-repairs, visual-baselines]
+        options: [all, full-browsers, webkit, webkit-calibration, baseline-repairs, pwa-diagnostic, visual-baselines]
         default: all
       cold_browser_cache:
         description: Ignore browser caches to measure a clean installation
@@ -161,7 +161,8 @@ jobs:
           DIAGNOSTIC_SPEC: ${{ matrix.diagnostic_spec }}
           # Observe worker lifetimes only in the explicit repair run. Routine
           # PWA coverage verifies the original uninstrumented worker behavior.
-          PWA_WORKER_DIAGNOSTICS: ${{ inputs.suite == 'baseline-repairs' && matrix.config == 'pwa' && '1' || '' }}
+          PWA_WORKER_DIAGNOSTICS: ${{ (inputs.suite == 'baseline-repairs' || inputs.suite == 'pwa-diagnostic') && matrix.config == 'pwa' && '1' || '' }}
+          PWA_TEST_GREP: ${{ matrix.grep }}
         run: |
           set -euo pipefail
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
@@ -183,6 +184,7 @@ jobs:
               fi
             fi
             if [[ -n "$DIAGNOSTIC_SPEC" ]]; then args+=("$DIAGNOSTIC_SPEC"); fi
+            if [[ -n "$PWA_TEST_GREP" ]]; then args+=(--grep "$PWA_TEST_GREP"); fi
             # Manual candidate capture only; never updates references in routine
             # CI and is not reported as full-browser coverage.
             if [[ "$RECORD_VISUAL_BASELINES" == "1" ]]; then

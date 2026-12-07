@@ -321,3 +321,14 @@ and blank-template tests and the application type check pass.
 The seven Chromium references were visually reviewed against two native CI
 captures before acceptance. WebKit's remaining references and the complete
 matrix still require verification after the register fix.
+
+The latest native visual candidate run
+[47733110673](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47733110673)
+also failed while the unrecognized stale-flag loop still existed. After its
+root fix, run [47733110673](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47733110673)
+passed both baseline-candidate lanes; those WebKit references have now been
+reviewed against the latest Chromium captures. The separate 120-case PWA suite
+continues to expose five unrelated PWA and old-state failures. A new
+`pwa-diagnostic` manual scope isolates the confirmed manual two-build journey
+and captures bounded, read-only service-worker lifetime evidence; ordinary PWA
+coverage continues to use the original uninstrumented worker.

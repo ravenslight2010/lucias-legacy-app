@@ -41,6 +41,15 @@ export function browserCiMatrix(scope = "all") {
     return { include: BROWSER_CI_LANES.filter((lane) => lane.config === "webkit-ci")
       .map((lane) => ({ ...lane, shard_strategy: "builtin" })) };
   }
+  if (scope === "pwa-diagnostic") {
+    const source = BROWSER_CI_LANES.find((lane) => lane.config === "pwa");
+    return { include: [{
+      ...source,
+      lane: "pwa-worker-lifecycle-diagnostic",
+      grep: "confirmed manual two-build handoff",
+      worker_diagnostics: true,
+    }] };
+  }
   if (scope === "visual-baselines") {
     return { include: ["ci", "webkit-ci"].map((config) => {
       const source = BROWSER_CI_LANES.find((lane) => lane.config === config);

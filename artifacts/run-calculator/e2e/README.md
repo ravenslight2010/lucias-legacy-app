@@ -316,6 +316,10 @@ successful measurements are committed, the matrix remains explicitly provisional
 Manual `suite: webkit-calibration` provides an explicit four-shard bootstrap
 when changing browser versions or the reviewed inventory; measured mode fails
 rather than silently falling back when its manifest is missing or stale.
+Manual `suite: pwa-diagnostic` collects bounded service-worker lifecycle
+evidence for the manual two-build handoff only. Its read-only worker observer
+is absent from routine PWA runs and does not change activation, consume response
+bodies, or record request query data.
 Manual dispatch supports `suite: full-browsers` (all eight full-engine shards)
 or `suite: webkit` (all four full-WebKit shards), plus `cold_browser_cache: true`
 to bypass browser restoration. Routine CI retains all 29 lanes. Measurement

@@ -117,6 +117,14 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
   assert.deepEqual(browserCiMatrix("webkit").include,
     BROWSER_CI_LANES.filter((lane) => lane.config === "webkit-ci"));
   assert.equal(browserCiMatrix("webkit").include.length, 4);
+  assert.deepEqual(browserCiMatrix("pwa-diagnostic").include, [{
+    ...BROWSER_CI_LANES.find((lane) => lane.config === "pwa"),
+    lane: "pwa-worker-lifecycle-diagnostic",
+    grep: "confirmed manual two-build handoff",
+    worker_diagnostics: true,
+  }]);
+  assert.match(read("playwright.yml"), /inputs\.suite == 'baseline-repairs' \|\| inputs\.suite == 'pwa-diagnostic'/);
+  assert.match(read("playwright.yml"), /args\+=\(--grep "\$PWA_TEST_GREP"\)/);
   const calibration = browserCiMatrix("webkit-calibration").include;
   assert.equal(calibration.length, 4);
   assert.ok(calibration.every((lane) =>
