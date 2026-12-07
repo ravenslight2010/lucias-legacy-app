@@ -2663,8 +2663,23 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // Keep the client-side timers asleep while advancing the server-owned
     // schedule. Otherwise WebKit's foreground interval can consume the same
     // boundary during mockDateNow's settling window before the fixture tick.
+    const hiddenClientClaims: string[] = [];
+    const recordHiddenClientClaim = (request: Request) => {
+      if (
+        request.method() !== "POST"
+        || !new URL(request.url()).pathname.endsWith("/api/sync/auto-track/claim")
+      ) return;
+      try {
+        const claim = request.postDataJSON()?.claim as { channel?: string } | undefined;
+        if (claim?.channel) hiddenClientClaims.push(claim.channel);
+      } catch {
+        hiddenClientClaims.push("unreadable");
+      }
+    };
+    page.on("request", recordHiddenClientClaim);
     await simulateScreenOff(page);
     const cadenceBeat = await mockDateNow(page, nextVisibleIntervalAt);
+    page.off("request", recordHiddenClientClaim);
     const cadenceEntries = (
       cadenceBeat.autoTrackSchedule as {
         entries?: Array<{
@@ -2686,6 +2701,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       + `builtClaims=${cadenceBeat.builtClaims}; outcomes=${JSON.stringify(cadenceBeat.outcomes)}; `
       + `schedule=${JSON.stringify(cadenceEntries)}; `
       + `scheduleRearmAt=${scheduleRearmAt}; nextVisibleIntervalAt=${nextVisibleIntervalAt}; `
+      + `hiddenClientClaims=${JSON.stringify(hiddenClientClaims)}; `
       + `rearmedAt=${(currentSchedule as { atMs?: number } | undefined)?.atMs ?? "unknown"}; `
       + `tickServerTime=${(cadenceBeat as { serverTime?: number }).serverTime ?? "unknown"}`,
     ).toBeGreaterThan(0);
