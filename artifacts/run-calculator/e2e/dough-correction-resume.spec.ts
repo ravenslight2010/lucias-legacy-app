@@ -15,6 +15,7 @@ import {
   requireIsolatedTestDatabase,
   uniqueTestId,
 } from "./isolation";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 import { signUpAndHandleOnboarding } from "./onboarding";
 
 const PASSWORD = "TestPass123!";
@@ -286,7 +287,11 @@ test("manager Dough corrections resume without a catch-up write", async ({
 
   const browserErrors: string[] = [];
   const todaySyncResponses: Array<{ method: string; status: number }> = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  captureNavigationPageErrors(
+    page,
+    testInfo.project.name === "webkit",
+    browserErrors,
+  );
   page.on("response", (response) => {
     const url = new URL(response.url());
     if (url.pathname === "/api/sync/today") {

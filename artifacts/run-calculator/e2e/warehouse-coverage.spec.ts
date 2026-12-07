@@ -17,6 +17,7 @@ import {
   requireIsolatedTestDatabase,
   uniqueTestId,
 } from "./isolation";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -470,7 +471,7 @@ test("operator staging check and uncheck converge across devices and reload", as
     }
   >();
   let completedSyncResponseEvents = 0;
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
   page.on("request", (request) => {
     const url = new URL(request.url());
     if (url.pathname !== "/api/sync/today" || request.method() !== "PUT") return;
@@ -724,7 +725,7 @@ test("shows capped offsite transfer guidance and hides it when onsite stock cove
 }, testInfo) => {
   const runId = uniqueTestId("warehouse_run");
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -795,7 +796,7 @@ test("explains restricted inventory actions to non-managers", async ({
   page,
 }, testInfo) => {
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -883,7 +884,7 @@ test("keeps capped offsite transfer guidance readable on a phone", async ({
 
   const runId = uniqueTestId("warehouse_phone_run");
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -973,7 +974,7 @@ test("keeps capped offsite transfer guidance readable on a tablet", async ({
 
   const runId = uniqueTestId("warehouse_tablet_run");
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -1056,7 +1057,7 @@ test("shows the Warehouse switchover handoff through real tab navigation", async
   const nextRunId = uniqueTestId("warehouse_switchover_next");
   const browserErrors: string[] = [];
   let switchoverFixture: SwitchoverFixture | undefined;
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);

@@ -7,7 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import {
   AuthorizedBrowserFixtures,
   DEFAULT_MANAGER_CAPABILITIES,
@@ -15,6 +15,7 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { DEFAULT_VALUES } from "../src/types";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -22,6 +23,9 @@ const API_BASE =
   process.env.PLAYWRIGHT_API_BASE_URL ??
   process.env.PLAYWRIGHT_BASE_URL ??
   `https://${process.env.REPLIT_DEV_DOMAIN}`;
+const test = testForRoutedTransport([
+  "Run controls work before delayed optional station panels finish loading",
+]);
 test.use({ timezoneId: "America/Chicago" });
 
 type ChunkManifest = {

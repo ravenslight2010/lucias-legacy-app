@@ -192,7 +192,16 @@ test.describe("multi-device convergence", () => {
   }, testInfo) => {
     const username = `e2e_multi_${Math.random().toString(36).slice(2, 10)}`;
     users.add(username);
-    const session = await MultiDeviceSession.create(browser, (page) => signUp(page, username));
+    const session = await MultiDeviceSession.create(
+      browser,
+      (page) => signUp(page, username),
+      undefined,
+      {
+        // This case injects a failed foreground pull with page.route. WebKit's
+        // service worker can satisfy the API request before Playwright sees it.
+        serviceWorkers: testInfo.project.name.includes("webkit") ? "block" : "allow",
+      },
+    );
     const runId = uniqueRunId("wake");
     try {
       await session.putToday("device-a", today(), seededPayload(runId));
@@ -233,6 +242,7 @@ test.describe("multi-device convergence", () => {
         await session.setOffline("device-b", false);
         session.mark("device-b", "wake/reconnect requested");
         await session.page("device-b").goto("/", { waitUntil: "domcontentloaded" });
+        await session.page("device-b").bringToFront();
         await session.page("device-b").evaluate(() => {
           window.dispatchEvent(new Event("focus"));
         });

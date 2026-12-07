@@ -15,6 +15,7 @@ import {
   requireIsolatedTestDatabase,
   uniqueTestId,
 } from "./isolation";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 import { DEFAULT_VALUES } from "../src/types";
 
 const PASSWORD = "TestPass123!";
@@ -240,7 +241,11 @@ test("keeps the prior-run drain selected through next-run and tab changes", asyn
   const consoleErrors: string[] = [];
   const failedResponses: string[] = [];
   const manualSectionRequestBodies: string[] = [];
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  captureNavigationPageErrors(
+    page,
+    testInfo.project.name === "webkit",
+    pageErrors,
+  );
   page.on("request", (request) => {
     if (new URL(request.url()).pathname !== "/api/sync/manual-section") return;
     manualSectionRequestBodies.push(request.postData() ?? "");

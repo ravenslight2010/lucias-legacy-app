@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { AuthorizedBrowserFixtures, requireDedicatedTestDatabase, uniqueTestId } from "./isolation";
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
-import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 
 const FACILITY_TIME_ZONE = "America/Chicago";
 
@@ -70,10 +70,14 @@ test("QC records advisory date codes, approves exact text and retains a mismatch
     const page = await context.newPage();
     const operatorPage = await operatorContext.newPage();
     for (const p of [page, operatorPage]) {
+      captureNavigationPageErrors(
+        p,
+        testInfo.project.name === "webkit",
+        unexpectedPageErrors,
+      );
       p.on("pageerror", (error) => {
         const entry = `${error.name}: ${error.message.slice(0, 240)}`;
         diagnostics.push(`pageerror: ${entry}`);
-        if (!isBackgroundWebKitNetworkDiagnostic(error, testInfo.project.name)) unexpectedPageErrors.push(entry);
       });
       p.on("console", (message) => { if (message.type() === "error") diagnostics.push(`console: ${message.text().slice(0, 160)}`); });
     }

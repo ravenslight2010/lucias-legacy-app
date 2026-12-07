@@ -123,6 +123,7 @@ export interface NamedRecipeFixture {
   enabled?: boolean;
   brand?: string;
   flavors?: string[];
+  isPremadeCrust?: boolean;
   doughballWeightOz?: number;
   doughballsPerTray?: number;
 }

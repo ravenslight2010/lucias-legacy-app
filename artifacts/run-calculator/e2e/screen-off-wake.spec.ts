@@ -50,13 +50,13 @@
  */
 
 import {
-  test,
   expect,
   type Browser,
   type Page,
   type Request,
   type Response,
 } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 import {
   computeCasesInFreezer,
   computeCasesOnLine,
@@ -77,6 +77,7 @@ function uid(): string {
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const API_BASE = requireLocalFixtureApiOrigin("screen-off wake fixtures");
+const test = testForRoutedTransport();
 let authorizedFixtures: AuthorizedBrowserFixtures;
 
 test.beforeAll(async ({ playwright }) => {
@@ -2469,7 +2470,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         nextDueAt?: number;
       }>;
     } | undefined;
-    const nextBatchConsumption = rearmedSchedule?.entries?.find(
+    let nextBatchConsumption = rearmedSchedule?.entries?.find(
       (entry) => entry.channel === "batch-consume",
     );
     expect(
@@ -2592,6 +2593,35 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     if (!postWakeDough) {
       throw new Error("Wake counters did not converge to the canonical run snapshot");
     }
+
+    // The recovery checks above can take long enough for another foreground
+    // cycle to re-arm the server schedule. Read a fresh schedule at the point
+    // this test is ready to advance, rather than using the pre-recovery dueAt.
+    const scheduleBase = await readLiveRunSnapshot(page);
+    const scheduleServerTime = Number(
+      scheduleBase.operationalProjection?.serverTimeMs ?? 0,
+    );
+    expect(scheduleServerTime).toBeGreaterThan(0);
+    const scheduleRearmAt = Math.max(Date.now(), wakeAt, scheduleServerTime) + 1;
+    const currentScheduleBeat = await mockDateNow(page, scheduleRearmAt, {
+      rearm: true,
+    });
+    const currentSchedule = currentScheduleBeat.autoTrackSchedule as {
+      entries?: Array<{
+        channel?: string;
+        dueAt?: number;
+      }>;
+    } | undefined;
+    nextBatchConsumption = currentSchedule?.entries?.find(
+      (entry) => entry.channel === "batch-consume",
+    );
+    expect(
+      nextBatchConsumption?.dueAt,
+      "fresh server schedule did not provide the next batch-consumption boundary",
+    ).toEqual(expect.any(Number));
+    if (typeof nextBatchConsumption?.dueAt !== "number") {
+      throw new Error("fresh server schedule is missing the next batch-consumption boundary");
+    }
     expect(postWakeDough.trays).toBeGreaterThanOrEqual(0);
     expect(postWakeDough.trays).toBeLessThanOrEqual(beforeWakeTrays);
     expect(postWakeDough.batches).toBeGreaterThanOrEqual(0);
@@ -2601,7 +2631,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // The fixture has shared recipe data, so a hard-coded tray/batch interval
     // would not necessarily be due after 4.1 seconds.
     const nextVisibleIntervalAt = Math.max(
-      wakeAt + 1,
+      scheduleRearmAt + 1,
       nextBatchConsumption.dueAt + 1,
     );
     const beforeVisibleBatchStock = Number(
@@ -3223,7 +3253,13 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await expect
         .poll(() => heldOnlineWakePulls, { timeout: 8_000 })
         .toBe(1);
-      await expect(activeStatus).not.toContainText("Still recovering");
+      await expect
+        .poll(() =>
+          activeStatus
+            .getAttribute("data-foreground-recovery-state")
+            .catch(() => null),
+        )
+        .not.toBe("recovering");
       await expect(page.getByTestId("pause-run")).toBeEnabled();
       await page.getByTestId("pause-run").click();
       await chooseRunningTunnelIfPrompted(page);
@@ -3234,7 +3270,13 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         .toContainText("Latest production snapshot received.", { timeout: 15_000 });
       await expect(sleepingPage.getByTestId("resume-run"))
         .toBeVisible({ timeout: 15_000 });
-      await expect(activeStatus).not.toContainText("Still recovering");
+      await expect
+        .poll(() =>
+          activeStatus
+            .getAttribute("data-foreground-recovery-state")
+            .catch(() => null),
+        )
+        .not.toBe("recovering");
       await page.getByTestId("resume-run").click();
       let resumeTapError: unknown;
       try {

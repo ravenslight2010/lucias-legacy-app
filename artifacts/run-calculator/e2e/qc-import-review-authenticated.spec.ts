@@ -8,7 +8,7 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
-import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 
 const evidenceDir = resolve(process.cwd(), "../../.local/tasks/evidence/qc-slice-4-import-review");
 const viewports = [
@@ -177,12 +177,14 @@ test("authenticated managers review committed imports with stale conflict, retry
     const operatorPage = await operatorContext.newPage();
 
     for (const page of [page1, page2, operatorPage]) {
+      captureNavigationPageErrors(
+        page,
+        testInfo.project.name === "webkit",
+        unexpectedPageErrors,
+      );
       page.on("pageerror", (error) => {
         const entry = safeDiagnostic(`${error.name}: ${error.message}`);
         diagnostics.push(`pageerror: ${entry}`);
-        if (!isBackgroundWebKitNetworkDiagnostic(error, testInfo.project.name)) {
-          unexpectedPageErrors.push(entry);
-        }
       });
       page.on("console", (message) => {
         if (message.type() === "error") diagnostics.push(`console: ${safeDiagnostic(message.text())}`);

@@ -319,6 +319,7 @@ test("recovers a failed sync pull after the browser reconnects", async ({ page }
     await route.continue();
   });
 
+  await page.bringToFront();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await failedPullObserved;
   await page.unroute("**/api/sync/today?*");

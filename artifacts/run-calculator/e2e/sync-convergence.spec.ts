@@ -9,6 +9,7 @@
 
 import { expect, type Browser, type Page, type Route, type TestInfo } from "@playwright/test";
 import { testForRoutedTransport } from "./routed-transport-fixture";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 import { Client } from "pg";
 import { DEFAULT_VALUES, type FormValues } from "../src/types";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
@@ -24,7 +25,15 @@ import {
 
 const PASSWORD = "TestPass123!";
 const test = testForRoutedTransport([
+  "measures canonical edit and foreground recovery latency",
   "stale-base recovery keeps the server conflict, reapplies independent edits and settles after reload",
+  "temporarily failed sync write retries automatically after the network recovers",
+  "queued Target Cases edit recovers when a sleeping tab wakes",
+  "queued Target Cases edits survive a tab restart in browser emulation",
+  "exhausted sync failure retains the change for a manual retry",
+  "keeps the future source available with retry guidance when the destination write fails",
+  "reload after a lost move acknowledgement confirms one canonical copy without replay",
+  "manager can append when the server reports a started-today swap is unavailable",
 ]);
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const users = new Set<string>();
@@ -189,16 +198,16 @@ async function seedScheduleMoveFixture(page: Page, fixture: ScheduleMoveFixture)
   }, fixture);
 }
 
-function observeScheduleMoveEvidence(page: Page) {
+function observeScheduleMoveEvidence(page: Page, webkit: boolean) {
   const consoleMessages: string[] = [];
   const pageErrors: string[] = [];
   const backendResponses: string[] = [];
+  captureNavigationPageErrors(page, webkit, pageErrors);
   page.on("console", (message) => {
     if (message.type() === "error" || message.type() === "warning") {
       consoleMessages.push(`${message.type()}: ${message.text()}`);
     }
   });
-  page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("response", (response) => {
     if (response.url().includes("/api/sync/")) {
       backendResponses.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -2463,13 +2472,17 @@ test(
     users.add(username);
     await signUp(page, username);
     await promoteToManager(page);
+    // Keep the live application tab from racing these direct server-contract
+    // writes with its own startup reconciliation. The browser is reopened
+    // after the no-op assertion for the actual wake/reload behavior below.
+    await page.goto("about:blank");
     const runId = `reset-wake-${Date.now()}`;
     const seeded = seededPayload(runId);
     // A no-op fixture must already contain the complete client form shape.
     // Otherwise startup legitimately materializes missing defaults and races
     // the exact snapshot-preservation assertion below.
     seeded.runValues[runId] = { ...DEFAULT_VALUES, ...seeded.runValues[runId] };
-    const first = await putToday(page, seeded);
+    const first = await putTodayThroughApiContext(page, seeded);
     expect(first.responseStatus).toBe(200);
     const firstSnapshot = first.body.snapshotId;
     expect(typeof firstSnapshot).toBe("string");
@@ -2484,7 +2497,7 @@ test(
     // Re-send the accepted canonical document. The server may either return a
     // refreshed canonical payload after normalization or acknowledge an exact
     // no-op with only its snapshot identity.
-    const normalized = await putToday(page, acceptedPayload);
+    const normalized = await putTodayThroughApiContext(page, acceptedPayload);
     expect(normalized.responseStatus).toBe(200);
     const returnedCanonical = normalized.body.data as SyncPayload | undefined;
     const persistedCanonical = await getToday(page) as SyncPayload;
@@ -2498,24 +2511,29 @@ test(
     // merge; allowing that startup write to race this assertion makes the
     // snapshot comparison depend on viewport/project timing rather than the
     // unchanged-write contract.
-    const unchanged = await page.evaluate(async ({ date, payload, snapshotId }) => {
-      const epochResponse = await fetch("/api/sync/reset-epoch", { cache: "no-store" });
-      const epoch = (await epochResponse.json() as { epoch?: number }).epoch ?? 0;
-      const completePayload = { ...payload, baseSnapshotId: snapshotId };
-      const response = await fetch(`/api/sync/today?today=${date}&epoch=${epoch}`, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ senderId: "unchanged-wake", payload: completePayload, snapshotId }),
-      });
-      return { status: response.status, body: await response.json() as Record<string, unknown> };
-    }, {
-      date: today(),
-      // Re-send the server's accepted canonical document. The server may add
-      // lifecycle stamps while normalizing a new run; reusing the raw fixture
-      // would test repeat-normalization instead of the unchanged-write contract.
-      payload: normalizedPayload,
-      snapshotId: stableSnapshot,
+    // Re-send the server's accepted canonical document. The server may add
+    // lifecycle stamps while normalizing a new run; reusing the raw fixture
+    // would test repeat-normalization instead of the unchanged-write contract.
+    const epochResponse = await page.request.get("/api/sync/reset-epoch", {
+      headers: { "cache-control": "no-store" },
     });
+    expect(epochResponse.ok()).toBe(true);
+    const epoch = (await epochResponse.json() as { epoch?: number }).epoch ?? 0;
+    const unchangedResponse = await page.request.put(
+      `/api/sync/today?today=${today()}&epoch=${epoch}`,
+      {
+        headers: { "content-type": "application/json" },
+        data: {
+          senderId: "unchanged-wake",
+          payload: { ...normalizedPayload, baseSnapshotId: stableSnapshot },
+          snapshotId: stableSnapshot,
+        },
+      },
+    );
+    const unchanged = {
+      status: unchangedResponse.status(),
+      body: await unchangedResponse.json() as Record<string, unknown>,
+    };
     const returnedPayload = unchanged.body.data as SyncPayload | undefined;
     const unchangedDiagnostic = JSON.stringify({
       responseKeys: Object.keys(unchanged.body).sort(),
@@ -2534,6 +2552,8 @@ test(
       `An unchanged canonical write must preserve the snapshot: ${unchangedDiagnostic}`,
     ).toMatchObject({ unchanged: true, snapshotId: stableSnapshot });
     expect(unchanged.body.data).toBeUndefined();
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 20_000 });
 
     const peerContext = await browser.newContext({
       storageState: await page.context().storageState(),
@@ -2969,7 +2989,7 @@ test(
     const username = uid();
     users.add(username);
     const fixture = scheduleMoveFixture();
-    const evidence = observeScheduleMoveEvidence(page);
+    const evidence = observeScheduleMoveEvidence(page, testInfo.project.name.includes("webkit"));
     let forcedDestinationFailures = 0;
     const destinationFailureRoute = async (route: Route) => {
       const request = route.request();
@@ -3043,7 +3063,7 @@ test(
     const username = uid();
     users.add(username);
     const fixture = scheduleMoveFixture();
-    const evidence = observeScheduleMoveEvidence(page);
+    const evidence = observeScheduleMoveEvidence(page, testInfo.project.name.includes("webkit"));
     let committedResponsesHidden = 0;
     const lostAcknowledgementRoute = async (route: Route) => {
       const request = route.request();
@@ -3144,7 +3164,7 @@ test(
     })();
     const secondRunId = `${fixture.futureRunId}-second`;
     const appendRunId = `${fixture.futureRunId}-append`;
-    const evidence = observeScheduleMoveEvidence(page);
+    const evidence = observeScheduleMoveEvidence(page, testInfo.project.name.includes("webkit"));
     const readRunIds = (date: string) => page.evaluate(async (targetDate) => {
       const response = await fetch(`/api/sync/${targetDate}`, { cache: "no-store" });
       const data = await response.json() as { dayState?: { runs?: Array<{ id?: string }> } } | null;
@@ -3209,7 +3229,7 @@ test(
     const username = uid();
     users.add(username);
     const fixture = scheduleMoveFixture();
-    const evidence = observeScheduleMoveEvidence(page);
+    const evidence = observeScheduleMoveEvidence(page, testInfo.project.name.includes("webkit"));
     let eligibilityChecks = 0;
     // API integration coverage checks the real started-run/time boundary.
     // This browser fixture isolates the UI branch from wall-clock timing.
