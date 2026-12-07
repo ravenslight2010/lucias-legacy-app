@@ -353,6 +353,10 @@ test.describe("intentional visual regression baselines", () => {
       .locator("button").first().click();
 
     await page.locator('[data-testid="tab-run"]').click();
+    await expect(page.getByTestId("sync-status-button")).toHaveText(
+      "Synchronized",
+      { timeout: 15_000 },
+    );
     await expect(page).toHaveScreenshot("compact-run-tablet.png", {
       fullPage: false,
       mask: dynamicMask(page),
