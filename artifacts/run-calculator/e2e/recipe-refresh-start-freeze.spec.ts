@@ -2166,13 +2166,23 @@ test("remembered non-default pepperoni batch weights rehydrate in a peer without
     await expect(batchWeight).toHaveValue("0");
     const savedWeight = page.waitForResponse(
       (response) =>
-        response.url().includes("/api/brand-profiles") &&
-        response.request().method() === "POST" &&
-        response.ok(),
+        new URL(response.url()).pathname === "/api/ingredient-batch-weights" &&
+        response.request().method() === "POST",
     );
     await batchWeight.fill("14");
     await batchWeight.blur();
-    await savedWeight;
+    const savedWeightResponse = await savedWeight;
+    expect(savedWeightResponse.status(), "ingredient batch weight acknowledgement").toBe(200);
+    const savedWeights = await savedWeightResponse.json() as {
+      weights?: Array<{ name?: string; lbs?: number }>;
+    };
+    expect(
+      savedWeights.weights?.some((entry) =>
+        entry.name?.toLowerCase() === nonDefaultPep.toLowerCase()
+        && Number(entry.lbs) === 14,
+      ),
+      "the non-default ingredient batch weight is remembered server-side",
+    ).toBe(true);
 
     await expect
       .poll(() => readServerRunField(page, pendingRunId, "pep1BatchLbs"), {

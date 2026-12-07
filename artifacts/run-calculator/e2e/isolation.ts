@@ -115,6 +115,7 @@ export interface CheeseRecipeFixture {
 export interface NamedRecipeFixture {
   id: string;
   name: string;
+  updatedAt?: string;
   notes?: string;
   components?: Array<{
     ingredient: string;

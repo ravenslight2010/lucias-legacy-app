@@ -41,11 +41,23 @@ async function signIn(page: Page, username: string): Promise<void> {
 }
 
 async function writeDoughRecipe(
+  page: Page,
   account: Pick<AuthorizedTestAccount, "token">,
   recipe: { id: string; name: string; isPremadeCrust: boolean },
 ): Promise<void> {
+  const currentResponse = await page.request.get(`${API_BASE}/api/dough-recipes`, {
+    headers: { Cookie: `rc_auth=${account.token}` },
+  });
+  if (!currentResponse.ok()) {
+    throw new Error(`Fixture dough recipe read failed: HTTP ${currentResponse.status()}`);
+  }
+  const current = await currentResponse.json() as {
+    items?: Array<{ id: string; updatedAt?: string }>;
+  };
+  const existing = current.items?.find((item) => item.id === recipe.id);
   await fixtures.seedNamedRecipe("dough", account, {
     ...recipe,
+    ...(existing?.updatedAt ? { updatedAt: existing.updatedAt } : {}),
     components: [{ ingredient: "Synthetic Dough Flour", lbs: 10 }],
   });
 }
@@ -184,7 +196,11 @@ test("marked profile selects Crust for a new run, not an already-started run", a
     },
   });
   await signIn(page, username);
-  await writeDoughRecipe(account, { id: recipeId, name: recipeName, isPremadeCrust: false });
+  await writeDoughRecipe(page, account, {
+    id: recipeId,
+    name: recipeName,
+    isPremadeCrust: false,
+  });
   await writeDoughProfile(account, brand, flavor, recipeName);
 
   // Reload so both the shared recipe and profile are adopted from the server.
@@ -218,7 +234,11 @@ test("marked profile selects Crust for a new run, not an already-started run", a
 
   // A later manager classification must not rewrite a production run that has
   // already started. Re-entering the app also exercises persisted run mode.
-  await writeDoughRecipe(account, { id: recipeId, name: recipeName, isPremadeCrust: true });
+  await writeDoughRecipe(page, account, {
+    id: recipeId,
+    name: recipeName,
+    isPremadeCrust: true,
+  });
   // Hold canonical master data across the reload. Profile selection must wait
   // for the manager-controlled recipe marker instead of silently defaulting
   // the new run to Dough while startup data is unavailable.
