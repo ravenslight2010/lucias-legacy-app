@@ -2463,6 +2463,13 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
   await page
     .getByTestId("tab-run")
     .waitFor({ state: "attached", timeout: 25_000 });
+  const managerIdentity = await page.evaluate(async () => {
+    const response = await fetch("/api/me", { cache: "no-store" });
+    return response.ok
+      ? await response.json() as { capabilities?: string[] }
+      : null;
+  });
+  expect(managerIdentity?.capabilities).toContain("manage-profiles");
 
   await selectCanonicalFixtureRun(page, activeRunId);
   await page.getByRole("button", { name: /^More/ }).click();
