@@ -639,8 +639,7 @@ test("Sauce automatic supply stays accurate after the final partial unit", async
 test("Dough and Sauce phone quick checks share line-speed feedback across tab switches", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const username = uid();
-  await openAsAuthorizedFixture(page, username);
-  await seedRunningValues(page, {
+  const fixture = await createAuthorizedServerFixture(username, {
     casesNeeded: 100,
     casesPerSkid: 10,
     pizzasPerCase: 1,
@@ -648,11 +647,16 @@ test("Dough and Sauce phone quick checks share line-speed feedback across tab sw
     cycleSpeed: 1,
     speedAdjustment: 1,
     freezerTime: 0,
-  });
-  // The server-backed run snapshot can replace the local fixture's backdated
-  // start time on reload. Let the real post-freezer eligibility window elapse
-  // so this browser check exercises the suggestion, not its wait-state copy.
-  await page.waitForTimeout(31_000);
+  }, { startedAtOffsetMs: 35_000 });
+  await page.context().addCookies([{
+    name: "rc_auth",
+    value: fixture.token,
+    url: API_BASE,
+  }]);
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+  await selectCanonicalFixtureRun(page, fixture.runId);
+  await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible();
 
   // Each quick check contributes one signed case correction. The provider
   // must retain the first correction while the Dough surface unmounts and
