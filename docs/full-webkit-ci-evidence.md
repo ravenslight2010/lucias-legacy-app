@@ -306,3 +306,18 @@ reporting. Its 38 orchestration/unit checks pass. A real Playwright discovery
 probe also selected all 248 identities exactly once using four **synthetic**
 duration-based lists. That checks selection mechanics only, not timing,
 reliability or calibrated CI cost. The matrix still uses provisional weights.
+
+The next visual probe
+[47731890575](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47731890575)
+localized the loop: raw persisted values alternated only
+`sauceStockInitialized: false/true`. A stale first sauce-stock claim returned
+an older canonical snapshot **omitting** that false flag; the client incorrectly
+used its local-only initialization branch for that server response. New
+conflict/stale regression cases both failed before the fix. Server-claimed
+omission now remains uninitialized, while genuinely unclaimed local application
+still initializes its own register. All 119 focused auto-track, form, domain
+and blank-template tests and the application type check pass.
+
+The seven Chromium references were visually reviewed against two native CI
+captures before acceptance. WebKit's remaining references and the complete
+matrix still require verification after the register fix.

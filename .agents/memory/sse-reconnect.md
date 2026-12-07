@@ -57,3 +57,14 @@ took sync PUTs from ~77 to 0 and commits from ~180 to ~26 per 10 s.
 server's value for any command-owned field; only force a value when applying
 our own unclaimed local mutation. Run the live-run clock profile with a
 repush tracer if sync PUTs climb on an idle run.
+
+A rejected first sauce-stock claim can return an older canonical snapshot
+that omits the false initialization flag. That omission must remain
+uninitialized; it must not enter the local-only optimistic initialization path.
+
+**Why:** the explicit-false case was protected, but a stale response with the
+flag absent still alternated false/true in storage and continuously re-pushed
+an otherwise unchanged run.
+
+**How to apply:** distinguish server-claimed results from unclaimed local
+mutations, including legacy omitted defaults, when applying register flags.

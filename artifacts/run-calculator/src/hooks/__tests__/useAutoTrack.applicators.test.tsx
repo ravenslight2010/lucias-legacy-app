@@ -529,16 +529,20 @@ describe("useAutoTrack applicator stock", () => {
     ]));
   });
 
-  it("keeps Sauce stock uninitialized when the server rejects the first claim", async () => {
+  it.each([
+    ["conflict", false],
+    ["conflict", undefined],
+    ["stale", undefined],
+  ] as const)("keeps Sauce stock uninitialized when the server rejects the first claim (%s, flag %s)", async (outcome, initialized) => {
     const { form: fakeForm, values: stored } = form();
     const canonicalValues = {
       sauceStockBarrels: 0,
       sauceStockAnchorNetSec: 0,
       sauceStockCorrectionGeneration: 0,
-      sauceStockInitialized: false,
+      ...(initialized === undefined ? {} : { sauceStockInitialized: initialized }),
     };
     const claim = vi.fn(async (event) => ({
-      outcome: "conflict" as const,
+      outcome,
       state: { generation: event.generation, sequence: 0, nextDueAt: event.nextDueAt },
       values: event.channel === "sauce-stock" ? canonicalValues : {},
     }));

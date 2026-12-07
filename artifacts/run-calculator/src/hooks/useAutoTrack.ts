@@ -819,8 +819,10 @@ useEffect(() => {
         // disagreeing with the server, which re-sent the run on every sync.
         form.setValue("sauceStockInitialized", values.sauceStockInitialized, { shouldDirty: true });
       } else if (channel === "sauce-stock") {
-        // Local-only application of our own sauce-stock mutation.
-        form.setValue("sauceStockInitialized", true, { shouldDirty: true });
+        // Rejected claims against older snapshots can omit the false flag.
+        // That is still canonical uninitialized state, not permission to turn
+        // it on locally. Only an unclaimed local mutation owns initialization.
+        form.setValue("sauceStockInitialized", !claimAutoTrackEvent, { shouldDirty: true });
       }
       (["app1", "app2", "app3", "app4"] as const).forEach((slot) => {
         const made = values[`${slot}BatchesMade` as keyof FormValues];

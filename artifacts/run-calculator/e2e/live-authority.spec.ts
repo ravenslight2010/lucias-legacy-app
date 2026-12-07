@@ -224,7 +224,10 @@ async function addSanitizedDiagnostics(
   testInfo: TestInfo,
 ): Promise<void> {
   trackPageErrorsWithReloadProof(page, errors, testInfo, [
-    "/api/me", "/api/incidents",
+    "/api/me",
+    // Incident ingestion is a POST available to these actors; its GET report
+    // requires review-incidents and is intentionally forbidden to staff.
+    { path: "/api/incidents", readPath: "/api/me" },
     // Observations is POST-only. Do not replay telemetry or probe it with GET;
     // both actors can instead prove their authenticated session is readable.
     { path: "/api/field-checks/observations", readPath: "/api/me" },
