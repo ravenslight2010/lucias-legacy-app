@@ -26,6 +26,6 @@ error context, and HTML/JSON reports available for shared CI review.
 **Why:** A downloaded failed-run trace contained a temporary authenticated
 session cookie, so shared browser evidence needed a safer default.
 
-**How to apply:** Keep raw tracing off in shared full-browser jobs. If a focused
-diagnostic genuinely needs a trace, sanitize it before upload and keep the
-unsanitized copy local to the isolated runner.
+**How to apply:** Keep raw tracing off in GitHub Actions jobs that upload
+artifacts. If a focused diagnostic genuinely needs a trace, sanitize it before
+upload and keep the unsanitized copy local to the isolated runner.
