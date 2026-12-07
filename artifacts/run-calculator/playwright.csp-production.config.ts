@@ -89,6 +89,10 @@ try {
     process.env.SSL_CERT_FILE = trustedBundlePath;
     process.env.NIX_SSL_CERT_FILE = trustedBundlePath;
     process.env.G_TLS_CA_FILE = trustedBundlePath;
+    // Node reads extra trust roots at process startup. Playwright's worker
+    // processes inherit this before their APIRequestContext is constructed.
+    // Keep certificate verification enabled; trust only this disposable CA.
+    process.env.NODE_EXTRA_CA_CERTS = trustedBundlePath;
 
     const publicKey = execFileSync(
       "openssl",

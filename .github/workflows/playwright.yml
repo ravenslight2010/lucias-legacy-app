@@ -9,7 +9,7 @@ on:
       suite:
         description: Calibration scope; routine CI always runs all lanes
         type: choice
-        options: [all, full-browsers, webkit]
+        options: [all, full-browsers, webkit, baseline-repairs, visual-baselines]
         default: all
       cold_browser_cache:
         description: Ignore browser caches to measure a clean installation
@@ -155,6 +155,7 @@ jobs:
           CI_BROWSER_ENGINE: ${{ contains(matrix.browsers, 'webkit') && matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}
           CI_BROWSER_SHARD: ${{ matrix.shard || 'unsharded' }}
           PLAYWRIGHT_JSON_REPORT: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit-results.json' || 'playwright-report/ci-results.json' }}
+          RECORD_VISUAL_BASELINES: ${{ matrix.baseline_capture && '1' || '' }}
         run: |
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
             pnpm run test:e2e:home-opening-measurement
@@ -164,11 +165,16 @@ jobs:
               args+=(--reporter=list,html)
             fi
             if [[ -n "$LANE_SHARD" ]]; then args+=(--shard "$LANE_SHARD"); fi
+            # Manual candidate capture only; never updates references in routine
+            # CI and is not reported as full-browser coverage.
+            if [[ "$RECORD_VISUAL_BASELINES" == "1" ]]; then
+              args+=(e2e/visual-regression.spec.ts --update-snapshots)
+            fi
             pnpm exec playwright test "${args[@]}" --trace=retain-on-failure
           fi
         shell: bash
       - name: Summarize browser coverage, reliability, and timing
-        if: always() && (matrix.config == 'ci' || matrix.config == 'webkit-ci')
+        if: always() && !matrix.baseline_capture && (matrix.config == 'ci' || matrix.config == 'webkit-ci')
         working-directory: artifacts/run-calculator
         env:
           CI_BROWSER_ENGINE: ${{ matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}
@@ -186,6 +192,7 @@ jobs:
           path: |
             artifacts/run-calculator/test-results/
             artifacts/run-calculator/playwright-report/
+            artifacts/run-calculator/e2e/visual-regression.spec.ts-snapshots/
             release-evidence/browser-full/
           if-no-files-found: ignore
           retention-days: 14

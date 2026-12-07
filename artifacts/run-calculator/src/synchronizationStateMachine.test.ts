@@ -78,10 +78,24 @@ describe("SynchronizationStateMachine", () => {
     machine.completeInitialSnapshot();
     const wake = machine.beginWake();
 
+    machine.beginStreamConnection();
+    expect(machine.generation).toBe(wake);
+    expect(machine.isReady).toBe(false);
     expect(machine.completeInitialSnapshot()).toBe(false);
     expect(machine.phase).toBe("waking");
     expect(machine.beginPush("pre-reconciliation snapshot")).toBe(false);
     expect(machine.completeWake(wake, true)).toBe(true);
     expect(machine.phase).toBe("ready");
+  });
+
+  it("still invalidates a wake on an explicit new connection or reset", () => {
+    const machine = new SynchronizationStateMachine<string>();
+    const first = machine.beginWake();
+    machine.beginConnection();
+    expect(machine.completeWake(first, true)).toBe(false);
+    const second = machine.beginWake();
+    machine.beginReset(7);
+    machine.beginStreamConnection();
+    expect(machine.completeWake(second, true)).toBe(false);
   });
 });

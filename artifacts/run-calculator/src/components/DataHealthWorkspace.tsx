@@ -176,14 +176,14 @@ export default function DataHealthWorkspace({ onNavigate }: Props) {
         : category === "stale-profile-link" ? "stale profile link"
           : category === "stale-pending-run-link" ? "stale pending-run link"
             : category === "protected-stub" ? "protected stub" : "unexpected stub";
-  const sourceStatusLabel = workspace?.sourceReconciliation.status === "not-verified"
+  const sourceStatusLabel = workspace?.sourceReconciliation?.status === "not-verified"
     ? "Not verified"
-    : workspace?.sourceReconciliation.status === "clean"
+    : workspace?.sourceReconciliation?.status === "clean"
       ? "Clean"
-      : workspace?.sourceReconciliation.status === "warning" ? "Review needed" : "Verification error";
-  const sourceStatusClass = workspace?.sourceReconciliation.status === "clean"
+      : workspace?.sourceReconciliation?.status === "warning" ? "Review needed" : "Verification error";
+  const sourceStatusClass = workspace?.sourceReconciliation?.status === "clean"
     ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-    : workspace?.sourceReconciliation.status === "warning"
+    : workspace?.sourceReconciliation?.status === "warning"
       ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
       : "bg-destructive/10 text-destructive";
 
@@ -507,6 +507,7 @@ export default function DataHealthWorkspace({ onNavigate }: Props) {
               aria-live="polite"
               className="rounded border border-border/70 bg-muted/20 p-2.5 text-xs"
             >
+              {workspace.sourceReconciliation ? <>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="font-medium">Authoritative source reconciliation</p>
@@ -534,6 +535,11 @@ export default function DataHealthWorkspace({ onNavigate }: Props) {
               {!workspace.sourceReconciliation.heal.markerValid && (
                 <p className="mt-2 text-[11px] text-destructive">The approved source heal marker is missing or invalid. Findings are review-only until the release verification is restored.</p>
               )}
+              </> : <>
+                <p className="font-medium">Authoritative source reconciliation</p>
+                <p className="mt-1 text-destructive">Report unavailable from this API version. Source reconciliation has not been verified.</p>
+                <p className="mt-1 text-muted-foreground">No source-heal result or clean status is inferred. The independent data-health findings below remain available.</p>
+              </>}
             </div>
             <div className="flex flex-wrap gap-2">
               <select aria-label="Filter data health category" className={selectClass} value={category} onChange={(event) => setCategory(event.target.value)}>

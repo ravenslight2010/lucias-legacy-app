@@ -33,6 +33,15 @@ export class SynchronizationStateMachine<T> {
     this.phaseValue = "connecting";
   }
 
+  /** A same-scope SSE restart is not a new owner of foreground recovery. */
+  beginStreamConnection(): void {
+    if (this.phaseValue === "waking") {
+      this.baselineReady = false;
+      return;
+    }
+    this.beginConnection();
+  }
+
   requestBaselinePush(): boolean {
     if (this.baselineReady && this.phaseValue !== "waking" && this.phaseValue !== "resetting") return true;
     this.deferredPush = true;

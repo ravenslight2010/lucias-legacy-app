@@ -313,6 +313,12 @@ or `suite: webkit` (all four full-WebKit shards), plus `cold_browser_cache: true
 to bypass browser restoration. Routine CI retains all 29 lanes. Measurement
 results and unresolved parity blockers are recorded in
 [`docs/full-webkit-ci-evidence.md`](../../../docs/full-webkit-ci-evidence.md).
+Two diagnostic-only scopes help repair a broken baseline without rerunning all
+lanes: `baseline-repairs` selects eight existing focused lanes, while
+`visual-baselines` captures candidate reference images in both engines on the
+pinned CI image. Candidate capture explicitly uses `--update-snapshots`, uploads
+the images for visual review, and is never selected by routine CI or reported
+as full-browser coverage. Review candidates before committing references.
 
 To debug one Chromium release spec against the same local API/web server setup,
 provide a disposable `DATABASE_URL` and pass the spec path as an argument:

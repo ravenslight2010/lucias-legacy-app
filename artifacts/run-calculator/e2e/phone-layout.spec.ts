@@ -980,9 +980,10 @@ test.describe("phone layout smoke", () => {
 
       for (const viewport of responsiveViewports) {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
-        await expect(page.getByTestId("app-update-control"), viewport.name).toBeVisible();
         const more = page.getByRole("button", { name: "More", exact: true });
+        await expect(more, viewport.name).toBeVisible();
         await more.click();
+        await expect(page.getByTestId("menu-app-updates"), viewport.name).toBeVisible();
         await page.getByTestId("menu-app-updates").click();
         const updateDialog = page.getByRole("dialog", { name: "App updates" });
         await expect(updateDialog, viewport.name).toBeVisible();

@@ -9,7 +9,9 @@
   and duplicate cases fail the guard.
 - Each GitHub matrix job owns its own PostgreSQL service, API, web server,
   accounts, sessions, reports, and failure artifacts.
-- The existing Chromium assertions and focused WebKit lanes are unchanged.
+- Chromium coverage and assertion strength are preserved. Focused lanes retain
+  their journeys; broken shared fixtures and native-engine launch setup are
+  repaired rather than excluded.
 - These are Playwright WebKit engine results, **not physical iPhone/iPad
   Safari evidence**.
 
@@ -54,7 +56,7 @@ provide timing or reliability evidence. The retry uses the current
 SHA-pinned, MIT-licensed `actions/cache` v6.1.0 restore/save actions.
 
 [The cold-cache verification run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47703894527)
-is collecting the first comparable results. Completion still requires:
+collected the first comparable results. Completion still requires:
 
 1. All Chromium and full-WebKit cases actually attempted, without exclusions,
    new skips, or weakened assertions.
@@ -171,3 +173,44 @@ and acceptable matrix cost remain unverified.
   and ordinary-size WebKit screenshots retain their original behavior.
   This helper's unit checks pass; it was added after the warm dispatch and
   still needs an actual WebKit execution.
+
+## Approved shared-baseline repairs
+
+The existing Chromium failures are being repaired in this task before final
+parity or runtime acceptance:
+
+- Data Health used an optional source-reconciliation report unconditionally,
+  crashing against the archived API that does not implement it. The workspace
+  now explicitly says that report is unavailable and unverified, without
+  inventing a clean result. Existing independent findings and repair/undo
+  behavior remain available. The full original repair/undo browser journey
+  and six component tests pass locally.
+- The phone update journey now uses the current menu entry instead of a
+  retired selector. Its viewport, navigation, focus, and occlusion assertions
+  remain intact.
+- Both phone recovery journeys now actually execute in each full-browser
+  project instead of being skipped by their old focused-project-name gate.
+  Their evidence identifies the actual Playwright engine, not a physical phone.
+- Non-Nix WebKit launch options explicitly replace inherited Chromium options.
+  The phone lane installs both engines because it contains WebKit projects.
+- A same-scope SSE restart could invalidate a current foreground recovery
+  owner, leaving the UI recovering after a successful canonical read.
+  Stream restarts preserve that owner and its write fence; explicit connection
+  changes and reset generations still invalidate obsolete owners. The
+  previously failing freezer-drain/reload journey and 77 related unit tests
+  pass locally without extending deadlines.
+- An offline-wake fixture establishes a fresh acknowledged foreground cycle
+  instead of expecting an expired startup notice to remain visible. Its
+  original reconnect/claim assertions pass locally.
+- Completed-history reads remain real API reads but are bounded to the
+  fixture's date. This avoids deleting protected facility-wide history or
+  assuming other tests never finalized a run.
+- CSP API requests inherit the disposable CA through Node's startup trust
+  setting; TLS verification stays enabled. The production-built desktop
+  Chromium CSP journey passes locally.
+
+Manual `baseline-repairs` dispatch selects eight existing focused lanes.
+Manual `visual-baselines` dispatch captures candidate images in both engines
+on the pinned runner for review. It never runs by default or contributes a
+full-browser coverage claim. Final cold/warm parity and duration calibration
+are still pending.

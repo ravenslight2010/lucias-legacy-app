@@ -11,7 +11,7 @@ export const BROWSER_CI_LANES = [
   { lane: "webkit-full-2", config: "webkit-ci", shard: "2/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
   { lane: "webkit-full-3", config: "webkit-ci", shard: "3/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
   { lane: "webkit-full-4", config: "webkit-ci", shard: "4/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
-  { lane: "android-phone-emulation", config: "phone", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "android-phone-emulation", config: "phone", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
   { lane: "accessibility", config: "a11y", browsers: "chromium", browser_cache: "chromium" },
   { lane: "sync-recovery", config: "sync-convergence", browsers: "chromium", browser_cache: "chromium" },
   { lane: "webkit", config: "webkit", browsers: "webkit", browser_cache: "webkit" },
@@ -35,6 +35,23 @@ export const BROWSER_CI_LANES = [
 ];
 
 export function browserCiMatrix(scope = "all") {
+  if (scope === "visual-baselines") {
+    return { include: ["ci", "webkit-ci"].map((config) => {
+      const source = BROWSER_CI_LANES.find((lane) => lane.config === config);
+      return {
+        lane: `${config === "ci" ? "chromium" : "webkit"}-baseline-candidates`,
+        config, browsers: source.browsers, browser_cache: source.browser_cache,
+        baseline_capture: true,
+      };
+    }) };
+  }
+  if (scope === "baseline-repairs") {
+    const lanes = new Set([
+      "android-phone-emulation", "pwa", "sync-recovery", "reduced-motion",
+      "live-authority", "authority-webkit-phone", "csp-security", "import-gold",
+    ]);
+    return { include: BROWSER_CI_LANES.filter((lane) => lanes.has(lane.lane)) };
+  }
   if (!["all", "full-browsers", "webkit"].includes(scope)) {
     throw new Error(`Unknown browser CI scope: ${scope}`);
   }

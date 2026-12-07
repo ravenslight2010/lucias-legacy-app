@@ -30,8 +30,9 @@ vi.mock("@/masterData", () => ({
 
 import DataHealthWorkspace from "./DataHealthWorkspace";
 
-function renderWorkspace() {
+function renderWorkspace(workspace?: unknown) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (workspace) client.setQueryData(["data-health-workspace"], workspace);
   render(
     <QueryClientProvider client={client}>
       <DataHealthWorkspace />
@@ -89,6 +90,32 @@ afterEach(() => {
 });
 
 describe("DataHealthWorkspace sync health sentinel", () => {
+  it("keeps legacy API findings available while explicitly reporting missing source verification", () => {
+    renderWorkspace({
+      findings: [],
+      safeRepairs: [],
+      summary: { total: 0, review: 0, errors: 0, warnings: 0 },
+      cleanupHistory: null,
+      repairBatches: [],
+      aiRetention: {
+        canApply: false,
+        candidates: {
+          total: 0, conversationTurns: 0, retiredFacilityFacts: 0,
+          incidentGeneratedTextToLabel: 0, qualityThumbnailsToRedact: 0,
+          closedObservationsToRedact: 0,
+        },
+        protected: { operationalIncidentRows: 0, confirmedQualityRows: 0, openInventoryObservations: 0 },
+        batchLimit: 100,
+      },
+    });
+    const sourceStatus = screen.getByTestId("source-reconciliation-status");
+    expect(sourceStatus.textContent).toContain("Report unavailable from this API version");
+    expect(sourceStatus.textContent).toContain("has not been verified");
+    expect(sourceStatus.textContent).not.toContain("Clean");
+    expect(screen.getByText("0 active findings")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Run check", exact: true })).toBeTruthy();
+  });
+
   it("runs only on manager action and renders a healthy result with timestamp", async () => {
     mocks.fetchSyncHealth.mockResolvedValue(report("healthy"));
     renderWorkspace();

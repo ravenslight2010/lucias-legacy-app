@@ -29,6 +29,17 @@ wall-clock age on resume, and close/detach the old source before replacement.
 Raw SSE test readers must respect named events just as native `onmessage` does;
 matching every `data:` line also consumes transport pulses as state updates.
 
+A same-scope stream replacement must not supersede an active foreground
+recovery owner. Keep its write fence until its canonical adoption succeeds;
+explicit identity/date/reset transitions still invalidate obsolete owners.
+
+**Why:** replacing the stream during a successful foreground pull previously
+left the UI permanently recovering because its completion no longer owned
+the synchronization generation.
+
+**How to apply:** distinguish transport restarts from ownership changes when
+coordinating SSE reconnects with wake recovery, and test their overlap.
+
 ## Server-owned flags must never be forced locally
 
 A client that sets a server-owned run register (e.g. sauce/applicator stock

@@ -64,7 +64,7 @@ export function freshDayState(): DayState {
 
 export function createSyncBaselineGate<T = never>(machine = new SynchronizationStateMachine<T>()) {
   return {
-    beginConnection() { machine.beginConnection(); },
+    beginConnection() { machine.beginStreamConnection(); },
     requestPush() { return machine.requestBaselinePush(); },
     completeInitialSnapshot() { return machine.completeInitialSnapshot(); },
     isReady() { return machine.isReady; },

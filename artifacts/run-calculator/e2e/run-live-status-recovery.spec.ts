@@ -141,8 +141,9 @@ async function signIn(context: BrowserContext): Promise<Page> {
   return page;
 }
 
-test("Run leaves Offline after a stalled reconnect and keeps one live stream", async ({ browser }, testInfo) => {
-  test.skip(testInfo.project.name !== "phone-chromium", "Network emulation lane uses phone-sized Chromium.");
+test("Run leaves Offline after a stalled reconnect and keeps one live stream", async ({ browser, browserName }, testInfo) => {
+  test.skip(!["phone-chromium", "chromium", "webkit"].includes(testInfo.project.name),
+    "This journey runs in the phone lane and both full-browser projects.");
   test.setTimeout(180_000);
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -181,15 +182,16 @@ test("Run leaves Offline after a stalled reconnect and keeps one live stream", a
       scenario: "stalled-reconnect-watchdog",
       recoveryMs,
       ...streams,
-      evidence: "browser emulation (Chromium, phone viewport); not a physical device",
+      evidence: `Playwright ${browserName} (phone viewport); not a physical device`,
     }));
   } finally {
     await context.close();
   }
 });
 
-test("returning to the foreground replaces a stalled reconnect at once", async ({ browser }, testInfo) => {
-  test.skip(testInfo.project.name !== "phone-chromium", "Lifecycle emulation lane uses phone-sized Chromium.");
+test("returning to the foreground replaces a stalled reconnect at once", async ({ browser, browserName }, testInfo) => {
+  test.skip(!["phone-chromium", "chromium", "webkit"].includes(testInfo.project.name),
+    "This journey runs in the phone lane and both full-browser projects.");
   test.setTimeout(180_000);
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -225,14 +227,14 @@ test("returning to the foreground replaces a stalled reconnect at once", async (
       scenario: "foreground-resume",
       recoveryMs,
       ...streams,
-      evidence: "browser emulation (Chromium, phone viewport); not a physical device",
+      evidence: `Playwright ${browserName} (phone viewport); not a physical device`,
     }));
   } finally {
     await context.close();
   }
 });
 
-test("an OPEN but silent stream recovers without a tap or duplicate connection", async ({ browser }) => {
+test("an OPEN but silent stream recovers without a tap or duplicate connection", async ({ browser, browserName }) => {
   test.setTimeout(120_000);
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -266,7 +268,7 @@ test("an OPEN but silent stream recovers without a tap or duplicate connection",
       scenario: "open-but-silent",
       recoveryMs: Date.now() - silencedAt,
       ...await liveSyncStreams(page),
-      evidence: "browser emulation (Chromium, phone viewport); not a physical device",
+      evidence: `Playwright ${browserName} (phone viewport); not a physical device`,
     }));
   } finally {
     await context.close();

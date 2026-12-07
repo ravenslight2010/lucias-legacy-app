@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 import { Client } from "pg";
 import { DEFAULT_VALUES, type FormValues, type RunMeta } from "../src/types";
 import {
@@ -8,6 +9,7 @@ import {
 } from "./isolation";
 import { signUpAndHandleOnboarding } from "./onboarding";
 
+const test = testForRoutedTransport();
 const PASSWORD = "CompletedHistoryBrowser123!";
 const username = uniqueTestId("completed_history_reader");
 const runId = uniqueTestId("completed_history_run");
@@ -58,6 +60,17 @@ test.afterAll(async () => {
 
 test("signed-in staff can read a saved completed run after reload", async ({ page }) => {
   test.setTimeout(120_000);
+  // Completed history is immutable and facility-wide. Other full-suite cases
+  // legitimately leave completed days behind. Exercise real paginated reads
+  // scoped to this fixture's date instead of deleting their protected history
+  // or letting unrelated days violate this journey's one-day UI assertion.
+  await page.route("**/api/completed-history**", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const url = new URL(route.request().url());
+    url.searchParams.set("from", date);
+    url.searchParams.set("to", date);
+    await route.continue({ url: url.href });
+  });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("response", (response) => {

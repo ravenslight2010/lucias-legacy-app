@@ -115,8 +115,18 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
   assert.deepEqual(browserCiMatrix("webkit").include,
     BROWSER_CI_LANES.filter((lane) => lane.config === "webkit-ci"));
   assert.equal(browserCiMatrix("webkit").include.length, 4);
+  const captures = browserCiMatrix("visual-baselines").include;
+  assert.equal(captures.length, 2);
+  assert.deepEqual(captures.map((lane) => lane.config), ["ci", "webkit-ci"]);
+  assert.ok(captures.every((lane) => lane.baseline_capture && !lane.shard));
+  assert.ok(browserCiMatrix().include.every((lane) => !lane.baseline_capture));
+  const repairs = browserCiMatrix("baseline-repairs").include;
+  assert.equal(repairs.length, 8);
+  assert.ok(repairs.every((lane) => BROWSER_CI_LANES.includes(lane) && !lane.shard));
   assert.throws(() => browserCiMatrix("chromium-1"), /Unknown browser CI scope/);
   assert.match(read("playwright.yml"), /BROWSER_SUITE: \$\{\{ inputs\.suite \|\| 'all' \}\}/);
+  assert.match(read("playwright.yml"), /!matrix\.baseline_capture/);
+  assert.match(read("playwright.yml"), /args\+=\(e2e\/visual-regression\.spec\.ts --update-snapshots\)/);
 });
 
 test("workspace lanes keep the lockfile-keyed pnpm cache fallback", () => {

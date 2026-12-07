@@ -1927,6 +1927,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       // the test clock after reload, then wake the page so the UI renders at
       // the exact same instant as the shared calculation.
       await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(page.getByTestId("operational-state-badge").first())
+        .toHaveText("Confirmed server baseline", { timeout: 20_000 });
       await installHiddenMock(page);
       await mockDateNow(page, drainingAt);
       await simulateOnlineWake(page);
@@ -1948,6 +1950,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       // lifecycle and its drain-time clock together.
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+      await expect(page.getByTestId("operational-state-badge").first())
+        .toHaveText("Confirmed server baseline", { timeout: 20_000 });
       await installHiddenMock(page);
       await mockDateNow(page, drainAt, { tick: false });
       await simulateOnlineWake(page);
@@ -2485,6 +2489,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     }
     awaitingWakePull = true;
     await simulateWake(page);
+    // The earlier startup notice may have expired during fixture editing.
+    // Establish a fresh acknowledged foreground cycle before testing the
+    // offline cycle; do not depend on a transient startup notice still existing.
+    await simulateScreenOff(page);
+    await simulateOnlineWake(page);
     const recoveryStatus = page.getByTestId("foreground-recovery-status");
     await expect.poll(() => heldWakePulls, { timeout: 10_000 }).toBe(1);
     await expect(recoveryStatus).toContainText("Still recovering");

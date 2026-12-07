@@ -7,6 +7,7 @@ const previousGioModules = process.env.GIO_EXTRA_MODULES;
 const previousHostValidation =
   process.env.PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS;
 const previousCi = process.env.CI;
+const previousDevDomain = process.env.REPLIT_DEV_DOMAIN;
 
 try {
   process.env.PLAYWRIGHT_WEBKIT_LIBRARY_PATH =
@@ -18,6 +19,8 @@ try {
 
   const options = webkitLaunchOptions();
   assert.ok(options, "an explicit WebKit library path must enable the wrapper");
+  assert.ok(options.executablePath);
+  assert.ok(options.env);
   assert.match(
     options.executablePath,
     /run-playwright-webkit-nix\.sh$/,
@@ -48,6 +51,13 @@ try {
     "1",
     "the local wrapper launch must retain the host-validation bypass",
   );
+  delete process.env.PLAYWRIGHT_WEBKIT_LIBRARY_PATH;
+  delete process.env.REPLIT_DEV_DOMAIN;
+  assert.deepEqual(
+    webkitLaunchOptions(),
+    {},
+    "host-installed WebKit must explicitly replace inherited Chromium launch options",
+  );
 } finally {
   if (previousConfigured === undefined) {
     delete process.env.PLAYWRIGHT_WEBKIT_LIBRARY_PATH;
@@ -75,6 +85,8 @@ try {
   } else {
     process.env.CI = previousCi;
   }
+  if (previousDevDomain === undefined) delete process.env.REPLIT_DEV_DOMAIN;
+  else process.env.REPLIT_DEV_DOMAIN = previousDevDomain;
 }
 
 console.log("WebKit runtime launcher tests passed.");
