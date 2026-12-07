@@ -43,13 +43,14 @@ const ActionQueueItemCard = memo(function ActionQueueItemCard({
   const [draft, setDraft] = useState("");
   const [pendingStatus, setPendingStatus] = useState<"deferred" | "resolved" | null>(null);
   const openSource = (event: MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
     if (item.sourcePath.startsWith("#")) {
-      window.location.hash = item.sourcePath.slice(1);
-    } else {
-      window.location.assign(item.sourcePath);
+      // Let the anchor update the URL before a parent tab switch can unmount
+      // this link. Hash changes also route deep links on the initial page.
+      if (onNavigate) window.setTimeout(() => onNavigate(item), 0);
       return;
     }
+    event.preventDefault();
+    window.location.assign(item.sourcePath);
     onNavigate?.(item);
   };
   useEffect(() => {

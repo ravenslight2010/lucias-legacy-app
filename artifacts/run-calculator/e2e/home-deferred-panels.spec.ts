@@ -37,9 +37,13 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
   const apiConsoleErrors: string[] = [];
   const expectedNavigationCancellations: string[] = [];
   const expectedWebKitNavigationMessages: string[] = [];
+  const cancelledRequests = new Map<string, {
+    count: number;
+    lastAt: number;
+    path: string;
+  }>();
   const inFlight = new Set<Request>();
   const navigationRequests = new WeakSet<Request>();
-  const navigationPaths = new Set<string>();
   const successfulOrigins = new Set<string>();
   let enabled = false;
   let expectedNavigation = false;
@@ -58,14 +62,23 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
     source: string,
     unexpectedErrors: string[],
   ): void => {
+    const matchingCancellation = [...cancelledRequests].find(([urlPath, evidence]) =>
+      evidence.count > 0
+      && Date.now() - evidence.lastAt <= 1_000
+      && text.includes(urlPath));
     const cancelledPath = cancelledDocumentMessage({
       webkit: isWebKit,
       text,
       successfulOrigins,
-      navigationPaths,
-      duringReload: expectedNavigation,
+      navigationPaths: matchingCancellation
+        ? new Set([matchingCancellation[1].path])
+        : new Set(),
+      duringReload: false,
     });
-    if (cancelledPath) {
+    if (cancelledPath && matchingCancellation) {
+      const [key, evidence] = matchingCancellation;
+      if (evidence.count === 1) cancelledRequests.delete(key);
+      else cancelledRequests.set(key, { ...evidence, count: evidence.count - 1 });
       expectedWebKitNavigationMessages.push(`${source}: ${cancelledPath}`);
     } else {
       unexpectedErrors.push(text);
@@ -80,7 +93,6 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
     if (expectedNavigation) navigationRequests.add(request);
     const url = apiUrl(request.url());
     if (!url) return;
-    if (expectedNavigation) navigationPaths.add(url.pathname);
     if (request.method() === "OPTIONS") {
       preflightRequests.push(`${request.method()} ${url.origin}${url.pathname}`);
     }
@@ -103,11 +115,26 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
     const url = apiUrl(request.url());
     if (!url) return;
     const entry = `${request.method()} ${url.origin}${url.pathname} (${request.failure()?.errorText ?? "unknown"})`;
+    const failure = request.failure()?.errorText;
+    if (
+      failure === "Load request cancelled"
+      || failure === "net::ERR_ABORTED"
+    ) {
+      if (request.method() === "GET" || navigationRequests.has(request)) {
+        const key = `${url.origin}${url.pathname}`;
+        const previous = cancelledRequests.get(key);
+        cancelledRequests.set(key, {
+          count: (previous?.count ?? 0) + 1,
+          lastAt: Date.now(),
+          path: url.pathname,
+        });
+      }
+    }
     if (
       navigationRequests.has(request)
       && (
-        request.failure()?.errorText === "Load request cancelled"
-        || request.failure()?.errorText === "net::ERR_ABORTED"
+        failure === "Load request cancelled"
+        || failure === "net::ERR_ABORTED"
       )
     ) {
       expectedNavigationCancellations.push(entry);
@@ -139,11 +166,8 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
     start: () => { enabled = true; },
     markExpectedNavigation: (expected) => {
       if (expected) {
-        navigationPaths.clear();
         for (const request of inFlight) {
           navigationRequests.add(request);
-          const url = apiUrl(request.url());
-          if (url) navigationPaths.add(url.pathname);
         }
       }
       expectedNavigation = expected;
@@ -806,6 +830,11 @@ test("manager removes saved copies repeatedly without touching pending or active
     } else {
       await removeButton.click();
     }
+    const sourceKey = `run-calc-fkv-legacy-review:unowned:${item.key}`;
+    await expect.poll(
+      () => page.evaluate((key) => localStorage.getItem(key), sourceKey),
+      { message: `the reviewed ${item.label} copy is removed from local storage` },
+    ).toBeNull();
     await expect(factoryReview.getByRole("status")).toContainText(
       "Saved copy removed from this device.",
     );

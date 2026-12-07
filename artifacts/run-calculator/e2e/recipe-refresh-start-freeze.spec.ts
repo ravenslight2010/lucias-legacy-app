@@ -101,6 +101,7 @@ async function openRecipeSettings(
 async function openSummary(page: Page): Promise<void> {
   await page.getByRole("button", { name: /^More/ }).click();
   await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
+  await expect(page.getByTestId("day-timeline")).toBeVisible();
 }
 
 function responseContainsRecipeValue(

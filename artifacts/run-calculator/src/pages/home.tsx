@@ -14597,7 +14597,7 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
-                  onSelect={queueAlertSettingsOpenAfterMenuClose}
+                  onClick={queueAlertSettingsOpenAfterMenuClose}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
                 </DropdownMenuItem>

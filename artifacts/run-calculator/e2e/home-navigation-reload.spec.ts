@@ -91,10 +91,16 @@ async function pressBrowserBack(page: Page): Promise<void> {
 }
 
 async function scrollPageDown(page: Page): Promise<void> {
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    // A tab change schedules its final scroll reset on the next animation
+    // frame. Wait for that reset before creating and using the test scroll
+    // range, or the pending reset can immediately undo this scroll.
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
     const pageScroller = document.scrollingElement ?? document.documentElement;
     pageScroller.style.minHeight = `${window.innerHeight * 2}px`;
-    window.scrollTo(0, pageScroller.scrollHeight);
+    pageScroller.scrollTop = pageScroller.scrollHeight;
   });
   await expect
     .poll(() => page.evaluate(() => window.scrollY))

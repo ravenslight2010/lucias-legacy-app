@@ -2681,7 +2681,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       cadenceBeat.accepted ?? 0,
       `edited-speed cadence beat accepted no canonical claim; `
       + `builtClaims=${cadenceBeat.builtClaims}; outcomes=${JSON.stringify(cadenceBeat.outcomes)}; `
-      + `schedule=${JSON.stringify(cadenceEntries)}`,
+      + `schedule=${JSON.stringify(cadenceEntries)}; `
+      + `scheduleRearmAt=${scheduleRearmAt}; nextVisibleIntervalAt=${nextVisibleIntervalAt}; `
+      + `rearmedAt=${(currentSchedule as { atMs?: number } | undefined)?.atMs ?? "unknown"}; `
+      + `tickServerTime=${(cadenceBeat as { serverTime?: number }).serverTime ?? "unknown"}`,
     ).toBeGreaterThan(0);
     const authoritativeTrays =
       cadenceBeat.operationalProjection?.counters?.traysOnLine;
@@ -4787,8 +4790,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     );
     expect(nextClientCaseDueMs).toBeGreaterThan(clientRecoveryAtMs);
     await stopFollowingRealDateNow(page);
-    await mockDateNow(page, nextClientCaseDueMs, { tick: false });
-    await followRealDateNow(page);
+    // Hold the client clock at exactly one canonical deadline. Letting it
+    // follow wall time while polling can cross a second case interval on a
+    // slower WebKit run and turn this one-claim assertion into a timing race.
+    await mockDateNow(page, nextClientCaseDueMs + 1, { tick: false });
     const duplicateTickServerTimeMs = Number(duplicateTick.serverTime ?? 0);
     expect(
       duplicateTickServerTimeMs,

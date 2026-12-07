@@ -2696,6 +2696,10 @@ test(
       // peer wakes; the existing tab can otherwise pass readiness checks while
       // its old document still has a queued write.
       await peerContext.setOffline(false);
+      // Playwright's WebKit offline toggle updates navigator.onLine but does
+      // not consistently dispatch the browser's online event. Mirror the
+      // signal real Safari sends so the app performs its foreground pull.
+      await peer.evaluate(() => window.dispatchEvent(new Event("online")));
       await resetNavigation;
       await peer.waitForLoadState("domcontentloaded");
       await expect.poll(async () => peer.evaluate(() => {

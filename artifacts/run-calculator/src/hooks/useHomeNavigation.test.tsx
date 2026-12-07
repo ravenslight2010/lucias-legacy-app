@@ -65,4 +65,15 @@ describe("useHomeNavigation performance diagnostics", () => {
 
     expect(result.current.activeTab).toBe(expectedTab);
   });
+
+  it("routes to the incidents surface when a supported hash changes after mount", () => {
+    const { result } = renderHook(() => useHomeNavigation());
+
+    act(() => {
+      window.history.replaceState({}, "", "/#incidents/incident-123");
+      window.dispatchEvent(new Event("hashchange"));
+    });
+
+    expect(result.current.activeTab).toBe("incidents");
+  });
 });

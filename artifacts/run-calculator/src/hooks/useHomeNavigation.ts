@@ -102,6 +102,15 @@ export function useHomeNavigation() {
   }, []);
 
   useEffect(() => {
+    const handleHashChange = () => {
+      const hashTab = loadHashTab();
+      if (hashTab) selectTab(hashTab);
+    };
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, [selectTab]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, activeTab);
     } catch {

@@ -53,6 +53,11 @@ export function captureNavigationPageErrors(
   const navigationPaths = new Set<string>();
   const cancelledPaths = new Set<string>();
   const cancelledReadPathCounts = new Map<string, { count: number; lastAt: number }>();
+  const pendingWebKitReadErrors: Array<{
+    text: string;
+    recorded: string;
+    at: number;
+  }> = [];
   const navigationMethods = new Map<string, Set<string>>();
   const navigationFailures = new Map<string, string[]>();
   const inFlight = new Set<Request>();
@@ -143,10 +148,29 @@ export function captureNavigationPageErrors(
     // navigation. Correlate only explicitly aborted reads on the exact
     // allow-listed path; writes remain subject to navigation evidence.
     if (request.method() === "GET") {
+      const now = Date.now();
+      const matchingErrorIndex = webkit
+        ? pendingWebKitReadErrors.findIndex((pending) =>
+          now - pending.at <= 1_000
+          && cancelledDocumentMessage({
+            webkit,
+            text: pending.text,
+            successfulOrigins,
+            navigationPaths: new Set([path]),
+            duringReload: false,
+          }) === path)
+        : -1;
+      if (matchingErrorIndex >= 0) {
+        const [pending] = pendingWebKitReadErrors.splice(matchingErrorIndex, 1);
+        const errorIndex = errors.lastIndexOf(pending!.recorded);
+        if (errorIndex >= 0) errors.splice(errorIndex, 1);
+        classifiedPaths.push(path);
+        return;
+      }
       const previous = cancelledReadPathCounts.get(path);
       cancelledReadPathCounts.set(path, {
         count: (previous?.count ?? 0) + 1,
-        lastAt: Date.now(),
+        lastAt: now,
       });
     }
   });
@@ -190,7 +214,18 @@ export function captureNavigationPageErrors(
       const details = path && (navigationPaths.has(path) || hasRecentReadCancellation)
         ? ` [navigation methods: ${[...(navigationMethods.get(path) ?? [])].join(", ") || "none"}; failed requests: ${(navigationFailures.get(path) ?? []).join(", ") || "none"}]`
         : "";
-      errors.push(`${error.message}${details}`);
+      const recordedError = `${error.message}${details}`;
+      errors.push(recordedError);
+      if (webkit && error.message.endsWith("due to access control checks.")) {
+        // WebKit can emit its fetch error before Playwright reports the matching
+        // request cancellation. Keep the error visible immediately; remove it
+        // only if an explicit, same-path aborted GET arrives within one second.
+        pendingWebKitReadErrors.push({
+          text: error.message,
+          recorded: recordedError,
+          at: Date.now(),
+        });
+      }
     }
   });
 }
