@@ -199,11 +199,22 @@ test("QC manager and operator record, correct, and sign off Brix evidence", asyn
       page.on("response", (response) => {
         try {
           const pathname = new URL(response.url()).pathname;
-          if (pathname.startsWith("/api/qc/")) {
+          if (pathname.startsWith("/api/qc/") || pathname === "/api/master-data/bootstrap") {
             browserEvidence.push(`${label} ${response.request().method()} ${pathname} ${response.status()}`);
           }
         } catch {
           // Ignore non-URL responses.
+        }
+      });
+      page.on("requestfailed", (request) => {
+        try {
+          const url = new URL(request.url());
+          if (url.origin !== new URL(webOrigin).origin || !url.pathname.startsWith("/api/")) return;
+          browserEvidence.push(
+            `${label} failed ${request.method()} ${url.pathname}: ${request.failure()?.errorText ?? "unknown"}`,
+          );
+        } catch {
+          // Ignore non-URL requests.
         }
       });
       page.on("pageerror", (error) => browserEvidence.push(`${label} pageerror ${error.message.slice(0, 160)}`));
@@ -418,6 +429,14 @@ test("QC manager and operator record, correct, and sign off Brix evidence", asyn
       );
     }
   } finally {
+    await testInfo.attach("qc-brix-browser-diagnostics.json", {
+      body: Buffer.from(JSON.stringify({
+        browser: testInfo.project.name,
+        apiEvents: browserEvidence,
+        data: "synthetic fixtures only; no request bodies or credentials",
+      }, null, 2)),
+      contentType: "application/json",
+    }).catch(() => {});
     await operatorPage?.context.close().catch(() => {});
     await managerPage?.context.close().catch(() => {});
     await db.query(

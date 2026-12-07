@@ -44,9 +44,11 @@ const ActionQueueItemCard = memo(function ActionQueueItemCard({
   const [pendingStatus, setPendingStatus] = useState<"deferred" | "resolved" | null>(null);
   const openSource = (event: MouseEvent<HTMLAnchorElement>) => {
     if (item.sourcePath.startsWith("#")) {
-      // Let the anchor update the URL before a parent tab switch can unmount
-      // this link. Hash changes also route deep links on the initial page.
-      if (onNavigate) window.setTimeout(() => onNavigate(item), 0);
+      // Update the hash before changing tabs so a parent render cannot unmount
+      // this link before Safari applies its default anchor navigation.
+      event.preventDefault();
+      window.location.hash = item.sourcePath.slice(1);
+      onNavigate?.(item);
       return;
     }
     event.preventDefault();

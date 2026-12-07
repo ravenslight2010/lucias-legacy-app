@@ -1240,10 +1240,13 @@ async function seedDoughCounters(
       await pause.click();
       await chooseRunningTunnelIfPrompted(page);
       await expect(alreadyPaused).toBeVisible();
-      await expect
-        .poll(async () => (await readLiveRunMeta(page)).pausedAt ?? 0)
-        .toBeGreaterThan(0);
     }
+    // A visible Resume control is local UI state. Wait for the server-owned
+    // pause timestamp before changing counters so an in-flight auto-track tick
+    // cannot race the correction.
+    await expect
+      .poll(async () => (await readLiveRunMeta(page)).pausedAt ?? 0)
+      .toBeGreaterThan(0);
     await page.locator('[data-testid="tab-dough"]').click();
   }
   await writeDoughCounters(page, counters);

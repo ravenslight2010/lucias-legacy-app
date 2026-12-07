@@ -24,6 +24,7 @@ export function SharedRecordsStatus() {
   const [reviewError, setReviewError] = useState("");
   const [reviewNotice, setReviewNotice] = useState("");
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
   const removingItemId = useRef<string | null>(null);
   useEffect(() => {
     window.addEventListener(COMPLETED_HISTORY_OUTBOX_EVENT, update);
@@ -63,8 +64,11 @@ export function SharedRecordsStatus() {
       Pending local edits: {pendingProfiles} profiles, {pendingTemplates} templates.
       They remain on this device for this account until acknowledged. Conflicting edits require review.
     </p>}
-    {evidence.length > 0 && <details className="mt-2">
-      <summary>{evidence.length} saved local item{evidence.length === 1 ? "" : "s"} to review</summary>
+    {evidence.length > 0 && <details className="mt-2" open={evidenceOpen}>
+      <summary onClick={(event) => {
+        event.preventDefault();
+        setEvidenceOpen((open) => !open);
+      }}>{evidence.length} saved local item{evidence.length === 1 ? "" : "s"} to review</summary>
       <p className="mt-2">These are saved copies from this device, not a list of confirmed shared records. They were not uploaded automatically because their owner or history is unclear. Pending work and conflict records stay protected.</p>
       <ul className="mt-2 space-y-3">
         {evidence.map((item) => {

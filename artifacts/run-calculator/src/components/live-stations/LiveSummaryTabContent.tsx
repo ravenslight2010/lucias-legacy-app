@@ -825,7 +825,6 @@ export const LiveSummaryTabContent = memo(function LiveSummaryTabContent() {
     isToday: boolean;
   } | null>(null);
   const ingredientDetailRunId = ingredientDetail?.run.id ?? null;
-  const ingredientDetailDialogRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!ingredientDetailRunId) return;
     return subscribeRunValuesWrites((runId) => {
@@ -839,23 +838,6 @@ export const LiveSummaryTabContent = memo(function LiveSummaryTabContent() {
         });
       }
     });
-  }, [ingredientDetailRunId]);
-  useEffect(() => {
-    if (!ingredientDetailRunId) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      const dialog = ingredientDetailDialogRef.current;
-      if (!dialog) return;
-      const topmostDialog = Array.from(
-        document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'),
-      ).at(-1);
-      if (topmostDialog !== dialog) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setIngredientDetail(null);
-    };
-    document.addEventListener("keydown", closeOnEscape, true);
-    return () => document.removeEventListener("keydown", closeOnEscape, true);
   }, [ingredientDetailRunId]);
   const showTodayIngredientDetail = (run: RunMeta) => {
     const isCurrentRun = run.id === currentRun.id;
@@ -1680,9 +1662,17 @@ export const LiveSummaryTabContent = memo(function LiveSummaryTabContent() {
       return (
         <Dialog open={!!ingredientDetail} onOpenChange={open => { if (!open) setIngredientDetail(null); }}>
           <DialogContent
-            ref={ingredientDetailDialogRef}
             className="max-w-md max-h-[80vh] overflow-y-auto"
-            onEscapeKeyDown={() => setIngredientDetail(null)}
+            onKeyDownCapture={(event) => {
+              if (event.key !== "Escape") return;
+              event.preventDefault();
+              event.stopPropagation();
+              setIngredientDetail(null);
+            }}
+            onEscapeKeyDown={(event) => {
+              event.preventDefault();
+              setIngredientDetail(null);
+            }}
           >
             <DialogHeader>
               <DialogTitle>Ingredient Detail — {runLabel(detailRun)}</DialogTitle>

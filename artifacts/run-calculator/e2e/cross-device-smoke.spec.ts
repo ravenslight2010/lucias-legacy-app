@@ -24,11 +24,9 @@ const testUsernames = new Set<string>();
 // worker can satisfy that request before Playwright observes it; Chromium
 // retains its default service-worker behavior.
 const test = baseTest.extend({
-  serviceWorkers: [
-    async ({ browserName }, use) => {
-      await use(browserName === "webkit" ? "block" : "allow");
-    },
-  ],
+  serviceWorkers: async ({ browserName }, use) => {
+    await use(browserName === "webkit" ? "block" : "allow");
+  },
 });
 
 function uid(): string {

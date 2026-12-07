@@ -82,13 +82,16 @@ describe("retained local record review", () => {
       remaining,
     ]));
     const { unmount } = render(<SharedRecordsStatus />);
-    fireEvent.click(screen.getByText("3 saved local items to review"));
+    const details = screen.getByTestId("shared-records-status").querySelector("details")!;
+    fireEvent.click(within(details).getByText("3 saved local items to review"));
+    expect(details.open).toBe(true);
     const historyItem = screen.getByText("Item 1 of 2 on this device. Date: 2026-01-01.").closest("li")!;
     fireEvent.click(within(historyItem).getByRole("button", { name: "Remove this saved copy from this device" }));
 
     expect(JSON.parse(localStorage.getItem("run-calc-history")!)).toEqual([remaining]);
     expect(screen.queryByText("Item 1 of 2 on this device. Date: 2026-01-01.")).toBeNull();
     expect(screen.getByText("Saved record on this device. Date: 2026-01-03.")).toBeTruthy();
+    expect(details.open).toBe(true);
 
     unmount();
     render(<SharedRecordsStatus />);

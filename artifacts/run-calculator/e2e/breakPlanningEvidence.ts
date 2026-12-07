@@ -62,6 +62,7 @@ export function captureNavigationPageErrors(
   const navigationFailures = new Map<string, string[]>();
   const inFlight = new Set<Request>();
   const navigationRequests = new WeakSet<Request>();
+  const recentRequestFailures = new Map<string, { at: number; details: string[] }>();
   try {
     // The collector may be attached immediately before a full navigation, so
     // the current document itself is evidence that its origin was reachable.
@@ -135,6 +136,34 @@ export function captureNavigationPageErrors(
     inFlight.delete(request);
     const failure = request.failure()?.errorText;
     const path = apiPath(request);
+    if (path) {
+      const now = Date.now();
+      const previous = recentRequestFailures.get(path);
+      const details = previous && now - previous.at <= 1_000
+        ? previous.details
+        : [];
+      details.push(`${request.method()} (${failure ?? "unknown"})`);
+      recentRequestFailures.set(path, { at: now, details: details.slice(-4) });
+      if (webkit && request.method() === "GET"
+        && failure !== "Load request cancelled" && failure !== "net::ERR_ABORTED") {
+        const matchingErrorIndex = pendingWebKitReadErrors.findIndex((pending) =>
+          now - pending.at <= 1_000
+          && cancelledDocumentMessage({
+            webkit,
+            text: pending.text,
+            successfulOrigins,
+            navigationPaths: new Set([path]),
+            duringReload: false,
+          }) === path);
+        if (matchingErrorIndex >= 0) {
+          const [pending] = pendingWebKitReadErrors.splice(matchingErrorIndex, 1);
+          const errorIndex = errors.lastIndexOf(pending!.recorded);
+          if (errorIndex >= 0) {
+            errors[errorIndex] = `${pending!.recorded} [request failure: ${failure ?? "unknown"}]`;
+          }
+        }
+      }
+    }
     if (navigationRequests.has(request) && path) {
       const failures = navigationFailures.get(path) ?? [];
       failures.push(`${request.method()} (${failure ?? "unknown"})`);
@@ -184,7 +213,13 @@ export function captureNavigationPageErrors(
       webkit,
       text: error.message,
       successfulOrigins,
-      navigationPaths: new Set([...navigationPaths, ...recentCancelledReadPaths]),
+      navigationPaths: new Set([
+        ...navigationPaths,
+        ...recentCancelledReadPaths,
+        ...[...recentRequestFailures]
+          .filter(([, failure]) => Date.now() - failure.at <= 1_000)
+          .map(([failedPath]) => failedPath),
+      ]),
       duringReload: false,
     });
     const recentReadCancellation = path
@@ -211,8 +246,17 @@ export function captureNavigationPageErrors(
       }
       classifiedPaths.push(path);
     } else {
-      const details = path && (navigationPaths.has(path) || hasRecentReadCancellation)
-        ? ` [navigation methods: ${[...(navigationMethods.get(path) ?? [])].join(", ") || "none"}; failed requests: ${(navigationFailures.get(path) ?? []).join(", ") || "none"}]`
+      const recentFailures = path && recentRequestFailures.get(path);
+      const hasRecentFailure = Boolean(
+        recentFailures && Date.now() - recentFailures.at <= 1_000,
+      );
+      const details = path && (
+        navigationPaths.has(path) || hasRecentReadCancellation || hasRecentFailure
+      )
+        ? ` [navigation methods: ${[...(navigationMethods.get(path) ?? [])].join(", ") || "none"}; failed requests: ${[
+          ...(navigationFailures.get(path) ?? []),
+          ...(hasRecentFailure ? recentFailures!.details : []),
+        ].join(", ") || "none"}]`
         : "";
       const recordedError = `${error.message}${details}`;
       errors.push(recordedError);
