@@ -515,25 +515,59 @@ test("loads the active view without hiding large queue history", async ({
     pageNumber < 10 && (await oldestHistoryItem.count()) === 0;
     pageNumber += 1
   ) {
-    const nextPageResponse = page.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return (
-        response.request().method() === "GET" &&
-        url.pathname.endsWith("/api/manager-action-queue") &&
-        url.searchParams.has("cursor")
-      );
-    });
-    await page
-      .getByRole("button", { name: "Load older history", exact: true })
-      .click();
+    const nextPageResponse = page.waitForResponse(
+      (response) => {
+        const url = new URL(response.url());
+        return (
+          response.request().method() === "GET" &&
+          url.pathname.endsWith("/api/manager-action-queue") &&
+          url.searchParams.has("cursor")
+        );
+      },
+      { timeout: 30_000 },
+    );
     let cursorResponse: PlaywrightResponse;
     try {
+      await page
+        .getByRole("button", { name: "Load older history", exact: true })
+        .click({ timeout: 30_000 });
       cursorResponse = await nextPageResponse;
     } catch (error) {
+      let buttonState: unknown = "unavailable";
+      try {
+        buttonState = await page
+          .getByRole("button", { name: "Load older history", exact: true })
+          .evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const hitTarget = document.elementFromPoint(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2,
+            );
+            return {
+              connected: element.isConnected,
+              disabled: (element as HTMLButtonElement).disabled,
+              rect: {
+                x: rect.x,
+                y: rect.y,
+                width: rect.width,
+                height: rect.height,
+              },
+              pointerEvents: getComputedStyle(element).pointerEvents,
+              hitTargetTag: hitTarget?.tagName ?? null,
+              hitTargetRole: hitTarget?.getAttribute("role") ?? null,
+              hitTargetLabel: hitTarget?.getAttribute("aria-label") ?? null,
+              hitTargetIsButton:
+                hitTarget === element || element.contains(hitTarget),
+            };
+          });
+      } catch {
+        // Keep the original Playwright failure; diagnostics are best-effort.
+      }
       await testInfo.attach("manager-queue-cursor-network-evidence.json", {
         body: Buffer.from(JSON.stringify({
           browser: testInfo.project.name,
           events: cursorRequestEvidence,
+          button: buttonState,
           data: "synthetic fixture; query values, request bodies, and credentials omitted",
         }, null, 2)),
         contentType: "application/json",
