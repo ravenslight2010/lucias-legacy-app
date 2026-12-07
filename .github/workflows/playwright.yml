@@ -35,7 +35,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check browser orchestration and streaming throttle
-        run: node --test scripts/src/ci-workflows.test.mjs scripts/src/ci-browser-report.test.mjs scripts/src/slow-network-proxy.test.mjs scripts/src/full-page-evidence.test.mjs scripts/src/reload-diagnostic-proof.test.mjs scripts/src/webkit-shard-calibration.test.mjs scripts/src/webkit-shard-selection.test.mjs
+        run: node --test scripts/src/ci-workflows.test.mjs scripts/src/ci-browser-report.test.mjs scripts/src/slow-network-proxy.test.mjs scripts/src/full-page-evidence.test.mjs scripts/src/reload-diagnostic-proof.test.mjs scripts/src/webkit-shard-calibration.test.mjs scripts/src/webkit-shard-selection.test.mjs scripts/src/pwa-worker-diagnostics.test.mjs
       - name: Select complete lanes for this run
         id: lanes
         env:
@@ -159,6 +159,9 @@ jobs:
           RECORD_VISUAL_BASELINES: ${{ matrix.baseline_capture && '1' || '' }}
           CSP_TRUST_DISPOSABLE_CA: ${{ matrix.config == 'csp-production' && '1' || '' }}
           DIAGNOSTIC_SPEC: ${{ matrix.diagnostic_spec }}
+          # Observe worker lifetimes only in the explicit repair run. Routine
+          # PWA coverage verifies the original uninstrumented worker behavior.
+          PWA_WORKER_DIAGNOSTICS: ${{ inputs.suite == 'baseline-repairs' && matrix.config == 'pwa' && '1' || '' }}
         run: |
           set -euo pipefail
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then

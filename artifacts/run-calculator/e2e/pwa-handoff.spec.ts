@@ -19,6 +19,7 @@
  */
 
 import { expect, test, type Page } from "@playwright/test";
+import { instrumentFixtureWorker } from "./pwa-worker-diagnostics.mjs";
 import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
 import * as XLSX from "xlsx";
 import { execFile } from "node:child_process";
@@ -97,7 +98,9 @@ async function stampBuild(buildDir: string, version: Version) {
   await writeFile(indexPath, stampedIndex);
   await writeFile(
     workerPath,
-    `${stampedWorker}\nself.__PWA_SMOKE_BUILD = ${JSON.stringify(version)};\n// pwa-handoff-smoke:${version}\n`,
+    process.env.PWA_WORKER_DIAGNOSTICS === "1"
+      ? instrumentFixtureWorker(stampedWorker, version)
+      : `${stampedWorker}\nself.__PWA_SMOKE_BUILD = ${JSON.stringify(version)};\n// pwa-handoff-smoke:${version}\n`,
   );
 }
 
@@ -1419,10 +1422,12 @@ test.describe("PWA update handoff", () => {
             worker.evaluate(() => {
               const scope = self as unknown as {
                 __PWA_SMOKE_BUILD?: string;
+                __PWA_WORKER_DIAGNOSTICS?: unknown;
                 registration: ServiceWorkerRegistration;
               };
               return {
                 build: scope.__PWA_SMOKE_BUILD ?? "unknown",
+                diagnostics: scope.__PWA_WORKER_DIAGNOSTICS,
                 active: scope.registration.active?.state,
                 waiting: scope.registration.waiting?.state,
                 installing: scope.registration.installing?.state,
