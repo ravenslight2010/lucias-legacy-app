@@ -36,6 +36,11 @@ const reloadDiagnosticPaths = [
   "/api/run-templates",
   { path: "/api/field-checks/observations", readPath: "/api/field-checks" },
   "/api/brand-profiles", "/api/factory-data/operational",
+  "/api/master-data/bootstrap",
+  {
+    path: "/api/sync/operational-intents/cursor",
+    readPath: "/api/sync/operational-intents/cursor?after=200",
+  },
   "/api/die-types", "/api/supervisor-pin",
 ];
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";

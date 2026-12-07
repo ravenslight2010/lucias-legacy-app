@@ -1096,7 +1096,9 @@ test.describe("phone layout smoke", () => {
       await page.getByRole("menuitem", { name: "Alerts & Floor Mode" }).click();
       const floorSwitch = page.getByTestId("switch-floor-mode");
       await expect(floorSwitch).toBeVisible();
-      if (!(await floorSwitch.isChecked())) await floorSwitch.click();
+      const floorModeEnabled = await floorSwitch.getAttribute("aria-checked") === "true";
+      if (!floorModeEnabled) await floorSwitch.click();
+      await expect(floorSwitch).toHaveAttribute("aria-checked", "true");
       await page.keyboard.press("Escape");
       await page.getByTitle("Floor mode — big numbers, status color").click();
 

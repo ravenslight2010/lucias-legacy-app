@@ -1,14 +1,15 @@
 /**
- * WebKit cannot encode a screenshot dimension above 32767px. Preserve every
- * part of a long page as bounded tiles instead of failing before the test's
- * assertions or truncating the diagnostic image. Other engines are unchanged.
+ * WebKit's full-page screenshot can exceed its pixel limit after device-scale
+ * conversion, even when the CSS scroll dimension is below 32767px. Preserve
+ * long pages as bounded tiles with headroom for that conversion. Other engines
+ * are unchanged.
  */
 export async function captureFullPageEvidence(page, testInfo, name, engine) {
   const size = engine === "webkit" ? await page.evaluate(() => ({
     width: Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0, innerWidth),
     height: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0, innerHeight),
   })) : null;
-  if (!size || (size.width <= 32767 && size.height <= 32767)) {
+  if (!size || (size.width <= 16000 && size.height <= 16000)) {
     await page.screenshot({ path: testInfo.outputPath(name), fullPage: true });
     return;
   }

@@ -45,3 +45,10 @@ test("oversized WebKit evidence retains all pixels in unique bounded tiles and a
   assert.equal(y, 40001);
   assert.deepEqual(f.screenshots.map(s => s.clip), map.tiles.map(({ file, ...clip }) => clip));
 });
+
+test("WebKit pages with sub-limit CSS height tile for device-scale headroom", async () => {
+  const f = fixture({ width: 1280, height: 20000 });
+  await captureFullPageEvidence(f.page, f.info, "page.png", "webkit");
+  assert.equal(f.screenshots.length, 2);
+  assert.deepEqual(f.screenshots.map(({ clip }) => clip.height), [12000, 8000]);
+});

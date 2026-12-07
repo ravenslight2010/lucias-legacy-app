@@ -186,9 +186,9 @@ test("production, warehouse, QC, and management remain connected after navigatio
   await page.getByRole("menuitem", { name: "Alerts & Floor Mode" }).click();
   const floorMode = page.getByTestId("switch-floor-mode");
   await expect(floorMode).toBeVisible();
-  const before = await floorMode.isChecked();
+  const before = (await floorMode.getAttribute("aria-checked")) === "true";
   await floorMode.click();
-  await expect(floorMode).toBeChecked({ checked: !before });
+  await expect(floorMode).toHaveAttribute("aria-checked", String(!before));
   await page.keyboard.press("Escape");
 
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -196,7 +196,7 @@ test("production, warehouse, QC, and management remain connected after navigatio
   await expect(page.getByTestId("qc-workflow-tab")).toBeVisible();
   await openMore(page);
   await page.getByRole("menuitem", { name: "Alerts & Floor Mode" }).click();
-  await expect(page.getByTestId("switch-floor-mode")).toBeChecked({ checked: !before });
+  await expect(page.getByTestId("switch-floor-mode")).toHaveAttribute("aria-checked", String(!before));
   await screenshot(page, testInfo, "04-manager-setting-after-reload");
 
   // The live-run provider is still mounted and the same run remains active
