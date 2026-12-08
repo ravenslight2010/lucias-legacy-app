@@ -4327,6 +4327,7 @@ export default function Home() {
   const [showAlertSettings, setShowAlertSettings] = useState(false);
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
   const openAlertSettingsAfterMenuCloseRef = useRef(false);
+  const alertSettingsOpenFallbackTimerRef = useRef<number | null>(null);
   const restoreMoreFocusAfterAlertDialogRef = useRef(false);
   const {
     open: showAppUpdateDialog,
@@ -4353,8 +4354,16 @@ export default function Home() {
     openAlertSettingsAfterMenuCloseRef.current = true;
     restoreMoreFocusAfterAlertDialogRef.current = true;
     // WebKit pointer activation can omit Radix's selection event, so close the
-    // controlled menu explicitly before opening the modal from its close hook.
+    // controlled menu explicitly. The close-autofocus callback opens after the
+    // exit transition; this fallback covers engines that omit that callback.
     setHeaderMoreMenuOpen(false);
+    if (alertSettingsOpenFallbackTimerRef.current !== null) {
+      window.clearTimeout(alertSettingsOpenFallbackTimerRef.current);
+    }
+    alertSettingsOpenFallbackTimerRef.current = window.setTimeout(() => {
+      alertSettingsOpenFallbackTimerRef.current = null;
+      setShowAlertSettings(true);
+    }, 250);
   };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
@@ -14005,7 +14014,13 @@ export default function Home() {
         open={showAlertSettings}
         onOpenChange={(open) => {
           setShowAlertSettings(open);
-          if (!open) openAlertSettingsAfterMenuCloseRef.current = false;
+          if (!open) {
+            openAlertSettingsAfterMenuCloseRef.current = false;
+            if (alertSettingsOpenFallbackTimerRef.current !== null) {
+              window.clearTimeout(alertSettingsOpenFallbackTimerRef.current);
+              alertSettingsOpenFallbackTimerRef.current = null;
+            }
+          }
         }}
         onCloseAutoFocus={(event) => {
           if (!restoreMoreFocusAfterAlertDialogRef.current) return;
@@ -14501,6 +14516,10 @@ export default function Home() {
                   if (openAlertSettingsAfterMenuCloseRef.current) {
                     event.preventDefault();
                     openAlertSettingsAfterMenuCloseRef.current = false;
+                    if (alertSettingsOpenFallbackTimerRef.current !== null) {
+                      window.clearTimeout(alertSettingsOpenFallbackTimerRef.current);
+                      alertSettingsOpenFallbackTimerRef.current = null;
+                    }
                     window.requestAnimationFrame(() => setShowAlertSettings(true));
                   }
                 }}
