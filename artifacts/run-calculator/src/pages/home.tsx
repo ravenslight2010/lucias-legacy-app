@@ -14516,11 +14516,10 @@ export default function Home() {
                   if (openAlertSettingsAfterMenuCloseRef.current) {
                     event.preventDefault();
                     openAlertSettingsAfterMenuCloseRef.current = false;
-                    if (alertSettingsOpenFallbackTimerRef.current !== null) {
-                      window.clearTimeout(alertSettingsOpenFallbackTimerRef.current);
-                      alertSettingsOpenFallbackTimerRef.current = null;
-                    }
-                    window.requestAnimationFrame(() => setShowAlertSettings(true));
+                    // Keep the post-click fallback: WebKit can run menu close
+                    // autofocus before the item's pointer sequence fully ends,
+                    // and opening a dialog here lets the trailing pointer-up
+                    // dismiss it before its controls can be used.
                   }
                 }}
               >
