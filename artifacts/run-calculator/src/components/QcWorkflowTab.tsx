@@ -1253,7 +1253,7 @@ export default function QcWorkflowTab({
                 </div>
               </div>
               <div className="space-y-4 p-4 sm:p-5">
-                {ingredientsQuery.isLoading ? (
+                {ingredientsQuery.isPending || ingredientsQuery.isLoading ? (
                   <div className="animate-pulse space-y-3" role="status" aria-label="Loading ingredients">
                     <div className="h-10 rounded-lg bg-muted" />
                     <div className="h-10 rounded-lg bg-muted" />

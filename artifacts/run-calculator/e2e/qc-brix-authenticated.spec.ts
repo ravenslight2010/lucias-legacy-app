@@ -202,6 +202,18 @@ test("QC manager and operator record, correct, and sign off Brix evidence", asyn
           if (pathname.startsWith("/api/qc/") || pathname === "/api/master-data/bootstrap") {
             browserEvidence.push(`${label} ${response.request().method()} ${pathname} ${response.status()}`);
           }
+          if (pathname === "/api/master-data/bootstrap" && response.ok()) {
+            void response.json().then((body: {
+              ingredients?: Array<{ id?: string }>;
+            }) => {
+              const ingredients = Array.isArray(body.ingredients) ? body.ingredients : [];
+              browserEvidence.push(
+                `${label} master-data ingredients=${ingredients.length} fixture-present=${ingredients.some((item) => item.id === ingredientId)}`,
+              );
+            }).catch(() => {
+              browserEvidence.push(`${label} master-data response JSON unavailable`);
+            });
+          }
         } catch {
           // Ignore non-URL responses.
         }
@@ -258,7 +270,9 @@ test("QC manager and operator record, correct, and sign off Brix evidence", asyn
     await operatorBrixTab.focus();
     await expect(operatorBrixTab).toBeFocused();
     await operatorPage.page.keyboard.press("Enter");
-    await expect(operatorPage.page.getByTestId("select-brix-ingredient")).toBeVisible();
+    await expect(operatorPage.page.getByTestId("select-brix-ingredient")).toBeVisible({
+      timeout: 25_000,
+    });
     await expect(operatorPage.page.getByTestId("button-save-brix-target")).toHaveCount(0);
     await operatorPage.page.getByTestId("select-brix-ingredient").selectOption({ label: ingredientName });
     await expect(operatorPage.page.getByText("Reviewed target 7.5 °Bx · tolerance ±0.2 °Bx")).toBeVisible();

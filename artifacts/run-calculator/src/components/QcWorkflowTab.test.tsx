@@ -82,7 +82,8 @@ const qcMocks = vi.hoisted(() => ({
     isFetching: false,
     refetch: vi.fn(),
   },
-  ingredients: [] as Ingredient[],
+  ingredients: [] as Ingredient[] | undefined,
+  masterDataIsPending: false,
   runs: {} as Record<string, unknown>,
   history: {
     data: { items: [], hasMore: false },
@@ -194,6 +195,7 @@ vi.mock("../masterData", () => ({
   useMasterDataSlice: () => ({
     data: qcMocks.ingredients,
     isLoading: false,
+    isPending: qcMocks.masterDataIsPending,
     isError: false,
     refetch: vi.fn(),
   }),
@@ -234,6 +236,7 @@ beforeEach(() => {
     allergens: [],
     allergensReviewed: false,
   }];
+  qcMocks.masterDataIsPending = false;
   qcMocks.targets.data = {
     profileKey: "brand::flavor",
     targets: [{
@@ -398,6 +401,18 @@ function renderTab(options: RenderOptions = {}) {
   };
 }
 describe("QC workflow UI", () => {
+  it("keeps the ingredient catalog in a loading state before its startup query runs", () => {
+    qcMocks.ingredients = undefined;
+    qcMocks.masterDataIsPending = true;
+
+    renderTab();
+
+    expect(screen.getByRole("status", { name: "Loading ingredients" })).toBeTruthy();
+    expect(screen.queryByText(
+      "Ingredient catalog unavailable. QC records need a verified ingredient identity.",
+    )).toBeNull();
+  });
+
   it("opens the Import review section when requested from the global badge", async () => {
     renderTab({ canManageQc: true, openImportReviewRequestId: 1 });
     expect(screen.getByTestId("button-toggle-qc-import-review").textContent).toContain("Hide import review");

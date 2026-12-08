@@ -2597,9 +2597,30 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
   browser,
   page,
   baseURL,
-}) => {
+}, testInfo) => {
   test.setTimeout(150_000);
   await page.setViewportSize({ width: 390, height: 844 });
+  const profileApiEvidence: Array<{ method: string; status?: number }> = [];
+  const isBrandProfileRequest = (url: string) => {
+    try {
+      return new URL(url).pathname === "/api/brand-profiles";
+    } catch {
+      return false;
+    }
+  };
+  page.on("request", (request) => {
+    if (isBrandProfileRequest(request.url())) {
+      profileApiEvidence.push({ method: request.method() });
+    }
+  });
+  page.on("response", (response) => {
+    if (isBrandProfileRequest(response.url())) {
+      profileApiEvidence.push({
+        method: response.request().method(),
+        status: response.status(),
+      });
+    }
+  });
 
   const ingredient = `Sync Topping ${uniqueTestId("ingredient")}`;
   const brand = `Weight Sync ${uniqueTestId("brand")}`;
@@ -2761,9 +2782,12 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
   const authenticatedIdentity = await page.request.get("/api/me", {
     failOnStatusCode: true,
   });
-  expect(
-    (await authenticatedIdentity.json() as { role?: string }).role,
-  ).toBe("manager");
+  const identity = await authenticatedIdentity.json() as {
+    role?: string;
+    capabilities?: string[];
+  };
+  expect(identity.role).toBe("manager");
+  expect(identity.capabilities).toContain("manage-profiles");
   await page.getByTestId("tab-run").click();
   // The tab and run count can appear before today's canonical run values have
   // been adopted. Weight propagation scans loaded runs, so wait for the
@@ -2960,13 +2984,21 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
       timeout: 25_000,
     })
     .toBe(14);
-  await expect
-    .poll(
-      async () =>
-        (await readServerProfileValue(page, brand, flavor))?.app1BatchLbs,
-      { timeout: 25_000 },
-    )
-    .toBe(14);
+  try {
+    await expect
+      .poll(
+        async () =>
+          (await readServerProfileValue(page, brand, flavor))?.app1BatchLbs,
+        { timeout: 25_000 },
+      )
+      .toBe(14);
+  } catch (error) {
+    await testInfo.attach("batch-weight-retry-profile-api-evidence.json", {
+      body: JSON.stringify(profileApiEvidence),
+      contentType: "application/json",
+    });
+    throw error;
+  }
   await expect
     .poll(() => readServerRunField(page, pendingRunId, "app1BatchLbs"), {
       timeout: 25_000,

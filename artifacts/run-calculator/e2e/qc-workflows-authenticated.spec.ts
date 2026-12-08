@@ -785,7 +785,9 @@ test("QC operator and manager complete scoped evidence workflows in authenticate
 
     // The other ingredient is replaced by the synthetic substitution. Record
     // against the still-present ingredient that owns the reviewed override.
-    await expect(operatorPage.page.getByTestId("select-ingredient").locator(`option[value="${longIngredientId}"]`)).toHaveCount(1);
+    await expect(operatorPage.page.getByTestId("select-ingredient").locator(`option[value="${longIngredientId}"]`)).toHaveCount(1, {
+      timeout: 25_000,
+    });
     await operatorPage.page.getByTestId("select-ingredient").selectOption(longIngredientId);
     await operatorPage.page.getByTestId("input-lot-number").fill(lotNumber);
     const lotResponsePromise = operatorPage.page.waitForResponse((response) =>
@@ -799,7 +801,9 @@ test("QC operator and manager complete scoped evidence workflows in authenticate
     await expect(lotEvent).toContainText(`lotNumber: ${lotNumber}`);
 
     await operatorPage.page.getByTestId("tab-qc-weights").click();
-    await expect(operatorPage.page.getByTestId("select-ingredient").locator(`option[value="${longIngredientId}"]`)).toHaveCount(1);
+    await expect(operatorPage.page.getByTestId("select-ingredient").locator(`option[value="${longIngredientId}"]`)).toHaveCount(1, {
+      timeout: 25_000,
+    });
     await operatorPage.page.getByTestId("select-ingredient").selectOption(longIngredientId);
     await expect(operatorPage.page.getByText("Target 1.3 oz · tolerance ±0.2 oz")).toBeVisible();
     await operatorPage.page.getByTestId("input-actual-weight").fill("1.35");
