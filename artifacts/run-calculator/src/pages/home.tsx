@@ -4352,12 +4352,9 @@ export default function Home() {
     if (restoreMoreFocusAfterAlertDialogRef.current) return;
     openAlertSettingsAfterMenuCloseRef.current = true;
     restoreMoreFocusAfterAlertDialogRef.current = true;
-    // Let the controlled menu commit its close before mounting the modal. The
-    // item handles both Radix selection and pointer click, with the focus ref
-    // deduplicating their event sequence.
-    window.requestAnimationFrame(() => {
-      setShowAlertSettings(true);
-    });
+    // WebKit pointer activation can omit Radix's selection event, so close the
+    // controlled menu explicitly before opening the modal from its close hook.
+    setHeaderMoreMenuOpen(false);
   };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
@@ -14504,6 +14501,7 @@ export default function Home() {
                   if (openAlertSettingsAfterMenuCloseRef.current) {
                     event.preventDefault();
                     openAlertSettingsAfterMenuCloseRef.current = false;
+                    window.requestAnimationFrame(() => setShowAlertSettings(true));
                   }
                 }}
               >
