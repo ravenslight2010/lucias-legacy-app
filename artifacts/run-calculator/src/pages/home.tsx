@@ -4328,6 +4328,12 @@ export default function Home() {
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
   const restoreMoreFocusAfterAlertDialogRef = useRef(false);
   const alertSettingsIgnoreOutsideUntilRef = useRef(0);
+  const reportAlertMenuDebugEvent = (event: string) => {
+    const probe = (window as Window & {
+      __alertMenuEventProbe?: (value: string) => void;
+    }).__alertMenuEventProbe;
+    probe?.(event);
+  };
   const {
     open: showAppUpdateDialog,
     setOpen: setShowAppUpdateDialog,
@@ -4349,8 +4355,7 @@ export default function Home() {
     setHeaderMoreMenuOpen(false);
   };
   const openAlertSettingsFromMenu = (source: "click" | "select") => {
-    document.documentElement.dataset[`alertMenu${source === "click" ? "Click" : "Select"}Handled`] =
-      "true";
+    reportAlertMenuDebugEvent(`react-${source}`);
     restoreMoreFocusAfterAlertDialogRef.current = true;
     alertSettingsIgnoreOutsideUntilRef.current = performance.now() + 300;
     setHeaderMoreMenuOpen(false);
@@ -14004,6 +14009,7 @@ export default function Home() {
       <AlertSettingsDialog
         open={showAlertSettings}
         onOpenChange={(open) => {
+          reportAlertMenuDebugEvent(`dialog-open:${open}`);
           setShowAlertSettings(open);
         }}
         onCloseAutoFocus={(event) => {
@@ -14462,6 +14468,7 @@ export default function Home() {
             <DropdownMenu
               open={headerMoreMenuOpen}
               onOpenChange={(open) => {
+                reportAlertMenuDebugEvent(`menu-open:${open}`);
                 setHeaderMoreMenuOpen(open);
                 if (open && (canManageStaff || canApproveResets)) {
                   preloadStaffManagementSurface();
