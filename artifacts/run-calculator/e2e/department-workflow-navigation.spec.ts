@@ -60,6 +60,14 @@ async function expectAlertMenuClosed(
     events,
     menuState: await page.getByRole("menu").getAttribute("data-state").catch(() => null),
     menuVisible: await page.getByRole("menu").isVisible().catch(() => false),
+    dialogCount: await page.locator('[role="dialog"]').count().catch(() => -1),
+    dialogs: await page.locator('[role="dialog"]').evaluateAll((elements) =>
+      elements.map((element) => ({
+        state: element.getAttribute("data-state"),
+        hidden: element.getAttribute("aria-hidden"),
+        html: element.outerHTML.slice(0, 1600),
+      })),
+    ).catch(() => []),
     dialogVisible: await page.getByRole("dialog", { name: "Alerts & Floor Mode" }).isVisible().catch(() => false),
   };
   await testInfo.attach("alert-menu-activation.json", {

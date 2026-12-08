@@ -63,6 +63,12 @@ export default function AlertSettingsDialog({
 }: AlertSettingsDialogProps) {
   const [push, setPush] = useState<WebPushStatus>({ state: "unsupported" });
   const [confirmRestoreOpen, setConfirmRestoreOpen] = useState(false);
+  useEffect(() => {
+    const probe = (window as Window & {
+      __alertMenuEventProbe?: (value: string) => void;
+    }).__alertMenuEventProbe;
+    probe?.(`alert-dialog-prop:${open}`);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
