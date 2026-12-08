@@ -4351,21 +4351,14 @@ export default function Home() {
     if (openAlertSettingsAfterMenuCloseRef.current) return;
     openAlertSettingsAfterMenuCloseRef.current = true;
     setHeaderMoreMenuOpen(false);
+    // Open after the menu's pointer and focus cleanup without depending on
+    // Radix's close-autofocus event; WebKit can delay that event until its
+    // exit animation finishes.
+    window.setTimeout(() => {
+      openAlertSettingsAfterMenuCloseRef.current = false;
+      setShowAlertSettings(true);
+    }, 120);
   };
-  const openAlertSettingsAfterMenuClose = useCallback(() => {
-    // Open in a fresh task after the menu selection and its pointer/focus
-    // cleanup finish. WebKit can deliver the menu's pointer-up/outside event
-    // after a zero-delay task and dismiss the newly-mounted dialog.
-    window.setTimeout(() => setShowAlertSettings(true), 120);
-  }, []);
-  useEffect(() => {
-    // Auto-focus close events can be omitted when a menu item closes a
-    // controlled Radix menu on WebKit. The closed-state transition is the
-    // fallback; the shared ref ensures this and onCloseAutoFocus open once.
-    if (headerMoreMenuOpen || !openAlertSettingsAfterMenuCloseRef.current) return;
-    openAlertSettingsAfterMenuCloseRef.current = false;
-    openAlertSettingsAfterMenuClose();
-  }, [headerMoreMenuOpen, openAlertSettingsAfterMenuClose]);
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
   const [showManagerAttention, setShowManagerAttention] = useState(false);
@@ -14498,11 +14491,6 @@ export default function Home() {
                     event.preventDefault();
                     window.requestAnimationFrame(() => setShowPwaInstallGuide(true));
                     return;
-                  }
-                  if (openAlertSettingsAfterMenuCloseRef.current) {
-                    openAlertSettingsAfterMenuCloseRef.current = false;
-                    event.preventDefault();
-                    openAlertSettingsAfterMenuClose();
                   }
                 }}
               >
