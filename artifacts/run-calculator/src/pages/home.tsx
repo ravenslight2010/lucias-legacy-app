@@ -4363,7 +4363,7 @@ export default function Home() {
     alertSettingsOpenFallbackTimerRef.current = window.setTimeout(() => {
       alertSettingsOpenFallbackTimerRef.current = null;
       setShowAlertSettings(true);
-    }, 250);
+    }, 500);
   };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
@@ -14016,10 +14016,6 @@ export default function Home() {
           setShowAlertSettings(open);
           if (!open) {
             openAlertSettingsAfterMenuCloseRef.current = false;
-            if (alertSettingsOpenFallbackTimerRef.current !== null) {
-              window.clearTimeout(alertSettingsOpenFallbackTimerRef.current);
-              alertSettingsOpenFallbackTimerRef.current = null;
-            }
           }
         }}
         onCloseAutoFocus={(event) => {
