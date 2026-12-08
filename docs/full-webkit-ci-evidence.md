@@ -17,9 +17,10 @@
 
 ## Browser setup
 
-The runner is pinned to Ubuntu 24.04. Browser download caches are keyed by
-operating system, architecture, runner image, Node major, dependency lockfile,
-and engine group. Fallback restores keep the same platform and lockfile.
+The runner is pinned to Ubuntu 24.04. Versioned browser-download cache keys are
+scoped by operating system, architecture, runner image, Node major, dependency
+lockfile, and engine group. Fallback restores keep all of those compatibility
+boundaries, so a WebKit lane cannot restore a Chromium-only cache.
 Playwright's installer always verifies revisions and installs host dependencies.
 Only browser download directories are cached; no database, account, session,
 or report state is cached.
@@ -131,11 +132,11 @@ an A/B measurement of whole-workflow completion time or a dollar-cost quote.
 Many failing durations and the inherited unbalanced partition make these
 numbers unsuitable for accepting the final cost.
 
-Two live-status recovery cases explicitly gate themselves to `phone-chromium`
-and therefore skip in both full CI projects. Other never-started cases follow
-failures in existing serial groups. The task added no skip, but a complete
-attempted-coverage result still requires resolving these pre-existing project
-gates and baseline failures without weakening their assertions.
+The two live-status recovery cases run in both full-browser projects as well as
+the phone project. The 15 WebKit skips in this failed diagnostic run were
+never-started cases after earlier failures in serial groups, not project-gated
+cases. A complete attempted-coverage result still requires a green run with no
+failure cascades and no weakened assertions.
 
 ### Confirmed same-branch warm-cache path
 
