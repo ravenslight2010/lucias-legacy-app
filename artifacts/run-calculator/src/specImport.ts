@@ -136,7 +136,7 @@ import { fetchMixes, saveMixes } from "./mixes";
 import { fetchCheeseRecipes, saveCheeseRecipes } from "./cheeseRecipes";
 import { addNamedRecipesToServerIfAbsent, fetchNamedRecipes, saveNamedRecipes } from "./namedRecipes";
 import { applyImportOperation, type ImportGoldCapture } from "./importOperations";
-import { assertImportFileBytes, assertImportPreflight, IMPORT_GRID_MAX_ROWS, IMPORT_GRID_MAX_COLUMNS, IMPORT_GRID_MAX_CELLS } from "@workspace/spec-import/import-preflight";
+import { assertImportFileBytes, assertImportPreflight, IMPORT_GRID_MAX_SHEETS, IMPORT_GRID_MAX_ROWS, IMPORT_GRID_MAX_COLUMNS, IMPORT_GRID_MAX_CELLS } from "@workspace/spec-import/import-preflight";
 import { fetchDieLineDefaults, toOverridesMap } from "./dieLineDefaultsServer";
 import type { DieLineDefaultsOverrides } from "./dieDefaults";
 import { parseDoughCustomerSection, parseDoughVariantTable, SPEC_STATIC_CUSTOMER_ASSIGNMENTS, type NamedRecipe as PoolNamedRecipe, type DoughCustomerAssignment, type DoughVariantTableEntry } from "@workspace/named-recipes";
@@ -425,7 +425,7 @@ type WorkbookSourceData = {
 function readWorkbookSourceData(data: ArrayBuffer, sourceFile?: string): WorkbookSourceData {
   assertImportFileBytes(data.byteLength, sourceFile);
   const wb = XLSX.read(data, { type: "array" });
-  if (wb.SheetNames.length > 100) throw new Error(`${sourceFile || "Workbook"}: more than 100 worksheets. Split the workbook.`);
+  if (wb.SheetNames.length > IMPORT_GRID_MAX_SHEETS) throw new Error(`${sourceFile || "Workbook"}: more than ${IMPORT_GRID_MAX_SHEETS} worksheets. Split the workbook.`);
   const grids: SheetGrid[] = [];
   let totalCells = 0;
   const formulasBySheet = new Map<string, Map<string, WorkbookFormulaCell>>();
@@ -433,20 +433,30 @@ function readWorkbookSourceData(data: ArrayBuffer, sourceFile?: string): Workboo
     const ws = wb.Sheets[name];
     if (!ws) continue;
     const formulaCells = new Map<string, WorkbookFormulaCell>();
+    let maxPopR = -1;
+    let maxPopC = -1;
     for (const [address, rawCell] of Object.entries(ws)) {
       if (address.startsWith("!") || !rawCell || typeof rawCell !== "object") continue;
       const cell = rawCell as XLSX.CellObject;
-      if (typeof cell.f !== "string" || !cell.f) continue;
-      formulaCells.set(address.toUpperCase(), {
-        formula: cell.f,
-        hasSavedResult: cell.v !== undefined && cell.v !== null,
-      });
+      const hasFormula = typeof cell.f === "string" && cell.f.length > 0;
+      const hasValue = cell.v !== undefined && cell.v !== null && String(cell.v).trim() !== "";
+      if (hasFormula) {
+        formulaCells.set(address.toUpperCase(), {
+          formula: cell.f!,
+          hasSavedResult: cell.v !== undefined && cell.v !== null,
+        });
+      }
+      if (hasFormula || hasValue) {
+        const pos = XLSX.utils.decode_cell(address);
+        if (pos.r > maxPopR) maxPopR = pos.r;
+        if (pos.c > maxPopC) maxPopC = pos.c;
+      }
     }
     formulasBySheet.set(name, formulaCells);
-    const usedRange = ws["!ref"] ? XLSX.utils.decode_range(ws["!ref"]) : null;
-    if (!usedRange) continue;
-    totalCells += (usedRange.e.r + 1) * (usedRange.e.c + 1);
-    if (usedRange.e.r >= IMPORT_GRID_MAX_ROWS || usedRange.e.c >= IMPORT_GRID_MAX_COLUMNS || totalCells > IMPORT_GRID_MAX_CELLS) {
+    if (maxPopR < 0 || maxPopC < 0) continue;
+    const effectiveEnd = { r: maxPopR, c: maxPopC };
+    totalCells += (effectiveEnd.r + 1) * (effectiveEnd.c + 1);
+    if (effectiveEnd.r >= IMPORT_GRID_MAX_ROWS || effectiveEnd.c >= IMPORT_GRID_MAX_COLUMNS || totalCells > IMPORT_GRID_MAX_CELLS) {
       throw new Error(`${sourceFile || "Workbook"} · ${name}: worksheet range exceeds import limits. Remove unused formatted rows/columns or split the workbook.`);
     }
     const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, {
@@ -455,7 +465,7 @@ function readWorkbookSourceData(data: ArrayBuffer, sourceFile?: string): Workboo
       // Preserve blank rows and the A1 origin so deterministic row indices
       // continue to match the workbook's actual Excel coordinates.
       blankrows: true,
-      range: { s: { r: 0, c: 0 }, e: usedRange.e },
+      range: { s: { r: 0, c: 0 }, e: effectiveEnd },
     });
     grids.push({
       name,

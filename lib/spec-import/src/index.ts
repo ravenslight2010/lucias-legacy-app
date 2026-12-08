@@ -12,6 +12,7 @@ import {
   buildNearDupNameMatcher,
   buildNearDupNameMatcherDetailed,
 } from "@workspace/name-match";
+import { parseLuciaProcedureSheet, parseLuciaSpecSheet } from "./luciaWorkbookParser";
 
 /** Shared by the web parser, API evidence exporter, and distillation validator. */
 export const SPEC_IMPORT_PARSE_VERSION = "46";
@@ -834,6 +835,7 @@ export function parseDeterministicSpecWorkbook(
   const profiles: ParsedProfile[] = [];
   const recipes: ParsedRecipe[] = [];
   let recognized = false;
+  let hasLuciaSpec = false;
   for (const grid of grids) {
     const profileRows = parseDeterministicProfiles(grid, unresolved);
     if (profileRows.length) {
@@ -848,6 +850,19 @@ export function parseDeterministicSpecWorkbook(
       recipes.push(...parseDeterministicRecipeSheet(grid, kind, unresolved));
       continue;
     }
+    const luciaProfiles = parseLuciaSpecSheet(grid);
+    if (luciaProfiles.length) {
+      recognized = true;
+      hasLuciaSpec = true;
+      profiles.push(...luciaProfiles);
+      continue;
+    }
+    const luciaRecipes = parseLuciaProcedureSheet(grid);
+    if (luciaRecipes.length) {
+      recognized = true;
+      recipes.push(...luciaRecipes);
+      continue;
+    }
     if (grid.rows.some((row) => row.some((cell) => deterministicCell(cell)))) {
       unresolved.push({
         source: grid.name,
@@ -856,7 +871,7 @@ export function parseDeterministicSpecWorkbook(
       });
     }
   }
-  const parsed: ParsedSpecImport = {
+  const baseParsed: ParsedSpecImport = {
     profiles,
     recipes,
     ...(unresolved.length ? { unresolved } : {}),
@@ -864,6 +879,7 @@ export function parseDeterministicSpecWorkbook(
       ? { note: `${unresolved.length} source row${unresolved.length === 1 ? "" : "s"} need review; no guesses were applied.` }
       : {}),
   };
+  const parsed = hasLuciaSpec ? extractEmbeddedApplicatorBlends(baseParsed) : baseParsed;
   return { parsed, supported: recognized, unresolved };
 }
 
