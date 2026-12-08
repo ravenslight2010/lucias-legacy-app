@@ -4327,6 +4327,7 @@ export default function Home() {
   const [showAlertSettings, setShowAlertSettings] = useState(false);
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
   const restoreMoreFocusAfterAlertDialogRef = useRef(false);
+  const alertSettingsPointerDownRef = useRef(false);
   const {
     open: showAppUpdateDialog,
     setOpen: setShowAppUpdateDialog,
@@ -4350,9 +4351,9 @@ export default function Home() {
   const queueAlertSettingsOpenAfterMenuClose = () => {
     if (restoreMoreFocusAfterAlertDialogRef.current) return;
     restoreMoreFocusAfterAlertDialogRef.current = true;
-    // Open from the item's click event, not Radix's selection/close-autofocus
-    // callbacks. WebKit can deliver those before the pointer activation fully
-    // settles and the trailing event then dismisses the newly opened dialog.
+    // Pointer activation opens after pointer-up; keyboard activation uses
+    // Radix selection. Avoid opening from menu close-autofocus, which can run
+    // before WebKit finishes the item's pointer sequence.
     setHeaderMoreMenuOpen(false);
     window.requestAnimationFrame(() => setShowAlertSettings(true));
   };
@@ -14601,7 +14602,21 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
-                  onClick={queueAlertSettingsOpenAfterMenuClose}
+                  onPointerDown={() => {
+                    alertSettingsPointerDownRef.current = true;
+                  }}
+                  onPointerUp={() => {
+                    if (!alertSettingsPointerDownRef.current) return;
+                    alertSettingsPointerDownRef.current = false;
+                    queueAlertSettingsOpenAfterMenuClose();
+                  }}
+                  onPointerCancel={() => {
+                    alertSettingsPointerDownRef.current = false;
+                  }}
+                  onSelect={() => {
+                    alertSettingsPointerDownRef.current = false;
+                    queueAlertSettingsOpenAfterMenuClose();
+                  }}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
                 </DropdownMenuItem>
