@@ -91,6 +91,7 @@ export class SynchronizationStateMachine<T> {
     this.generationValue += 1;
     this.inFlight = false;
     this.queued = null;
+    if (this.phaseValue === "resetting") return this.generationValue;
     this.phaseValue = "waking";
     return this.generationValue;
   }

@@ -932,7 +932,7 @@ test("manager removes saved copies repeatedly without touching pending or active
   expect(
     pageErrors,
     `the signed-in manager page should not report access-control failures; `
-      + `API responses=${JSON.stringify(responseStatuses)}; `
+      + `API responses=${JSON.stringify(apiResponseStatuses)}; `
       + `failed API requests=${JSON.stringify(failedApiRequests)}; `
       + `expected navigation cancellations=${JSON.stringify(expectedNavigationCancellations)}`,
   ).toEqual([]);
@@ -1153,6 +1153,19 @@ test(acknowledgment === "valid"
       }
     });
 
+    const reconnectBrowser = async () => {
+      await page.context().setOffline(true);
+      await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+      await page.context().setOffline(false);
+      await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+      if (testInfo.project.name === "webkit") {
+        // Playwright WebKit changes navigator.onLine without reliably emitting
+        // the browser's online event. Mirror Safari's event so the app's
+        // reconnect handler is exercised deterministically.
+        await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      }
+    };
+
     try {
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(page.getByTestId("tab-run")).toHaveAttribute(
@@ -1208,11 +1221,10 @@ test(acknowledgment === "valid"
         [anotherOutboxKey]: anotherOutbox,
       });
 
-      // Keep the browser on the same page and let its real online event retry
-      // the retained command; no reload or new edit is used to trigger delivery.
+      // Keep the browser on the same page and retry the retained command after
+      // reconnect; no reload or new edit is used to trigger delivery.
       offline = false;
-      await page.context().setOffline(true);
-      await page.context().setOffline(false);
+      await reconnectBrowser();
 
       if (acknowledgment !== "valid") {
         await expect.poll(() => independentAttempts).toBe(1);
@@ -1231,8 +1243,7 @@ test(acknowledgment === "valid"
         // Retry on a later reconnect with exactly its original stamp/payload.
         rejectFirst = false;
         successfulAcknowledgments = 0;
-        await page.context().setOffline(true);
-        await page.context().setOffline(false);
+        await reconnectBrowser();
       }
       await expect.poll(() => successfulAcknowledgments, {
         message: "exactly one successful facility-data acknowledgment is expected",

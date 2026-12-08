@@ -980,11 +980,41 @@ test("opens an incident queue item in the matching incident review surface", asy
   const incidentHeader = visibleQueue
     .getByText(`Incident source ${incidentFixtureId}`, { exact: true })
     .locator("xpath=../../..");
-  await incidentHeader.getByRole("link", { name: "Open source" }).click();
+  const incidentSourceLink = incidentHeader.getByRole("link", { name: "Open source" });
+  await incidentSourceLink.evaluate((anchor) => {
+    const evidence: Record<string, unknown> = {
+      href: anchor.getAttribute("href"),
+      clicked: false,
+      hashChange: false,
+    };
+    (window as unknown as Record<string, unknown>).__managerSourceNavigation = evidence;
+    anchor.addEventListener("click", (event) => {
+      evidence.clicked = true;
+      window.addEventListener("hashchange", () => {
+        evidence.hashChange = true;
+      }, { once: true });
+      window.setTimeout(() => {
+        evidence.defaultPrevented = event.defaultPrevented;
+        evidence.hashAfterClick = window.location.hash;
+      }, 0);
+    }, { capture: true, once: true });
+  });
+  await incidentSourceLink.click();
 
   // Assert the rendered review surface and the selected incident's content,
   // not merely the hash that the source link wrote.
-  await expect(page).toHaveURL(new RegExp(`#incidents/${incidentFixtureId}$`));
+  try {
+    await expect(page).toHaveURL(new RegExp(`#incidents/${incidentFixtureId}$`));
+  } catch (error) {
+    const evidence = await page.evaluate(() =>
+      (window as unknown as Record<string, unknown>).__managerSourceNavigation ?? null,
+    ).catch(() => null);
+    await testInfo.attach("incident-source-navigation-evidence.json", {
+      body: JSON.stringify({ url: page.url(), evidence }),
+      contentType: "application/json",
+    }).catch(() => {});
+    throw error;
+  }
   await expect(
     page.getByText("Reported issues", { exact: true }),
   ).toBeVisible();

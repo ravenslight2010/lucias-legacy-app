@@ -86,6 +86,19 @@ describe("SynchronizationStateMachine", () => {
     expect(machine.completeReset(generation)).toBe(true);
   });
 
+  it("keeps a reset barrier when foreground recovery starts", () => {
+    const machine = new SynchronizationStateMachine<string>();
+    machine.completeInitialSnapshot();
+    machine.beginReset(7);
+
+    const recovery = machine.beginWake();
+    expect(machine.phase).toBe("resetting");
+    expect(machine.resetEpoch).toBe(7);
+    expect(machine.beginPush("pre-reset snapshot")).toBe(false);
+    expect(machine.completeWake(recovery, true)).toBe(false);
+    expect(machine.phase).toBe("resetting");
+  });
+
   it("does not let a reconnect baseline release an active wake barrier", () => {
     const machine = new SynchronizationStateMachine<string>();
     machine.completeInitialSnapshot();

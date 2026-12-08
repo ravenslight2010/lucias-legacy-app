@@ -39,6 +39,30 @@ test("classifies the observed run-template navigation path", () => {
   }), "/api/run-templates");
 });
 
+test("keeps an unproven access-control error visible with same-path evidence", () => {
+  const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+  const frame = { url: () => "http://127.0.0.1:5000/" };
+  const page = {
+    url: () => "about:blank",
+    mainFrame: () => frame,
+    on: (event: string, listener: (...args: unknown[]) => void) => {
+      const entries = listeners.get(event) ?? [];
+      entries.push(listener);
+      listeners.set(event, entries);
+      return page;
+    },
+  } as unknown as Page;
+  const errors: string[] = [];
+  captureNavigationPageErrors(page, true, errors);
+  listeners.get("framenavigated")?.forEach((listener) => listener(frame));
+
+  listeners.get("pageerror")?.forEach((listener) => listener(new Error(navigationError)));
+
+  assert.equal(errors.length, 1);
+  assert.match(errors[0]!, /observed path: \/api\/sync\/today/u);
+  assert.match(errors[0]!, /same-path request evidence: none observed/u);
+});
+
 test("correlates WebKit errors that arrive before an explicitly cancelled read", () => {
   const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
   const frame = {};
@@ -64,7 +88,10 @@ test("correlates WebKit errors that arrive before an explicitly cancelled read",
     frame: () => frame,
   } as unknown as Request;
   listeners.get("pageerror")?.forEach((listener) => listener(new Error(navigationError)));
-  assert.deepEqual(errors, [navigationError]);
+  assert.deepEqual(errors, [
+    `${navigationError} [observed path: /api/sync/today; navigation methods: none; failed requests: none]`
+      + " [same-path request evidence: none observed]",
+  ]);
 
   listeners.get("requestfailed")?.forEach((listener) => listener(request));
   assert.deepEqual(errors, []);
@@ -98,6 +125,9 @@ test("does not correlate a WebKit error with a cancelled request to another path
   listeners.get("pageerror")?.forEach((listener) => listener(new Error(navigationError)));
   listeners.get("requestfailed")?.forEach((listener) => listener(request));
 
-  assert.deepEqual(errors, [navigationError]);
+  assert.deepEqual(errors, [
+    `${navigationError} [observed path: /api/sync/today; navigation methods: none; failed requests: none]`
+      + " [same-path request evidence: none observed]",
+  ]);
   assert.deepEqual(classified, []);
 });

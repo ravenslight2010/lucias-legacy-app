@@ -17,16 +17,10 @@ const CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS = [
 ] as const;
 const SAFE_REQUEST_EVIDENCE_PATHS = new Set<string>(CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS);
 
-/** WebKit reports cancelled old-document fetches as access-control messages.
- * Only recognize observed API origins, exact paths and a recorded navigation.
- * Real request failures and save responses are checked independently.
- */
-export function cancelledDocumentMessage(input: {
+function observedAccessControlPath(input: {
   webkit: boolean;
   text: string;
   successfulOrigins: ReadonlySet<string>;
-  navigationPaths: ReadonlySet<string>;
-  duringReload: boolean;
 }): string | undefined {
   if (!input.webkit || !input.text.endsWith("due to access control checks.")) return;
   for (const origin of input.successfulOrigins) {
@@ -38,10 +32,28 @@ export function cancelledDocumentMessage(input: {
     }
     if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") continue;
     const host = parsedOrigin.host;
-    const path = CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS.find(path =>
-      input.text.includes(`${host}${path} `) || input.text.includes(`${host}${path}?`));
-    if (path && (input.duringReload || input.navigationPaths.has(path))) return path;
+    const path = CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS.find((candidate) =>
+      input.text.includes(`${host}${candidate} `)
+      || input.text.includes(`${host}${candidate}?`));
+    if (path) return path;
   }
+}
+
+/** WebKit reports cancelled old-document fetches as access-control messages.
+ * Only recognize observed API origins, exact paths and a recorded navigation.
+ * Real request failures and save responses are checked independently.
+ */
+export function cancelledDocumentMessage(input: {
+  webkit: boolean;
+  text: string;
+  successfulOrigins: ReadonlySet<string>;
+  navigationPaths: ReadonlySet<string>;
+  duringReload: boolean;
+}): string | undefined {
+  const path = observedAccessControlPath(input);
+  return path && (input.duringReload || input.navigationPaths.has(path))
+    ? path
+    : undefined;
 }
 
 /** Retain browser errors except exact WebKit API reads proven to be cancelled. */
@@ -128,7 +140,16 @@ export function captureNavigationPageErrors(
     inFlight.add(request);
   });
   page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) mainFrameNavigationPending = false;
+    if (frame !== page.mainFrame()) return;
+    mainFrameNavigationPending = false;
+    try {
+      const url = new URL(frame.url());
+      if (url.protocol === "http:" || url.protocol === "https:") {
+        successfulOrigins.add(url.origin);
+      }
+    } catch {
+      // about:blank and opaque documents do not establish an API origin.
+    }
   });
   page.on("response", (response) => {
     inFlight.delete(response.request());
@@ -239,6 +260,11 @@ export function captureNavigationPageErrors(
       ]),
       duringReload: false,
     });
+    const diagnosticPath = path ?? observedAccessControlPath({
+      webkit,
+      text: error.message,
+      successfulOrigins,
+    });
     const recentReadCancellation = path
       ? cancelledReadPathCounts.get(path)
       : undefined;
@@ -263,21 +289,19 @@ export function captureNavigationPageErrors(
       }
       classifiedPaths.push(path);
     } else {
-      const recentFailures = path && recentRequestFailures.get(path);
+      const recentFailures = diagnosticPath && recentRequestFailures.get(diagnosticPath);
       const hasRecentFailure = Boolean(
         recentFailures && Date.now() - recentFailures.at <= 1_000,
       );
-      const details = path && (
-        navigationPaths.has(path) || hasRecentReadCancellation || hasRecentFailure
-      )
-        ? ` [navigation methods: ${[...(navigationMethods.get(path) ?? [])].join(", ") || "none"}; failed requests: ${[
-          ...(navigationFailures.get(path) ?? []),
+      const details = diagnosticPath
+        ? ` [observed path: ${diagnosticPath}; navigation methods: ${[...(navigationMethods.get(diagnosticPath) ?? [])].join(", ") || "none"}; failed requests: ${[
+          ...(navigationFailures.get(diagnosticPath) ?? []),
           ...(hasRecentFailure ? recentFailures!.details : []),
         ].join(", ") || "none"}]`
         : "";
       const recordedError = `${error.message}${details}`;
-      const observedRequests = path
-        ? requestEvidence.get(path)?.join("; ") ?? "none observed"
+      const observedRequests = diagnosticPath
+        ? requestEvidence.get(diagnosticPath)?.join("; ") ?? "none observed"
         : undefined;
       const diagnosticError = observedRequests === undefined
         ? recordedError
