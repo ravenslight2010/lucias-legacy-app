@@ -4328,6 +4328,7 @@ export default function Home() {
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
   const [alertSettingsOpenPending, setAlertSettingsOpenPending] = useState(false);
   const restoreMoreFocusAfterAlertDialogRef = useRef(false);
+  const alertSettingsIgnoreOutsideUntilRef = useRef(0);
   const {
     open: showAppUpdateDialog,
     setOpen: setShowAppUpdateDialog,
@@ -4357,6 +4358,7 @@ export default function Home() {
   useEffect(() => {
     if (!alertSettingsOpenPending || headerMoreMenuOpen) return;
     setAlertSettingsOpenPending(false);
+    alertSettingsIgnoreOutsideUntilRef.current = performance.now() + 300;
     setShowAlertSettings(true);
   }, [alertSettingsOpenPending, headerMoreMenuOpen]);
   // One durable inbox for manager work. This is deliberately separate from
@@ -14014,6 +14016,11 @@ export default function Home() {
           event.preventDefault();
           restoreMoreFocusAfterAlertDialogRef.current = false;
           managerAttentionTriggerRef.current?.focus();
+        }}
+        onInteractOutside={(event) => {
+          if (performance.now() < alertSettingsIgnoreOutsideUntilRef.current) {
+            event.preventDefault();
+          }
         }}
         prefs={me?.notificationPrefs}
         onTogglePref={(kind, enabled) => {

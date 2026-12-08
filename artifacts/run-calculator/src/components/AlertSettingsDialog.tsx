@@ -39,6 +39,7 @@ interface AlertSettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus?: ComponentPropsWithoutRef<typeof DialogContent>["onCloseAutoFocus"];
+  onInteractOutside?: ComponentPropsWithoutRef<typeof DialogContent>["onInteractOutside"];
   prefs: NotificationPrefs | undefined;
   onTogglePref: (kind: NotificationKind, enabled: boolean) => void;
   floorModeEnabled: boolean;
@@ -54,6 +55,7 @@ export default function AlertSettingsDialog({
   open,
   onOpenChange,
   onCloseAutoFocus,
+  onInteractOutside,
   prefs,
   onTogglePref,
   floorModeEnabled,
@@ -135,6 +137,7 @@ export default function AlertSettingsDialog({
       <DialogContent
         className="max-w-md overflow-y-auto"
         onCloseAutoFocus={onCloseAutoFocus}
+        onInteractOutside={onInteractOutside}
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
