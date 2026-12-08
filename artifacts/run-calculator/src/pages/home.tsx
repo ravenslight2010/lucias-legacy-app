@@ -4352,7 +4352,6 @@ export default function Home() {
     if (openAlertSettingsAfterMenuCloseRef.current) return;
     openAlertSettingsAfterMenuCloseRef.current = true;
     restoreMoreFocusAfterAlertDialogRef.current = true;
-    setHeaderMoreMenuOpen(false);
     // Open on a timer rather than waiting for Radix's close-autofocus event;
     // WebKit can delay that event until the exit animation finishes. The menu
     // callback still suppresses its focus return while this dialog is opening.
@@ -14611,7 +14610,6 @@ export default function Home() {
                 )}
                 <DropdownMenuItem
                   onSelect={queueAlertSettingsOpenAfterMenuClose}
-                  onClick={queueAlertSettingsOpenAfterMenuClose}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
                 </DropdownMenuItem>
