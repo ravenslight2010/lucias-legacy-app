@@ -4355,9 +4355,7 @@ export default function Home() {
     // Open in a fresh task after the menu selection and its pointer/focus
     // cleanup finish. Scheduling only in animation frames can let WebKit
     // deliver the menu's final outside interaction to the new modal.
-    window.setTimeout(() => {
-      window.requestAnimationFrame(() => setShowAlertSettings(true));
-    }, 0);
+    window.setTimeout(() => setShowAlertSettings(true), 0);
   }, []);
   useEffect(() => {
     // Auto-focus close events can be omitted when a menu item closes a

@@ -931,7 +931,10 @@ test("manager removes saved copies repeatedly without touching pending or active
   ).toEqual([]);
   expect(
     pageErrors,
-    "the signed-in manager page should not report access-control failures",
+    `the signed-in manager page should not report access-control failures; `
+      + `API responses=${JSON.stringify(responseStatuses)}; `
+      + `failed API requests=${JSON.stringify(failedApiRequests)}; `
+      + `expected navigation cancellations=${JSON.stringify(expectedNavigationCancellations)}`,
   ).toEqual([]);
   expect(apiConsoleErrors, "manager API calls should not log access-control errors").toEqual([]);
   markExpectedNavigation(true);

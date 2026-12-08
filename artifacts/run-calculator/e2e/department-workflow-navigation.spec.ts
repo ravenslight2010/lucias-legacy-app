@@ -184,6 +184,8 @@ test("production, warehouse, QC, and management remain connected after navigatio
   // shared factory data.
   await openMore(page);
   await page.getByRole("menuitem", { name: "Alerts & Floor Mode" }).click();
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(page.getByRole("dialog", { name: "Alerts & Floor Mode" })).toBeVisible();
   const floorMode = page.getByTestId("switch-floor-mode");
   await expect(floorMode).toBeVisible();
   const before = (await floorMode.getAttribute("aria-checked")) === "true";
@@ -196,6 +198,7 @@ test("production, warehouse, QC, and management remain connected after navigatio
   await expect(page.getByTestId("qc-workflow-tab")).toBeVisible();
   await openMore(page);
   await page.getByRole("menuitem", { name: "Alerts & Floor Mode" }).click();
+  await expect(page.getByRole("menu")).toBeHidden();
   await expect(page.getByTestId("switch-floor-mode")).toHaveAttribute("aria-checked", String(!before));
   await screenshot(page, testInfo, "04-manager-setting-after-reload");
 

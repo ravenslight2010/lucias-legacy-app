@@ -1100,6 +1100,8 @@ test.describe("phone layout smoke", () => {
       // exercises the account-backed setting and the real header launch path.
       await page.getByRole("button", { name: "More" }).click();
       await page.getByRole("menuitem", { name: "Alerts & Floor Mode" }).click();
+      await expect(page.getByRole("menu")).toBeHidden();
+      await expect(page.getByRole("dialog", { name: "Alerts & Floor Mode" })).toBeVisible();
       const floorSwitch = page.getByTestId("switch-floor-mode");
       await expect(floorSwitch).toBeVisible();
       const floorModeEnabled = await floorSwitch.getAttribute("aria-checked") === "true";

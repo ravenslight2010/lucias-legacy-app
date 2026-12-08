@@ -148,6 +148,7 @@ export default function StaffRolesCard() {
   const resetRequestHeadingRef = useRef<HTMLParagraphElement>(null);
   const resetRequestActionRefs = useRef(new Map<string, HTMLButtonElement>());
   const resetDecisionFocusRequestId = useRef<string | null>(null);
+  const resetDecisionFocusPending = useRef(false);
   const [inviteRole, setInviteRole] = useState("operator");
   const [inviteSecret, setInviteSecret] = useState<{ secret: string; expiresAt: string } | null>(null);
 
@@ -171,6 +172,7 @@ export default function StaffRolesCard() {
     mutationFn: (id: string) => approvePasswordReset(id),
     onSuccess: (result, requestId) => {
       resetDecisionFocusRequestId.current = requestId;
+      resetDecisionFocusPending.current = true;
       setResetDecisionMessage(
         `Password reset request for ${result.username} approved.`,
       );
@@ -186,6 +188,7 @@ export default function StaffRolesCard() {
         (request) => request.id === requestId,
       )?.username;
       resetDecisionFocusRequestId.current = requestId;
+      resetDecisionFocusPending.current = true;
       setResetDecisionMessage(
         `Password reset request for ${username ?? "staff member"} declined.`,
       );
@@ -195,18 +198,21 @@ export default function StaffRolesCard() {
 
   useEffect(() => {
     const requestId = resetDecisionFocusRequestId.current;
-    if (!requestId || approvedCode !== null) return;
+    if (!requestId || !resetDecisionFocusPending.current || approvedCode !== null) return;
 
     const remainingRequests = resetRequestsQuery.data ?? [];
     if (remainingRequests.some((request) => request.id === requestId)) return;
 
-    resetDecisionFocusRequestId.current = null;
-    const nextRequest = remainingRequests[0];
-    if (nextRequest) {
-      resetRequestActionRefs.current.get(`${nextRequest.id}:decline`)?.focus();
-    } else {
-      resetRequestHeadingRef.current?.focus();
-    }
+    window.requestAnimationFrame(() => {
+      if (!resetDecisionFocusPending.current || approvedCode !== null) return;
+      const currentRequests = resetRequestsQuery.data ?? [];
+      if (currentRequests.some((request) => request.id === requestId)) return;
+      resetDecisionFocusPending.current = false;
+      resetDecisionFocusRequestId.current = null;
+      const nextRequest = currentRequests[0];
+      if (nextRequest) resetRequestActionRefs.current.get(`${nextRequest.id}:decline`)?.focus();
+      else resetRequestHeadingRef.current?.focus();
+    });
   }, [approvedCode, resetRequestsQuery.data]);
 
   const roleMutation = useMutation({
@@ -646,7 +652,11 @@ export default function StaffRolesCard() {
           if (!open) setApprovedCode(null);
         }}
       >
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            if (resetDecisionFocusPending.current) event.preventDefault();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Reset code for {approvedCode?.username}</DialogTitle>
             <DialogDescription>

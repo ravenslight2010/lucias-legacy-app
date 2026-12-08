@@ -16,20 +16,56 @@ export function trackPageErrorsWithReloadProof(
     ?? testInfo.project.use.defaultBrowserType ?? "chromium";
   const readPaths = new Map(paths.map((entry) => typeof entry === "string"
     ? [entry, entry] : [entry.path, entry.readPath]));
+  const evidencePaths = new Set([
+    ...readPaths.keys(),
+    "/api/sync/events",
+    "/api/sync/today",
+    "/api/applicator-batch-evidence",
+    "/api/factory-data/operational",
+    "/api/brand-profiles",
+    "/api/die-types",
+    "/api/supervisor-pin",
+    "/app-build.json",
+  ]);
   const collector = {
     page,
     engine,
     events: [],
     failures: new Map(),
     unclassifiedNetworkErrors: [],
+    requestEvidence: [],
     navigating: false,
   };
   const group = collectors.get(errors) ?? [];
   group.push(collector);
   collectors.set(errors, group);
   page.on("request", (request) => {
+    let pathname;
+    try {
+      pathname = new URL(request.url()).pathname;
+    } catch {
+      pathname = null;
+    }
+    if (pathname && evidencePaths.has(pathname)) {
+      collector.requestEvidence.push(`${request.method()} ${pathname} started`);
+      collector.requestEvidence = collector.requestEvidence.slice(-100);
+    }
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
       collector.navigating = true;
+    }
+  });
+  page.on("response", (response) => {
+    let pathname;
+    try {
+      pathname = new URL(response.url()).pathname;
+    } catch {
+      pathname = null;
+    }
+    if (pathname && evidencePaths.has(pathname)) {
+      collector.requestEvidence.push(
+        `${response.request().method()} ${pathname} response ${response.status()}`,
+      );
+      collector.requestEvidence = collector.requestEvidence.slice(-100);
     }
   });
   page.on("requestfailed", (request) => {
@@ -40,6 +76,16 @@ export function trackPageErrorsWithReloadProof(
       return;
     }
     const failure = `${request.method()} (${request.failure()?.errorText ?? "unknown"})`;
+    if (evidencePaths.has(pathname)) {
+      const rawFailure = request.failure()?.errorText;
+      const safeFailure = rawFailure && /^(?:Load request cancelled|net::ERR_ABORTED|net::ERR_CONNECTION_RESET|net::ERR_FAILED|net::ERR_BLOCKED_BY_CLIENT|net::ERR_TIMED_OUT|net::ERR_INTERNET_DISCONNECTED)$/u.test(rawFailure)
+        ? rawFailure
+        : "other";
+      collector.requestEvidence.push(
+        `${request.method()} ${pathname} failed (${safeFailure})`,
+      );
+      collector.requestEvidence = collector.requestEvidence.slice(-100);
+    }
     const recent = collector.failures.get(pathname) ?? [];
     recent.push({ at: Date.now(), detail: failure });
     collector.failures.set(pathname, recent.slice(-4));
@@ -140,6 +186,7 @@ export async function verifyReloadDiagnostics(errors, testInfo) {
       body: Buffer.from(JSON.stringify({
         engine: collector.engine,
         events: collector.unclassifiedNetworkErrors,
+          requestEvidence: collector.requestEvidence,
         queryValues: "omitted",
       }, null, 2)),
     });
