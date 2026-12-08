@@ -2754,11 +2754,35 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     );
     expect(beforeVisibleBatchStock).toEqual(expect.any(Number));
     expect(beforeVisibleBatchStock).toBeGreaterThan(0);
+    // Another authoritative actor can advance the schedule after the first
+    // rearm response. Preview the latest persisted schedule without applying
+    // another tick, then advance to its batch boundary.
+    const cadencePreview = await mockDateNow(page, nextVisibleIntervalAt, {
+      skipAutoTrack: true,
+      settleBeforeTick: false,
+    });
+    const previewSchedule = cadencePreview.autoTrackSchedule as {
+      entries?: Array<{ channel?: string; dueAt?: number }>;
+    } | undefined;
+    const latestBatchBoundary = previewSchedule?.entries?.find(
+      (entry) => entry.channel === "batch-consume",
+    )?.dueAt;
+    expect(
+      latestBatchBoundary,
+      "latest server schedule did not provide a batch-consumption boundary",
+    ).toEqual(expect.any(Number));
+    if (typeof latestBatchBoundary !== "number") {
+      throw new Error("latest server schedule is missing the batch-consumption boundary");
+    }
+    const confirmedVisibleIntervalAt = Math.max(
+      scheduleRearmAt + 1,
+      latestBatchBoundary + 1,
+    );
     // Keep the client-side timers asleep and let the fixture clock advance
     // directly to the due boundary. No form writes follow the rearm, so skip
     // the helper's normal debounce settling window; waiting for real wall time
     // would let the independent server scheduler consume this same interval.
-    const cadenceBeat = await mockDateNow(page, nextVisibleIntervalAt, {
+    const cadenceBeat = await mockDateNow(page, confirmedVisibleIntervalAt, {
       settleBeforeTick: false,
     });
     page.off("request", recordHiddenClientClaim);
@@ -2783,7 +2807,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       `edited-speed cadence beat accepted no canonical claim; `
       + `builtClaims=${cadenceBeat.builtClaims}; outcomes=${JSON.stringify(cadenceBeat.outcomes)}; `
       + `schedule=${JSON.stringify(cadenceEntries)}; `
-      + `scheduleRearmAt=${scheduleRearmAt}; nextVisibleIntervalAt=${nextVisibleIntervalAt}; `
+      + `scheduleRearmAt=${scheduleRearmAt}; nextVisibleIntervalAt=${confirmedVisibleIntervalAt}; `
+      + `expectedBatchDueAt=${latestBatchBoundary}; `
       + `hiddenClientClaims=${JSON.stringify(hiddenClientClaims)}; `
       + `rearmedAt=${(currentSchedule as { atMs?: number } | undefined)?.atMs ?? "unknown"}; `
       + `tickServerTime=${(cadenceBeat as { serverTime?: number }).serverTime ?? "unknown"}`,
@@ -2825,10 +2850,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     );
     expect(latestServerTimeMs).toBeGreaterThan(0);
     const finalWakeAt = Math.max(
-      nextVisibleIntervalAt + 1,
+      confirmedVisibleIntervalAt + 1,
       latestServerTimeMs,
     );
-    expect(finalWakeAt).toBeGreaterThan(nextVisibleIntervalAt);
+    expect(finalWakeAt).toBeGreaterThan(confirmedVisibleIntervalAt);
     await mockDateNow(page, finalWakeAt, { tick: false });
     const finalWakeResponsePromise = page.waitForResponse(
       (response) =>
@@ -2956,9 +2981,24 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       confirmedCalc!.traysNeeded!.toFixed(0),
       { timeout: 20_000 },
     );
-    await expect(page.locator('input[name="traysOnLine"]')).toHaveValue(
-      String(wakeAuthoritativeTrays),
-    );
+    try {
+      await expect(page.locator('input[name="traysOnLine"]')).toHaveValue(
+        String(wakeAuthoritativeTrays),
+      );
+    } catch (error) {
+      await testInfo.attach("post-wake-dough-field-diagnostic.json", {
+        body: JSON.stringify({
+          expectedWakeTrays: wakeAuthoritativeTrays,
+          expectedWakeBatches: wakeAuthoritativeBatches,
+          actualTraysField: await page.locator('input[name="traysOnLine"]').inputValue(),
+          actualBatchesField: await page.locator('input[name="batchesReady"]').inputValue(),
+          latestServerSnapshot: await readLiveRunSnapshot(page),
+          browserClaimsAfterWake: wakeClaimChannels,
+        }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     await expect(page.locator('input[name="batchesReady"]')).toHaveValue(
       String(wakeAuthoritativeBatches),
     );

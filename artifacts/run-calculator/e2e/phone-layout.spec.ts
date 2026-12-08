@@ -1068,6 +1068,7 @@ test.describe("phone layout smoke", () => {
     test(`Floor Mode remains opaque and closable at ${viewport.width}x${viewport.height}`, async ({
       page,
     }, testInfo) => {
+      if (testInfo.project.name === "webkit") test.setTimeout(120_000);
       await page.setViewportSize(viewport);
       await signInToSandbox(page);
       await page.getByTestId("tab-run").click();

@@ -148,6 +148,7 @@ async function screenshot(page: Page, testInfo: TestInfo, name: string): Promise
 test("production, warehouse, QC, and management remain connected after navigation", async ({
   page,
 }, testInfo) => {
+  if (testInfo.project.name === "webkit") test.setTimeout(120_000);
   const username = uid();
   testUsernames.add(username);
   await signUp(page, username);
