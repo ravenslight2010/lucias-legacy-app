@@ -4349,15 +4349,15 @@ export default function Home() {
     setHeaderMoreMenuOpen(false);
   };
   const queueAlertSettingsOpenAfterMenuClose = () => {
-    if (openAlertSettingsAfterMenuCloseRef.current) return;
+    if (restoreMoreFocusAfterAlertDialogRef.current) return;
     openAlertSettingsAfterMenuCloseRef.current = true;
     restoreMoreFocusAfterAlertDialogRef.current = true;
-    // Open on a timer rather than waiting for Radix's close-autofocus event;
-    // WebKit can delay that event until the exit animation finishes. The menu
-    // callback still suppresses its focus return while this dialog is opening.
-    window.setTimeout(() => {
+    // Let the controlled menu commit its close before mounting the modal. The
+    // item handles both Radix selection and pointer click, with the focus ref
+    // deduplicating their event sequence.
+    window.requestAnimationFrame(() => {
       setShowAlertSettings(true);
-    }, 120);
+    });
   };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
@@ -14609,6 +14609,7 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
+                  onClick={queueAlertSettingsOpenAfterMenuClose}
                   onSelect={queueAlertSettingsOpenAfterMenuClose}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
