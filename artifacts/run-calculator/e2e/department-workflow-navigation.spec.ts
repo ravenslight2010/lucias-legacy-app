@@ -187,6 +187,7 @@ test("production, warehouse, QC, and management remain connected after navigatio
   await expect(page.getByRole("menu")).toBeHidden();
   await expect(page.getByRole("dialog", { name: "Alerts & Floor Mode" })).toBeVisible();
   const floorMode = page.getByTestId("switch-floor-mode");
+  await floorMode.scrollIntoViewIfNeeded();
   await expect(floorMode).toBeVisible();
   const before = (await floorMode.getAttribute("aria-checked")) === "true";
   await floorMode.click();

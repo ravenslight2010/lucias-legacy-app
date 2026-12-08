@@ -1103,6 +1103,7 @@ test.describe("phone layout smoke", () => {
       await expect(page.getByRole("menu")).toBeHidden();
       await expect(page.getByRole("dialog", { name: "Alerts & Floor Mode" })).toBeVisible();
       const floorSwitch = page.getByTestId("switch-floor-mode");
+      await floorSwitch.scrollIntoViewIfNeeded();
       await expect(floorSwitch).toBeVisible();
       const floorModeEnabled = await floorSwitch.getAttribute("aria-checked") === "true";
       if (!floorModeEnabled) await floorSwitch.click();

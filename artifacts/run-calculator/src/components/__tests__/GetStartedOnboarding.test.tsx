@@ -13,10 +13,19 @@ afterEach(() => cleanup());
 // Renders the REAL first-login overview wired through the REAL shared latch
 // hook, mimicking how home.tsx mounts it. `initialSeen` simulates the server's
 // per-user onboardingSeen flag for a brand-new vs. returning user.
-function OnboardingHarness({ initialSeen }: { initialSeen: boolean }) {
+function OnboardingHarness({
+  initialSeen,
+  onAcknowledged,
+}: {
+  initialSeen: boolean;
+  onAcknowledged?: () => void;
+}) {
   const [seen, setSeen] = useState(initialSeen);
   const me = { onboardingSeen: seen };
-  const markOnboardingSeen = () => setSeen(true);
+  const markOnboardingSeen = () => {
+    onAcknowledged?.();
+    setSeen(true);
+  };
   const { open, setOpen, dismiss } = useGetStartedOverview(me, markOnboardingSeen);
   return (
     <>
@@ -70,6 +79,17 @@ describe("first-login Get Started overview (web)", () => {
     ).toBeTruthy();
     expect(screen.queryByText("Stock", { exact: true })).toBeNull();
     expect(screen.queryByText("Whse", { exact: true })).toBeNull();
+  });
+
+  it("acknowledges dismissal through the dialog close control", async () => {
+    const user = userEvent.setup();
+    const acknowledge = vi.fn();
+    render(<OnboardingHarness initialSeen={false} onAcknowledged={acknowledge} />);
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
+
+    expect(acknowledge).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(WELCOME)).toBeNull();
   });
 });
 

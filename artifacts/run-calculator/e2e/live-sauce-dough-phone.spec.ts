@@ -715,7 +715,13 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     }
   });
   const username = uid();
-  const fixture = await createAuthorizedServerFixture(username, {}, { startedAtOffsetMs: 60_000 });
+  const fixture = await createAuthorizedServerFixture(
+    username,
+    // One pre-existing pound keeps the first server-owned consumption from
+    // emptying the only batch this scenario adds.
+    { app1StockLbs: 1 },
+    { startedAtOffsetMs: 60_000 },
+  );
   await page.context().addCookies([{
     name: "rc_auth",
     value: fixture.token,

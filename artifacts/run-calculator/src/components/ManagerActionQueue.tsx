@@ -74,7 +74,7 @@ const ActionQueueItemCard = memo(function ActionQueueItemCard({
     setDraft("");
     onUpdate(item, { version: item.version, status });
   };
-  return <div key={item.id} className="rounded-md border border-border bg-background p-3" style={{ contentVisibility: "auto", containIntrinsicSize: "0 124px" }}>
+  return <div key={item.id} className="rounded-md border border-border bg-background p-3">
     <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0">
       <div className="flex flex-wrap items-center gap-1.5"><span className="font-medium text-sm">{item.title}</span><span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${ATTENTION_STATE_CLASS[state]}`} data-testid={`attention-state-${item.id}`}>{ATTENTION_STATE_LABEL[state]}</span><span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">{labels[item.category] ?? item.category}</span></div>
       <p className="mt-1 text-xs text-muted-foreground">{item.description} · {age(item.createdAt)} · {item.assigneeName ?? "Unassigned"}</p>

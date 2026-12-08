@@ -2195,6 +2195,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         timeout: 20_000,
       })
       .toBe(true);
+    // Re-arm the server schedule before one full one-second dough interval has
+    // elapsed. The browser clock is fixture-controlled, so keep the tab hidden
+    // across this boundary instead of letting the foreground timer consume it.
+    await simulateScreenOff(page);
     await page.locator('[data-testid="tab-dough"]').click();
     await page
       .getByText("Machine Times", { exact: true })
@@ -2202,9 +2206,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
 
     // The first authoritative beat after Resume establishes the new
     // lifecycle generation and arms its dough schedule; it must not replay
-    // the ten seconds spent paused.
-    await simulateScreenOff(page);
-    const firstResumeBeat = await mockDateNow(page, safeBaseMs + 11_100);
+    // the ten seconds spent paused or cross a full active cadence.
+    const firstResumeBeat = await mockDateNow(page, safeBaseMs + 10_500);
     await simulateWake(page);
     await page.waitForTimeout(500);
     expect(
@@ -2215,7 +2218,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       batches: firstResumeBeat.operationalProjection?.counters?.batchesReady,
     });
 
-    // At +2.1 s, one tray production and one tray consumption coincide
+    // At +2.1 s after Resume, one tray production and one tray consumption coincide
     // (net zero), while mixer production adds one batch and the quarter
     // drain removes another 0.25. This catches duplicate production and
     // phantom catch-up writes from the hidden interval.
@@ -2624,7 +2627,6 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       scheduleBase.operationalProjection?.serverTimeMs ?? 0,
     );
     expect(scheduleServerTime).toBeGreaterThan(0);
-    const scheduleRearmAt = Math.max(Date.now(), wakeAt, scheduleServerTime) + 1;
     // Keep client-side timers asleep before re-arming the server schedule. The
     // next batch boundary can be only a few milliseconds ahead; a visible
     // browser timer could consume it before the authoritative fixture tick.
@@ -2643,6 +2645,16 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     };
     page.on("request", recordHiddenClientClaim);
     await simulateScreenOff(page);
+    // The fixture clock advanced 12 seconds while the server's timestamps
+    // stayed on wall time. Wait for wall time to reach that wake instant before
+    // asking the server to re-arm, or the worker correctly sees the next due
+    // boundary as still in the future.
+    const wallClockTarget = Math.max(wakeAt, scheduleServerTime);
+    const wallClockCatchUpMs = wallClockTarget - Date.now();
+    if (wallClockCatchUpMs > 0) {
+      await page.waitForTimeout(Math.ceil(wallClockCatchUpMs) + 25);
+    }
+    const scheduleRearmAt = Math.max(Date.now(), wakeAt, scheduleServerTime) + 1;
     const currentScheduleBeat = await mockDateNow(page, scheduleRearmAt, {
       rearm: true,
     });
@@ -4885,7 +4897,16 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       finalCanonicalProgress.skidsCompleted * 48
         + finalCanonicalProgress.casesOnCurrentSkid,
     ).toBeGreaterThanOrEqual(48);
-    await expect(cases).toHaveText(String(expectedFinalCases), { timeout: 10_000 });
+    const lastClientAcknowledgedCases =
+      afterSecondClientClaim.progress?.casesOnCurrentSkid;
+    expect(lastClientAcknowledgedCases).toEqual(expect.any(Number));
+    if (typeof lastClientAcknowledgedCases !== "number") {
+      throw new Error("the last client-acknowledged Packaging value was missing");
+    }
+    // This journey blocks the sync event stream deliberately. The background
+    // server tick is canonical before reload, while the UI must retain the last
+    // client-acknowledged value until the next canonical read.
+    await expect(cases).toHaveText(String(lastClientAcknowledgedCases), { timeout: 10_000 });
     dueNowMs = await page.evaluate(() => Date.now());
 
     // The authoritative beat is the source of truth for this paired
