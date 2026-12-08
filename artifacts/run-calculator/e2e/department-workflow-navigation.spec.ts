@@ -137,13 +137,11 @@ async function openMore(page: Page): Promise<void> {
   }
   await page.getByTitle("More").click();
   await expect(menu).toBeVisible();
-  await page.waitForTimeout(300);
 }
 
 async function screenshot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   await page.screenshot({
     path: testInfo.outputPath(`${name}.png`),
-    fullPage: true,
   });
 }
 
@@ -187,15 +185,6 @@ test("production, warehouse, QC, and management remain connected after navigatio
   await expect(page.getByRole("menu")).toBeHidden();
   const alertSettingsDialog = page.getByRole("dialog", { name: "Alerts & Floor Mode" });
   await expect(alertSettingsDialog).toBeVisible();
-  await testInfo.attach("alert-settings-dialog-dom.json", {
-    body: JSON.stringify(await alertSettingsDialog.evaluate((dialog) => ({
-      text: dialog.textContent,
-      testIds: Array.from(dialog.querySelectorAll("[data-testid]"))
-        .map((element) => element.getAttribute("data-testid")),
-      childCount: dialog.childElementCount,
-    })), null, 2),
-    contentType: "application/json",
-  });
   const floorMode = page.getByTestId("switch-floor-mode");
   await floorMode.scrollIntoViewIfNeeded();
   await expect(floorMode).toBeVisible();
