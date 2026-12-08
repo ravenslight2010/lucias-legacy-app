@@ -4326,8 +4326,6 @@ export default function Home() {
   // Combined per-user "Alerts & Floor Mode" settings panel (header menu).
   const [showAlertSettings, setShowAlertSettings] = useState(false);
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
-  const openAlertSettingsAfterMenuCloseRef = useRef(false);
-  const alertSettingsOpenFallbackTimerRef = useRef<number | null>(null);
   const restoreMoreFocusAfterAlertDialogRef = useRef(false);
   const {
     open: showAppUpdateDialog,
@@ -4351,19 +4349,12 @@ export default function Home() {
   };
   const queueAlertSettingsOpenAfterMenuClose = () => {
     if (restoreMoreFocusAfterAlertDialogRef.current) return;
-    openAlertSettingsAfterMenuCloseRef.current = true;
     restoreMoreFocusAfterAlertDialogRef.current = true;
-    // WebKit pointer activation can omit Radix's selection event, so close the
-    // controlled menu explicitly. The close-autofocus callback opens after the
-    // exit transition; this fallback covers engines that omit that callback.
+    // Open from the item's click event, not Radix's selection/close-autofocus
+    // callbacks. WebKit can deliver those before the pointer activation fully
+    // settles and the trailing event then dismisses the newly opened dialog.
     setHeaderMoreMenuOpen(false);
-    if (alertSettingsOpenFallbackTimerRef.current !== null) {
-      window.clearTimeout(alertSettingsOpenFallbackTimerRef.current);
-    }
-    alertSettingsOpenFallbackTimerRef.current = window.setTimeout(() => {
-      alertSettingsOpenFallbackTimerRef.current = null;
-      setShowAlertSettings(true);
-    }, 500);
+    window.requestAnimationFrame(() => setShowAlertSettings(true));
   };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
@@ -14014,9 +14005,6 @@ export default function Home() {
         open={showAlertSettings}
         onOpenChange={(open) => {
           setShowAlertSettings(open);
-          if (!open) {
-            openAlertSettingsAfterMenuCloseRef.current = false;
-          }
         }}
         onCloseAutoFocus={(event) => {
           if (!restoreMoreFocusAfterAlertDialogRef.current) return;
@@ -14509,14 +14497,6 @@ export default function Home() {
                     window.requestAnimationFrame(() => setShowPwaInstallGuide(true));
                     return;
                   }
-                  if (openAlertSettingsAfterMenuCloseRef.current) {
-                    event.preventDefault();
-                    openAlertSettingsAfterMenuCloseRef.current = false;
-                    // Keep the post-click fallback: WebKit can run menu close
-                    // autofocus before the item's pointer sequence fully ends,
-                    // and opening a dialog here lets the trailing pointer-up
-                    // dismiss it before its controls can be used.
-                  }
                 }}
               >
                 {canViewManagerAttention && (
@@ -14622,7 +14602,6 @@ export default function Home() {
                 )}
                 <DropdownMenuItem
                   onClick={queueAlertSettingsOpenAfterMenuClose}
-                  onSelect={queueAlertSettingsOpenAfterMenuClose}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
                 </DropdownMenuItem>
