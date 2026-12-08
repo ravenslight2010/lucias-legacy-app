@@ -4326,6 +4326,7 @@ export default function Home() {
   // Combined per-user "Alerts & Floor Mode" settings panel (header menu).
   const [showAlertSettings, setShowAlertSettings] = useState(false);
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
+  const [alertSettingsOpenPending, setAlertSettingsOpenPending] = useState(false);
   const restoreMoreFocusAfterAlertDialogRef = useRef(false);
   const {
     open: showAppUpdateDialog,
@@ -4350,13 +4351,14 @@ export default function Home() {
   const queueAlertSettingsOpenAfterMenuClose = () => {
     if (restoreMoreFocusAfterAlertDialogRef.current) return;
     restoreMoreFocusAfterAlertDialogRef.current = true;
-    // Radix selection closes the controlled menu. Wait two animation frames
-    // before opening so WebKit finishes the menu transition and pointer event.
+    setAlertSettingsOpenPending(true);
     setHeaderMoreMenuOpen(false);
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => setShowAlertSettings(true));
-    });
   };
+  useEffect(() => {
+    if (!alertSettingsOpenPending || headerMoreMenuOpen) return;
+    setAlertSettingsOpenPending(false);
+    setShowAlertSettings(true);
+  }, [alertSettingsOpenPending, headerMoreMenuOpen]);
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
   const [showManagerAttention, setShowManagerAttention] = useState(false);
@@ -14602,6 +14604,7 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
+                  onClick={queueAlertSettingsOpenAfterMenuClose}
                   onSelect={queueAlertSettingsOpenAfterMenuClose}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
