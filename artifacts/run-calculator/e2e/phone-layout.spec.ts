@@ -61,15 +61,25 @@ async function expectAlertMenuClosed(
   testInfo: TestInfo,
   events: string[],
 ): Promise<void> {
+  let assertionError: unknown;
   try {
     await expect(page.getByRole("menu")).toBeHidden({ timeout: 5_000 });
   } catch (error) {
-    await testInfo.attach("alert-menu-activation.json", {
-      body: JSON.stringify({ events }, null, 2),
-      contentType: "application/json",
-    });
-    throw error;
+    assertionError = error;
   }
+  const evidence = {
+    events,
+    menuState: await page.getByRole("menu").getAttribute("data-state").catch(() => null),
+    menuVisible: await page.getByRole("menu").isVisible().catch(() => false),
+    clickHandled: await page.locator("html").getAttribute("data-alert-menu-click-handled").catch(() => null),
+    selectHandled: await page.locator("html").getAttribute("data-alert-menu-select-handled").catch(() => null),
+    dialogVisible: await page.getByRole("dialog", { name: "Alerts & Floor Mode" }).isVisible().catch(() => false),
+  };
+  await testInfo.attach("alert-menu-activation.json", {
+    body: JSON.stringify(evidence, null, 2),
+    contentType: "application/json",
+  });
+  if (assertionError) throw assertionError;
 }
 const PRIMARY_TABS = [
   "tab-run",

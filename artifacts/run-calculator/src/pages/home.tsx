@@ -4348,7 +4348,9 @@ export default function Home() {
     openPwaInstallGuideAfterMenuCloseRef.current = true;
     setHeaderMoreMenuOpen(false);
   };
-  const openAlertSettingsFromMenu = () => {
+  const openAlertSettingsFromMenu = (source: "click" | "select") => {
+    document.documentElement.dataset[`alertMenu${source === "click" ? "Click" : "Select"}Handled`] =
+      "true";
     restoreMoreFocusAfterAlertDialogRef.current = true;
     alertSettingsIgnoreOutsideUntilRef.current = performance.now() + 300;
     setHeaderMoreMenuOpen(false);
@@ -14604,8 +14606,8 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
-                  onClick={openAlertSettingsFromMenu}
-                  onSelect={openAlertSettingsFromMenu}
+                  onClick={() => openAlertSettingsFromMenu("click")}
+                  onSelect={() => openAlertSettingsFromMenu("select")}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
                 </DropdownMenuItem>
