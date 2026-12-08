@@ -145,7 +145,15 @@ async function candidates(executor: QueueExecutor): Promise<Candidate[]> {
     title: "Production rule checklist needs review", description: item.name,
     sourceType: "production-rule", sourceId: item.id, sourcePath: "#production-rules",
   });
-  return out;
+  // Deduplicate by dedupKey before the batch INSERT ... ON CONFLICT DO UPDATE;
+  // PostgreSQL rejects a single upsert statement if two rows share the same
+  // (scope, dedup_key) conflict target (for example, duplicate data-health
+  // findings referencing the same pool name).
+  const byKey = new Map<string, Candidate>();
+  for (const item of out) {
+    if (!byKey.has(item.dedupKey)) byKey.set(item.dedupKey, item);
+  }
+  return [...byKey.values()];
 }
 
 async function refreshQueue(): Promise<Candidate[]> {
