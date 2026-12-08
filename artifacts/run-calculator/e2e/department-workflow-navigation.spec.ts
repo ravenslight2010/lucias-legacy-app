@@ -41,7 +41,7 @@ async function installAlertMenuEventProbe(item: Locator): Promise<void> {
 
 async function expectAlertMenuClosed(page: Page, testInfo: TestInfo): Promise<void> {
   try {
-    await expect(page.getByRole("menu")).toBeHidden();
+    await expect(page.getByRole("menu")).toBeHidden({ timeout: 5_000 });
   } catch (error) {
     const evidence = await page.evaluate(() => {
       const probe = window as Window & { __alertMenuEventLog?: string[] };
