@@ -61,6 +61,68 @@ export function browserCiMatrix(scope = "all") {
       };
     }) };
   }
+  if (scope === "full-browser-diagnostics") {
+    const webkitSource = BROWSER_CI_LANES.find((lane) => lane.config === "webkit-ci");
+    const chromiumSource = BROWSER_CI_LANES.find((lane) => lane.config === "ci");
+    return { include: [
+      {
+        lane: "webkit-full-inventory-failure-diagnostics",
+        config: "webkit-ci",
+        browsers: webkitSource.browsers,
+        browser_cache: webkitSource.browser_cache,
+        diagnostic_specs: [
+          "e2e/department-workflow-navigation.spec.ts",
+          "e2e/phone-layout.spec.ts",
+          "e2e/dough-correction-resume.spec.ts",
+          "e2e/home-deferred-panels.spec.ts",
+          "e2e/live-sauce-dough-phone.spec.ts",
+          "e2e/qc-allergen-activity-responsive.spec.ts",
+          "e2e/qc-date-code-authenticated.spec.ts",
+          "e2e/qc-import-review-authenticated.spec.ts",
+          "e2e/qc-import-review-reload-badge.spec.ts",
+          "e2e/recipe-refresh-start-freeze.spec.ts",
+          "e2e/run-startup-slow-network.spec.ts",
+          "e2e/screen-off-wake.spec.ts",
+          "e2e/sync-convergence.spec.ts",
+          "e2e/warehouse-coverage.spec.ts",
+        ],
+        grep: "production, warehouse, QC, and management remain connected"
+          + "|Floor Mode remains opaque and closable at 375x812"
+          + "|manager Dough corrections resume without a catch-up write"
+          + "|manager removes saved copies repeatedly without touching pending or active data"
+          + "|Frontline App1 batch supply survives off-tab work, adjustment, pause, and reload"
+          + "|renders the daily allergen report from recorded current-day sources"
+          + "|QC records advisory date codes, approves exact text and retains a mismatch after reload"
+          + "|authenticated managers review committed imports with stale conflict, retry, badge refresh, and persistence"
+          + "|retained import QC reload and badge deltas"
+          + "|dough recipe refresh stays with its original run after a rapid switch"
+          + "|remembered plain ingredient batch weights survive a fresh sign-in"
+          + "|Run controls work before delayed optional station panels finish loading"
+          + "|D. pause, background sleep, and resume keep all live countdowns aligned"
+          + "|speed adjustment during a dough run stays aligned across screen wake"
+          + "|keeps the future source available with retry guidance when the destination write fails"
+          + "|reload after a lost move acknowledgement confirms one canonical copy without replay"
+          + "|manager can append when the server reports a started-today swap is unavailable"
+          + "|shows capped offsite transfer guidance and hides it when onsite stock covers demand"
+          + "|keeps capped offsite transfer guidance readable on a phone"
+          + "|keeps capped offsite transfer guidance readable on a tablet"
+          + "|shows the Warehouse switchover handoff through real tab navigation",
+      },
+      {
+        lane: "chromium-baseline-failure-diagnostics",
+        config: "ci",
+        browsers: chromiumSource.browsers,
+        browser_cache: chromiumSource.browser_cache,
+        diagnostic_specs: [
+          "e2e/recipe-refresh-start-freeze.spec.ts",
+          "e2e/screen-off-wake.spec.ts",
+        ],
+        grep: "manager weight edits acknowledge, propagate, clear, and remain retryable across devices"
+          + "|D. pause, background sleep, and resume keep all live countdowns aligned"
+          + "|speed adjustment during a dough run stays aligned across screen wake",
+      },
+    ] };
+  }
   if (scope === "sync-diagnostic") {
     const source = BROWSER_CI_LANES.find((lane) => lane.config === "sync-convergence");
     return { include: [{

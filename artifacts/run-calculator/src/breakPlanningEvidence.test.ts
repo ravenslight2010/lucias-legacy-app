@@ -12,6 +12,7 @@ function fakePage() {
     page: {
       url: () => "http://127.0.0.1:55395/",
       mainFrame: () => mainFrame,
+      frames: () => [{ url: () => "http://127.0.0.1:55395/" }],
       on: (event: string, listener: (value: unknown) => void) => {
         const callbacks = listeners.get(event) ?? [];
         callbacks.push(listener);
@@ -84,7 +85,7 @@ describe("bounded browser navigation evidence classification", () => {
       message: "/127.0.0.1:55395/api/incidents due to access control checks.",
     });
     expect(unprovenErrors).toEqual([
-      "/127.0.0.1:55395/api/incidents due to access control checks. [navigation methods: none; failed requests: GET (net::ERR_CONNECTION_RESET)] [same-path request evidence: GET failed (net::ERR_CONNECTION_RESET)]",
+      "/127.0.0.1:55395/api/incidents due to access control checks. [observed path: /api/incidents; page origins: http://127.0.0.1:55395; navigation methods: none; failed requests: GET (net::ERR_CONNECTION_RESET)] [same-path request evidence: GET failed (net::ERR_CONNECTION_RESET)]",
     ]);
   });
 });

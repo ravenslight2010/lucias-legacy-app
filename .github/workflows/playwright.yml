@@ -9,7 +9,7 @@ on:
       suite:
         description: Calibration scope; routine CI always runs all lanes
         type: choice
-        options: [all, full-browsers, webkit, webkit-calibration, baseline-repairs, manager-diagnostic, sync-diagnostic, pwa-diagnostic, visual-baselines]
+        options: [all, full-browsers, webkit, webkit-calibration, full-browser-diagnostics, baseline-repairs, manager-diagnostic, sync-diagnostic, pwa-diagnostic, visual-baselines]
         default: all
       cold_browser_cache:
         description: Ignore browser caches to measure a clean installation
@@ -160,6 +160,7 @@ jobs:
           RECORD_VISUAL_BASELINES: ${{ matrix.baseline_capture && '1' || '' }}
           CSP_TRUST_DISPOSABLE_CA: ${{ matrix.config == 'csp-production' && '1' || '' }}
           DIAGNOSTIC_SPEC: ${{ matrix.diagnostic_spec }}
+          DIAGNOSTIC_SPECS: ${{ join(matrix.diagnostic_specs, ' ') }}
           # Observe worker lifetimes only in the explicit repair run. Routine
           # PWA coverage verifies the original uninstrumented worker behavior.
           PWA_WORKER_DIAGNOSTICS: ${{ inputs.suite == 'pwa-diagnostic' && matrix.config == 'pwa' && '1' || '' }}
@@ -190,7 +191,12 @@ jobs:
                 args+=(--shard "$LANE_SHARD")
               fi
             fi
-            if [[ -n "$DIAGNOSTIC_SPEC" ]]; then args+=("$DIAGNOSTIC_SPEC"); fi
+            if [[ -n "$DIAGNOSTIC_SPECS" ]]; then
+              read -r -a diagnostic_specs <<< "$DIAGNOSTIC_SPECS"
+              args+=("${diagnostic_specs[@]}")
+            elif [[ -n "$DIAGNOSTIC_SPEC" ]]; then
+              args+=("$DIAGNOSTIC_SPEC")
+            fi
             if [[ -n "$LANE_TEST_GREP" ]]; then args+=(--grep "$LANE_TEST_GREP"); fi
             if [[ -n "$LANE_TEST_PROJECTS" ]]; then
               IFS=',' read -r -a projects <<< "$LANE_TEST_PROJECTS"

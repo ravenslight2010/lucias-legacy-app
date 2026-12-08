@@ -1067,7 +1067,7 @@ test.describe("phone layout smoke", () => {
   ] as const) {
     test(`Floor Mode remains opaque and closable at ${viewport.width}x${viewport.height}`, async ({
       page,
-    }) => {
+    }, testInfo) => {
       await page.setViewportSize(viewport);
       await signInToSandbox(page);
       await page.getByTestId("tab-run").click();
@@ -1101,7 +1101,17 @@ test.describe("phone layout smoke", () => {
       await page.getByRole("button", { name: "More" }).click();
       await page.getByRole("menuitem", { name: "Alerts & Floor Mode" }).click();
       await expect(page.getByRole("menu")).toBeHidden();
-      await expect(page.getByRole("dialog", { name: "Alerts & Floor Mode" })).toBeVisible();
+      const alertSettingsDialog = page.getByRole("dialog", { name: "Alerts & Floor Mode" });
+      await expect(alertSettingsDialog).toBeVisible();
+      await testInfo.attach("alert-settings-dialog-dom.json", {
+        body: JSON.stringify(await alertSettingsDialog.evaluate((dialog) => ({
+          text: dialog.textContent,
+          testIds: Array.from(dialog.querySelectorAll("[data-testid]"))
+            .map((element) => element.getAttribute("data-testid")),
+          childCount: dialog.childElementCount,
+        })), null, 2),
+        contentType: "application/json",
+      });
       const floorSwitch = page.getByTestId("switch-floor-mode");
       await floorSwitch.scrollIntoViewIfNeeded();
       await expect(floorSwitch).toBeVisible();

@@ -164,6 +164,16 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
     ["ci", "webkit-ci"]);
   assert.ok(browserCiMatrix("manager-diagnostic").include.every((lane) =>
     lane.diagnostic_spec === "e2e/manager-action-queue-stale.spec.ts"));
+  const failureDiagnostics = browserCiMatrix("full-browser-diagnostics").include;
+  assert.deepEqual(failureDiagnostics.map((lane) => lane.lane), [
+    "webkit-full-inventory-failure-diagnostics",
+    "chromium-baseline-failure-diagnostics",
+  ]);
+  assert.ok(failureDiagnostics.every((lane) => lane.diagnostic_specs.length > 0));
+  assert.ok(failureDiagnostics[0].diagnostic_specs.includes("e2e/screen-off-wake.spec.ts"));
+  assert.ok(failureDiagnostics[1].diagnostic_specs.includes("e2e/recipe-refresh-start-freeze.spec.ts"));
+  assert.match(read("playwright.yml"), /DIAGNOSTIC_SPECS: \$\{\{ join\(matrix\.diagnostic_specs, ' '\) \}\}/);
+  assert.match(read("playwright.yml"), /read -r -a diagnostic_specs <<< "\$DIAGNOSTIC_SPECS"/);
   assert.deepEqual(browserCiMatrix("sync-diagnostic").include, [{
     ...BROWSER_CI_LANES.find((lane) => lane.config === "sync-convergence"),
     lane: "sync-recovery-phone-write-diagnostic",

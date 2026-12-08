@@ -2085,6 +2085,12 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await page.locator('[data-testid="tab-run"]').click();
       const setupResume = page.getByRole("button", { name: /resume.?run/i });
       await expect(setupResume).toBeVisible();
+      const setupPausedAt = Number((await readLiveRunMeta(page)).pausedAt ?? 0);
+      expect(setupPausedAt).toBeGreaterThan(0);
+      const activeBaseMs = Math.max(safeBaseMs, setupPausedAt) + 1;
+      await page.evaluate((ms) => {
+        (window as unknown as Record<string, unknown>).__testFakeMs = ms;
+      }, activeBaseMs);
       await setupResume.click();
       await expect
         .poll(async () => (await readLiveRunMeta(page)).pausedAt ?? 0)
@@ -2170,7 +2176,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       // period. Wake at +10 s, while paused: no channel may write, seed, or
       // consume during the paused interval.
       await simulateScreenOff(page);
-      await mockDateNow(page, safeBaseMs + 10_000);
+      await mockDateNow(page, activeBaseMs + 10_000);
       await simulateWake(page);
       await page.waitForTimeout(800);
       await page.locator('[data-testid="tab-dough"]').click();
@@ -2207,7 +2213,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // The first authoritative beat after Resume establishes the new
     // lifecycle generation and arms its dough schedule; it must not replay
     // the ten seconds spent paused or cross a full active cadence.
-    const firstResumeBeat = await mockDateNow(page, safeBaseMs + 10_500);
+    const firstResumeBeat = await mockDateNow(page, activeBaseMs + 10_500);
     await simulateWake(page);
     await page.waitForTimeout(500);
     expect(
@@ -2223,7 +2229,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // drain removes another 0.25. This catches duplicate production and
     // phantom catch-up writes from the hidden interval.
     await simulateScreenOff(page);
-    const secondResumeBeat = await mockDateNow(page, safeBaseMs + 12_100);
+    const secondResumeBeat = await mockDateNow(page, activeBaseMs + 12_100);
     await simulateWake(page);
     await page.waitForTimeout(500);
     expect(
@@ -2554,6 +2560,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       "data-foreground-recovery-state",
       "outcome",
     );
+    // Capture the acknowledgment while the recovery notice is still mounted.
+    // The later controlled schedule and fixture reads can outlive that notice.
+    const syncAckBeforeWake = await recoveryStatus.getAttribute(
+      "data-foreground-sync-ack",
+    );
     await page.unroute("**/api/sync/today**");
 
     // The server continues authoritative tracking while the line is running
@@ -2687,12 +2698,18 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       nextBatchConsumption.dueAt + 1,
     );
     const beforeVisibleBatchStock = Number(
-      (await readLiveRunSnapshot(page)).values.batchesReady,
+      currentScheduleBeat.operationalProjection?.counters?.batchesReady,
     );
+    expect(beforeVisibleBatchStock).toEqual(expect.any(Number));
     expect(beforeVisibleBatchStock).toBeGreaterThan(0);
     // Keep the client-side timers asleep while advancing the server-owned
-    // schedule. Otherwise WebKit's foreground interval can consume the same
-    // boundary during mockDateNow's settling window before the fixture tick.
+    // schedule. The fixture helper waits for debounced writes, so catch real
+    // server time up to the selected due boundary first; do not read the live
+    // snapshot here because that endpoint can itself advance the schedule.
+    const dueBoundaryCatchUpMs = nextVisibleIntervalAt - Date.now();
+    if (dueBoundaryCatchUpMs > 0) {
+      await page.waitForTimeout(Math.ceil(dueBoundaryCatchUpMs) + 25);
+    }
     const cadenceBeat = await mockDateNow(page, nextVisibleIntervalAt);
     page.off("request", recordHiddenClientClaim);
     expect(hiddenClientClaims, "the hidden browser must not consume the server-owned boundary").toEqual([]);
@@ -2730,9 +2747,6 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // Prove that this simulated edited-speed interval consumed stock, not
     // merely that some unrelated channel accepted a claim.
     expect(authoritativeBatches).toBeLessThan(beforeVisibleBatchStock);
-    const syncAckBeforeWake = await recoveryStatus.getAttribute(
-      "data-foreground-sync-ack",
-    );
     const wakeClaimChannels: string[] = [];
     const recordWakeClaim = (request: Request) => {
       if (

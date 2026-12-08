@@ -105,11 +105,31 @@ export function captureNavigationPageErrors(
     entries.push(event);
     requestEvidence.set(path, entries.slice(-8));
   };
+  const pageOrigins = (): string => {
+    const origins = new Set<string>();
+    for (const frame of page.frames()) {
+      try {
+        const url = new URL(frame.url());
+        if (url.protocol === "http:" || url.protocol === "https:") {
+          origins.add(url.origin);
+        }
+      } catch {
+        // about:blank and opaque documents do not establish an API origin.
+      }
+    }
+    return [...origins].sort().join(", ") || "opaque or unavailable";
+  };
   let mainFrameNavigationPending = false;
 
   page.on("request", (request) => {
     const requestedPath = apiPath(request);
-    if (requestedPath) recordRequestEvidence(requestedPath, `${request.method()} started`);
+    if (requestedPath && SAFE_REQUEST_EVIDENCE_PATHS.has(requestedPath)) {
+      const headers = request.headers();
+      recordRequestEvidence(
+        requestedPath,
+        `${request.method()} started (origin=${headers.origin ?? "none"}; site=${headers["sec-fetch-site"] ?? "none"})`,
+      );
+    }
     if (
       request.isNavigationRequest()
       && request.frame() === page.mainFrame()
@@ -154,7 +174,16 @@ export function captureNavigationPageErrors(
   page.on("response", (response) => {
     inFlight.delete(response.request());
     const path = apiPath(response.request());
-    if (path) recordRequestEvidence(path, `${response.request().method()} response ${response.status()}`);
+    if (path && SAFE_REQUEST_EVIDENCE_PATHS.has(path)) {
+      const requestHeaders = response.request().headers();
+      const responseHeaders = response.headers();
+      recordRequestEvidence(
+        path,
+        `${response.request().method()} response ${response.status()} `
+        + `(origin=${requestHeaders.origin ?? "none"}; `
+        + `allow-origin=${responseHeaders["access-control-allow-origin"] ?? "none"})`,
+      );
+    }
     if (!response.ok()) return;
     try {
       const url = new URL(response.url());
@@ -294,7 +323,7 @@ export function captureNavigationPageErrors(
         recentFailures && Date.now() - recentFailures.at <= 1_000,
       );
       const details = diagnosticPath
-        ? ` [observed path: ${diagnosticPath}; navigation methods: ${[...(navigationMethods.get(diagnosticPath) ?? [])].join(", ") || "none"}; failed requests: ${[
+        ? ` [observed path: ${diagnosticPath}; page origins: ${pageOrigins()}; navigation methods: ${[...(navigationMethods.get(diagnosticPath) ?? [])].join(", ") || "none"}; failed requests: ${[
           ...(navigationFailures.get(diagnosticPath) ?? []),
           ...(hasRecentFailure ? recentFailures!.details : []),
         ].join(", ") || "none"}]`
