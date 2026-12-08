@@ -29,6 +29,52 @@ function uid(): string {
   return `e2e_departments_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+async function installAlertMenuEventProbe(item: Locator): Promise<void> {
+  await item.evaluate((element) => {
+    const probe = window as Window & { __alertMenuEventLog?: string[] };
+    probe.__alertMenuEventLog = [];
+    for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click"]) {
+      element.addEventListener(type, () => probe.__alertMenuEventLog?.push(type), true);
+    }
+  });
+}
+
+async function expectAlertMenuClosed(page: Page, testInfo: TestInfo): Promise<void> {
+  try {
+    await expect(page.getByRole("menu")).toBeHidden();
+  } catch (error) {
+    const evidence = await page.evaluate(() => {
+      const probe = window as Window & { __alertMenuEventLog?: string[] };
+      return {
+        events: probe.__alertMenuEventLog ?? [],
+        menus: Array.from(document.querySelectorAll('[role="menu"]')).map((menu) => ({
+          state: menu.getAttribute("data-state"),
+          visibility: getComputedStyle(menu).visibility,
+          text: menu.textContent?.slice(0, 1200),
+        })),
+        items: Array.from(document.querySelectorAll('[role="menuitem"]'))
+          .filter((item) => item.textContent?.includes("Alerts"))
+          .map((item) => ({
+            state: item.getAttribute("data-state"),
+            disabled: item.getAttribute("aria-disabled"),
+            text: item.textContent,
+          })),
+        dialogs: Array.from(document.querySelectorAll('[role="dialog"]')).map((dialog) => ({
+          label: dialog.getAttribute("aria-label"),
+          title: dialog.querySelector("h2")?.textContent,
+          visibility: getComputedStyle(dialog).visibility,
+        })),
+        focused: (document.activeElement as HTMLElement | null)?.outerHTML?.slice(0, 500) ?? null,
+      };
+    });
+    await testInfo.attach("alert-menu-activation.json", {
+      body: JSON.stringify(evidence, null, 2),
+      contentType: "application/json",
+    });
+    throw error;
+  }
+}
+
 test.beforeAll(async () => {
   await requireIsolatedTestDatabase("department workflow browser check");
 });
@@ -182,8 +228,10 @@ test("production, warehouse, QC, and management remain connected after navigatio
   // menu, then verify it survives a full reload. This does not touch run or
   // shared factory data.
   await openMore(page);
-  await page.getByRole("menuitem", { name: "Alerts & Floor Mode" }).click();
-  await expect(page.getByRole("menu")).toBeHidden();
+  const alertSettingsItem = page.getByRole("menuitem", { name: "Alerts & Floor Mode" });
+  await installAlertMenuEventProbe(alertSettingsItem);
+  await alertSettingsItem.click();
+  await expectAlertMenuClosed(page, testInfo);
   const alertSettingsDialog = page.getByRole("dialog", { name: "Alerts & Floor Mode" });
   await expect(alertSettingsDialog).toBeVisible();
   const floorMode = page.getByTestId("switch-floor-mode");
