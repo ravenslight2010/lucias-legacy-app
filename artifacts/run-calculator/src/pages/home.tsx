@@ -14604,7 +14604,7 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
-                  onMouseDown={openAlertSettingsFromMenu}
+                  onClick={openAlertSettingsFromMenu}
                   onSelect={openAlertSettingsFromMenu}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
