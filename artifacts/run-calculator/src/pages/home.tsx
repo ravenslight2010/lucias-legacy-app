@@ -4350,7 +4350,6 @@ export default function Home() {
     setHeaderMoreMenuOpen(false);
   };
   const queueAlertSettingsOpenAfterMenuClose = () => {
-    if (restoreMoreFocusAfterAlertDialogRef.current) return;
     restoreMoreFocusAfterAlertDialogRef.current = true;
     setAlertSettingsOpenPending(true);
     setHeaderMoreMenuOpen(false);
@@ -14610,7 +14609,10 @@ export default function Home() {
                     )}
                   </DropdownMenuItem>
                 )}
-                <DropdownMenuItem onSelect={queueAlertSettingsOpenAfterMenuClose}>
+                <DropdownMenuItem
+                  onClick={queueAlertSettingsOpenAfterMenuClose}
+                  onSelect={queueAlertSettingsOpenAfterMenuClose}
+                >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
                 </DropdownMenuItem>
                 <DropdownMenuItem
