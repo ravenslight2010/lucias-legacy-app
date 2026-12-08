@@ -4351,6 +4351,7 @@ export default function Home() {
   const openAlertSettingsFromMenu = () => {
     restoreMoreFocusAfterAlertDialogRef.current = true;
     alertSettingsIgnoreOutsideUntilRef.current = performance.now() + 300;
+    setHeaderMoreMenuOpen(false);
     setShowAlertSettings(true);
   };
   // One durable inbox for manager work. This is deliberately separate from
@@ -14603,7 +14604,7 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
-                  onClick={openAlertSettingsFromMenu}
+                  onMouseDown={openAlertSettingsFromMenu}
                   onSelect={openAlertSettingsFromMenu}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
