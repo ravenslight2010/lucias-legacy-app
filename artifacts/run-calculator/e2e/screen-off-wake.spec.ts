@@ -306,9 +306,54 @@ async function simulateWake(page: Page): Promise<void> {
 }
 
 /** Keep server-pushed updates from bypassing tests of the HTTP wake pull. */
-async function blockSyncEventStream(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+async function blockSyncEventStream(
+  page: Page,
+  options: { keepWebKitQuietStreamOpen?: boolean } = {},
+): Promise<void> {
+  await page.addInitScript((keepWebKitQuietStreamOpen) => {
     const OriginalEventSource = window.EventSource;
+    if (keepWebKitQuietStreamOpen) {
+      const quietEventSource = (
+        url: string | URL,
+        init?: EventSourceInit,
+      ): EventSource => {
+        const source = new EventTarget() as unknown as EventSource & {
+          onopen: ((event: Event) => void) | null;
+          onmessage: ((event: MessageEvent) => void) | null;
+          onerror: ((event: Event) => void) | null;
+        };
+        let readyState = EventSource.OPEN;
+        Object.defineProperties(source, {
+          CONNECTING: { value: EventSource.CONNECTING },
+          OPEN: { value: EventSource.OPEN },
+          CLOSED: { value: EventSource.CLOSED },
+          readyState: { get: () => readyState },
+          url: { value: new URL(url, location.href).href },
+          withCredentials: { value: Boolean(init?.withCredentials) },
+        });
+        source.onopen = null;
+        source.onmessage = null;
+        source.onerror = null;
+        source.close = () => { readyState = EventSource.CLOSED; };
+        queueMicrotask(() => {
+          if (readyState !== EventSource.OPEN) return;
+          const event = new Event("open");
+          source.dispatchEvent(event);
+          source.onopen?.(event);
+        });
+        return source;
+      };
+      window.EventSource = new Proxy(OriginalEventSource, {
+        construct(target, args) {
+          const [url, init] = args as [string | URL, EventSourceInit?];
+          if (new URL(url, location.href).pathname === "/api/sync/events") {
+            return quietEventSource(url, init);
+          }
+          return Reflect.construct(target, args);
+        },
+      });
+      return;
+    }
     window.EventSource = class extends OriginalEventSource {
       constructor(url: string | URL, init?: EventSourceInit) {
         super(url, init);
@@ -317,7 +362,7 @@ async function blockSyncEventStream(page: Page): Promise<void> {
         }
       }
     };
-  });
+  }, options.keepWebKitQuietStreamOpen === true);
 }
 
 async function currentForegroundSyncAck(page: Page): Promise<number> {
@@ -2276,7 +2321,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     "speed adjustment during a dough run stays aligned across screen wake",
     async ({ page }, testInfo) => {
       test.slow();
-      await blockSyncEventStream(page);
+      await blockSyncEventStream(page, {
+        keepWebKitQuietStreamOpen: testInfo.project.name === "webkit",
+      });
       const safeBaseMs = await setupAndStartRun(
         page,
         "10",
