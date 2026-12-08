@@ -50,31 +50,30 @@ async function expectAlertMenuClosed(
   testInfo: TestInfo,
   events: string[],
 ): Promise<void> {
-  let assertionError: unknown;
   try {
     await expect(page.getByRole("menu")).toBeHidden({ timeout: 5_000 });
   } catch (error) {
-    assertionError = error;
+    await testInfo.attach("alert-menu-activation.json", {
+      body: JSON.stringify({ events, menuAssertion: String(error) }, null, 2),
+      contentType: "application/json",
+    });
+    throw error;
   }
-  const evidence = {
-    events,
-    menuState: await page.getByRole("menu").getAttribute("data-state").catch(() => null),
-    menuVisible: await page.getByRole("menu").isVisible().catch(() => false),
-    dialogCount: await page.locator('[role="dialog"]').count().catch(() => -1),
-    dialogs: await page.locator('[role="dialog"]').evaluateAll((elements) =>
-      elements.map((element) => ({
-        state: element.getAttribute("data-state"),
-        hidden: element.getAttribute("aria-hidden"),
-        html: element.outerHTML.slice(0, 1600),
-      })),
-    ).catch(() => []),
-    dialogVisible: await page.getByRole("dialog", { name: "Alerts & Floor Mode" }).isVisible().catch(() => false),
-  };
   await testInfo.attach("alert-menu-activation.json", {
-    body: JSON.stringify(evidence, null, 2),
+    body: JSON.stringify({ events, menuAssertion: "passed" }, null, 2),
     contentType: "application/json",
   });
-  if (assertionError) throw assertionError;
+  try {
+    await testInfo.attach("alert-dialog-after-selection.png", {
+      body: await page.screenshot({ timeout: 5_000 }),
+      contentType: "image/png",
+    });
+  } catch (error) {
+    await testInfo.attach("alert-dialog-screenshot-error.txt", {
+      body: String(error),
+      contentType: "text/plain",
+    });
+  }
 }
 
 test.beforeAll(async () => {
