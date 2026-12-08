@@ -4326,7 +4326,6 @@ export default function Home() {
   // Combined per-user "Alerts & Floor Mode" settings panel (header menu).
   const [showAlertSettings, setShowAlertSettings] = useState(false);
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
-  const [alertSettingsOpenPending, setAlertSettingsOpenPending] = useState(false);
   const restoreMoreFocusAfterAlertDialogRef = useRef(false);
   const alertSettingsIgnoreOutsideUntilRef = useRef(0);
   const {
@@ -4349,17 +4348,11 @@ export default function Home() {
     openPwaInstallGuideAfterMenuCloseRef.current = true;
     setHeaderMoreMenuOpen(false);
   };
-  const queueAlertSettingsOpenAfterMenuClose = () => {
+  const openAlertSettingsFromMenu = () => {
     restoreMoreFocusAfterAlertDialogRef.current = true;
-    setAlertSettingsOpenPending(true);
-    setHeaderMoreMenuOpen(false);
-  };
-  useEffect(() => {
-    if (!alertSettingsOpenPending || headerMoreMenuOpen) return;
-    setAlertSettingsOpenPending(false);
     alertSettingsIgnoreOutsideUntilRef.current = performance.now() + 300;
     setShowAlertSettings(true);
-  }, [alertSettingsOpenPending, headerMoreMenuOpen]);
+  };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
   const [showManagerAttention, setShowManagerAttention] = useState(false);
@@ -14610,8 +14603,8 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
-                  onClick={queueAlertSettingsOpenAfterMenuClose}
-                  onSelect={queueAlertSettingsOpenAfterMenuClose}
+                  onClick={openAlertSettingsFromMenu}
+                  onSelect={openAlertSettingsFromMenu}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
                 </DropdownMenuItem>
