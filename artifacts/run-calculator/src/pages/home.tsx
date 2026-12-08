@@ -4328,12 +4328,15 @@ export default function Home() {
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
   const restoreMoreFocusAfterAlertDialogRef = useRef(false);
   const alertSettingsIgnoreOutsideUntilRef = useRef(0);
-  const reportAlertMenuDebugEvent = (event: string) => {
+  const reportAlertMenuDebugEvent = useCallback((event: string) => {
     const probe = (window as Window & {
       __alertMenuEventProbe?: (value: string) => void;
     }).__alertMenuEventProbe;
     probe?.(event);
-  };
+  }, []);
+  useEffect(() => {
+    reportAlertMenuDebugEvent(`dialog-prop:${showAlertSettings}`);
+  }, [reportAlertMenuDebugEvent, showAlertSettings]);
   const {
     open: showAppUpdateDialog,
     setOpen: setShowAppUpdateDialog,
@@ -14019,6 +14022,7 @@ export default function Home() {
           managerAttentionTriggerRef.current?.focus();
         }}
         onInteractOutside={(event) => {
+          reportAlertMenuDebugEvent("dialog-interact-outside");
           if (performance.now() < alertSettingsIgnoreOutsideUntilRef.current) {
             event.preventDefault();
           }
