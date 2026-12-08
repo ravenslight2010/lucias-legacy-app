@@ -1695,15 +1695,43 @@ for (const scenario of sharedRecipeFreezeScenarios) {
           { ingredient: "Mix Ingredient A", lbs: Number(scenario.firstLbs) },
           { ingredient: "Mix Ingredient B", lbs: 1 },
         ];
-        await expect
-          .poll(
-            () => readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
-            {
-              timeout: 20_000,
-              message: "the canonical pending run should adopt the saved mix rows",
-            },
-          )
-          .toEqual(expectedRows);
+        try {
+          await expect
+            .poll(
+              () => readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
+              {
+                timeout: 20_000,
+                message: "the canonical pending run should adopt the saved mix rows",
+              },
+            )
+            .toEqual(expectedRows);
+        } catch (error) {
+          const browserSnapshots = await Promise.all([page, peer].map((targetPage) =>
+            targetPage.evaluate((runId) => {
+              const read = <T,>(key: string, fallback: T): T => {
+                try {
+                  return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback;
+                } catch {
+                  return fallback;
+                }
+              };
+              return {
+                day: read("run-calc-day", {}),
+                pendingValues: read(`run-calc-run-${runId}`, null),
+                recipeRowWrites: (
+                  window as typeof window & {
+                    __e2eRecipeRowWrites?: Array<{ at: number; rows: number[] | null }>;
+                  }
+                ).__e2eRecipeRowWrites ?? [],
+              };
+            }, upcomingRunId),
+          ));
+          const cause = error instanceof Error ? error.message : String(error);
+          throw new Error(
+            `${cause}\nSanitized mix propagation snapshots: ${JSON.stringify(browserSnapshots)}`,
+            { cause: error },
+          );
+        }
         await expect
           .poll(
             () => Promise.all([
