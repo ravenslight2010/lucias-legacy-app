@@ -1105,7 +1105,15 @@ test.describe("phone layout smoke", () => {
       const alertSettingsDialog = page.getByRole("dialog", { name: "Alerts & Floor Mode" });
       await expect(alertSettingsDialog).toBeVisible();
       const floorSwitch = page.getByTestId("switch-floor-mode");
-      await expect(floorSwitch).toBeVisible();
+      try {
+        await expect(floorSwitch).toBeVisible();
+      } catch (error) {
+        await testInfo.attach("alert-settings-dialog.html", {
+          body: await alertSettingsDialog.evaluate((element) => element.outerHTML),
+          contentType: "text/html",
+        });
+        throw error;
+      }
       await floorSwitch.scrollIntoViewIfNeeded();
       const floorModeEnabled = await floorSwitch.getAttribute("aria-checked") === "true";
       if (!floorModeEnabled) await floorSwitch.click();
