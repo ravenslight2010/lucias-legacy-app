@@ -57,6 +57,17 @@ async function expectAlertMenuClosed(
       body: JSON.stringify({ events, menuAssertion: String(error) }, null, 2),
       contentType: "application/json",
     });
+    try {
+      await testInfo.attach("alert-menu-after-selection.png", {
+        body: await page.screenshot({ timeout: 5_000 }),
+        contentType: "image/png",
+      });
+    } catch (screenshotError) {
+      await testInfo.attach("alert-menu-screenshot-error.txt", {
+        body: String(screenshotError),
+        contentType: "text/plain",
+      });
+    }
     throw error;
   }
   await testInfo.attach("alert-menu-activation.json", {

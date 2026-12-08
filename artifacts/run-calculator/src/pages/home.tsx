@@ -4337,6 +4337,9 @@ export default function Home() {
   useEffect(() => {
     reportAlertMenuDebugEvent(`dialog-prop:${showAlertSettings}`);
   }, [reportAlertMenuDebugEvent, showAlertSettings]);
+  useEffect(() => {
+    reportAlertMenuDebugEvent(`menu-prop:${headerMoreMenuOpen}`);
+  }, [reportAlertMenuDebugEvent, headerMoreMenuOpen]);
   const {
     open: showAppUpdateDialog,
     setOpen: setShowAppUpdateDialog,
