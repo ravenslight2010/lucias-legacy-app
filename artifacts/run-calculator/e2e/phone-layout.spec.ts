@@ -45,6 +45,41 @@ async function installAlertMenuEventProbe(page: Page, item: Locator): Promise<st
   await page.exposeFunction("__alertMenuEventProbe", (type: string) => {
     events.push(type);
   });
+  await page.evaluate(() => {
+    const probe = (window as Window & {
+      __alertMenuEventProbe?: (type: string) => void;
+    }).__alertMenuEventProbe;
+    const describe = (element: Element, action: string) =>
+      probe?.(
+        `dialog-dom-${action}:${element.getAttribute("data-state") ?? "none"}:` +
+        `${element.getAttribute("aria-labelledby") ?? "no-label"}:` +
+        `${element.textContent?.trim().slice(0, 100) ?? "empty"}`,
+      );
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          if (node.matches('[role="dialog"]')) describe(node, "added");
+          node.querySelectorAll('[role="dialog"]').forEach((element) => describe(element, "added"));
+        }
+        for (const node of mutation.removedNodes) {
+          if (!(node instanceof Element)) continue;
+          if (node.matches('[role="dialog"]')) describe(node, "removed");
+          node.querySelectorAll('[role="dialog"]').forEach((element) => describe(element, "removed"));
+        }
+        if (mutation.type === "attributes" && mutation.target instanceof Element &&
+            mutation.target.matches('[role="dialog"]')) {
+          describe(mutation.target, "changed");
+        }
+      }
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-state", "aria-hidden"],
+    });
+  });
   await item.evaluate((element) => {
     const probe = window as Window & {
       __alertMenuEventProbe?: (type: string) => void;
