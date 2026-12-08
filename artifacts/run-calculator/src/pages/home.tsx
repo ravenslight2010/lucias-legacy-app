@@ -4327,7 +4327,6 @@ export default function Home() {
   const [showAlertSettings, setShowAlertSettings] = useState(false);
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
   const restoreMoreFocusAfterAlertDialogRef = useRef(false);
-  const alertSettingsPointerDownRef = useRef(false);
   const {
     open: showAppUpdateDialog,
     setOpen: setShowAppUpdateDialog,
@@ -4351,11 +4350,12 @@ export default function Home() {
   const queueAlertSettingsOpenAfterMenuClose = () => {
     if (restoreMoreFocusAfterAlertDialogRef.current) return;
     restoreMoreFocusAfterAlertDialogRef.current = true;
-    // Pointer activation opens after pointer-up; keyboard activation uses
-    // Radix selection. Avoid opening from menu close-autofocus, which can run
-    // before WebKit finishes the item's pointer sequence.
+    // Radix selection closes the controlled menu. Wait two animation frames
+    // before opening so WebKit finishes the menu transition and pointer event.
     setHeaderMoreMenuOpen(false);
-    window.requestAnimationFrame(() => setShowAlertSettings(true));
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => setShowAlertSettings(true));
+    });
   };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
@@ -14602,21 +14602,7 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
-                  onPointerDown={() => {
-                    alertSettingsPointerDownRef.current = true;
-                  }}
-                  onPointerUp={() => {
-                    if (!alertSettingsPointerDownRef.current) return;
-                    alertSettingsPointerDownRef.current = false;
-                    queueAlertSettingsOpenAfterMenuClose();
-                  }}
-                  onPointerCancel={() => {
-                    alertSettingsPointerDownRef.current = false;
-                  }}
-                  onSelect={() => {
-                    alertSettingsPointerDownRef.current = false;
-                    queueAlertSettingsOpenAfterMenuClose();
-                  }}
+                  onSelect={queueAlertSettingsOpenAfterMenuClose}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
                 </DropdownMenuItem>
