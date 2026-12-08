@@ -4327,6 +4327,7 @@ export default function Home() {
   const [showAlertSettings, setShowAlertSettings] = useState(false);
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
   const openAlertSettingsAfterMenuCloseRef = useRef(false);
+  const restoreMoreFocusAfterAlertDialogRef = useRef(false);
   const {
     open: showAppUpdateDialog,
     setOpen: setShowAppUpdateDialog,
@@ -4350,17 +4351,14 @@ export default function Home() {
   const queueAlertSettingsOpenAfterMenuClose = () => {
     if (openAlertSettingsAfterMenuCloseRef.current) return;
     openAlertSettingsAfterMenuCloseRef.current = true;
+    restoreMoreFocusAfterAlertDialogRef.current = true;
     setHeaderMoreMenuOpen(false);
-    // Open after the menu's pointer and focus cleanup without depending on
-    // Radix's close-autofocus event; WebKit can delay that event until its
-    // exit animation finishes. Keep the focus-return guard briefly beyond the
-    // dialog opening so a late menu autofocus cannot move focus outside it.
+    // Open on a timer rather than waiting for Radix's close-autofocus event;
+    // WebKit can delay that event until the exit animation finishes. The menu
+    // callback still suppresses its focus return while this dialog is opening.
     window.setTimeout(() => {
       setShowAlertSettings(true);
     }, 120);
-    window.setTimeout(() => {
-      openAlertSettingsAfterMenuCloseRef.current = false;
-    }, 800);
   };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
@@ -14009,7 +14007,16 @@ export default function Home() {
       {/* ── Alerts & Floor Mode settings (per-user, follows the account) ── */}
       <AlertSettingsDialog
         open={showAlertSettings}
-        onOpenChange={setShowAlertSettings}
+        onOpenChange={(open) => {
+          setShowAlertSettings(open);
+          if (!open) openAlertSettingsAfterMenuCloseRef.current = false;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!restoreMoreFocusAfterAlertDialogRef.current) return;
+          event.preventDefault();
+          restoreMoreFocusAfterAlertDialogRef.current = false;
+          managerAttentionTriggerRef.current?.focus();
+        }}
         prefs={me?.notificationPrefs}
         onTogglePref={(kind, enabled) => {
           // Optimistic cache merge happens inside persistNotificationPrefs; a
@@ -14497,6 +14504,7 @@ export default function Home() {
                   }
                   if (openAlertSettingsAfterMenuCloseRef.current) {
                     event.preventDefault();
+                    openAlertSettingsAfterMenuCloseRef.current = false;
                   }
                 }}
               >

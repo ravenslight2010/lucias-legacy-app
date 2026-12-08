@@ -1,5 +1,5 @@
 import { Bell, BellRing, Layers, Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentPropsWithoutRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -38,6 +38,7 @@ import {
 interface AlertSettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: ComponentPropsWithoutRef<typeof DialogContent>["onCloseAutoFocus"];
   prefs: NotificationPrefs | undefined;
   onTogglePref: (kind: NotificationKind, enabled: boolean) => void;
   floorModeEnabled: boolean;
@@ -52,6 +53,7 @@ interface AlertSettingsDialogProps {
 export default function AlertSettingsDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   prefs,
   onTogglePref,
   floorModeEnabled,
@@ -130,7 +132,10 @@ export default function AlertSettingsDialog({
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md overflow-y-auto">
+      <DialogContent
+        className="max-w-md overflow-y-auto"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Bell className="w-5 h-5" /> Alerts &amp; Floor Mode

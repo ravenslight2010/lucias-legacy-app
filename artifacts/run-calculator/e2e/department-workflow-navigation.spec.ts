@@ -203,6 +203,7 @@ test("production, warehouse, QC, and management remain connected after navigatio
   await floorMode.click();
   await expect(floorMode).toHaveAttribute("aria-checked", String(!before));
   await page.keyboard.press("Escape");
+  await expect(page.getByTitle("More")).toBeFocused();
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
