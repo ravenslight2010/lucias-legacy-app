@@ -40,46 +40,32 @@ const RECIPE_PICKER_API_BASE =
 const RECIPE_PICKER_PASSWORD = "TestPass123!";
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-async function installAlertMenuEventProbe(item: Locator): Promise<void> {
+async function installAlertMenuEventProbe(page: Page, item: Locator): Promise<string[]> {
+  const events: string[] = [];
+  await page.exposeFunction("__alertMenuEventProbe", (type: string) => {
+    events.push(type);
+  });
   await item.evaluate((element) => {
-    const probe = window as Window & { __alertMenuEventLog?: string[] };
-    probe.__alertMenuEventLog = [];
+    const probe = window as Window & {
+      __alertMenuEventProbe?: (type: string) => void;
+    };
     for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click"]) {
-      element.addEventListener(type, () => probe.__alertMenuEventLog?.push(type), true);
+      element.addEventListener(type, () => probe.__alertMenuEventProbe?.(type), true);
     }
   });
+  return events;
 }
 
-async function expectAlertMenuClosed(page: Page, testInfo: TestInfo): Promise<void> {
+async function expectAlertMenuClosed(
+  page: Page,
+  testInfo: TestInfo,
+  events: string[],
+): Promise<void> {
   try {
     await expect(page.getByRole("menu")).toBeHidden({ timeout: 5_000 });
   } catch (error) {
-    const evidence = await page.evaluate(() => {
-      const probe = window as Window & { __alertMenuEventLog?: string[] };
-      return {
-        events: probe.__alertMenuEventLog ?? [],
-        menus: Array.from(document.querySelectorAll('[role="menu"]')).map((menu) => ({
-          state: menu.getAttribute("data-state"),
-          visibility: getComputedStyle(menu).visibility,
-          text: menu.textContent?.slice(0, 1200),
-        })),
-        items: Array.from(document.querySelectorAll('[role="menuitem"]'))
-          .filter((item) => item.textContent?.includes("Alerts"))
-          .map((item) => ({
-            state: item.getAttribute("data-state"),
-            disabled: item.getAttribute("aria-disabled"),
-            text: item.textContent,
-          })),
-        dialogs: Array.from(document.querySelectorAll('[role="dialog"]')).map((dialog) => ({
-          label: dialog.getAttribute("aria-label"),
-          title: dialog.querySelector("h2")?.textContent,
-          visibility: getComputedStyle(dialog).visibility,
-        })),
-        focused: (document.activeElement as HTMLElement | null)?.outerHTML?.slice(0, 500) ?? null,
-      };
-    });
     await testInfo.attach("alert-menu-activation.json", {
-      body: JSON.stringify(evidence, null, 2),
+      body: JSON.stringify({ events }, null, 2),
       contentType: "application/json",
     });
     throw error;
@@ -1147,9 +1133,9 @@ test.describe("phone layout smoke", () => {
       // exercises the account-backed setting and the real header launch path.
       await page.getByRole("button", { name: "More" }).click();
       const alertSettingsItem = page.getByRole("menuitem", { name: "Alerts & Floor Mode" });
-      await installAlertMenuEventProbe(alertSettingsItem);
+      const alertMenuEvents = await installAlertMenuEventProbe(page, alertSettingsItem);
       await alertSettingsItem.click();
-      await expectAlertMenuClosed(page, testInfo);
+      await expectAlertMenuClosed(page, testInfo, alertMenuEvents);
       const alertSettingsDialog = page.getByRole("dialog", { name: "Alerts & Floor Mode" });
       await expect(alertSettingsDialog).toBeVisible();
       const floorSwitch = page.getByTestId("switch-floor-mode");
