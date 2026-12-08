@@ -4353,11 +4353,14 @@ export default function Home() {
     setHeaderMoreMenuOpen(false);
     // Open after the menu's pointer and focus cleanup without depending on
     // Radix's close-autofocus event; WebKit can delay that event until its
-    // exit animation finishes.
+    // exit animation finishes. Keep the focus-return guard briefly beyond the
+    // dialog opening so a late menu autofocus cannot move focus outside it.
     window.setTimeout(() => {
-      openAlertSettingsAfterMenuCloseRef.current = false;
       setShowAlertSettings(true);
     }, 120);
+    window.setTimeout(() => {
+      openAlertSettingsAfterMenuCloseRef.current = false;
+    }, 800);
   };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
@@ -14491,6 +14494,9 @@ export default function Home() {
                     event.preventDefault();
                     window.requestAnimationFrame(() => setShowPwaInstallGuide(true));
                     return;
+                  }
+                  if (openAlertSettingsAfterMenuCloseRef.current) {
+                    event.preventDefault();
                   }
                 }}
               >
