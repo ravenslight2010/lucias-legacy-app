@@ -125,9 +125,11 @@ export function captureNavigationPageErrors(
     const requestedPath = apiPath(request);
     if (requestedPath && SAFE_REQUEST_EVIDENCE_PATHS.has(requestedPath)) {
       const headers = request.headers();
+      const targetOrigin = new URL(request.url()).origin;
       recordRequestEvidence(
         requestedPath,
-        `${request.method()} started (origin=${headers.origin ?? "none"}; site=${headers["sec-fetch-site"] ?? "none"})`,
+        `${request.method()} started (target=${targetOrigin}; `
+        + `origin=${headers.origin ?? "none"}; site=${headers["sec-fetch-site"] ?? "none"})`,
       );
     }
     if (
@@ -177,10 +179,11 @@ export function captureNavigationPageErrors(
     if (path && SAFE_REQUEST_EVIDENCE_PATHS.has(path)) {
       const requestHeaders = response.request().headers();
       const responseHeaders = response.headers();
+      const targetOrigin = new URL(response.url()).origin;
       recordRequestEvidence(
         path,
         `${response.request().method()} response ${response.status()} `
-        + `(origin=${requestHeaders.origin ?? "none"}; `
+        + `(target=${targetOrigin}; origin=${requestHeaders.origin ?? "none"}; `
         + `allow-origin=${responseHeaders["access-control-allow-origin"] ?? "none"})`,
       );
     }

@@ -123,6 +123,23 @@ export function browserCiMatrix(scope = "all") {
       },
     ] };
   }
+  if (scope === "webkit-dialog-speed-diagnostic") {
+    const source = BROWSER_CI_LANES.find((lane) => lane.config === "webkit-ci");
+    return { include: [{
+      lane: "webkit-dialog-speed-regression-diagnostic",
+      config: source.config,
+      browsers: source.browsers,
+      browser_cache: source.browser_cache,
+      diagnostic_specs: [
+        "e2e/department-workflow-navigation.spec.ts",
+        "e2e/phone-layout.spec.ts",
+        "e2e/screen-off-wake.spec.ts",
+      ],
+      grep: "production, warehouse, QC, and management remain connected"
+        + "|Floor Mode remains opaque and closable at 375x812"
+        + "|speed adjustment during a dough run stays aligned across screen wake",
+    }] };
+  }
   if (scope === "sync-diagnostic") {
     const source = BROWSER_CI_LANES.find((lane) => lane.config === "sync-convergence");
     return { include: [{

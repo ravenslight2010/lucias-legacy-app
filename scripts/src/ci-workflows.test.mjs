@@ -174,6 +174,21 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
   assert.ok(failureDiagnostics[1].diagnostic_specs.includes("e2e/recipe-refresh-start-freeze.spec.ts"));
   assert.match(read("playwright.yml"), /DIAGNOSTIC_SPECS: \$\{\{ join\(matrix\.diagnostic_specs, ' '\) \}\}/);
   assert.match(read("playwright.yml"), /read -r -a diagnostic_specs <<< "\$DIAGNOSTIC_SPECS"/);
+  assert.match(read("playwright.yml"), /!matrix\.diagnostic_specs && \(matrix\.config == 'ci' \|\| matrix\.config == 'webkit-ci'\)/);
+  assert.deepEqual(browserCiMatrix("webkit-dialog-speed-diagnostic").include, [{
+    lane: "webkit-dialog-speed-regression-diagnostic",
+    config: "webkit-ci",
+    browsers: "webkit",
+    browser_cache: "webkit",
+    diagnostic_specs: [
+      "e2e/department-workflow-navigation.spec.ts",
+      "e2e/phone-layout.spec.ts",
+      "e2e/screen-off-wake.spec.ts",
+    ],
+    grep: "production, warehouse, QC, and management remain connected"
+      + "|Floor Mode remains opaque and closable at 375x812"
+      + "|speed adjustment during a dough run stays aligned across screen wake",
+  }]);
   assert.deepEqual(browserCiMatrix("sync-diagnostic").include, [{
     ...BROWSER_CI_LANES.find((lane) => lane.config === "sync-convergence"),
     lane: "sync-recovery-phone-write-diagnostic",

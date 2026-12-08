@@ -448,6 +448,7 @@ async function mockDateNow(
     tick?: boolean;
     skipAutoTrack?: boolean;
     rearm?: boolean;
+    settleBeforeTick?: boolean;
   } = {},
 ): Promise<{
   fixtureDate?: string;
@@ -502,7 +503,7 @@ async function mockDateNow(
   // Lifecycle/correction writes are debounced for 600 ms. Let those canonical
   // writes land before the authoritative fixture beat reads and broadcasts the
   // server row, otherwise the beat can legitimately echo the previous state.
-  await page.waitForTimeout(750);
+  if (options.settleBeforeTick !== false) await page.waitForTimeout(750);
   const fixtureDate = await page.evaluate(() => {
     const configured = (window as unknown as Record<string, unknown>).__testFixtureDate;
     return typeof configured === "string"
@@ -2702,15 +2703,13 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     );
     expect(beforeVisibleBatchStock).toEqual(expect.any(Number));
     expect(beforeVisibleBatchStock).toBeGreaterThan(0);
-    // Keep the client-side timers asleep while advancing the server-owned
-    // schedule. The fixture helper waits for debounced writes, so catch real
-    // server time up to the selected due boundary first; do not read the live
-    // snapshot here because that endpoint can itself advance the schedule.
-    const dueBoundaryCatchUpMs = nextVisibleIntervalAt - Date.now();
-    if (dueBoundaryCatchUpMs > 0) {
-      await page.waitForTimeout(Math.ceil(dueBoundaryCatchUpMs) + 25);
-    }
-    const cadenceBeat = await mockDateNow(page, nextVisibleIntervalAt);
+    // Keep the client-side timers asleep and let the fixture clock advance
+    // directly to the due boundary. No form writes follow the rearm, so skip
+    // the helper's normal debounce settling window; waiting for real wall time
+    // would let the independent server scheduler consume this same interval.
+    const cadenceBeat = await mockDateNow(page, nextVisibleIntervalAt, {
+      settleBeforeTick: false,
+    });
     page.off("request", recordHiddenClientClaim);
     expect(hiddenClientClaims, "the hidden browser must not consume the server-owned boundary").toEqual([]);
     const cadenceEntries = (

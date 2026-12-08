@@ -4354,9 +4354,9 @@ export default function Home() {
   };
   const openAlertSettingsAfterMenuClose = useCallback(() => {
     // Open in a fresh task after the menu selection and its pointer/focus
-    // cleanup finish. Scheduling only in animation frames can let WebKit
-    // deliver the menu's final outside interaction to the new modal.
-    window.setTimeout(() => setShowAlertSettings(true), 0);
+    // cleanup finish. WebKit can deliver the menu's pointer-up/outside event
+    // after a zero-delay task and dismiss the newly-mounted dialog.
+    window.setTimeout(() => setShowAlertSettings(true), 120);
   }, []);
   useEffect(() => {
     // Auto-focus close events can be omitted when a menu item closes a
