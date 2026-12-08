@@ -109,9 +109,10 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node24-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node24-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-v1
+          # Fallbacks stay within the same lockfile, runner, and browser group.
           restore-keys: |
-            playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node24-${{ hashFiles('pnpm-lock.yaml') }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node24-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-
       - name: Install lane browser engines and verify cached revisions
         run: pnpm --filter @workspace/run-calculator exec playwright install --with-deps ${{ matrix.browsers }}
         shell: bash
@@ -122,7 +123,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node24-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node24-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-v1
       - name: Set the Playwright Chromium executable
         if: contains(matrix.browsers, 'chromium')
         working-directory: artifacts/run-calculator

@@ -120,6 +120,13 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /runs-on: ubuntu-24\.04/);
   assert.match(source, /cold_browser_cache/);
   assert.match(source, /hashFiles\('pnpm-lock\.yaml'\)/);
+  const browserCacheBlock = source.slice(
+    source.indexOf("Restore versioned Playwright browser cache"),
+    source.indexOf("Install lane browser engines and verify cached revisions"),
+  );
+  assert.match(browserCacheBlock, /matrix\.browser_cache \}\}-v1/);
+  assert.match(browserCacheBlock, /restore-keys:[\s\S]*matrix\.browser_cache \}\}-/);
+  assert.match(browserCacheBlock, /same lockfile, runner, and browser group/);
   const resultReporter = readFileSync(new URL(
     "../../artifacts/run-calculator/scripts/report-ci-browser-results.mjs", import.meta.url,
   ), "utf8");
