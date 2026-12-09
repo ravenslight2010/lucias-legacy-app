@@ -2945,6 +2945,24 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     expect(values.speedAdjustment).toBe(0.5);
     expect(values.traysOnLine).toBe(wakeAuthoritativeTrays);
     expect(values.batchesReady).toBe(wakeAuthoritativeBatches);
+    // The foreground pull publishes its projection before the queued canonical
+    // sync write necessarily finishes. Wait for the same accepted counters in
+    // the server's runValues payload instead of sampling that handoff mid-flight.
+    await expect
+      .poll(async () => {
+        const current = await readLiveRunSnapshot(page);
+        return {
+          trays: current.values.traysOnLine,
+          batches: current.values.batchesReady,
+        };
+      }, {
+        timeout: 15_000,
+        message: "post-wake auto-track counters were not committed to canonical run values",
+      })
+      .toEqual({
+        trays: wakeAuthoritativeTrays,
+        batches: wakeAuthoritativeBatches,
+      });
     // The final wake adopts a fresh server-time projection without rewinding
     // the fixture clock from its simulated cadence time.
     const postWakeSnapshot = await readLiveRunSnapshot(page);

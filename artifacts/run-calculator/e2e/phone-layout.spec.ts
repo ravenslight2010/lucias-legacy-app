@@ -1090,6 +1090,22 @@ test.describe("phone layout smoke", () => {
       await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible({
         timeout: 20_000,
       });
+      const syncStatus = page.getByTestId("sync-status-button");
+      await expect(syncStatus).toHaveAttribute(
+        "aria-label",
+        "Sync status: Synchronized",
+        { timeout: 20_000 },
+      );
+      await syncStatus.click();
+      await expect(
+        page.getByText("Pending writes", { exact: true })
+          .locator("xpath=following-sibling::strong"),
+      ).toHaveText("0", { timeout: 20_000 });
+      await expect(
+        page.getByText("Offline actions", { exact: true })
+          .locator("xpath=following-sibling::strong"),
+      ).toHaveText("0 active", { timeout: 20_000 });
+      await syncStatus.click();
       await assertRunActionTouchTarget(
         page,
         page.getByRole("button", { name: /^stop run$/i }),
