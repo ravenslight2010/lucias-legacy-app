@@ -14519,19 +14519,20 @@ export default function Home() {
                   )}
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                className="[&_[role=menuitem]]:min-h-[48px] data-[state=closed]:animate-none data-[state=closed]:invisible data-[state=closed]:pointer-events-none"
-                onCloseAutoFocus={(event) => {
-                  if (handleAppUpdateMenuCloseAutoFocus(event)) return;
-                  if (openPwaInstallGuideAfterMenuCloseRef.current) {
-                    openPwaInstallGuideAfterMenuCloseRef.current = false;
-                    event.preventDefault();
-                    window.requestAnimationFrame(() => setShowPwaInstallGuide(true));
-                    return;
-                  }
-                }}
-              >
+              {(!alertSettingsOpenPending || headerMoreMenuOpen) && (
+                <DropdownMenuContent
+                  align="end"
+                  className="[&_[role=menuitem]]:min-h-[48px] data-[state=closed]:invisible data-[state=closed]:pointer-events-none"
+                  onCloseAutoFocus={(event) => {
+                    if (handleAppUpdateMenuCloseAutoFocus(event)) return;
+                    if (openPwaInstallGuideAfterMenuCloseRef.current) {
+                      openPwaInstallGuideAfterMenuCloseRef.current = false;
+                      event.preventDefault();
+                      window.requestAnimationFrame(() => setShowPwaInstallGuide(true));
+                      return;
+                    }
+                  }}
+                >
                 {canViewManagerAttention && (
                   <DropdownMenuItem
                     aria-label={
@@ -14673,7 +14674,8 @@ export default function Home() {
                 <DropdownMenuItem onClick={() => { void signOut(); }}>
                   <LogOut className="w-4 h-4 mr-2" /> Sign out
                 </DropdownMenuItem>
-              </DropdownMenuContent>
+                </DropdownMenuContent>
+              )}
             </DropdownMenu>
             <AppUpdateDetailsDialog
               state={appUpdateState}
