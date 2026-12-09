@@ -268,7 +268,11 @@ test.describe("intentional visual regression baselines", () => {
     await expect(initialSyncStatus).toHaveAttribute("title", "Sync connected", {
       timeout: 20_000,
     });
-    await expect(initialSyncStatus).toHaveText("Synchronized", { timeout: 20_000 });
+    await expect(initialSyncStatus).toHaveAttribute(
+      "aria-label",
+      "Sync status: Synchronized",
+      { timeout: 20_000 },
+    );
     const initialRecoveryStatus = page.getByTestId("foreground-recovery-status");
     if (await initialRecoveryStatus.isVisible().catch(() => false)) {
       await expect(initialRecoveryStatus).toHaveAttribute(

@@ -2607,6 +2607,18 @@ test(
         const runs = body?.payload?.dayState?.runs ?? [];
         entry.requestRunCount = runs.length;
         entry.requestContainsTestRun = runs.some((run) => run.id === runId);
+        const responseBody = await response?.json().catch(() => null) as {
+          stale?: boolean;
+          resetEpoch?: number;
+          dayState?: { runs?: Array<{ id?: string }> };
+        } | null;
+        entry.responseStale = responseBody?.stale === true;
+        entry.responseEpoch = Number.isSafeInteger(responseBody?.resetEpoch)
+          ? responseBody!.resetEpoch!
+          : null;
+        entry.responseRunCount = responseBody?.dayState?.runs?.length ?? null;
+        entry.responseContainsTestRun = (responseBody?.dayState?.runs ?? [])
+          .some((run) => run.id === runId);
       }
       peerSyncRequests.push(entry);
     });
@@ -2857,10 +2869,24 @@ test(
             containsTestRun: runs.some((run) => run.id === targetRunId),
           };
         }, runId).catch(() => ({ pageUnavailable: true }));
+        const serverAfterWake = await getToday(page).then((snapshot) => {
+          const dayState = snapshot.dayState as SyncPayload["dayState"];
+          return {
+            epoch: snapshot.resetEpoch,
+            runCount: dayState.runs.length,
+            containsTestRun: dayState.runs.some((run) => run.id === runId),
+          };
+        }).catch(() => ({ unavailable: true }));
         const diagnostics = {
           localState,
           postResetBaselineReceived,
           serverImmediatelyAfterReset: resetServerSummary,
+          serverAfterWake,
+          wakeState: await peer.evaluate(() => ({
+            online: navigator.onLine,
+            visibility: document.visibilityState,
+            readyState: document.readyState,
+          })).catch(() => ({ pageUnavailable: true })),
           foregroundPageLocalState: await page.evaluate((targetRunId) => {
             const raw = localStorage.getItem("run-calc-day");
             try {

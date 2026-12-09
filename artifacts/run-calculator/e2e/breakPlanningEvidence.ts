@@ -74,14 +74,23 @@ export function captureNavigationPageErrors(
     reasonCode?: string;
     cancellationClassification?: string;
   };
+  type FetchRejectionEvidence = {
+    path: string;
+    method: string;
+    errorName: string;
+    accessControlMessage: boolean;
+    loadFailureMessage: boolean;
+  };
   const installApiFailureRecorder = () => {
     const target = window as typeof window & {
       __e2eApiFailureEvidence?: ApiFailureEvidence[];
+      __e2eFetchRejectionEvidence?: FetchRejectionEvidence[];
       __e2eApiFailureRecorderInstalled?: boolean;
     };
     if (target.__e2eApiFailureRecorderInstalled) return;
     target.__e2eApiFailureRecorderInstalled = true;
     target.__e2eApiFailureEvidence = [];
+    target.__e2eFetchRejectionEvidence = [];
     window.addEventListener("app:api-failure", (event) => {
       const detail = (event as CustomEvent<ApiFailureEvidence>).detail;
       if (!detail || typeof detail !== "object") return;
@@ -100,6 +109,38 @@ export function captureNavigationPageErrors(
         target.__e2eApiFailureEvidence.splice(0, target.__e2eApiFailureEvidence.length - 12);
       }
     });
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : undefined;
+      const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+      let path = "/other";
+      try {
+        const pathname = new URL(request?.url ?? String(input), window.location.href).pathname;
+        path = SAFE_REQUEST_EVIDENCE_PATHS.has(pathname)
+          ? pathname
+          : pathname.startsWith("/api/")
+            ? `/api/${pathname.split("/")[2]}`
+            : pathname === "/app-build.json" ? pathname : "/other";
+      } catch {
+        // Do not retain unparsed URLs or query values in browser test artifacts.
+      }
+      try {
+        return await originalFetch(input, init);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        target.__e2eFetchRejectionEvidence?.push({
+          path,
+          method,
+          errorName: String((error as { name?: unknown } | null)?.name ?? "unknown"),
+          accessControlMessage: message.endsWith("due to access control checks."),
+          loadFailureMessage: /load failed|load request cancelled/i.test(message),
+        });
+        if (target.__e2eFetchRejectionEvidence && target.__e2eFetchRejectionEvidence.length > 12) {
+          target.__e2eFetchRejectionEvidence.splice(0, target.__e2eFetchRejectionEvidence.length - 12);
+        }
+        throw error;
+      }
+    };
   };
   if (typeof page.addInitScript === "function") {
     void page.addInitScript(installApiFailureRecorder).catch(() => {});
@@ -392,12 +433,19 @@ export function captureNavigationPageErrors(
       if (typeof page.evaluate === "function") {
         const errorIndex = errors.length - 1;
         void page.evaluate(() => {
-          const evidence = (window as typeof window & {
+          const target = window as typeof window & {
             __e2eApiFailureEvidence?: ApiFailureEvidence[];
-          }).__e2eApiFailureEvidence;
-          return evidence?.slice(-8) ?? [];
+            __e2eFetchRejectionEvidence?: FetchRejectionEvidence[];
+          };
+          return {
+            apiFailures: target.__e2eApiFailureEvidence?.slice(-8) ?? [],
+            fetchRejections: target.__e2eFetchRejectionEvidence?.slice(-8) ?? [],
+          };
         }).then((evidence) => {
-          if (!evidence.length || errors[errorIndex] !== diagnosticError) return;
+          if (
+            (!evidence.apiFailures.length && !evidence.fetchRejections.length)
+            || errors[errorIndex] !== diagnosticError
+          ) return;
           errors[errorIndex] = `${diagnosticError} [recent API failures: ${JSON.stringify(evidence)}]`;
         }).catch(() => {});
       }
