@@ -815,6 +815,9 @@ export async function commitMultiDayImport(deps: CommitMultiDayImportDeps, paylo
     )) {
       setImportProgress(null);
       if (done > 0) {
+        // `done` counts dates already processed, including earlier load failures.
+        // The declined review and every later date were not sent.
+        notSentDays += byDate.length - done;
         mixedImportQueue.outcome("schedule", "partial",
           `${confirmedDays} days confirmed saved; ${unconfirmedDays} requests unconfirmed and ${notSentDays} days not sent. Cancelled and remaining days were not sent. Earlier saves were not undone.`);
         // Days are independently acknowledged. Cancelling a later proposal
