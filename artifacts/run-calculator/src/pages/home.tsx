@@ -9315,6 +9315,14 @@ export default function Home() {
   ) {
     if (screenMode !== null) return;
     if (generation !== syncPushGenerationRef.current) return;
+    const payloadBuildFence = syncPayloadBuildFenceRef.current.get(payload);
+    if (
+      payloadBuildFence
+      && (
+        payloadBuildFence.generation !== generation
+        || payloadBuildFence.resetEpoch !== getStoredResetEpoch()
+      )
+    ) return;
     const syncPhase = synchronizationStateMachineRef.current.phase;
     if (syncPhase === "resetting") {
       // A queued callback can outlive the queue reset and run after the new
@@ -9919,6 +9927,8 @@ export default function Home() {
     if (!requestBaselinePush()) {
       return;
     }
+    const scheduledGeneration = syncPushGenerationRef.current;
+    const scheduledResetEpoch = getStoredResetEpoch();
     const currentSignature = JSON.stringify(
       buildSyncPayload(dayStateRef.current),
     );
@@ -9946,6 +9956,20 @@ export default function Home() {
     setSyncPendingCount(1);
     recordSyncEvent("local", "Local change is queued for server sync");
     pushTimerRef.current = setTimeout(() => {
+      const currentPhase = synchronizationStateMachineRef.current.phase;
+      if (
+        scheduledResetEpoch !== getStoredResetEpoch()
+        || currentPhase === "resetting"
+      ) {
+        foregroundPushPendingRef.current = false;
+        syncPushTimingRef.current = null;
+        return;
+      }
+      if (scheduledGeneration !== syncPushGenerationRef.current) {
+        foregroundPushPendingRef.current = true;
+        syncPushTimingRef.current = null;
+        return;
+      }
       if (document.hidden) {
         foregroundPushPendingRef.current = true;
         syncPushTimingRef.current = null;
@@ -9988,7 +10012,7 @@ export default function Home() {
       }
       const timing = syncPushTimingRef.current;
       syncPushTimingRef.current = null;
-      doFetch(payload, 3, sig, syncPushGenerationRef.current, false, {
+      doFetch(payload, 3, sig, scheduledGeneration, false, {
         ...timing,
         trigger: syncPushTriggerRef.current,
       });
@@ -9999,6 +10023,21 @@ export default function Home() {
     const payload = latestSyncPayloadRef.current;
     if (!payload) {
       recordSyncEvent("local", "No retained change is available to retry");
+      return;
+    }
+    const payloadBuildFence = syncPayloadBuildFenceRef.current.get(payload);
+    if (
+      payloadBuildFence
+      && (
+        payloadBuildFence.generation !== syncPushGenerationRef.current
+        || payloadBuildFence.resetEpoch !== getStoredResetEpoch()
+      )
+    ) {
+      latestSyncPayloadRef.current = null;
+      recordSyncEvent(
+        "local",
+        "The retained change was superseded by reset recovery; a fresh baseline is required",
+      );
       return;
     }
     if (
@@ -10018,7 +10057,12 @@ export default function Home() {
     setSyncRetryWaiting(false);
     syncPushQueueRef.current.reset();
     setSyncPendingCount(1);
-    doFetch(payload, 0, JSON.stringify(payload));
+    doFetch(
+      payload,
+      0,
+      JSON.stringify(payload),
+      payloadBuildFence?.generation ?? syncPushGenerationRef.current,
+    );
   }
   function checkOperationalSnapshotRecovery(
     work: { payload: SyncPayload; baseSnapshot?: SyncPayload; pendingIntentId?: string; recoveryBlocked?: boolean },

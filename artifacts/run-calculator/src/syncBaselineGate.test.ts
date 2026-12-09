@@ -185,6 +185,18 @@ describe("SSE sync baseline gate", () => {
       source.indexOf("function buildSyncPayload("),
       source.indexOf("// A short debounce keeps ordinary edits responsive"),
     );
+    const scheduledPush = source.slice(
+      source.indexOf("function schedulePush("),
+      source.indexOf("function retryLatestSync("),
+    );
+    const retryLatestSync = source.slice(
+      source.indexOf("function retryLatestSync("),
+      source.indexOf("function checkOperationalSnapshotRecovery"),
+    );
+    const scheduledSend = source.slice(
+      source.indexOf("function doFetch("),
+      source.indexOf("function checkOperationalSnapshotRecovery"),
+    );
 
     expect(resetCancellation).toContain("latestSyncPayloadRef.current = null;");
     expect(resetCancellation).toContain("foregroundSyncBarrierRef.current = true;");
@@ -197,6 +209,11 @@ describe("SSE sync baseline gate", () => {
     expect(canonicalPush).toContain("consumeCanonicalSyncWriteResponse(res, true, isCurrentDelivery)");
     expect(payloadBuilder).toContain("syncPayloadBuildFenceRef.current.set(payload");
     expect(payloadBuilder).toContain("generation: syncPushGenerationRef.current");
+    expect(scheduledPush).toContain("const scheduledGeneration = syncPushGenerationRef.current;");
+    expect(scheduledPush).toContain("doFetch(payload, 3, sig, scheduledGeneration");
+    expect(retryLatestSync).toContain("payloadBuildFence.generation !== syncPushGenerationRef.current");
+    expect(scheduledSend).toContain("const payloadBuildFence = syncPayloadBuildFenceRef.current.get(payload);");
+    expect(scheduledSend).toContain("payloadBuildFence.generation !== generation");
   });
 
   it("routes bounded configuration invalidations through canonical sources and recovers all families at a baseline", () => {
@@ -270,14 +287,18 @@ describe("SSE sync baseline gate", () => {
 
   it("coalesces ordinary edits quickly while keeping recovery pushes immediate", () => {
     const source = readFileSync(resolve(process.cwd(), "src/pages/home.tsx"), "utf8");
+    const schedulePush = source.slice(
+      source.indexOf("function schedulePush("),
+      source.indexOf("function retryLatestSync("),
+    );
     expect(source).toContain("const SYNC_EDIT_DEBOUNCE_MS = 120;");
     expect(source).toContain("function schedulePush(");
     expect(source).toContain("delay = SYNC_EDIT_DEBOUNCE_MS");
     expect(source).toContain('id: "periodic-sync-push"');
     expect(source).toContain('run: () => schedulePush(dayStateRef.current, 0, "periodic")');
-    expect(source).toMatch(
-      /pushTimerRef\.current = setTimeout\(\(\) => \{\s*if \(document\.hidden\) \{\s*foregroundPushPendingRef\.current = true;/,
-    );
+    expect(schedulePush).toContain("scheduledGeneration !== syncPushGenerationRef.current");
+    expect(schedulePush).toContain("if (document.hidden)");
+    expect(schedulePush).toContain("foregroundPushPendingRef.current = true;");
     expect(source).toContain("foregroundSyncBarrierRef.current");
     expect(source).toContain("const payload = buildSyncPayload(dayStateRef.current);");
     expect(source).toContain("syncMeta: { queuedAt: timing.queuedAtEpoch }");
