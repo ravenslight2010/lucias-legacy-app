@@ -301,8 +301,11 @@ test("production, warehouse, QC, and management remain connected after navigatio
   const alertMenuEvents = await installAlertMenuEventProbe(page, alertSettingsItem);
   await alertSettingsItem.click();
   await expectAlertMenuClosed(page, testInfo, alertMenuEvents);
-  const alertSettingsDialog = page.getByRole("dialog", { name: "Alerts & Floor Mode" });
+  const alertSettingsDialog = page.getByRole("dialog");
   await expect(alertSettingsDialog).toBeVisible();
+  const dialogTitleId = await alertSettingsDialog.getAttribute("aria-labelledby");
+  expect(dialogTitleId).toBeTruthy();
+  await expect(page.locator(`[id="${dialogTitleId}"]`)).toContainText("Alerts & Floor Mode");
   const floorMode = page.getByTestId("switch-floor-mode");
   try {
     await expect(floorMode).toBeVisible();
