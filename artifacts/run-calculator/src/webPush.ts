@@ -152,6 +152,11 @@ function storeRegistrationRejectionMarker(rejected: boolean): void {
 export async function getWebPushStatus(): Promise<WebPushStatus> {
   const support = browserPushSupport();
   if (support.error) return support.error;
+  if (!navigator.serviceWorker.controller) {
+    // On an uncontrolled first document, WebKit registration discovery can
+    // stall the page. The explicit Enable action still performs the lookup.
+    return { state: "available", subscription: null };
+  }
   try {
     const registration = await activePushRegistration();
     const subscription = await registration.pushManager.getSubscription();
