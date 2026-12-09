@@ -108,6 +108,24 @@ function scheduleWorkbook(brand: string, flavor: string, date: string): Buffer {
   }]);
 }
 
+function multiDayScheduleWorkbook(
+  brand: string,
+  flavor: string,
+  firstDate: string,
+  secondDate: string,
+): Buffer {
+  return workbookBuffer([{
+    name: "Weekly Plan",
+    rows: [
+      ["Friday - Day", firstDate, "Brand", "Flavor", "Units", "Customer", "Ship", "PO"],
+      ["", "", brand, flavor, 3, "Synthetic Customer", "", "SYN-PO-2"],
+      [],
+      ["Monday - Day", secondDate, "Brand", "Flavor", "Units", "Customer", "Ship", "PO"],
+      ["", "", brand, flavor, 4, "Synthetic Customer", "", "SYN-PO-3"],
+    ],
+  }]);
+}
+
 async function settingsDialog(page: Page) {
   let settings = page.getByRole("dialog", { name: "Manage Lists & Settings" });
   if (!(await settings.isVisible().catch(() => false))) {
@@ -774,6 +792,93 @@ test("synthetic workbook imports Apply and persist without Gold capture", async 
     await expect(scheduleSafety).toBeHidden();
     await expect(scheduleImport).toBeHidden();
 
+    // Multi-day imports save each date separately. Cancelling a later date
+    // must preserve an earlier acknowledged date and must not send the
+    // cancelled or remaining dates.
+    const partialFirstDate = "2030-03-17";
+    const cancelledDate = "2030-03-18";
+    let cancelledDatePutRequests = 0;
+    page.on("request", (request) => {
+      if (
+        request.method() === "PUT" &&
+        new URL(request.url()).pathname === `/api/sync/${cancelledDate}`
+      ) cancelledDatePutRequests += 1;
+    });
+    const [multiDayFileChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      scheduleEditor.getByRole("button", { name: "Import Excel", exact: true }).click(),
+    ]);
+    await multiDayFileChooser.setFiles({
+      name: `${suffix}-multi-day-schedule.xlsx`,
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      buffer: multiDayScheduleWorkbook(brand, flavor, partialFirstDate, cancelledDate),
+    });
+    const multiDayImport = page.getByRole("dialog", { name: "Import Excel" });
+    await expect(multiDayImport).toContainText("2 runs across 2 days");
+    await multiDayImport.getByTestId("button-excel-import-confirm").click();
+
+    const firstDaySafety = page.getByTestId("dialog-import-safety-review");
+    await expect(firstDaySafety).toBeVisible({ timeout: 20_000 });
+    await expect(firstDaySafety).toContainText(partialFirstDate);
+    const firstDayWrite = page.waitForResponse((response) =>
+      response.request().method() === "PUT" &&
+      new URL(response.url()).pathname === `/api/sync/${partialFirstDate}`,
+    { timeout: 30_000 });
+    await firstDaySafety.getByTestId("button-import-safety-confirm").click();
+    expect((await firstDayWrite).status()).toBe(200);
+
+    const secondDaySafety = page.getByTestId("dialog-import-safety-review");
+    await expect(secondDaySafety).toBeVisible({ timeout: 20_000 });
+    await expect(secondDaySafety).toContainText(cancelledDate);
+    const multiDayPartialHistoryResponse = page.waitForResponse((response) => {
+      if (
+        response.request().method() !== "POST" ||
+        new URL(response.url()).pathname !== "/api/import-history"
+      ) return false;
+      try {
+        const body = response.request().postDataJSON() as { importType?: string; status?: string };
+        return body.importType === "schedule" && body.status === "partial";
+      } catch {
+        return false;
+      }
+    }, { timeout: 30_000 });
+    await secondDaySafety.getByTestId("button-import-safety-cancel").click();
+    const multiDayPartialHistory = await multiDayPartialHistoryResponse;
+    expect(multiDayPartialHistory.status()).toBe(201);
+    const multiDayPartialHistoryBody = await multiDayPartialHistory.json() as {
+      import?: {
+        status?: string;
+        summary?: { counts?: Record<string, number>; followUp?: string[] };
+      };
+    };
+    expect(multiDayPartialHistoryBody.import?.status).toBe("partial");
+    expect(multiDayPartialHistoryBody.import?.summary?.counts).toMatchObject({
+      confirmedDays: 1,
+      unconfirmedDays: 0,
+      notSentDays: 1,
+      processedDays: 1,
+    });
+    expect(multiDayPartialHistoryBody.import?.summary?.followUp?.[0]).toMatch(
+      /cancelled day and remaining days were not sent/i,
+    );
+    await expect(multiDayImport).toBeHidden();
+    expect(cancelledDatePutRequests, "The cancelled date must not be written").toBe(0);
+
+    const today = await page.evaluate(() =>
+      new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date()),
+    );
+    const confirmedDayResponse = await api.get(
+      `${API_BASE}/api/sync/${partialFirstDate}?today=${today}`,
+      { headers: account.cookieHeader },
+    );
+    expect(confirmedDayResponse.status()).toBe(200);
+    const confirmedDay = await confirmedDayResponse.json() as {
+      dayState?: { runs?: Array<{ brand?: string; flavor?: string; imported?: boolean }> };
+    };
+    expect(confirmedDay.dayState?.runs).toEqual([
+      expect.objectContaining({ brand, flavor, imported: true }),
+    ]);
+
     const uncertainDate = "2030-03-16";
     let serverAcknowledgedUncertainWrite = false;
     let uncertainPutRequests = 0;
@@ -885,10 +990,10 @@ test("synthetic workbook imports Apply and persist without Gold capture", async 
         });
       }
     }
-    const today = await page.evaluate(() =>
+    const todayAfterReload = await page.evaluate(() =>
       new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date()),
     );
-    const scheduleResponse = await api.get(`${API_BASE}/api/sync/${scheduledDate}?today=${today}`, {
+    const scheduleResponse = await api.get(`${API_BASE}/api/sync/${scheduledDate}?today=${todayAfterReload}`, {
       headers: account.cookieHeader,
     });
     expect(scheduleResponse.status(), "Reloaded imported schedule should be readable").toBe(200);
@@ -901,7 +1006,7 @@ test("synthetic workbook imports Apply and persist without Gold capture", async 
     expect(scheduledRun).toMatchObject({ brand, flavor, imported: true });
     expect(savedSchedule.runValues?.[scheduledRun!.id]?.casesNeeded).toBe(3);
 
-    const uncertainScheduleResponse = await api.get(`${API_BASE}/api/sync/${uncertainDate}?today=${today}`, {
+    const uncertainScheduleResponse = await api.get(`${API_BASE}/api/sync/${uncertainDate}?today=${todayAfterReload}`, {
       headers: account.cookieHeader,
     });
     expect(uncertainScheduleResponse.status()).toBe(200);
