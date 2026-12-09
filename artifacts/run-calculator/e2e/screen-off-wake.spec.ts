@@ -2832,6 +2832,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     const wakeClaimChannels: string[] = [];
     const wakeRunId = (await readLiveRunSnapshot(page)).runId;
     const wakeSyncWriteValues: Array<{ method: string; trays: unknown; batches: unknown }> = [];
+    const wakeSyncWriteResponses: Array<{ status: number; trays: unknown; batches: unknown }> = [];
     const recordWakeSyncWrite = (request: Request) => {
       if (
         request.method() === "GET"
@@ -2852,6 +2853,26 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       }
     };
     page.on("request", recordWakeSyncWrite);
+    const recordWakeSyncWriteResponse = (response: Response) => {
+      if (
+        response.request().method() === "GET"
+        || new URL(response.url()).pathname !== "/api/sync/today"
+      ) return;
+      void response.json().then((body: {
+        runValues?: Record<string, { traysOnLine?: unknown; batchesReady?: unknown }>;
+        data?: { runValues?: Record<string, { traysOnLine?: unknown; batchesReady?: unknown }> };
+      }) => {
+        const values = body.data?.runValues?.[wakeRunId] ?? body.runValues?.[wakeRunId];
+        if (values) wakeSyncWriteResponses.push({
+          status: response.status(),
+          trays: values.traysOnLine,
+          batches: values.batchesReady,
+        });
+      }).catch(() => {
+        wakeSyncWriteResponses.push({ status: response.status(), trays: "unreadable", batches: "unreadable" });
+      });
+    };
+    page.on("response", recordWakeSyncWriteResponse);
     const recordWakeClaim = (request: Request) => {
       if (
         request.method() !== "POST" ||
@@ -2993,6 +3014,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
             },
           },
           syncWritesAfterWake: wakeSyncWriteValues,
+          syncWriteResponsesAfterWake: wakeSyncWriteResponses,
           browserClaimsAfterWake: wakeClaimChannels,
         }, null, 2),
         contentType: "application/json",
@@ -3037,6 +3059,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
             },
           },
           syncWritesAfterWake: wakeSyncWriteValues,
+          syncWriteResponsesAfterWake: wakeSyncWriteResponses,
           browserClaimsAfterWake: wakeClaimChannels,
         }, null, 2),
         contentType: "application/json",
@@ -3093,6 +3116,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           latestServerSnapshot: await readLiveRunSnapshot(page),
           browserClaimsAfterWake: wakeClaimChannels,
           syncWritesAfterWake: wakeSyncWriteValues,
+          syncWriteResponsesAfterWake: wakeSyncWriteResponses,
         }, null, 2),
         contentType: "application/json",
       });
@@ -3102,6 +3126,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       String(wakeAuthoritativeBatches),
     );
     page.off("request", recordWakeSyncWrite);
+    page.off("response", recordWakeSyncWriteResponse);
 
     await page.locator('[data-testid="tab-run"]').click();
     const currentPressText = await page

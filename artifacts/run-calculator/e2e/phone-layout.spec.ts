@@ -1092,6 +1092,37 @@ test.describe("phone layout smoke", () => {
           .locator("xpath=following-sibling::strong[1]"),
       ).toHaveText("0 active", { timeout: 20_000 });
       await syncStatus.click();
+      const currentTestDate = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+      const readResetEpochState = async () => {
+        const response = await page.request.get(`/api/sync/today?today=${currentTestDate}`);
+        if (!response.ok()) return { clientEpoch: -1, serverEpoch: -2, canonicalRevision: -1 };
+        const body = await response.json() as {
+          resetEpoch?: number;
+          canonicalRevision?: number;
+          dayState?: { currentRunId?: string; runs?: Array<{ id?: string; startedAt?: number; pausedAt?: number; endedAt?: number }> };
+        };
+        const clientEpoch = await page.evaluate(() => {
+          try {
+            const value = JSON.parse(localStorage.getItem("run-calc-reset-epoch") ?? "0");
+            return Number.isFinite(value) ? value : 0;
+          } catch {
+            return 0;
+          }
+        });
+        return {
+          clientEpoch,
+          serverEpoch: body.resetEpoch ?? -1,
+          canonicalRevision: body.canonicalRevision ?? -1,
+          currentRun: body.dayState?.runs?.find((run) => run.id === body.dayState?.currentRunId) ?? null,
+        };
+      };
+      await expect.poll(async () => {
+        const epochs = await readResetEpochState();
+        return epochs.clientEpoch === epochs.serverEpoch;
+      }, {
+        timeout: 20_000,
+        message: "the client did not adopt the server reset epoch before Start",
+      }).toBe(true);
       const startRun = page.getByTestId("button-start-run");
       await assertRunActionTouchTarget(
         page,
@@ -1259,12 +1290,14 @@ test.describe("phone layout smoke", () => {
               }
             });
         });
+        const resetEpochState = await readResetEpochState();
         await testInfo.attach("floor-pause-state.json", {
           body: JSON.stringify({
             recoveryMessage: await recoveryStatus.textContent().catch(() => null),
             recoveryState: await recoveryStatus.getAttribute("data-foreground-recovery-state").catch(() => null),
             recoveryAcknowledgement: await recoveryStatus.getAttribute("data-foreground-sync-ack").catch(() => null),
             syncLabel: await syncStatus.getAttribute("aria-label").catch(() => null),
+            resetEpochState,
             operationalIntents,
             lifecycleSyncEvents,
           }, null, 2),
