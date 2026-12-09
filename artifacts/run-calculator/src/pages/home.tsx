@@ -4328,6 +4328,7 @@ export default function Home() {
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
   const restoreMoreFocusAfterAlertDialogRef = useRef(false);
   const alertSettingsIgnoreOutsideUntilRef = useRef(0);
+  const alertSettingsOpenPendingRef = useRef(false);
   const reportAlertMenuDebugEvent = useCallback((event: string) => {
     const probe = (window as Window & {
       __alertMenuEventProbe?: (value: string) => void;
@@ -4362,10 +4363,10 @@ export default function Home() {
   };
   const openAlertSettingsFromMenu = (source: "click" | "select") => {
     reportAlertMenuDebugEvent(`react-${source}`);
+    if (alertSettingsOpenPendingRef.current) return;
     restoreMoreFocusAfterAlertDialogRef.current = true;
-    alertSettingsIgnoreOutsideUntilRef.current = performance.now() + 300;
+    alertSettingsOpenPendingRef.current = true;
     setHeaderMoreMenuOpen(false);
-    setShowAlertSettings(true);
   };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
@@ -14514,6 +14515,17 @@ export default function Home() {
                     openPwaInstallGuideAfterMenuCloseRef.current = false;
                     event.preventDefault();
                     window.requestAnimationFrame(() => setShowPwaInstallGuide(true));
+                    return;
+                  }
+                  if (alertSettingsOpenPendingRef.current) {
+                    alertSettingsOpenPendingRef.current = false;
+                    event.preventDefault();
+                    alertSettingsIgnoreOutsideUntilRef.current = performance.now() + 300;
+                    reportAlertMenuDebugEvent("menu-close-autofocus");
+                    window.requestAnimationFrame(() => {
+                      reportAlertMenuDebugEvent("dialog-open-after-menu-close");
+                      setShowAlertSettings(true);
+                    });
                     return;
                   }
                 }}
