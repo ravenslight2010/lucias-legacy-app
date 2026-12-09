@@ -111,6 +111,11 @@ export function useRunLifecycleManager(deps: {
     (waitForAdoption && (deps.operationalAdoptionInFlightRef?.current ?? 0) > 0) ||
     (deps.operationalIntentBlocksLifecycle?.(runId) ?? false) ||
     (deps.syncWritePending?.() ?? false);
+  const lifecycleBlockerLabels = (runId: string) => [
+    (deps.operationalAdoptionInFlightRef?.current ?? 0) > 0 ? "server state adoption" : null,
+    deps.operationalIntentBlocksLifecycle?.(runId) ? "pending operational action" : null,
+    deps.syncWritePending?.() ? "pending sync write" : null,
+  ].filter((label): label is string => Boolean(label));
   const canonicalRevision = () => deps.operationalCanonicalRevisionRef?.current ?? 0;
   const queueForegroundRunControl = (
     action: ForegroundRunControlIntent["action"],
@@ -471,9 +476,10 @@ export function useRunLifecycleManager(deps: {
           "Pause was not applied because another run action is already waiting. Review the run after recovery.",
         );
       } else {
+        const blockers = lifecycleBlockerLabels(run.id);
         deps.showForegroundRecoveryNotice(
           "recovering",
-          "Pause is waiting for the current run update to finish before it is applied.",
+          `Pause is waiting for ${blockers.join(", ") || "the current run update"} to finish before it is applied.`,
         );
       }
       return;
@@ -511,11 +517,12 @@ export function useRunLifecycleManager(deps: {
         }
       } else if (!fromForegroundRecovery) {
         if (deferred) {
+          const blockers = lifecycleBlockerLabels(run.id);
           deps.setPendingForegroundRunControl({ action: "pause", runId: run.id });
           deps.setAutoTrackBlocked(true);
           deps.showForegroundRecoveryNotice(
             "recovering",
-            "Pause requested. Waiting for the current run update to finish.",
+            `Pause requested. Waiting for ${blockers.join(", ") || "the current run update"} to finish.`,
           );
           deps.recordSyncEvent(
             "local",
