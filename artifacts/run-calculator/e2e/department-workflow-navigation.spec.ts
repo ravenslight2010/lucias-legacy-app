@@ -41,11 +41,18 @@ async function installAlertMenuEventProbe(page: Page, item: Locator): Promise<st
     const describe = (element: Element, role: string, action: string) => {
       const rect = element.getBoundingClientRect();
       const style = getComputedStyle(element);
+      const labelledBy = element.getAttribute("aria-labelledby") ?? "";
+      const labelText = labelledBy.split(/\s+/).filter(Boolean)
+        .map((id) => document.getElementById(id)?.textContent?.trim() ?? null);
       probe?.(
         `${role}-dom-${action}:${element.getAttribute("data-state") ?? "none"}:` +
-        `${style.display}/${style.visibility}/${style.opacity}:` +
+        `${style.display}/${style.visibility}/${style.opacity}/${style.transform}:` +
         `${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.width)},${Math.round(rect.height)}:` +
-        `${element.getAttribute("aria-labelledby") ?? "no-label"}:` +
+        `role=${element.getAttribute("role") ?? "none"}:` +
+        `hidden=${element.getAttribute("aria-hidden") ?? "none"}:` +
+        `modal=${element.getAttribute("aria-modal") ?? "none"}:` +
+        `inert=${element.hasAttribute("inert")}:` +
+        `labelledby=${labelledBy || "none"}:${JSON.stringify(labelText)}:` +
         `${element.textContent?.trim().slice(0, 100) ?? "empty"}`,
       );
     };
@@ -106,34 +113,12 @@ async function expectAlertMenuClosed(
       body: JSON.stringify({ events, menuAssertion: String(error) }, null, 2),
       contentType: "application/json",
     });
-    try {
-      await testInfo.attach("alert-menu-after-selection.png", {
-        body: await page.screenshot({ timeout: 5_000 }),
-        contentType: "image/png",
-      });
-    } catch (screenshotError) {
-      await testInfo.attach("alert-menu-screenshot-error.txt", {
-        body: String(screenshotError),
-        contentType: "text/plain",
-      });
-    }
     throw error;
   }
   await testInfo.attach("alert-menu-activation.json", {
     body: JSON.stringify({ events, menuAssertion: "passed" }, null, 2),
     contentType: "application/json",
   });
-  try {
-    await testInfo.attach("alert-dialog-after-selection.png", {
-      body: await page.screenshot({ timeout: 5_000 }),
-      contentType: "image/png",
-    });
-  } catch (error) {
-    await testInfo.attach("alert-dialog-screenshot-error.txt", {
-      body: String(error),
-      contentType: "text/plain",
-    });
-  }
 }
 
 test.beforeAll(async () => {
