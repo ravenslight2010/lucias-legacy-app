@@ -68,6 +68,17 @@ async function installAlertMenuEventProbe(page: Page, item: Locator): Promise<st
       );
     };
     const tracks = '[role="dialog"], [role="menu"]';
+    const watchDialog = (element: Element) => {
+      element.addEventListener("animationstart", (event) => {
+        probe?.(`dialog-animation-start:${(event as AnimationEvent).animationName}`);
+      }, true);
+      element.addEventListener("animationend", (event) => {
+        probe?.(`dialog-animation-end:${(event as AnimationEvent).animationName}`);
+      }, true);
+      for (const delay of [200, 500, 1_000]) {
+        window.setTimeout(() => describe(element, "dialog", `after-${delay}ms`), delay);
+      }
+    };
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
         for (const node of mutation.addedNodes) {
@@ -75,6 +86,8 @@ async function installAlertMenuEventProbe(page: Page, item: Locator): Promise<st
           if (node.matches(tracks)) describe(node, node.getAttribute("role") ?? "unknown", "added");
           node.querySelectorAll(tracks).forEach((element) =>
             describe(element, element.getAttribute("role") ?? "unknown", "added"));
+          if (node.matches('[role="dialog"]')) watchDialog(node);
+          node.querySelectorAll('[role="dialog"]').forEach(watchDialog);
         }
         for (const node of mutation.removedNodes) {
           if (!(node instanceof Element)) continue;
