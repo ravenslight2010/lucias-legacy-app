@@ -49,30 +49,44 @@ async function installAlertMenuEventProbe(page: Page, item: Locator): Promise<st
     const probe = (window as Window & {
       __alertMenuEventProbe?: (type: string) => void;
     }).__alertMenuEventProbe;
-    const describe = (element: Element, action: string) =>
+    const describe = (element: Element, role: string, action: string) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
       probe?.(
-        `dialog-dom-${action}:${element.getAttribute("data-state") ?? "none"}:` +
+        `${role}-dom-${action}:${element.getAttribute("data-state") ?? "none"}:` +
+        `${style.display}/${style.visibility}/${style.opacity}:` +
+        `${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.width)},${Math.round(rect.height)}:` +
         `${element.getAttribute("aria-labelledby") ?? "no-label"}:` +
         `${element.textContent?.trim().slice(0, 100) ?? "empty"}`,
       );
+    };
+    const tracks = '[role="dialog"], [role="menu"]';
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
         for (const node of mutation.addedNodes) {
           if (!(node instanceof Element)) continue;
-          if (node.matches('[role="dialog"]')) describe(node, "added");
-          node.querySelectorAll('[role="dialog"]').forEach((element) => describe(element, "added"));
+          if (node.matches(tracks)) describe(node, node.getAttribute("role") ?? "unknown", "added");
+          node.querySelectorAll(tracks).forEach((element) =>
+            describe(element, element.getAttribute("role") ?? "unknown", "added"));
         }
         for (const node of mutation.removedNodes) {
           if (!(node instanceof Element)) continue;
-          if (node.matches('[role="dialog"]')) describe(node, "removed");
-          node.querySelectorAll('[role="dialog"]').forEach((element) => describe(element, "removed"));
+          if (node.matches(tracks)) describe(node, node.getAttribute("role") ?? "unknown", "removed");
+          node.querySelectorAll(tracks).forEach((element) =>
+            describe(element, element.getAttribute("role") ?? "unknown", "removed"));
         }
         if (mutation.type === "attributes" && mutation.target instanceof Element &&
-            mutation.target.matches('[role="dialog"]')) {
-          describe(mutation.target, "changed");
+            mutation.target.matches(tracks)) {
+          describe(
+            mutation.target,
+            mutation.target.getAttribute("role") ?? "unknown",
+            "changed",
+          );
         }
       }
     });
+    document.querySelectorAll(tracks).forEach((element) =>
+      describe(element, element.getAttribute("role") ?? "unknown", "before"));
     observer.observe(document.body, {
       childList: true,
       subtree: true,
