@@ -114,9 +114,13 @@ export function captureNavigationPageErrors(
       // Request objects can cross WebKit realms, where instanceof Request is
       // false even though the standard url/method fields remain available.
       const requestLike = input && typeof input === "object"
-        ? input as { url?: unknown; method?: unknown }
+         ? input as { url?: unknown; href?: unknown; method?: unknown }
         : undefined;
-      const inputUrl = typeof requestLike?.url === "string" ? requestLike.url : String(input);
+      const inputUrl = typeof requestLike?.url === "string"
+        ? requestLike.url
+        : typeof requestLike?.href === "string"
+          ? requestLike.href
+          : String(input);
       const method = (
         init?.method
         ?? (typeof requestLike?.method === "string" ? requestLike.method : "GET")

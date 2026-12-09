@@ -167,6 +167,25 @@ function safePath(url: string): string {
   }
 }
 
+type RequestInputLike = {
+  url?: unknown;
+  href?: unknown;
+  method?: unknown;
+  signal?: AbortSignal;
+};
+
+function requestInputLike(input: RequestInfo | URL): RequestInputLike | null {
+  return input && typeof input === "object" ? input as RequestInputLike : null;
+}
+
+function requestInputUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  const requestLike = requestInputLike(input);
+  if (typeof requestLike?.url === "string") return requestLike.url;
+  if (typeof requestLike?.href === "string") return requestLike.href;
+  return String(input);
+}
+
 const SAFE_CORRELATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function operationCategory(url: string): ApiOperationCategory {
@@ -442,14 +461,17 @@ async function fetchWithFailurePolicy(
   failurePolicy: ApiFailureInstrumentationPolicy,
   transport?: FetchTransport,
 ): Promise<Response> {
-  const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-  const request = typeof Request !== "undefined" && input instanceof Request ? input : null;
+  const requestLike = requestInputLike(input);
+  const url = requestInputUrl(input);
   const startedAt = typeof performance === "undefined" ? null : performance.now();
   const startedWallTime = Date.now();
   const operation = operationCategory(url);
-  const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+  const method = (
+    init?.method
+    ?? (typeof requestLike?.method === "string" ? requestLike.method : "GET")
+  ).toUpperCase();
   const route = requestRoute(url, method);
-  const callerSignal = init?.signal ?? request?.signal;
+  const callerSignal = init?.signal ?? requestLike?.signal;
   const mayBoundRead = failurePolicy.instrumentDeliveryFailures &&
     (method === "GET" || method === "HEAD") && !callerSignal;
   const timeoutController = mayBoundRead ? new AbortController() : null;
@@ -610,8 +632,7 @@ export function fetchDiagnosticIngestion(
 function sameOriginApiRequest(input: RequestInfo | URL): boolean {
   if (typeof window === "undefined") return false;
   try {
-    const raw = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-    const url = new URL(raw, window.location.origin);
+    const url = new URL(requestInputUrl(input), window.location.origin);
     return url.origin === window.location.origin && /^\/api(?:\/|$)/.test(url.pathname);
   } catch {
     return false;
@@ -619,12 +640,14 @@ function sameOriginApiRequest(input: RequestInfo | URL): boolean {
 }
 
 function isDiagnosticDelivery(input: RequestInfo | URL, init?: RequestInit): boolean {
-  const request = typeof Request !== "undefined" && input instanceof Request ? input : null;
-  const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+  const requestLike = requestInputLike(input);
+  const method = (
+    init?.method
+    ?? (typeof requestLike?.method === "string" ? requestLike.method : "GET")
+  ).toUpperCase();
   if (method !== "POST") return false;
   try {
-    const raw = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-    const path = new URL(raw, window.location.origin).pathname;
+    const path = new URL(requestInputUrl(input), window.location.origin).pathname;
     return path === "/api/incidents" ||
       path === "/api/field-checks/observations" ||
       path === "/api/field-checks/hardware-confirmations";
