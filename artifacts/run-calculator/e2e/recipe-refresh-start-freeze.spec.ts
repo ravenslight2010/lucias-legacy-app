@@ -1638,6 +1638,13 @@ for (const scenario of sharedRecipeFreezeScenarios) {
           .getByTestId("tab-run")
           .waitFor({ state: "attached", timeout: 25_000 }),
       ]);
+      await Promise.all([page, peer].map((targetPage) =>
+        expect(targetPage.getByTestId("sync-status-button")).toHaveAttribute(
+          "title",
+          "Sync connected",
+          { timeout: 25_000 },
+        ),
+      ));
       await Promise.all([
         primeRecipeSettings(page, scenario.kind, recipeName),
         primeRecipeSettings(peer, scenario.kind, recipeName),
@@ -2005,6 +2012,11 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       .getByTestId("tab-run")
       .waitFor({ state: "attached", timeout: 25_000 });
     await initialBrandProfilesLoad;
+    await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+      "title",
+      "Sync connected",
+      { timeout: 25_000 },
+    );
 
     const originalBefore = await readIngredientDetail(page, originalRunId);
     const switchedBefore = await readIngredientDetail(page, switchedRunId);
