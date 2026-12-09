@@ -55,6 +55,15 @@ async function installAlertMenuEventProbe(page: Page, item: Locator): Promise<st
       const labelledBy = element.getAttribute("aria-labelledby") ?? "";
       const labelText = labelledBy.split(/\s+/).filter(Boolean)
         .map((id) => document.getElementById(id)?.textContent?.trim() ?? null);
+      const ancestors: string[] = [];
+      for (let parent = element.parentElement; parent && ancestors.length < 6; parent = parent.parentElement) {
+        const parentStyle = getComputedStyle(parent);
+        ancestors.push(
+          `${parent.tagName.toLowerCase()}#${parent.id}:` +
+          `${parent.getAttribute("aria-hidden") ?? "none"}/${parent.hasAttribute("inert")}:` +
+          `${parentStyle.display}/${parentStyle.visibility}`,
+        );
+      }
       probe?.(
         `${role}-dom-${action}:${element.getAttribute("data-state") ?? "none"}:` +
         `${style.display}/${style.visibility}/${style.opacity}/${style.transform}:` +
@@ -64,6 +73,7 @@ async function installAlertMenuEventProbe(page: Page, item: Locator): Promise<st
         `modal=${element.getAttribute("aria-modal") ?? "none"}:` +
         `inert=${element.hasAttribute("inert")}:` +
         `labelledby=${labelledBy || "none"}:${JSON.stringify(labelText)}:` +
+        `ancestors=${JSON.stringify(ancestors)}:` +
         `${element.textContent?.trim().slice(0, 100) ?? "empty"}`,
       );
     };
