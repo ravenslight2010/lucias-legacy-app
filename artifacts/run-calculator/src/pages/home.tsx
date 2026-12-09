@@ -4330,18 +4330,6 @@ export default function Home() {
   const restoreMoreFocusAfterAlertDialogRef = useRef(false);
   const alertSettingsIgnoreOutsideUntilRef = useRef(0);
   const alertSettingsOpenPendingRef = useRef(false);
-  const reportAlertMenuDebugEvent = useCallback((event: string) => {
-    const probe = (window as Window & {
-      __alertMenuEventProbe?: (value: string) => void;
-    }).__alertMenuEventProbe;
-    probe?.(event);
-  }, []);
-  useEffect(() => {
-    reportAlertMenuDebugEvent(`dialog-prop:${showAlertSettings}`);
-  }, [reportAlertMenuDebugEvent, showAlertSettings]);
-  useEffect(() => {
-    reportAlertMenuDebugEvent(`menu-prop:${headerMoreMenuOpen}`);
-  }, [reportAlertMenuDebugEvent, headerMoreMenuOpen]);
   const {
     open: showAppUpdateDialog,
     setOpen: setShowAppUpdateDialog,
@@ -4362,8 +4350,7 @@ export default function Home() {
     openPwaInstallGuideAfterMenuCloseRef.current = true;
     setHeaderMoreMenuOpen(false);
   };
-  const openAlertSettingsFromMenu = (source: "click" | "select") => {
-    reportAlertMenuDebugEvent(`react-${source}`);
+  const openAlertSettingsFromMenu = () => {
     if (alertSettingsOpenPendingRef.current) return;
     restoreMoreFocusAfterAlertDialogRef.current = true;
     alertSettingsOpenPendingRef.current = true;
@@ -4376,11 +4363,10 @@ export default function Home() {
       alertSettingsOpenPendingRef.current = false;
       setAlertSettingsOpenPending(false);
       alertSettingsIgnoreOutsideUntilRef.current = performance.now() + 300;
-      reportAlertMenuDebugEvent("dialog-open-after-menu-close");
       setShowAlertSettings(true);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [alertSettingsOpenPending, headerMoreMenuOpen, reportAlertMenuDebugEvent]);
+  }, [alertSettingsOpenPending, headerMoreMenuOpen]);
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
   const [showManagerAttention, setShowManagerAttention] = useState(false);
@@ -14029,12 +14015,7 @@ export default function Home() {
       <AlertSettingsDialog
         open={showAlertSettings}
         onOpenChange={(open) => {
-          reportAlertMenuDebugEvent(`dialog-open:${open}`);
           setShowAlertSettings(open);
-        }}
-        onOpenAutoFocus={(event) => {
-          reportAlertMenuDebugEvent("dialog-open-autofocus");
-          event.preventDefault();
         }}
         onCloseAutoFocus={(event) => {
           if (!restoreMoreFocusAfterAlertDialogRef.current) return;
@@ -14043,7 +14024,6 @@ export default function Home() {
           managerAttentionTriggerRef.current?.focus();
         }}
         onInteractOutside={(event) => {
-          reportAlertMenuDebugEvent("dialog-interact-outside");
           if (performance.now() < alertSettingsIgnoreOutsideUntilRef.current) {
             event.preventDefault();
           }
@@ -14493,7 +14473,6 @@ export default function Home() {
             <DropdownMenu
               open={headerMoreMenuOpen}
               onOpenChange={(open) => {
-                reportAlertMenuDebugEvent(`menu-open:${open}`);
                 setHeaderMoreMenuOpen(open);
                 if (open && (canManageStaff || canApproveResets)) {
                   preloadStaffManagementSurface();
@@ -14639,8 +14618,8 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
-                  onClick={() => openAlertSettingsFromMenu("click")}
-                  onSelect={() => openAlertSettingsFromMenu("select")}
+                  onClick={openAlertSettingsFromMenu}
+                  onSelect={openAlertSettingsFromMenu}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
                 </DropdownMenuItem>

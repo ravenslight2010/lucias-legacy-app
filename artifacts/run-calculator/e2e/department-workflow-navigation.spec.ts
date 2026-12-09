@@ -8,7 +8,7 @@
  * shared live-day rows are deleted.
  */
 
-import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
 import {
@@ -29,119 +29,8 @@ function uid(): string {
   return `e2e_departments_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function installAlertMenuEventProbe(page: Page, item: Locator): Promise<string[]> {
-  const events: string[] = [];
-  await page.exposeFunction("__alertMenuEventProbe", (type: string) => {
-    events.push(type);
-  });
-  await page.evaluate(() => {
-    const probe = (window as Window & {
-      __alertMenuEventProbe?: (type: string) => void;
-    }).__alertMenuEventProbe;
-    const describe = (element: Element, role: string, action: string) => {
-      const rect = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
-      const labelledBy = element.getAttribute("aria-labelledby") ?? "";
-      const labelText = labelledBy.split(/\s+/).filter(Boolean)
-        .map((id) => document.getElementById(id)?.textContent?.trim() ?? null);
-      const ancestors: string[] = [];
-      for (let parent = element.parentElement; parent && ancestors.length < 6; parent = parent.parentElement) {
-        const parentStyle = getComputedStyle(parent);
-        ancestors.push(
-          `${parent.tagName.toLowerCase()}#${parent.id}:` +
-          `${parent.getAttribute("aria-hidden") ?? "none"}/${parent.hasAttribute("inert")}:` +
-          `${parentStyle.display}/${parentStyle.visibility}`,
-        );
-      }
-      probe?.(
-        `${role}-dom-${action}:${element.getAttribute("data-state") ?? "none"}:` +
-        `${style.display}/${style.visibility}/${style.opacity}/${style.transform}:` +
-        `${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.width)},${Math.round(rect.height)}:` +
-        `role=${element.getAttribute("role") ?? "none"}:` +
-        `hidden=${element.getAttribute("aria-hidden") ?? "none"}:` +
-        `modal=${element.getAttribute("aria-modal") ?? "none"}:` +
-        `inert=${element.hasAttribute("inert")}:` +
-        `labelledby=${labelledBy || "none"}:${JSON.stringify(labelText)}:` +
-        `ancestors=${JSON.stringify(ancestors)}:` +
-        `${element.textContent?.trim().slice(0, 100) ?? "empty"}`,
-      );
-    };
-    const tracks = '[role="dialog"], [role="menu"]';
-    const watchDialog = (element: Element) => {
-      element.addEventListener("animationstart", (event) => {
-        probe?.(`dialog-animation-start:${(event as AnimationEvent).animationName}`);
-      }, true);
-      element.addEventListener("animationend", (event) => {
-        probe?.(`dialog-animation-end:${(event as AnimationEvent).animationName}`);
-      }, true);
-      for (const delay of [200, 500, 1_000]) {
-        window.setTimeout(() => describe(element, "dialog", `after-${delay}ms`), delay);
-      }
-    };
-    const observer = new MutationObserver((mutations) => {
-      for (const mutation of mutations) {
-        for (const node of mutation.addedNodes) {
-          if (!(node instanceof Element)) continue;
-          if (node.matches(tracks)) describe(node, node.getAttribute("role") ?? "unknown", "added");
-          node.querySelectorAll(tracks).forEach((element) =>
-            describe(element, element.getAttribute("role") ?? "unknown", "added"));
-          if (node.matches('[role="dialog"]')) watchDialog(node);
-          node.querySelectorAll('[role="dialog"]').forEach(watchDialog);
-        }
-        for (const node of mutation.removedNodes) {
-          if (!(node instanceof Element)) continue;
-          if (node.matches(tracks)) describe(node, node.getAttribute("role") ?? "unknown", "removed");
-          node.querySelectorAll(tracks).forEach((element) =>
-            describe(element, element.getAttribute("role") ?? "unknown", "removed"));
-        }
-        if (mutation.type === "attributes" && mutation.target instanceof Element &&
-            mutation.target.matches(tracks)) {
-          describe(
-            mutation.target,
-            mutation.target.getAttribute("role") ?? "unknown",
-            "changed",
-          );
-        }
-      }
-    });
-    document.querySelectorAll(tracks).forEach((element) =>
-      describe(element, element.getAttribute("role") ?? "unknown", "before"));
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["data-state", "aria-hidden"],
-    });
-  });
-  await item.evaluate((element) => {
-    const probe = window as Window & {
-      __alertMenuEventProbe?: (type: string) => void;
-    };
-    for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click"]) {
-      element.addEventListener(type, () => probe.__alertMenuEventProbe?.(type), true);
-    }
-  });
-  return events;
-}
-
-async function expectAlertMenuClosed(
-  page: Page,
-  testInfo: TestInfo,
-  events: string[],
-): Promise<void> {
-  try {
-    await expect(page.locator('[role="menu"]')).toBeHidden({ timeout: 5_000 });
-  } catch (error) {
-    await testInfo.attach("alert-menu-activation.json", {
-      body: JSON.stringify({ events, menuAssertion: String(error) }, null, 2),
-      contentType: "application/json",
-    });
-    throw error;
-  }
-  await testInfo.attach("alert-menu-activation.json", {
-    body: JSON.stringify({ events, menuAssertion: "passed" }, null, 2),
-    contentType: "application/json",
-  });
+async function expectAlertMenuClosed(page: Page): Promise<void> {
+  await expect(page.locator('[role="menu"]')).toBeHidden({ timeout: 5_000 });
 }
 
 test.beforeAll(async () => {
@@ -298,9 +187,8 @@ test("production, warehouse, QC, and management remain connected after navigatio
   // shared factory data.
   await openMore(page);
   const alertSettingsItem = page.getByRole("menuitem", { name: "Alerts & Floor Mode" });
-  const alertMenuEvents = await installAlertMenuEventProbe(page, alertSettingsItem);
   await alertSettingsItem.click();
-  await expectAlertMenuClosed(page, testInfo, alertMenuEvents);
+  await expectAlertMenuClosed(page);
   const alertSettingsDialog = page.locator('[role="dialog"]');
   await expect(alertSettingsDialog).toBeVisible();
   await expect(alertSettingsDialog).toHaveAttribute("aria-modal", "true");

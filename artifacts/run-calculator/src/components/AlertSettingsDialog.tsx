@@ -38,7 +38,6 @@ import {
 interface AlertSettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onOpenAutoFocus?: ComponentPropsWithoutRef<typeof DialogContent>["onOpenAutoFocus"];
   onCloseAutoFocus?: ComponentPropsWithoutRef<typeof DialogContent>["onCloseAutoFocus"];
   onInteractOutside?: ComponentPropsWithoutRef<typeof DialogContent>["onInteractOutside"];
   prefs: NotificationPrefs | undefined;
@@ -55,7 +54,6 @@ interface AlertSettingsDialogProps {
 export default function AlertSettingsDialog({
   open,
   onOpenChange,
-  onOpenAutoFocus,
   onCloseAutoFocus,
   onInteractOutside,
   prefs,
@@ -65,13 +63,6 @@ export default function AlertSettingsDialog({
 }: AlertSettingsDialogProps) {
   const [push, setPush] = useState<WebPushStatus>({ state: "unsupported" });
   const [confirmRestoreOpen, setConfirmRestoreOpen] = useState(false);
-  useEffect(() => {
-    const probe = (window as Window & {
-      __alertMenuEventProbe?: (value: string) => void;
-    }).__alertMenuEventProbe;
-    probe?.(`alert-dialog-prop:${open}`);
-  }, [open]);
-
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -145,7 +136,6 @@ export default function AlertSettingsDialog({
       <DialogContent
         aria-modal="true"
         className="max-w-md overflow-y-auto data-[state=open]:animate-none"
-        onOpenAutoFocus={onOpenAutoFocus}
         onCloseAutoFocus={onCloseAutoFocus}
         onInteractOutside={onInteractOutside}
       >
