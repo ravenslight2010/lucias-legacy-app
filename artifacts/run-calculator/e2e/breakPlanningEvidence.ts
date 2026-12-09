@@ -118,7 +118,11 @@ export function captureNavigationPageErrors(
         : undefined;
       let inputUrl = String(input);
       let inputMethod = "GET";
+      let urlFieldType = "unavailable";
+      let hrefFieldType = "unavailable";
       try {
+        urlFieldType = typeof requestLike?.url;
+        hrefFieldType = typeof requestLike?.href;
         if (typeof requestLike?.url === "string") inputUrl = requestLike.url;
         else if (typeof requestLike?.href === "string") inputUrl = requestLike.href;
         if (typeof requestLike?.method === "string") inputMethod = requestLike.method;
@@ -127,6 +131,7 @@ export function captureNavigationPageErrors(
       }
       const method = (init?.method ?? inputMethod).toUpperCase();
       let path = "/other";
+      let stringifiedPath: string | null = null;
       try {
         const pathname = new URL(inputUrl, window.location.href).pathname;
         path = SAFE_REQUEST_EVIDENCE_PATHS.has(pathname)
@@ -138,12 +143,26 @@ export function captureNavigationPageErrors(
         // Do not retain unparsed URLs or query values in browser test artifacts.
       }
       try {
+        const rendered = String(input);
+        if (rendered.startsWith("http://") || rendered.startsWith("https://") || rendered.startsWith("/")) {
+          stringifiedPath = new URL(rendered, window.location.href).pathname;
+        }
+      } catch {
+        // The diagnostic falls back to property types rather than raw input.
+      }
+      try {
         return await originalFetch(input, init);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         target.__e2eFetchRejectionEvidence?.push({
           path,
           method,
+          inputKind: (() => {
+            try { return Object.prototype.toString.call(input).slice(0, 32); } catch { return "unavailable"; }
+          })(),
+          urlFieldType,
+          hrefFieldType,
+          stringifiedPath,
           errorName: String((error as { name?: unknown } | null)?.name ?? "unknown"),
           accessControlMessage: message.endsWith("due to access control checks."),
           loadFailureMessage: /load failed|load request cancelled/i.test(message),
