@@ -7,7 +7,7 @@
  * canonical server response after wake.
  */
 
-import { expect, test, type Browser, type Page, type Route, type TestInfo } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page, type Route, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import { DEFAULT_VALUES, type DayBreaks } from "../src/types";
 import { defaultDayBreaks } from "../src/dayTimeline";
@@ -1630,6 +1630,151 @@ test(
   },
 );
 
+
+test(
+  "lost daily-sync acknowledgment recovers canonical state after reload",
+  async ({ page, browser }: { page: Page; browser: Browser }) => {
+    const username = uid();
+    users.add(username);
+    await signUp(page, username);
+    await page.getByTestId("tab-run").click();
+    await page.getByTestId("input-casesNeeded").waitFor({ state: "visible", timeout: 20_000 });
+
+    const runId = `lost-ack-${Date.now()}`;
+    const initial = seededPayload(runId);
+    initial.dayState.breaks = defaultDayBreaks();
+    initial.dayState.breaksUpdatedAt = Date.now();
+    expect((await putToday(page, initial)).responseStatus).toBe(200);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 20_000 });
+    await page.getByTestId("tab-run").click();
+    await expect(page.getByTestId("input-casesNeeded")).toHaveValue("24");
+
+    let peerContext: BrowserContext | undefined;
+    let lostCommittedReplyCount = 0;
+    let acceptedCanonicalRevision: number | undefined;
+    const loseCommittedReply = async (route: Route) => {
+      const request = route.request();
+      if (request.method() !== "PUT") {
+        await route.continue();
+        return;
+      }
+      const body = request.postDataJSON() as { payload?: SyncPayload };
+      if (body.payload?.runValues?.[runId]?.casesNeeded !== 37) {
+        await route.continue();
+        return;
+      }
+      if (lostCommittedReplyCount > 0) {
+        await route.abort("internetdisconnected");
+        return;
+      }
+
+      const committed = await route.fetch();
+      if (!committed.ok()) {
+        await route.fulfill({ response: committed });
+        return;
+      }
+      lostCommittedReplyCount += 1;
+      const committedBody = await committed.json() as { canonicalRevision?: unknown };
+      if (typeof committedBody.canonicalRevision === "number") {
+        acceptedCanonicalRevision = committedBody.canonicalRevision;
+      }
+      await route.abort("internetdisconnected");
+    };
+
+    try {
+      peerContext = await browser.newContext({
+        storageState: await page.context().storageState(),
+      });
+      const peer = await peerContext.newPage();
+      await peer.goto("/", { waitUntil: "domcontentloaded" });
+      await peer.getByTestId("tab-run").waitFor({ state: "attached", timeout: 20_000 });
+      await peer.getByTestId("tab-run").click();
+      await expect(peer.getByTestId("input-casesNeeded")).toHaveValue("24");
+      await peer.getByTestId("sync-status-button").click();
+      await expect(peer.getByText("Connection", { exact: true }).locator("+ strong"))
+        .toHaveText("Transport live", { timeout: 20_000 });
+      await peer.getByTestId("sync-status-button").click();
+
+      await page.route("**/api/sync/today**", loseCommittedReply);
+      await page.getByTestId("input-casesNeeded").fill("37");
+      await expect.poll(() => lostCommittedReplyCount, { timeout: 15_000 }).toBe(1);
+
+      // The API accepted the edit even though this browser received no response.
+      await expect.poll(async () => {
+        const canonical = await getToday(page) as unknown as SyncPayload;
+        return canonical.runValues[runId]?.casesNeeded;
+      }, { timeout: 15_000 }).toBe(37);
+
+      // A live stream and accepted server state are not a write acknowledgment.
+      await page.getByTestId("sync-status-button").click();
+      await expect(page.getByText("Connection", { exact: true }).locator("+ strong"))
+        .toHaveText("Transport live");
+      await expect(page.getByText("Pending writes", { exact: true }).locator("+ strong"))
+        .not.toHaveText("0");
+      const pendingIntentId = await page.evaluate((targetRunId) => {
+        const prefix = "run-calculator:sync-pending-v1:";
+        for (let index = 0; index < localStorage.length; index += 1) {
+          const key = localStorage.key(index);
+          if (!key?.startsWith(prefix)) continue;
+          try {
+            const intent = JSON.parse(localStorage.getItem(key) ?? "null") as {
+              id?: string;
+              payload?: { runValues?: Record<string, { casesNeeded?: number }> };
+            } | null;
+            if (intent?.payload?.runValues?.[targetRunId]?.casesNeeded === 37) {
+              return intent.id ?? null;
+            }
+          } catch {
+            // Ignore unrelated or malformed records; inspect only this run's intent.
+          }
+        }
+        return null;
+      }, runId);
+      expect(pendingIntentId).toBeTruthy();
+
+      // The other device converges from the server's accepted event independently.
+      await expect(peer.getByTestId("input-casesNeeded")).toHaveValue("37", { timeout: 20_000 });
+
+      // Reload forces recovery to use durable local intent plus a fresh canonical read.
+      await page.unroute("**/api/sync/today**", loseCommittedReply);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 20_000 });
+      await page.getByTestId("tab-run").click();
+      await expect(page.getByTestId("input-casesNeeded")).toHaveValue("37", { timeout: 20_000 });
+      await page.getByTestId("sync-status-button").click();
+      await expect(page.getByText("Pending writes", { exact: true }).locator("+ strong"))
+        .toHaveText("0");
+      const reloadedCanonical = await getToday(page) as unknown as SyncPayload & {
+        canonicalRevision?: number;
+      };
+      expect(reloadedCanonical.runValues[runId]?.casesNeeded).toBe(37);
+      expect(reloadedCanonical.canonicalRevision).toBe(acceptedCanonicalRevision);
+      const remainingOriginalIntent = await page.evaluate((intentId) => {
+        const prefix = "run-calculator:sync-pending-v1:";
+        for (let index = 0; index < localStorage.length; index += 1) {
+          const key = localStorage.key(index);
+          if (!key?.startsWith(prefix)) continue;
+          try {
+            const intent = JSON.parse(localStorage.getItem(key) ?? "null") as {
+              id?: string;
+            } | null;
+            if (intent?.id === intentId) return intent.id;
+          } catch {
+            // Ignore unrelated or malformed records; inspect only the original intent.
+          }
+        }
+        return null;
+      }, pendingIntentId);
+      expect(remainingOriginalIntent, "the accepted edit should no longer be queued for replay")
+        .toBeNull();
+      expect(lostCommittedReplyCount).toBe(1);
+    } finally {
+      await page.unroute("**/api/sync/today**", loseCommittedReply).catch(() => {});
+      await peerContext?.close().catch(() => {});
+    }
+  },
+);
 
 test(
   "queued Target Cases edit recovers when a sleeping tab wakes",
