@@ -172,6 +172,8 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
   assert.ok(failureDiagnostics.every((lane) => lane.diagnostic_specs.length > 0));
   assert.ok(failureDiagnostics[0].diagnostic_specs.includes("e2e/screen-off-wake.spec.ts"));
   assert.ok(failureDiagnostics[1].diagnostic_specs.includes("e2e/recipe-refresh-start-freeze.spec.ts"));
+  assert.match(failureDiagnostics[0].grep, /cheese recipe edits refresh pending runs/);
+  assert.match(failureDiagnostics[0].grep, /sauce recipe refresh stays with its original run/);
   assert.match(read("playwright.yml"), /DIAGNOSTIC_SPECS: \$\{\{ join\(matrix\.diagnostic_specs, ' '\) \}\}/);
   assert.match(read("playwright.yml"), /read -r -a diagnostic_specs <<< "\$DIAGNOSTIC_SPECS"/);
   assert.match(read("playwright.yml"), /!matrix\.diagnostic_specs && \(matrix\.config == 'ci' \|\| matrix\.config == 'webkit-ci'\)/);
