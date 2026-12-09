@@ -26,3 +26,9 @@ An installed Playwright WebKit directory is not proof that native WebKit can lau
 **Why:** The cached browser and existing Nix wrapper were present, but launch failed because a required system library was unavailable before any application page loaded.
 
 **How to apply:** Treat a loader failure as unavailable local engine verification, not an application regression. Use the existing native GitHub lane as evidence; never relabel Chromium viewport emulation as WebKit or physical-device coverage.
+
+When a release-server browser config uses local servers, set both the browser URL and the fixture API URL to those local servers.
+
+**Why:** The web server can point at its disposable local API while fixture helpers independently fall back to `REPLIT_DEV_DOMAIN`, causing local session tokens to be rejected by the unrelated remote API.
+
+**How to apply:** Set `PLAYWRIGHT_BASE_URL` and `PLAYWRIGHT_API_BASE_URL` together with `RELEASE_BROWSER_LOCAL_SERVERS=1`; keep database-writing suites on an isolated disposable database.

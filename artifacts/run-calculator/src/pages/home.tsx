@@ -6593,13 +6593,15 @@ export default function Home() {
     ? "failed"
     : syncRetryWaiting
       ? "retrying"
-      : syncPendingCount > 0
-      ? "syncing"
-      : !isOnline || !syncConnected
-        ? "delayed"
-        : lastAcknowledgedAt
-          ? "synchronized"
-          : "connected";
+      : !isOnline
+        ? "offline"
+        : syncPendingCount > 0
+          ? "pending"
+          : !syncConnected || foregroundRecoveryNotice?.kind === "recovering"
+            ? "recovering"
+            : lastAcknowledgedAt
+              ? "confirmed"
+              : "connected";
   // The normal snapshot sync remains a recovery path; this separate queue keeps
   // operator occurrence times and can be retried after a tab/browser restart.
   useEffect(() => {
@@ -14299,6 +14301,7 @@ export default function Home() {
             {/* Screens / cast button */}
             <button
               type="button"
+              aria-label="Cast to screens"
               onClick={() => setShowScreensDialog(true)}
               title="Cast to other screens"
               className="responsive-icon-button flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
@@ -14309,6 +14312,7 @@ export default function Home() {
             {floorModeEnabled && (
               <button
                 type="button"
+                aria-label="Open floor mode"
                 onClick={() => setShowFloorMode(true)}
                 title="Floor mode — big numbers, status color"
                 className="responsive-icon-button flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
@@ -14319,6 +14323,7 @@ export default function Home() {
             {/* Fullscreen / kiosk toggle */}
             <button
               type="button"
+              aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
               onClick={toggleFullscreen}
               title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen / kiosk mode"}
               className="responsive-icon-button flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
@@ -14328,6 +14333,7 @@ export default function Home() {
             {/* Role badge — icon+text on sm+, icon-only on xs */}
             <button
               type="button"
+              aria-label={isManager ? "Manager account" : isSupervisor ? "Exit supervisor mode" : "Enter supervisor mode"}
               onClick={() => {
                 // Managers always have access via their account; no PIN toggle.
                 if (isManager) return;
@@ -14851,11 +14857,11 @@ export default function Home() {
                   <Droplets className="w-4 h-4 shrink-0" />
                   <span className="text-xs truncate">Sauce</span>
                 </TabsTrigger>
-                <TabsTrigger value="frontline" data-testid="tab-frontline" className="min-h-11 flex flex-col items-center gap-0.5 px-1">
+                <TabsTrigger value="frontline" data-testid="tab-frontline" aria-label="Frontline" className="min-h-11 flex flex-col items-center gap-0.5 px-1">
                   <Boxes className="w-4 h-4 shrink-0" />
                   <span className="text-xs truncate">Front</span>
                 </TabsTrigger>
-                <TabsTrigger value="packaging" data-testid="tab-packaging" className="min-h-11 flex flex-col items-center gap-0.5 px-1">
+                <TabsTrigger value="packaging" data-testid="tab-packaging" aria-label="Packaging" className="min-h-11 flex flex-col items-center gap-0.5 px-1">
                   <Package className="w-4 h-4 shrink-0" />
                   <span className="text-xs truncate">Pack</span>
                 </TabsTrigger>

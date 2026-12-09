@@ -11,6 +11,8 @@ export type PendingSyncIntent = {
   baseSnapshotId: string;
   baseline: SyncPayload;
   payload: SyncPayload;
+  /** First durable local-save time; retained across retries and rebases. */
+  createdAt?: number;
   /** Retained original snapshot evidence; never automatically publish its operational delta. */
   operationalReviewRequired?: boolean;
 };
@@ -46,6 +48,7 @@ function isPendingIntent(value: unknown): value is PendingSyncIntent {
     && typeof item.date === "string"
     && Number.isFinite(item.epoch)
     && typeof item.baseSnapshotId === "string"
+    && (item.createdAt === undefined || Number.isFinite(item.createdAt))
     && (item.operationalReviewRequired === undefined || typeof item.operationalReviewRequired === "boolean")
     && isSyncPayload(item.baseline)
     && isSyncPayload(item.payload);
@@ -68,17 +71,24 @@ export function loadPendingSyncIntent(scope: string, date: string): PendingSyncI
 
 export function savePendingSyncIntent(intent: PendingSyncIntent): boolean {
   if (!isPendingIntent(intent)) return false;
-  intent = { ...intent, baseline: omitArchivedSyncHistory(intent.baseline), payload: omitArchivedSyncHistory(intent.payload) };
+  const record = browserRecordStore.record<PendingSyncIntent | null>(
+    recordKey(intent.scope, intent.date),
+    () => null,
+    { decode: (value) => isPendingIntent(value) ? value : null },
+  );
+  const existing = record.read();
+  intent = {
+    ...intent,
+    createdAt: intent.createdAt ?? (existing?.id === intent.id ? existing.createdAt : undefined) ?? Date.now(),
+    baseline: omitArchivedSyncHistory(intent.baseline),
+    payload: omitArchivedSyncHistory(intent.payload),
+  };
   try {
     if (JSON.stringify(intent).length > MAX_PENDING_RECORD_CHARS) return false;
   } catch {
     return false;
   }
-  return browserRecordStore.record<PendingSyncIntent | null>(
-    recordKey(intent.scope, intent.date),
-    () => null,
-    { decode: (value) => isPendingIntent(value) ? value : null },
-  ).write(intent);
+  return record.write(intent);
 }
 
 export function saveRebasedPendingSyncIntent(

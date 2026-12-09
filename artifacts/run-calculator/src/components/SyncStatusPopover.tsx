@@ -25,7 +25,15 @@ function SavedRequest({ value }: { value: unknown }) {
   </details>;
 }
 
-export type SyncStatus = "connected" | "syncing" | "retrying" | "synchronized" | "delayed" | "failed";
+export type SyncStatus =
+  | "connected"
+  | "pending"
+  | "retrying"
+  | "recovering"
+  | "offline"
+  | "confirmed"
+  | "conflict"
+  | "failed";
 
 type Props = {
   status: SyncStatus;
@@ -43,11 +51,13 @@ type Props = {
 };
 
 const labels: Record<SyncStatus, string> = {
-  connected: "Connected",
-  syncing: "Syncing",
+  connected: "Transport live",
+  pending: "Edits pending",
   retrying: "Retrying",
-  synchronized: "Synchronized",
-  delayed: "Delayed",
+  recovering: "Recovering",
+  offline: "Offline",
+  confirmed: "Confirmed",
+  conflict: "Conflict review",
   failed: "Sync failed",
 };
 
@@ -60,7 +70,7 @@ export default function SyncStatusPopover(props: Props) {
   const [snapshotRecovery, setSnapshotRecovery] = useState<PendingSyncIntent | null>(null);
   useLayoutEffect(() => {
     setSnapshotRecovery(open && props.pendingScope ? loadPendingSyncIntent(props.pendingScope, props.date) : null);
-  }, [open, props.pendingScope, props.date, props.failedCount]);
+  }, [open, props.pendingScope, props.date, props.failedCount, props.pendingCount]);
   const [horizontalOffset, setHorizontalOffset] = useState(0);
   const [intentSummary, setIntentSummary] = useState(() => operationalIntentSummary());
   const [intents, setIntents] = useState(() => readOperationalIntentOutbox());
@@ -68,11 +78,46 @@ export default function SyncStatusPopover(props: Props) {
   const [storageHealth, setStorageHealth] = useState(() => operationalIntentStorageHealth());
   const panelRef = useRef<HTMLDivElement>(null);
   const horizontalOffsetRef = useRef(0);
-  const failed = props.status === "failed";
-  const delayed = props.status === "delayed";
-  const Icon = failed ? AlertTriangle : !props.connected ? WifiOff : props.status === "syncing" || props.status === "retrying" ? Loader2 : props.status === "synchronized" ? CheckCircle2 : delayed ? Clock3 : Wifi;
-  const color = failed ? "text-red-400" : delayed || props.status === "retrying" ? "text-amber-400" : props.status === "synchronized" ? "text-emerald-400" : "text-muted-foreground";
-  const attentionState: AttentionState = failed ? "blocker" : delayed || props.status === "retrying" || props.pendingCount > 0 ? "review" : "info";
+  const conflictCount = intentSummary.conflicted + intentSummary["review-required"];
+  const status: SyncStatus = conflictCount > 0 ? "conflict" : props.status;
+  const failed = status === "failed";
+  const Icon = status === "failed" || status === "conflict"
+    ? AlertTriangle
+    : status === "offline"
+      ? WifiOff
+      : status === "pending" || status === "retrying" || status === "recovering"
+        ? Loader2
+        : status === "confirmed"
+          ? CheckCircle2
+          : status === "connected"
+            ? Wifi
+            : Clock3;
+  const color = status === "failed" || status === "conflict"
+    ? "text-red-400"
+    : status === "offline" || status === "retrying" || status === "recovering" || status === "pending"
+      ? "text-amber-400"
+      : status === "confirmed"
+        ? "text-emerald-400"
+        : "text-muted-foreground";
+  const attentionState: AttentionState =
+    status === "failed" || status === "conflict"
+      ? "blocker"
+      : status === "offline" || status === "recovering" || status === "retrying" || status === "pending" || props.pendingCount > 0
+        ? "review"
+        : "info";
+  const pendingAgeMs = snapshotRecovery?.createdAt === undefined
+    ? null
+    : Math.max(0, Date.now() - snapshotRecovery.createdAt);
+  const statusMessage: Record<SyncStatus, string> = {
+    connected: "The transport is live. This does not confirm that any local edit has been acknowledged.",
+    pending: "Local edits are retained on this device and are not shared until the server acknowledges them.",
+    retrying: "The server has not acknowledged the retained edit yet. The same work will be retried safely.",
+    recovering: "The app is reconnecting and adopting server state. A successful read or live stream does not confirm a write.",
+    offline: "The device is offline. Pending edits remain saved here for recovery when the connection returns.",
+    confirmed: "The latest local write was acknowledged by the server. The timestamp below is the write acknowledgment, separate from connection status.",
+    conflict: "A conflicting change is retained for review. The app did not automatically overwrite another device’s work.",
+    failed: "The server has not acknowledged the latest edit. The local recovery copy is retained for retry.",
+  };
   const latestCanonicalReceipt = intents
     .filter((intent) => intent.canonicalAdoptedAt)
     .sort((a, b) => (b.canonicalAdoptedAt ?? 0) - (a.canonicalAdoptedAt ?? 0))[0];
@@ -134,13 +179,13 @@ export default function SyncStatusPopover(props: Props) {
   return (
     <div className="relative">
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
-        aria-label={`Sync status: ${labels[props.status]}`}
+        aria-label={`Sync status: ${labels[status]}`}
         data-testid="sync-status-button"
-        title={props.connected ? "Sync connected" : `Sync: ${labels[props.status]}`}
+        title={props.connected ? `Transport connected · ${labels[status]}` : `Sync: ${labels[status]}`}
         className={`flex h-8 items-center gap-1 rounded-md px-1.5 text-[10px] font-semibold ${color} hover:bg-muted/60`}>
-        <Icon className={`h-3.5 w-3.5 ${props.status === "syncing" ? "animate-spin" : ""}`} />
-        <span className="hidden sm:inline">{labels[props.status]}</span>
-        {(props.pendingCount > 0 || props.failedCount > 0) && <span className="rounded-full bg-red-500/20 px-1 text-[9px]">{props.pendingCount + props.failedCount}</span>}
+        <Icon className={`h-3.5 w-3.5 ${status === "pending" || status === "retrying" || status === "recovering" ? "animate-spin" : ""}`} />
+        <span className="hidden sm:inline">{labels[status]}</span>
+        {(props.pendingCount > 0 || props.failedCount > 0 || conflictCount > 0) && <span className="rounded-full bg-red-500/20 px-1 text-[9px]">{props.pendingCount + props.failedCount + conflictCount}</span>}
         <ChevronDown className="h-3 w-3" />
       </button>
       {open && (
@@ -151,14 +196,12 @@ export default function SyncStatusPopover(props: Props) {
         >
           <div className="flex items-start justify-between gap-2">
             <div>
-               <div className="flex items-center gap-2"><p className={`font-semibold ${color}`}>{labels[props.status]}</p><span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${ATTENTION_STATE_CLASS[attentionState]}`}>{ATTENTION_STATE_LABEL[attentionState]}</span></div>
+               <div className="flex items-center gap-2"><p className={`font-semibold ${color}`}>{labels[status]}</p><span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${ATTENTION_STATE_CLASS[attentionState]}`}>{ATTENTION_STATE_LABEL[attentionState]}</span></div>
               <p className="mt-1 text-muted-foreground">
-                {failed || delayed || props.status === "retrying"
-                  ? "Your local change is retained on this device. It is not shared until the server acknowledges it."
-                  : "Local changes are safe here; the server acknowledgment below confirms shared persistence."}
+                {statusMessage[status]}
               </p>
             </div>
-            <span className={`h-2 w-2 rounded-full ${failed ? "bg-red-500" : delayed || props.status === "retrying" ? "bg-amber-400" : "bg-emerald-500"}`} />
+            <span className={`h-2 w-2 rounded-full ${status === "failed" || status === "conflict" ? "bg-red-500" : status === "offline" || status === "pending" || status === "retrying" || status === "recovering" ? "bg-amber-400" : status === "confirmed" ? "bg-emerald-500" : "bg-muted-foreground"}`} />
           </div>
           {storageIssue && (
             <div role="alert" className="mt-3 rounded border border-red-500/50 bg-red-500/10 p-2 text-red-200">
@@ -169,11 +212,15 @@ export default function SyncStatusPopover(props: Props) {
             </div>
           )}
            <div className="mt-3 grid grid-cols-2 gap-2 rounded bg-muted/30 p-2">
-             <span>Next action</span><strong className="text-right">{failed ? "Retry latest retained change" : attentionState === "review" ? "Retry and confirm acknowledgment" : "Monitor"}</strong>
+             <span>Next action</span><strong className="text-right">{failed || status === "offline" ? "Keep retained edits; retry when online" : status === "conflict" ? "Review retained conflict" : status === "pending" || status === "recovering" || status === "retrying" ? "Wait for server acknowledgment" : "Monitor"}</strong>
             <span>Production date</span><strong className="text-right">{props.date}</strong>
+            <span>Connection</span><strong className="text-right">{props.connected ? "Transport live" : "Not connected"}</strong>
             <span>Last acknowledgment</span><strong className="text-right">{time(props.lastAcknowledgedAt)}</strong>
             <span>Pending writes</span><strong className="text-right">{props.pendingCount}</strong>
             <span>Failed writes</span><strong className="text-right">{props.failedCount}</strong>
+            {pendingAgeMs !== null && props.pendingCount > 0 && (
+              <><span>Oldest saved edit</span><strong className="text-right">{pendingAgeMs < 60_000 ? "Under 1 minute" : `${Math.floor(pendingAgeMs / 60_000)} minutes`}</strong></>
+            )}
              <span>Offline actions</span><strong className="text-right">
                {intentSummary.pending + intentSummary.sending} active
                {intentSummary.blocked + intentSummary["permanently-rejected"] > 0
@@ -272,7 +319,7 @@ export default function SyncStatusPopover(props: Props) {
                </div>
              </div>
            )}
-          {(failed || delayed || props.pendingCount > 0) && (
+          {(failed || status === "offline" || status === "pending" || status === "recovering" || status === "retrying" || props.pendingCount > 0) && (
               <button type="button" onClick={() => { props.onRetry(); void flushOperationalIntentOutbox(); }} className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded bg-primary px-2 py-1.5 font-semibold text-primary-foreground hover:opacity-90">
               <RefreshCw className="h-3.5 w-3.5" /> Retry latest retained change
             </button>

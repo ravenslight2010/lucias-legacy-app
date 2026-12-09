@@ -64,7 +64,7 @@ export function ManualOverrideBanner({
         type="button"
         onClick={onResume}
         disabled={busy || disabled}
-        className="text-amber-400 hover:text-amber-300 font-semibold ml-2 shrink-0"
+        className="ml-2 min-h-11 shrink-0 rounded px-3 py-2 font-semibold text-amber-400 hover:text-amber-300"
         data-testid="btn-resume-now"
       >
         {busy ? "Confirming…" : "Resume auto tracking"}

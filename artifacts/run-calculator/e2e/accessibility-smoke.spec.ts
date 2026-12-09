@@ -593,8 +593,8 @@ async function seedBreakSchedule(page: Page, completeInputs = false): Promise<{
           dayState: {
             date,
             runs: [
-              { id: runIds[0], brand: "Break E2E One", flavor: "Morning", casesNeeded: 0, ...(completeInputs ? { subTab: "crusts" } : {}) },
-              { id: runIds[1], brand: "Break E2E Two", flavor: "Afternoon", casesNeeded: 0, ...(completeInputs ? { subTab: "crusts" } : {}) },
+              { id: runIds[0], brand: "Break E2E One", flavor: "Morning", casesNeeded: completeInputs ? 100 : 0, ...(completeInputs ? { subTab: "crusts" } : {}) },
+              { id: runIds[1], brand: "Break E2E Two", flavor: "Afternoon", casesNeeded: completeInputs ? 100 : 0, ...(completeInputs ? { subTab: "crusts" } : {}) },
             ],
             currentIndex: 0,
             resetAt: 0,
@@ -1122,7 +1122,7 @@ test.describe("accessibility smoke", () => {
     const seededBreakSchedule = await seedBreakSchedule(page, true);
     const plannerNow = new Date();
     await page.clock.setFixedTime(plannerNow);
-    const breakAfterWork = new Date(plannerNow.getTime() + 4 * 60 * 60 * 1000);
+    const breakAfterWork = new Date(plannerNow.getTime() + 12 * 60 * 60 * 1000);
     const breakTwoTime = breakAfterWork.toDateString() === plannerNow.toDateString()
       ? `${String(breakAfterWork.getHours()).padStart(2, "0")}:${String(breakAfterWork.getMinutes()).padStart(2, "0")}`
       // Near midnight, use a clock time already passed. The planner places it
@@ -1353,14 +1353,20 @@ test.describe("accessibility smoke", () => {
     }
     await choose(2, "at-time", "At a clock time");
     await choose(3, "off", "Not scheduled");
+    let latestPreviewText = "";
     const readProjectedFinish = async () => {
-      const text = await editor.getByTestId("schedule-break-preview").innerText();
-      return text.match(/day finish\s+(\d{1,2}:\d{2}\s*[AP]M)/i)?.[1] ?? null;
+      latestPreviewText = await editor.getByTestId("schedule-break-preview").innerText();
+      return latestPreviewText.match(/day finish\s+(\d{1,2}:\d{2}\s*[AP]M)/i)?.[1] ?? null;
     };
-    await expect.poll(readProjectedFinish, {
-      timeout: 10_000,
-      message: "the complete seeded run data must produce a stable day-finish estimate",
-    }).not.toBeNull();
+    try {
+      await expect.poll(readProjectedFinish, {
+        timeout: 10_000,
+        message: "the complete seeded run data must produce a stable day-finish estimate",
+      }).not.toBeNull();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`${message}\nLast schedule preview: ${latestPreviewText}`, { cause: error });
+    }
     const preview = await editor.getByTestId("schedule-break-preview").innerText();
     const projectedFinish = preview.match(/day finish\s+(\d{1,2}:\d{2}\s*[AP]M)/i)?.[1];
     expect(projectedFinish, "the complete seeded schedule should show its estimated finish").toBeTruthy();
