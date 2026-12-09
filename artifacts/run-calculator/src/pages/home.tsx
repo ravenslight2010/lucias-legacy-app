@@ -4357,8 +4357,6 @@ export default function Home() {
     setAlertSettingsOpenPending(true);
     setHeaderMoreMenuOpen(false);
     window.setTimeout(() => {
-      alertSettingsOpenPendingRef.current = false;
-      setAlertSettingsOpenPending(false);
       alertSettingsIgnoreOutsideUntilRef.current = performance.now() + 300;
       setShowAlertSettings(true);
     }, 0);
@@ -14013,12 +14011,15 @@ export default function Home() {
         onOpenChange={(open) => {
           setShowAlertSettings(open);
         }}
-        onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => {
           if (!restoreMoreFocusAfterAlertDialogRef.current) return;
           event.preventDefault();
           restoreMoreFocusAfterAlertDialogRef.current = false;
           managerAttentionTriggerRef.current?.focus();
+          window.setTimeout(() => {
+            alertSettingsOpenPendingRef.current = false;
+            setAlertSettingsOpenPending(false);
+          }, 0);
         }}
         onInteractOutside={(event) => {
           if (performance.now() < alertSettingsIgnoreOutsideUntilRef.current) {
