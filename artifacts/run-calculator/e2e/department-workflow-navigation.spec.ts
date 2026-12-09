@@ -120,7 +120,7 @@ async function expectAlertMenuClosed(
   events: string[],
 ): Promise<void> {
   try {
-    await expect(page.getByRole("menu")).toBeHidden({ timeout: 5_000 });
+    await expect(page.locator('[role="menu"]')).toBeHidden({ timeout: 5_000 });
   } catch (error) {
     await testInfo.attach("alert-menu-activation.json", {
       body: JSON.stringify({ events, menuAssertion: String(error) }, null, 2),
