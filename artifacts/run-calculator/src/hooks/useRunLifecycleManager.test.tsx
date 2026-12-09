@@ -112,6 +112,34 @@ describe("useRunLifecycleManager", () => {
     } finally { clock.mockRestore(); }
   });
 
+  it("confirms a new run baseline before delivering the Start intent", async () => {
+    const { deps, spies, syncPending } = setup(day([run("a")]));
+    let baselinePushes = 0;
+    deps.schedulePush.mockImplementation(() => {
+      baselinePushes += 1;
+      if (baselinePushes === 1) syncPending.current = true;
+    });
+    const { result } = renderHook(() => useRunLifecycleManager(deps));
+
+    act(() => result.current.startRun());
+    expect(deps.schedulePush).toHaveBeenCalledWith(deps.dayStateRef.current, 0);
+    expect(spies.queue).not.toHaveBeenCalled();
+    expect(deps.showForegroundRecoveryNotice).toHaveBeenCalledWith(
+      "recovering",
+      "Start is waiting for the new run baseline to be confirmed.",
+    );
+
+    syncPending.current = false;
+    await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 35)));
+
+    expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+      runId: "a",
+      action: "lifecycle",
+      lifecycle: "start",
+    }));
+    expect(deps.schedulePush).toHaveBeenCalledTimes(3);
+  });
+
   it("does not mutate while the foreground barrier blocks lifecycle commands", () => {
     const scenarios = [
       {

@@ -369,6 +369,23 @@ export function useRunLifecycleManager(deps: {
       return;
     }
     deps.flushFormWrites();
+    // The start command references a server-owned run identity. A fresh local
+    // seed may not exist in today's sync row yet, so acknowledge that pending
+    // baseline before sending the lifecycle intent; otherwise the server keeps
+    // a review-required "missing run" receipt that permanently blocks Pause.
+    if (deps.browserIsOnline()) {
+      deps.schedulePush(base, 0);
+      if (deps.syncWritePending?.()) {
+        const deferred = deferUntilAdoptionSettles(activeRun.id, "start");
+        deps.showForegroundRecoveryNotice(
+          "recovering",
+          deferred
+            ? "Start is waiting for the new run baseline to be confirmed."
+            : "Another run action is already waiting. Review the run before starting.",
+        );
+        return;
+      }
+    }
     const now = deps.getOperationalNowMs?.() ?? Date.now();
     const activeRunId = activeRun.id;
     // Canonical adoption owns lifecycle generations. Durable browser stamps
