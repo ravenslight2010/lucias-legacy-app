@@ -141,7 +141,7 @@ export default function AlertSettingsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-w-md overflow-y-auto"
+        className="max-w-md overflow-y-auto data-[state=open]:animate-none"
         onCloseAutoFocus={onCloseAutoFocus}
         onInteractOutside={onInteractOutside}
       >
