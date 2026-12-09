@@ -2972,8 +2972,33 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       "the new speed has not reached the freezer exit yet",
     ).toBe(0);
     expect(values.speedAdjustment).toBe(0.5);
-    expect(values.traysOnLine).toBe(wakeAuthoritativeTrays);
-    expect(values.batchesReady).toBe(wakeAuthoritativeBatches);
+    try {
+      expect(values.traysOnLine).toBe(wakeAuthoritativeTrays);
+      expect(values.batchesReady).toBe(wakeAuthoritativeBatches);
+    } catch (error) {
+      await testInfo.attach("post-wake-canonical-stability.json", {
+        body: JSON.stringify({
+          expected: { trays: wakeAuthoritativeTrays, batches: wakeAuthoritativeBatches },
+          snapshot: {
+            values: {
+              trays: values.traysOnLine,
+              batches: values.batchesReady,
+              speedAdjustment: values.speedAdjustment,
+            },
+            updatedAt: snapshot.runValuesUpdatedAt,
+            projection: {
+              trays: snapshot.operationalProjection?.counters?.traysOnLine,
+              batches: snapshot.operationalProjection?.counters?.batchesReady,
+              serverTimeMs: snapshot.operationalProjection?.serverTimeMs,
+            },
+          },
+          syncWritesAfterWake: wakeSyncWriteValues,
+          browserClaimsAfterWake: wakeClaimChannels,
+        }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     // The foreground pull publishes its projection before the queued canonical
     // sync write necessarily finishes. Wait for the same accepted counters in
     // the server's runValues payload instead of sampling that handoff mid-flight.

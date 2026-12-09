@@ -1076,6 +1076,22 @@ test.describe("phone layout smoke", () => {
       await page.setViewportSize(viewport);
       await signInToSandbox(page);
       await page.getByTestId("tab-run").click();
+      const syncStatus = page.getByTestId("sync-status-button");
+      await expect(syncStatus).toHaveAttribute(
+        "aria-label",
+        "Sync status: Synchronized",
+        { timeout: 20_000 },
+      );
+      await syncStatus.click();
+      await expect(
+        page.getByText("Pending writes", { exact: true })
+          .locator("xpath=following-sibling::strong[1]"),
+      ).toHaveText("0", { timeout: 20_000 });
+      await expect(
+        page.getByText("Offline actions", { exact: true })
+          .locator("xpath=following-sibling::strong[1]"),
+      ).toHaveText("0 active", { timeout: 20_000 });
+      await syncStatus.click();
       const startRun = page.getByTestId("button-start-run");
       await assertRunActionTouchTarget(
         page,
@@ -1090,7 +1106,6 @@ test.describe("phone layout smoke", () => {
       await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible({
         timeout: 20_000,
       });
-      const syncStatus = page.getByTestId("sync-status-button");
       await expect(syncStatus).toHaveAttribute(
         "aria-label",
         "Sync status: Synchronized",
@@ -1229,6 +1244,8 @@ test.describe("phone layout smoke", () => {
                     controlKind: item.control?.kind ?? null,
                     state: item.state ?? null,
                     runId: item.runId ?? null,
+                    resetEpoch: item.resetEpoch ?? null,
+                    observedGeneration: item.observedGeneration ?? null,
                     failure: item.failure ?? null,
                     guidance: item.guidance ?? null,
                     baseRevision: item.baseRevision ?? null,
