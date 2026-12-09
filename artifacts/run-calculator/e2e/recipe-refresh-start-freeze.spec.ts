@@ -2683,6 +2683,11 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
     capabilities: DEFAULT_MANAGER_CAPABILITIES,
   });
   await fixtures.assignManagerRole(account);
+  await fixtures.ensureFactoryListItem(
+    account,
+    "run-calc-applicator-types",
+    ingredient,
+  );
 
   await fixtures.seedBrandProfile(account, {
     brand,

@@ -352,6 +352,10 @@ export class AuthorizedBrowserFixtures {
   private readonly doughRecipeIds = new Set<string>();
   private readonly sauceRecipeIds = new Set<string>();
   private readonly mixIds = new Set<string>();
+  private readonly factoryKeyRestores = new Map<
+    string,
+    { token: string; value: unknown }
+  >();
   private lockClient: Client | undefined;
   private startPromise: Promise<void> | undefined;
 
@@ -622,6 +626,47 @@ export class AuthorizedBrowserFixtures {
     }
     this.profileKeys.add(key);
     return key;
+  }
+
+  async ensureFactoryListItem(
+    account: Pick<AuthorizedTestAccount, "token">,
+    key: string,
+    item: string,
+  ): Promise<void> {
+    const endpoint = `${this.apiBase}/api/factory-data`;
+    const headers = {
+      ...(await this.masterDataSeedHeaders(account.token, "factory-data")),
+      Cookie: `rc_auth=${account.token}`,
+    };
+    const response = await this.request.get(endpoint, { headers });
+    if (!response.ok()) {
+      throw new Error(`Fixture factory-data read failed: ${await responseFailure(response)}`);
+    }
+    const payload = await response.json() as {
+      data?: Record<string, { value?: unknown; updatedAt?: string }>;
+    };
+    const existing = payload.data?.[key];
+    const previousValue = existing?.value ?? [];
+    if (!Array.isArray(previousValue) || previousValue.some((value) => typeof value !== "string")) {
+      throw new Error(`Fixture factory list ${key} is not a string list.`);
+    }
+    if (!this.factoryKeyRestores.has(key)) {
+      this.factoryKeyRestores.set(key, { token: account.token, value: previousValue });
+    }
+    const value = [...new Set([...previousValue, item])];
+    if (value.length === previousValue.length) return;
+    const existingUpdatedAt = Date.parse(existing?.updatedAt ?? "");
+    const updatedAt = Math.max(
+      Date.now(),
+      Number.isFinite(existingUpdatedAt) ? existingUpdatedAt + 1 : 0,
+    );
+    const write = await this.request.put(endpoint, {
+      headers,
+      data: { key, value, updatedAt },
+    });
+    if (!write.ok()) {
+      throw new Error(`Fixture factory-data seed failed: ${await responseFailure(write)}`);
+    }
   }
 
   async seedTodaySync(fixture: TodaySyncFixture): Promise<string> {
@@ -914,6 +959,24 @@ export class AuthorizedBrowserFixtures {
     await this.removeDoughRecipes().catch((error) => errors.push(error));
     await this.removeSauceRecipes().catch((error) => errors.push(error));
     await this.removeMixes().catch((error) => errors.push(error));
+    for (const [key, restore] of this.factoryKeyRestores) {
+      try {
+        const headers = {
+          ...(await this.masterDataSeedHeaders(restore.token, "factory-data")),
+          Cookie: `rc_auth=${restore.token}`,
+        };
+        const response = await this.request.put(`${this.apiBase}/api/factory-data`, {
+          headers,
+          data: { key, value: restore.value, updatedAt: Date.now() + 1_000 },
+        });
+        if (!response.ok()) {
+          throw new Error(`Fixture factory-data restore failed: ${await responseFailure(response)}`);
+        }
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    this.factoryKeyRestores.clear();
     await this.withDatabase("cleanup authorized browser fixtures", async (db) => {
       await cleanupTestUsers(db, this.usernames);
       if (this.roleNames.size > 0) {
