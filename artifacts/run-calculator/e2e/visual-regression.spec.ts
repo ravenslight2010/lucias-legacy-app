@@ -264,10 +264,27 @@ test.describe("intentional visual regression baselines", () => {
     page,
   }) => {
     await signUp(page, username);
-    const startRun = page.getByRole("button", { name: /start run/i });
-    if (await startRun.isVisible({ timeout: 2_000 }).catch(() => false)) {
-      await startRun.click();
+    await expect(page.getByTestId("operational-state-badge")).toHaveText(
+      "Confirmed server baseline",
+      { timeout: 20_000 },
+    );
+    const initialSyncStatus = page.getByTestId("sync-status-button");
+    await expect(initialSyncStatus).toHaveAttribute("title", "Sync connected", {
+      timeout: 20_000,
+    });
+    await expect(initialSyncStatus).toHaveText("Synchronized", { timeout: 20_000 });
+    const initialRecoveryStatus = page.getByTestId("foreground-recovery-status");
+    if (await initialRecoveryStatus.isVisible().catch(() => false)) {
+      await expect(initialRecoveryStatus).toHaveAttribute(
+        "data-foreground-recovery-state",
+        "outcome",
+        { timeout: 20_000 },
+      );
     }
+    const startRun = page.getByRole("button", { name: /start run/i });
+    await expect(startRun).toBeVisible();
+    await expect(startRun).toBeEnabled();
+    await startRun.click();
     await page.getByRole("button", { name: /pause run/i }).waitFor({
       state: "visible",
       timeout: 10_000,

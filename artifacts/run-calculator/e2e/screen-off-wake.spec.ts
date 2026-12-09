@@ -3094,14 +3094,22 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await page
       .getByText("Machine Times", { exact: true })
       .waitFor({ state: "visible" });
-    await expect(page.getByTestId("output-batches-needed")).toHaveText(
-      confirmedCalc!.batchesNeeded!.toFixed(2),
-      { timeout: 5_000 },
-    );
-    await expect(page.getByTestId("output-trays-needed")).toHaveText(
-      confirmedCalc!.traysNeeded!.toFixed(0),
-      { timeout: 20_000 },
-    );
+    await expect.poll(async () => {
+      const current = await readLiveRunSnapshot(page);
+      const batchesNeeded = current.operationalProjection?.calc?.batchesNeeded;
+      const traysNeeded = current.operationalProjection?.calc?.traysNeeded;
+      return {
+        batchesNeeded: batchesNeeded === undefined
+          ? null
+          : await page.getByTestId("output-batches-needed").textContent() === batchesNeeded.toFixed(2),
+        traysNeeded: traysNeeded === undefined
+          ? null
+          : await page.getByTestId("output-trays-needed").textContent() === traysNeeded.toFixed(0),
+      };
+    }, {
+      timeout: 20_000,
+      message: "Dough outputs should match a fresh canonical post-wake projection",
+    }).toEqual({ batchesNeeded: true, traysNeeded: true });
     try {
       await expect.poll(async () => {
         const current = await readLiveRunSnapshot(page);

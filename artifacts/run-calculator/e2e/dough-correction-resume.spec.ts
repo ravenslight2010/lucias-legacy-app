@@ -455,12 +455,19 @@ test("manager Dough corrections resume without a catch-up write", async ({
   // Its live counter is intentionally mounted on the Packaging tab, so observe
   // it there during the same Dough-only suppression window.
   await page.getByTestId("tab-packaging").click();
-  const packagingCountdown = page.getByText(/Next case in/i).first();
-  await expect(packagingCountdown).toBeVisible();
-  const packagingCountdownBefore = await packagingCountdown.textContent();
+  const casesOnSkid = page.getByTestId("text-casesOnCurrentSkid");
+  await expect(casesOnSkid).toBeVisible();
+  const casesOnSkidBefore = parseVisibleNumber(await casesOnSkid.textContent());
   await expect
-    .poll(() => packagingCountdown.textContent(), { timeout: 5_000, intervals: [250, 500] })
-    .not.toBe(packagingCountdownBefore);
+    .poll(
+      async () => parseVisibleNumber(await casesOnSkid.textContent()),
+      {
+        timeout: 5_000,
+        intervals: [250, 500],
+        message: "Packaging case progress should continue during the Dough-only pause",
+      },
+    )
+    .toBeGreaterThan(casesOnSkidBefore);
   await page.getByTestId("tab-dough").click();
 
   // Wait for the correction's one-tray pause. Expiry should re-arm the Dough

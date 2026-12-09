@@ -2679,12 +2679,6 @@ test(
         { timeout: 5_000 },
       ).toBe(false);
 
-      // Use the context request client so the reset broadcast can navigate the
-      // page without destroying an in-flight page.evaluate execution context.
-      const resetNavigation = peer.waitForEvent("framenavigated", {
-        predicate: (frame) => frame === peer.mainFrame(),
-        timeout: 20_000,
-      });
       const resetRequestedAt = Date.now();
       const resetResponse = await page.request.post("/api/sync/reset", {
         data: { reason: "sync convergence test" },
@@ -2708,16 +2702,33 @@ test(
       ).toMatchObject({ epoch: reset.body.epoch, runCount: 0, containsTestRun: false });
 
       // The stale device must reconcile the new epoch on wake, not republish
-      // its pre-reset run. Register for the reset-triggered reload before the
-      // peer wakes; the existing tab can otherwise pass readiness checks while
-      // its old document still has a queued write.
+      // its pre-reset run. Assert the reset epoch and canonical baseline
+      // directly; the browser may adopt the reset in place or reload.
       await peerContext.setOffline(false);
       // Playwright's WebKit offline toggle updates navigator.onLine but does
       // not consistently dispatch the browser's online event. Mirror the
       // signal real Safari sends so the app performs its foreground pull.
       await peer.evaluate(() => window.dispatchEvent(new Event("online")));
       try {
-        await resetNavigation;
+        await expect.poll(async () => {
+          if (new URL(peer.url()).origin !== peerOrigin) return null;
+          return peer.evaluate(() => {
+            const raw = localStorage.getItem("run-calc-reset-epoch");
+            return raw === null ? 0 : JSON.parse(raw) as number;
+          }).catch((error: unknown) => {
+            // WebKit can briefly expose an opaque origin while it replaces a
+            // document. Retry that transition only; a persistent wrong origin
+            // or epoch still fails the exact reset assertion below.
+            const message = error instanceof Error ? error.message : String(error);
+            if (/SecurityError|execution context was destroyed|frame was detached/i.test(message)) {
+              return null;
+            }
+            throw error;
+          });
+        }, {
+          message: "the waking peer adopts the server reset epoch",
+          timeout: 20_000,
+        }).toBe(reset.body.epoch);
       } catch (error) {
         const wakeState = await peer.evaluate(() => ({
           online: navigator.onLine,
@@ -2730,35 +2741,14 @@ test(
           serverImmediatelyAfterReset: resetServerSummary,
           syncRequests: peerSyncRequests,
         };
-        await testInfo.attach("peer-reset-navigation-diagnostics.json", {
+        await testInfo.attach("peer-reset-adoption-diagnostics.json", {
           body: JSON.stringify(diagnostics),
           contentType: "application/json",
         }).catch(() => {});
         throw new Error(
-          `${error instanceof Error ? error.message : String(error)}\nReset navigation evidence: ${JSON.stringify(diagnostics)}`,
+          `${error instanceof Error ? error.message : String(error)}\nReset adoption evidence: ${JSON.stringify(diagnostics)}`,
         );
       }
-      await peer.waitForLoadState("domcontentloaded");
-      await expect.poll(async () => {
-        if (new URL(peer.url()).origin !== peerOrigin) return null;
-        return peer.evaluate(() => {
-          const raw = localStorage.getItem("run-calc-reset-epoch");
-          return raw === null ? 0 : JSON.parse(raw) as number;
-        }).catch((error: unknown) => {
-          // WebKit can report the reset reload while the old document is being
-          // replaced, briefly exposing an opaque origin to evaluate(). Retry
-          // only this navigation boundary; a stable wrong origin or epoch still
-          // fails the assertion below.
-          const message = error instanceof Error ? error.message : String(error);
-          if (/SecurityError|execution context was destroyed|frame was detached/i.test(message)) {
-            return null;
-          }
-          throw error;
-        });
-      }, {
-        message: "the waking peer adopts the server reset epoch",
-        timeout: 20_000,
-      }).toBe(reset.body.epoch);
       await peer.getByTestId("tab-run").waitFor({
         state: "attached",
         timeout: 20_000,
@@ -2816,6 +2806,16 @@ test(
           staleDayStateWrites,
           "a reset-era epoch must never persist the pre-reset run",
         ).toEqual([]);
+        const serverAfterWake = await getToday(page);
+        const serverAfterWakeDay = serverAfterWake.dayState as SyncPayload["dayState"];
+        expect(
+          {
+            epoch: serverAfterWake.resetEpoch,
+            runCount: serverAfterWakeDay.runs.length,
+            containsTestRun: serverAfterWakeDay.runs.some((run) => run.id === runId),
+          },
+          "the sleeping peer must not republish its stale run after adopting the reset",
+        ).toMatchObject({ epoch: reset.body.epoch, runCount: 0, containsTestRun: false });
       } catch (error) {
         const postResetBaselineReceived = await peer.evaluate((after) => {
           const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
