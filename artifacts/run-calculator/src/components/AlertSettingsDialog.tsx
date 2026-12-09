@@ -139,12 +139,13 @@ export default function AlertSettingsDialog({
     enabled: "This device is enabled for Web Push alerts.",
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} modal={false} onOpenChange={onOpenChange}>
       <DialogContent
         aria-modal="true"
         className="max-w-md overflow-y-auto data-[state=open]:animate-none"
         onCloseAutoFocus={onCloseAutoFocus}
         onInteractOutside={onInteractOutside}
+        onFocusOutside={(event) => event.preventDefault()}
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
