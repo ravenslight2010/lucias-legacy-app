@@ -1099,11 +1099,11 @@ test.describe("phone layout smoke", () => {
       await syncStatus.click();
       await expect(
         page.getByText("Pending writes", { exact: true })
-          .locator("xpath=following-sibling::strong"),
+          .locator("xpath=following-sibling::strong[1]"),
       ).toHaveText("0", { timeout: 20_000 });
       await expect(
         page.getByText("Offline actions", { exact: true })
-          .locator("xpath=following-sibling::strong"),
+          .locator("xpath=following-sibling::strong[1]"),
       ).toHaveText("0 active", { timeout: 20_000 });
       await syncStatus.click();
       await assertRunActionTouchTarget(
