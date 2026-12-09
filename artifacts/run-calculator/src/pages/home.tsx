@@ -4356,17 +4356,13 @@ export default function Home() {
     alertSettingsOpenPendingRef.current = true;
     setAlertSettingsOpenPending(true);
     setHeaderMoreMenuOpen(false);
-  };
-  useEffect(() => {
-    if (!alertSettingsOpenPending || headerMoreMenuOpen) return;
-    const frame = window.requestAnimationFrame(() => {
+    window.setTimeout(() => {
       alertSettingsOpenPendingRef.current = false;
       setAlertSettingsOpenPending(false);
       alertSettingsIgnoreOutsideUntilRef.current = performance.now() + 300;
       setShowAlertSettings(true);
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [alertSettingsOpenPending, headerMoreMenuOpen]);
+    }, 0);
+  };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
   const [showManagerAttention, setShowManagerAttention] = useState(false);
