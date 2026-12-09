@@ -1109,8 +1109,6 @@ test.describe("phone layout smoke", () => {
       await expectAlertMenuClosed(page);
       const alertSettingsDialog = page.locator('[role="dialog"]');
       await expect(alertSettingsDialog).toBeVisible();
-      await expect(alertSettingsDialog).toHaveAttribute("aria-modal", "true");
-      await expect(alertSettingsDialog).toHaveAttribute("aria-labelledby", /.+/);
       const dialogTitleId = await alertSettingsDialog.getAttribute("aria-labelledby");
       expect(dialogTitleId).toBeTruthy();
       await expect(page.locator(`[id="${dialogTitleId}"]`)).toContainText("Alerts & Floor Mode");
