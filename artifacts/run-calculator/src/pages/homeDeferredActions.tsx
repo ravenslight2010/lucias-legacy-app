@@ -30,6 +30,7 @@ import { recordPerformance } from "../performanceDiagnostics";
 import { runSharedRecipeRefresh, refreshNamedRecipeProfilesAndPropagate, orchestrateSharedRecipeRefresh, isSharedRecipeRefreshEligible } from "../profileRecipeRefresh";
 import { flushProfileQueueStrict, canonicalProfileKey, markProfileForceEdited } from "../profileServerSync";
 import { reconcileLiveScheduleSave } from "../scheduleLiveReconciliation";
+import { reconcileScheduleReimport } from "../scheduleReimport";
 import { normalizeScheduledDays, type ScheduledDay } from "../scheduledDays";
 import { normalizeSelectableName } from "../setupRecipeNames";
 import { findFirstUnreadyScheduledRun } from "../startRunReadiness";
@@ -740,19 +741,11 @@ export async function commitMultiDayImport(deps: CommitMultiDayImportDeps, paylo
     const existingDayState = existing?.dayState ?? { runs: [] as RunMeta[] };
     const existingRuns: RunMeta[] = existingDayState.runs ?? [];
     const existingRunValues: Record<string, FormValues> = existing?.runValues ?? {};
-    // Keep manual runs, and imported runs that have already been started/ended
-    // (don't disturb an in-progress/completed day). Drop untouched prior imports.
-    const keptRuns = existingRuns.filter(r => !r.imported || r.startedAt || r.endedAt);
-    const keptIds = new Set(keptRuns.map(r => r.id));
-    const keptRunValues: Record<string, FormValues> = {};
-    for (const id of keptIds) if (existingRunValues[id]) keptRunValues[id] = existingRunValues[id];
-    // Tombstone the dropped imported runs so the server's additive union in
-    // protectRunValues doesn't resurrect them from the existing stored row
-    // (the union appends any stored run not present in the incoming list; without
-    // a tombstone, a re-import always ends up with old + new runs stacked).
-    const droppedIds = existingRuns
-      .filter(r => r.imported && !r.startedAt && !r.endedAt)
-      .map(r => r.id);
+    // Keep manual runs and started/completed imports with their run-value
+    // snapshots; replace only untouched imports. Tombstone replaced IDs so the
+    // server's additive union cannot resurrect them from the old snapshot.
+    const reimportState = reconcileScheduleReimport(existingRuns, existingRunValues);
+    const { keptRuns, keptRunValues, droppedRunIds: droppedIds } = reimportState;
     // TODAY only: drop file rows matching runs the floor already started or
     // finished (they're preserved in keptRuns above), so a re-import that
     // includes today can't list the same run twice. One already-ran run
