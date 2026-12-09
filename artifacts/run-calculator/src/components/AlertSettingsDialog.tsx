@@ -38,6 +38,7 @@ import {
 interface AlertSettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onOpenAutoFocus?: ComponentPropsWithoutRef<typeof DialogContent>["onOpenAutoFocus"];
   onCloseAutoFocus?: ComponentPropsWithoutRef<typeof DialogContent>["onCloseAutoFocus"];
   onInteractOutside?: ComponentPropsWithoutRef<typeof DialogContent>["onInteractOutside"];
   prefs: NotificationPrefs | undefined;
@@ -54,6 +55,7 @@ interface AlertSettingsDialogProps {
 export default function AlertSettingsDialog({
   open,
   onOpenChange,
+  onOpenAutoFocus,
   onCloseAutoFocus,
   onInteractOutside,
   prefs,
@@ -132,11 +134,13 @@ export default function AlertSettingsDialog({
     enabled: "This device is enabled for Web Push alerts.",
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} modal={false} onOpenChange={onOpenChange}>
       <DialogContent
         className="max-w-md overflow-y-auto data-[state=open]:animate-none"
+        onOpenAutoFocus={onOpenAutoFocus}
         onCloseAutoFocus={onCloseAutoFocus}
         onInteractOutside={onInteractOutside}
+        onFocusOutside={(event) => event.preventDefault()}
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">

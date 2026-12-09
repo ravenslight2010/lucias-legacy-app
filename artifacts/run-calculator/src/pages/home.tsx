@@ -14013,6 +14013,7 @@ export default function Home() {
         onOpenChange={(open) => {
           setShowAlertSettings(open);
         }}
+        onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => {
           if (!restoreMoreFocusAfterAlertDialogRef.current) return;
           event.preventDefault();
