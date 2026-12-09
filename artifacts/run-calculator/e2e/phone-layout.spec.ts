@@ -1215,12 +1215,34 @@ test.describe("phone layout smoke", () => {
         await expect(pause).toBeHidden({ timeout: 15_000 });
       } catch (error) {
         const recoveryStatus = page.getByTestId("foreground-recovery-status");
+        const operationalIntents = await page.evaluate(() => {
+          const prefix = "run-calculator:operational-intent-outbox:v1:";
+          return Object.keys(localStorage)
+            .filter((key) => key.startsWith(prefix) && !key.endsWith(":flush-lock"))
+            .flatMap((key) => {
+              try {
+                const item = JSON.parse(localStorage.getItem(key) ?? "null");
+                return item && typeof item === "object"
+                  ? [{
+                    action: item.action ?? null,
+                    state: item.state ?? null,
+                    runId: item.runId ?? null,
+                    failure: item.failure ?? null,
+                    hasDeliveryToken: Boolean(item.deliveryToken),
+                  }]
+                  : [];
+              } catch {
+                return [{ action: "unreadable", state: "unreadable", runId: null, failure: null, hasDeliveryToken: false }];
+              }
+            });
+        });
         await testInfo.attach("floor-pause-state.json", {
           body: JSON.stringify({
             recoveryMessage: await recoveryStatus.textContent().catch(() => null),
             recoveryState: await recoveryStatus.getAttribute("data-foreground-recovery-state").catch(() => null),
             recoveryAcknowledgement: await recoveryStatus.getAttribute("data-foreground-sync-ack").catch(() => null),
             syncLabel: await syncStatus.getAttribute("aria-label").catch(() => null),
+            operationalIntents,
             lifecycleSyncEvents,
           }, null, 2),
           contentType: "application/json",

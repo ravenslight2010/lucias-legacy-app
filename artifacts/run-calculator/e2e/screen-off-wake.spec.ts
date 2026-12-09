@@ -2821,7 +2821,14 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     expect(authoritativeBatches).toEqual(expect.any(Number));
     // Prove that this simulated edited-speed interval consumed stock, not
     // merely that some unrelated channel accepted a claim.
-    expect(authoritativeBatches).toBeLessThan(beforeVisibleBatchStock);
+    expect(
+      authoritativeBatches,
+      `the visible batch-consumption boundary did not reduce stock; `
+      + `before=${beforeVisibleBatchStock}; after=${authoritativeBatches}; `
+      + `accepted=${cadenceBeat.accepted}; outcomes=${JSON.stringify(cadenceBeat.outcomes)}; `
+      + `schedule=${JSON.stringify(cadenceEntries)}; `
+      + `batchBoundary=${latestBatchBoundary}; fixtureNow=${confirmedVisibleIntervalAt}`,
+    ).toBeLessThan(beforeVisibleBatchStock);
     const wakeClaimChannels: string[] = [];
     const wakeRunId = (await readLiveRunSnapshot(page)).runId;
     const wakeSyncWriteValues: Array<{ method: string; trays: unknown; batches: unknown }> = [];
