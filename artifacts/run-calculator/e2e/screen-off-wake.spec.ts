@@ -2977,21 +2977,47 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // The foreground pull publishes its projection before the queued canonical
     // sync write necessarily finishes. Wait for the same accepted counters in
     // the server's runValues payload instead of sampling that handoff mid-flight.
-    await expect
-      .poll(async () => {
-        const current = await readLiveRunSnapshot(page);
-        return {
-          trays: current.values.traysOnLine,
-          batches: current.values.batchesReady,
-        };
-      }, {
-        timeout: 15_000,
-        message: "post-wake auto-track counters were not committed to canonical run values",
-      })
-      .toEqual({
-        trays: wakeAuthoritativeTrays,
-        batches: wakeAuthoritativeBatches,
+    try {
+      await expect
+        .poll(async () => {
+          const current = await readLiveRunSnapshot(page);
+          return {
+            trays: current.values.traysOnLine,
+            batches: current.values.batchesReady,
+          };
+        }, {
+          timeout: 15_000,
+          message: "post-wake auto-track counters were not committed to canonical run values",
+        })
+        .toEqual({
+          trays: wakeAuthoritativeTrays,
+          batches: wakeAuthoritativeBatches,
+        });
+    } catch (error) {
+      const current = await readLiveRunSnapshot(page);
+      await testInfo.attach("post-wake-canonical-write-diagnostic.json", {
+        body: JSON.stringify({
+          expected: { trays: wakeAuthoritativeTrays, batches: wakeAuthoritativeBatches },
+          current: {
+            values: {
+              trays: current.values.traysOnLine,
+              batches: current.values.batchesReady,
+              speedAdjustment: current.values.speedAdjustment,
+            },
+            updatedAt: current.runValuesUpdatedAt,
+            projection: {
+              trays: current.operationalProjection?.counters?.traysOnLine,
+              batches: current.operationalProjection?.counters?.batchesReady,
+              serverTimeMs: current.operationalProjection?.serverTimeMs,
+            },
+          },
+          syncWritesAfterWake: wakeSyncWriteValues,
+          browserClaimsAfterWake: wakeClaimChannels,
+        }, null, 2),
+        contentType: "application/json",
       });
+      throw error;
+    }
     // The final wake adopts a fresh server-time projection without rewinding
     // the fixture clock from its simulated cadence time.
     const postWakeSnapshot = await readLiveRunSnapshot(page);

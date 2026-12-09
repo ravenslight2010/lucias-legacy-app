@@ -1225,9 +1225,15 @@ test.describe("phone layout smoke", () => {
                 return item && typeof item === "object"
                   ? [{
                     action: item.action ?? null,
+                    lifecycle: item.lifecycle ?? null,
+                    controlKind: item.control?.kind ?? null,
                     state: item.state ?? null,
                     runId: item.runId ?? null,
                     failure: item.failure ?? null,
+                    guidance: item.guidance ?? null,
+                    baseRevision: item.baseRevision ?? null,
+                    canonicalRevision: item.canonicalRevision ?? null,
+                    attempts: item.attempts ?? null,
                     hasDeliveryToken: Boolean(item.deliveryToken),
                   }]
                   : [];
