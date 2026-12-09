@@ -124,6 +124,14 @@ function messageForError(err: unknown, mode: Mode): string {
   return "Something went wrong. Please try again.";
 }
 
+function keepAuthFieldVisible(field: HTMLInputElement): void {
+  const visibleHeight = window.visualViewport?.height ?? window.innerHeight;
+  const rect = field.getBoundingClientRect();
+  if (rect.top < 0 || rect.bottom > visibleHeight) {
+    field.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+}
+
 function PasswordInput(props: React.ComponentProps<typeof Input>) {
   const [show, setShow] = useState(false);
   const { className, ...rest } = props;
@@ -235,11 +243,7 @@ function AuthForm({ mode }: { mode: Mode }) {
         !(field instanceof HTMLInputElement)
         || !field.closest('[data-testid="auth-screen"]')
       ) return;
-      const visibleHeight = window.visualViewport?.height ?? window.innerHeight;
-      const rect = field.getBoundingClientRect();
-      if (rect.top < 0 || rect.bottom > visibleHeight) {
-        field.scrollIntoView({ block: "nearest", inline: "nearest" });
-      }
+      keepAuthFieldVisible(field);
     };
     window.addEventListener("resize", keepActiveFieldVisible);
     window.visualViewport?.addEventListener("resize", keepActiveFieldVisible);
@@ -299,7 +303,7 @@ function AuthForm({ mode }: { mode: Mode }) {
   return (
     <main
       data-testid="auth-screen"
-      className="dark flex min-h-[100dvh] items-center justify-center overflow-y-auto bg-background text-foreground"
+      className="auth-screen dark flex min-h-[100dvh] items-center justify-center overflow-y-auto bg-background text-foreground"
       style={{
         paddingTop: "max(2rem, env(safe-area-inset-top))",
         paddingRight: "max(1rem, env(safe-area-inset-right))",
@@ -343,6 +347,7 @@ function AuthForm({ mode }: { mode: Mode }) {
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
+                onFocus={(e) => keepAuthFieldVisible(e.currentTarget)}
                 className="text-foreground"
               />
               {isSignUp && <UsernameHint status={usernameStatus} />}
@@ -358,6 +363,7 @@ function AuthForm({ mode }: { mode: Mode }) {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                onFocus={(e) => keepAuthFieldVisible(e.currentTarget)}
               />
               {isSignUp && <PasswordHint value={password} />}
               {!isSignUp && (
@@ -385,6 +391,7 @@ function AuthForm({ mode }: { mode: Mode }) {
                   required
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}
+                  onFocus={(e) => keepAuthFieldVisible(e.currentTarget)}
                 />
                 <ConfirmPasswordHint password={password} confirm={confirm} />
               </div>

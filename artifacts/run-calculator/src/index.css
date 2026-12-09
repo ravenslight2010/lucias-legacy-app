@@ -419,6 +419,10 @@
   .responsive-dialog-card {
     margin-block: 0;
   }
+
+  .auth-screen {
+    justify-content: flex-start;
+  }
 }
 
 @media (min-width: 48rem) {
