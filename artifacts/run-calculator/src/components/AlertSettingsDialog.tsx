@@ -1,5 +1,5 @@
 import { Bell, BellRing, Layers, Loader2 } from "lucide-react";
-import { useEffect, useState, type ComponentPropsWithoutRef } from "react";
+import { useState, type ComponentPropsWithoutRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -30,7 +30,7 @@ import {
   disableWebPush,
   enableWebPush,
   fetchVapidPublicKey,
-  getWebPushStatus,
+  getInitialWebPushStatus,
   recoverWebPush,
   type WebPushStatus,
 } from "../webPush";
@@ -61,16 +61,8 @@ export default function AlertSettingsDialog({
   floorModeEnabled,
   onToggleFloorMode,
 }: AlertSettingsDialogProps) {
-  const [push, setPush] = useState<WebPushStatus>({ state: "unsupported" });
+  const [push, setPush] = useState<WebPushStatus>(getInitialWebPushStatus);
   const [confirmRestoreOpen, setConfirmRestoreOpen] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    void getWebPushStatus().then((status) => {
-      if (active) setPush((current) => current.registrationRejected ? current : status);
-    });
-    return () => { active = false; };
-  }, [open]);
 
   const enablePush = async () => {
     setPush({

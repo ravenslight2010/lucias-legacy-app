@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   enableWebPush,
   fetchVapidPublicKey,
+  getInitialWebPushStatus,
   getWebPushStatus,
   listPushSubscriptions,
   recoverWebPush,
@@ -54,6 +55,17 @@ describe("web push client helpers", () => {
     await expect(getWebPushStatus()).resolves.toMatchObject({
       state: "available",
       subscription: null,
+    });
+    expect(getRegistration).not.toHaveBeenCalled();
+  });
+
+  it("uses saved device markers for the initial status without service-worker discovery", () => {
+    const { getRegistration, storage } = installPushBrowser(null);
+    storage.set("run-calculator.web-push-subscription-id.v1", "saved-device-id");
+
+    expect(getInitialWebPushStatus()).toMatchObject({
+      state: "enabled",
+      subscriptionId: "saved-device-id",
     });
     expect(getRegistration).not.toHaveBeenCalled();
   });
