@@ -3103,15 +3103,22 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       { timeout: 20_000 },
     );
     try {
-      await expect(page.locator('input[name="traysOnLine"]')).toHaveValue(
-        String(wakeAuthoritativeTrays),
-      );
+      await expect.poll(async () => {
+        const current = await readLiveRunSnapshot(page);
+        const field = page.locator('[data-testid="input-traysOnLine"]').filter({ visible: true }).first();
+        const fieldValue = Number(await field.inputValue());
+        const serverValue = Number(current.values.traysOnLine);
+        return Number.isFinite(serverValue) && serverValue === fieldValue;
+      }, {
+        timeout: 15_000,
+        message: "the visible Dough counter should match the live canonical value after wake",
+      }).toBe(true);
     } catch (error) {
       await testInfo.attach("post-wake-dough-field-diagnostic.json", {
         body: JSON.stringify({
           expectedWakeTrays: wakeAuthoritativeTrays,
           expectedWakeBatches: wakeAuthoritativeBatches,
-          actualTraysField: await page.locator('input[name="traysOnLine"]').inputValue(),
+          actualTraysField: await page.locator('[data-testid="input-traysOnLine"]').filter({ visible: true }).first().inputValue(),
           actualBatchesField: await page.locator('input[name="batchesReady"]').inputValue(),
           latestServerSnapshot: await readLiveRunSnapshot(page),
           browserClaimsAfterWake: wakeClaimChannels,

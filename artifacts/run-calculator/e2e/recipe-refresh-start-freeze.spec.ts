@@ -1697,6 +1697,25 @@ for (const scenario of sharedRecipeFreezeScenarios) {
             { cause: error },
           );
         }
+      } else if (scenario.kind === "cheese") {
+        const expectedRows = [{ ingredient: "Cheese", lbs: Number(scenario.firstLbs) }];
+        await expect.poll(
+          () => readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
+          {
+            timeout: 20_000,
+            message: "the canonical pending run should adopt the saved cheese rows",
+          },
+        ).toEqual(expectedRows);
+        await expect.poll(
+          () => Promise.all([
+            readBrowserRecipeRows(page, upcomingRunId, "app1CheeseRecipe"),
+            readBrowserRecipeRows(peer, upcomingRunId, "app1CheeseRecipe"),
+          ]),
+          {
+            timeout: 20_000,
+            message: "both browsers should adopt the canonical cheese rows",
+          },
+        ).toEqual([expectedRows, expectedRows]);
       } else if (scenario.kind === "mixes") {
         const expectedRows = [
           { ingredient: "Mix Ingredient A", lbs: Number(scenario.firstLbs) },

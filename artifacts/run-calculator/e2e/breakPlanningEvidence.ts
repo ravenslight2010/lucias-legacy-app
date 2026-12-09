@@ -331,7 +331,13 @@ export function captureNavigationPageErrors(
           ...(hasRecentFailure ? recentFailures!.details : []),
         ].join(", ") || "none"}]`
         : "";
-      const recordedError = `${error.message}${details}`;
+      const stack = error.stack
+        ?.split("\n")
+        .slice(1, 4)
+        .map((line) => line.trim())
+        .join(" | ");
+      const stackDetails = stack ? ` [stack: ${stack}]` : "";
+      const recordedError = `${error.message}${details}${stackDetails}`;
       const observedRequests = diagnosticPath
         ? requestEvidence.get(diagnosticPath)?.join("; ") ?? "none observed"
         : undefined;
