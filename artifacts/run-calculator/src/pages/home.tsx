@@ -9030,13 +9030,25 @@ export default function Home() {
     syncPushQueueRef.current.reset();
   }
 
+  function requestClientResetReload(epoch: number): void {
+    // Wait until the current fetch/response transaction has unwound before
+    // navigating. WebKit can cancel a synchronous reload issued inside that
+    // transaction, leaving the old in-memory day alive after its cache is
+    // wiped.
+    window.setTimeout(() => {
+      if (navigator.onLine && getStoredResetEpoch() >= epoch) {
+        window.location.reload();
+      }
+    }, 0);
+  }
+
   function adoptClientResetEpoch(epoch: number, rollover = false): boolean {
     const stateMachine = synchronizationStateMachineRef.current;
     if (stateMachine.phase === "resetting" && epoch <= stateMachine.resetEpoch) {
       // A reload requested by the original reset frame can be cancelled while
       // offline. Retry it on the next canonical read instead of accepting an
       // empty snapshot and replaying the pre-reset in-memory day.
-      if (navigator.onLine) window.location.reload();
+      if (navigator.onLine) requestClientResetReload(epoch);
       return true;
     }
     const generation = stateMachine.beginReset(epoch);
@@ -9048,7 +9060,7 @@ export default function Home() {
       ? applyRolloverEpoch(epoch)
       : applyResetWipe(epoch);
     if (adopted) {
-      window.location.reload();
+      requestClientResetReload(epoch);
       return true;
     }
     synchronizationStateMachineRef.current.completeReset(generation);

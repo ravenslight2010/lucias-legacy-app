@@ -63,6 +63,50 @@ export function captureNavigationPageErrors(
   errors: string[],
   classifiedPaths: string[] = [],
 ): void {
+  type ApiFailureEvidence = {
+    operationCategory?: string;
+    requestRoute?: string;
+    requestOutcome?: string;
+    elapsedMs?: number;
+    backgroundObserved?: boolean;
+    connectivity?: string;
+    httpStatus?: number;
+    reasonCode?: string;
+    cancellationClassification?: string;
+  };
+  const installApiFailureRecorder = () => {
+    const target = window as typeof window & {
+      __e2eApiFailureEvidence?: ApiFailureEvidence[];
+      __e2eApiFailureRecorderInstalled?: boolean;
+    };
+    if (target.__e2eApiFailureRecorderInstalled) return;
+    target.__e2eApiFailureRecorderInstalled = true;
+    target.__e2eApiFailureEvidence = [];
+    window.addEventListener("app:api-failure", (event) => {
+      const detail = (event as CustomEvent<ApiFailureEvidence>).detail;
+      if (!detail || typeof detail !== "object") return;
+      target.__e2eApiFailureEvidence?.push({
+        operationCategory: detail.operationCategory,
+        requestRoute: detail.requestRoute,
+        requestOutcome: detail.requestOutcome,
+        elapsedMs: detail.elapsedMs,
+        backgroundObserved: detail.backgroundObserved,
+        connectivity: detail.connectivity,
+        httpStatus: detail.httpStatus,
+        reasonCode: detail.reasonCode,
+        cancellationClassification: detail.cancellationClassification,
+      });
+      if (target.__e2eApiFailureEvidence && target.__e2eApiFailureEvidence.length > 12) {
+        target.__e2eApiFailureEvidence.splice(0, target.__e2eApiFailureEvidence.length - 12);
+      }
+    });
+  };
+  if (typeof page.addInitScript === "function") {
+    void page.addInitScript(installApiFailureRecorder).catch(() => {});
+  }
+  if (typeof page.evaluate === "function") {
+    void page.evaluate(installApiFailureRecorder).catch(() => {});
+  }
   const successfulOrigins = new Set<string>();
   const navigationPaths = new Set<string>();
   const cancelledPaths = new Set<string>();
@@ -345,6 +389,18 @@ export function captureNavigationPageErrors(
         ? recordedError
         : `${recordedError} [same-path request evidence: ${observedRequests}]`;
       errors.push(diagnosticError);
+      if (typeof page.evaluate === "function") {
+        const errorIndex = errors.length - 1;
+        void page.evaluate(() => {
+          const evidence = (window as typeof window & {
+            __e2eApiFailureEvidence?: ApiFailureEvidence[];
+          }).__e2eApiFailureEvidence;
+          return evidence?.slice(-8) ?? [];
+        }).then((evidence) => {
+          if (!evidence.length || errors[errorIndex] !== diagnosticError) return;
+          errors[errorIndex] = `${diagnosticError} [recent API failures: ${JSON.stringify(evidence)}]`;
+        }).catch(() => {});
+      }
       if (webkit && error.message.endsWith("due to access control checks.")) {
         // WebKit can emit its fetch error before Playwright reports the matching
         // request cancellation. Keep the error visible immediately; remove it

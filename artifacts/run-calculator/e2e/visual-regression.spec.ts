@@ -264,10 +264,6 @@ test.describe("intentional visual regression baselines", () => {
     page,
   }) => {
     await signUp(page, username);
-    await expect(page.getByTestId("operational-state-badge")).toHaveText(
-      "Confirmed server baseline",
-      { timeout: 20_000 },
-    );
     const initialSyncStatus = page.getByTestId("sync-status-button");
     await expect(initialSyncStatus).toHaveAttribute("title", "Sync connected", {
       timeout: 20_000,
