@@ -355,7 +355,33 @@ test.describe("intentional visual regression baselines", () => {
     // Dismiss that transient state rather than recording it in the baseline.
     const syncOutcome = page.getByTestId("foreground-recovery-status");
     if (await syncOutcome.isVisible().catch(() => false)) {
-      await expect(syncOutcome).toHaveAttribute("data-foreground-recovery-state", "outcome");
+      try {
+        await expect(syncOutcome).toHaveAttribute("data-foreground-recovery-state", "outcome");
+      } catch (error) {
+        const diagnostics = await page.evaluate(() => {
+          const target = window as typeof window & {
+            __e2eApiFailureEvidence?: Array<Record<string, unknown>>;
+            __e2eFetchRejectionEvidence?: Array<Record<string, unknown>>;
+          };
+          return {
+            recoveryState: document.querySelector('[data-testid="foreground-recovery-status"]')
+              ?.getAttribute("data-foreground-recovery-state") ?? null,
+            recoveryText: document.querySelector('[data-testid="foreground-recovery-status"]')
+              ?.textContent?.trim().slice(0, 240) ?? null,
+            syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+              ?.getAttribute("aria-label") ?? null,
+            apiFailures: target.__e2eApiFailureEvidence?.slice(-8) ?? [],
+            fetchRejections: target.__e2eFetchRejectionEvidence?.slice(-8) ?? [],
+          };
+        });
+        await testInfo.attach("post-start-foreground-recovery-diagnostics.json", {
+          body: JSON.stringify({ ...diagnostics, browserErrorCount: browserErrors.length }, null, 2),
+          contentType: "application/json",
+        }).catch(() => {});
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)}\nPost-start foreground recovery diagnostics: ${JSON.stringify(diagnostics)}`,
+        );
+      }
       const message = await syncOutcome.locator("span").first().innerText();
       expect([
         "Production state synchronized.",

@@ -2,6 +2,7 @@
 - [Disposable PostgreSQL tests](isolated-postgres-tests.md) — point temporary clusters at a writable socket directory; `/run/postgresql` may not exist.
 - [Server capacity decisions](server-capacity-decisions.md) — no pool/timeout tuning without prod evidence; pool waiters count checkouts, not requests.
 - [Live sync stream reconnect](sse-reconnect.md) — stream recovery rules; never force server-owned flags locally (caused an endless re-push loop).
+- [Reset-era sync write fence](reset-era-sync-write-fence.md) — epoch checks alone do not stop a queued stale payload once the client has adopted the new epoch.
 - [Deferred run Stop priority](deferred-run-stop-priority.md) — terminal Stop must supersede deferred same-run Pause or Resume controls without crossing ownership fences.
 - [Phone Home opening measurement](home-opening-measurement.md) — opening time follows early download bytes; how to run the measurement/browser suites locally.
 - [Request cancellation evidence](request-cancellation-evidence.md) — short aborts can be view cleanup, not failed saves; keep unknown cancellations and deadlines visible.

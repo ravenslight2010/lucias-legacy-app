@@ -177,11 +177,26 @@ describe("SSE sync baseline gate", () => {
       source.indexOf("function doFetch("),
       source.indexOf("function checkOperationalSnapshotRecovery"),
     );
+    const canonicalPush = source.slice(
+      source.indexOf("async function pushTodayCanonical("),
+      source.indexOf("function doFetch("),
+    );
+    const payloadBuilder = source.slice(
+      source.indexOf("function buildSyncPayload("),
+      source.indexOf("// A short debounce keeps ordinary edits responsive"),
+    );
 
     expect(resetCancellation).toContain("latestSyncPayloadRef.current = null;");
     expect(resetCancellation).toContain("foregroundSyncBarrierRef.current = true;");
     expect(doFetch).toContain('if (syncPhase === "resetting")');
     expect(doFetch).toContain("if (foregroundSyncBarrierRef.current)");
+    expect(canonicalPush).toContain("const resetEpoch = payloadBuildFence?.resetEpoch ?? getStoredResetEpoch();");
+    expect(canonicalPush).toContain("const payloadBuildFence = syncPayloadBuildFenceRef.current.get(payload);");
+    expect(canonicalPush).toContain("const isCurrentDelivery = () =>");
+    expect(canonicalPush).toContain("signal: controller.signal");
+    expect(canonicalPush).toContain("consumeCanonicalSyncWriteResponse(res, true, isCurrentDelivery)");
+    expect(payloadBuilder).toContain("syncPayloadBuildFenceRef.current.set(payload");
+    expect(payloadBuilder).toContain("generation: syncPushGenerationRef.current");
   });
 
   it("routes bounded configuration invalidations through canonical sources and recovers all families at a baseline", () => {

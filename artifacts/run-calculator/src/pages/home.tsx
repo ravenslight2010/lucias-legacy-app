@@ -6429,6 +6429,9 @@ export default function Home() {
   const syncPushTimingRef = useRef<{ queuedAtPerf: number; queuedAtEpoch: number } | null>(null);
   const syncPushTriggerRef = useRef<SyncMeasurementTrigger>("edit");
   const latestSyncPayloadRef = useRef<SyncPayload | null>(null);
+  const syncPayloadBuildFenceRef = useRef(
+    new WeakMap<SyncPayload, { resetEpoch: number; generation: number }>(),
+  );
   const applySyncCallbackRef = useRef<
     (
       p: SyncPayload,
@@ -9168,6 +9171,29 @@ export default function Home() {
 
   async function pushTodayCanonical(payload: SyncPayload): Promise<Response> {
     if (screenMode !== null) throw new Error("Station displays are read-only");
+    const payloadBuildFence = syncPayloadBuildFenceRef.current.get(payload);
+    const resetEpoch = payloadBuildFence?.resetEpoch ?? getStoredResetEpoch();
+    const payloadGeneration = payloadBuildFence?.generation ?? syncPushGenerationRef.current;
+    const generation = syncPushGenerationRef.current;
+    const isCurrentDelivery = () =>
+      generation === syncPushGenerationRef.current
+      && payloadGeneration === syncPushGenerationRef.current
+      && resetEpoch === getStoredResetEpoch()
+      && !foregroundSyncBarrierRef.current
+      && synchronizationStateMachineRef.current.phase !== "resetting";
+    const assertCurrentDelivery = () => {
+      if (isCurrentDelivery()) return;
+      if (
+        synchronizationStateMachineRef.current.phase !== "resetting"
+        && resetEpoch === getStoredResetEpoch()
+      ) {
+        foregroundPushPendingRef.current = true;
+      } else {
+        foregroundPushPendingRef.current = false;
+      }
+      throw new Error("sync write was superseded by reset or foreground recovery");
+    };
+    assertCurrentDelivery();
     const scope = me ? `${me.sandbox ? "sandbox" : "live"}:${me.userId}` : "";
     payload = omitArchivedSyncHistory(payload);
     const date = payload.dayState.date ?? todayStr();
@@ -9182,7 +9208,7 @@ export default function Home() {
         id: work.pendingIntentId,
         scope,
         date,
-        epoch: getStoredResetEpoch(),
+        epoch: resetEpoch,
         baseSnapshotId: payload.baseSnapshotId ?? syncSnapshotIdRef.current,
         baseline: persistedSyncPayload(work.baseSnapshot),
         payload,
@@ -9195,67 +9221,81 @@ export default function Home() {
         );
       }
     }
-    let res = await writeToday({
-      payload: work.payload,
-      clientId: clientId.current,
-      snapshotId: syncSnapshotIdRef.current,
-      epoch: getStoredResetEpoch(),
-    });
-    let result = await consumeCanonicalSyncWriteResponse(res, true);
-    if (!res.ok && !result.recoverableConflict) throw new Error(`sync write failed: ${res.status}`);
-    if (result.stale) throw new Error("sync write was rejected by the reset boundary");
-    // A stale base can return successful transport with the authoritative
-    // canonical snapshot instead of applying this write. Adopt it first, then
-    // rebuild once from the reconciled local state so only edits still eligible
-    // after canonical adoption are replayed against the new exact base.
-    const partialFallbackBody = result.body as
-      | { partialFallback?: boolean; data?: SyncPayload; snapshotId?: string; serverTime?: number }
-      | null
-      | undefined;
-    if (shouldReplaySyncWrite(partialFallbackBody)) {
-      if (!partialFallbackBody?.data) {
-        throw new Error("Stale sync response omitted its canonical data");
-      }
-      const recovery = rebasePendingSyncWork(
-        work,
-        partialFallbackBody.data,
-        partialFallbackBody.snapshotId,
-        partialFallbackBody.serverTime,
-      );
-      if (recovery.reappliedChanges === 0) {
-        clearPendingSyncIntent(scope, date, work.pendingIntentId);
-        return res;
-      }
-      res = await writeToday({
+    assertCurrentDelivery();
+    const controller = new AbortController();
+    syncPushAbortControllersRef.current.add(controller);
+    try {
+      let res = await writeToday({
         payload: work.payload,
         clientId: clientId.current,
         snapshotId: syncSnapshotIdRef.current,
-        epoch: getStoredResetEpoch(),
+        epoch: resetEpoch,
+        signal: controller.signal,
       });
-      result = await consumeCanonicalSyncWriteResponse(res, true);
-      const secondFallback = result.body as
+      assertCurrentDelivery();
+      let result = await consumeCanonicalSyncWriteResponse(res, true, isCurrentDelivery);
+      assertCurrentDelivery();
+      if (!res.ok && !result.recoverableConflict) throw new Error(`sync write failed: ${res.status}`);
+      if (result.stale) throw new Error("sync write was rejected by the reset boundary");
+      // A stale base can return successful transport with the authoritative
+      // canonical snapshot instead of applying this write. Adopt it first, then
+      // rebuild once from the reconciled local state so only edits still eligible
+      // after canonical adoption are replayed against the new exact base.
+      const partialFallbackBody = result.body as
         | { partialFallback?: boolean; data?: SyncPayload; snapshotId?: string; serverTime?: number }
         | null
         | undefined;
-      if (!res.ok && !result.recoverableConflict) {
-        throw new Error(`sync recovery write failed: ${res.status}`);
-      }
-      if (result.stale) throw new Error("sync recovery write was rejected by the reset boundary");
-      if (shouldReplaySyncWrite(secondFallback)) {
-        if (!secondFallback?.data) {
-          throw new Error("Repeated stale sync response omitted canonical data");
+      if (shouldReplaySyncWrite(partialFallbackBody)) {
+        if (!partialFallbackBody?.data) {
+          throw new Error("Stale sync response omitted its canonical data");
         }
-        rebasePendingSyncWork(
+        const recovery = rebasePendingSyncWork(
           work,
-          secondFallback.data,
-          secondFallback.snapshotId,
-          secondFallback.serverTime,
+          partialFallbackBody.data,
+          partialFallbackBody.snapshotId,
+          partialFallbackBody.serverTime,
         );
-        throw new Error("sync write remained stale after canonical rebase");
+        if (recovery.reappliedChanges === 0) {
+          clearPendingSyncIntent(scope, date, work.pendingIntentId);
+          return res;
+        }
+        assertCurrentDelivery();
+        res = await writeToday({
+          payload: work.payload,
+          clientId: clientId.current,
+          snapshotId: syncSnapshotIdRef.current,
+          epoch: resetEpoch,
+          signal: controller.signal,
+        });
+        assertCurrentDelivery();
+        result = await consumeCanonicalSyncWriteResponse(res, true, isCurrentDelivery);
+        assertCurrentDelivery();
+        const secondFallback = result.body as
+          | { partialFallback?: boolean; data?: SyncPayload; snapshotId?: string; serverTime?: number }
+          | null
+          | undefined;
+        if (!res.ok && !result.recoverableConflict) {
+          throw new Error(`sync recovery write failed: ${res.status}`);
+        }
+        if (result.stale) throw new Error("sync recovery write was rejected by the reset boundary");
+        if (shouldReplaySyncWrite(secondFallback)) {
+          if (!secondFallback?.data) {
+            throw new Error("Repeated stale sync response omitted canonical data");
+          }
+          rebasePendingSyncWork(
+            work,
+            secondFallback.data,
+            secondFallback.snapshotId,
+            secondFallback.serverTime,
+          );
+          throw new Error("sync write remained stale after canonical rebase");
+        }
       }
+      clearPendingSyncIntent(scope, date, work.pendingIntentId);
+      return res;
+    } finally {
+      syncPushAbortControllersRef.current.delete(controller);
     }
-    clearPendingSyncIntent(scope, date, work.pendingIntentId);
-    return res;
   }
 
   function doFetch(
@@ -9816,7 +9856,7 @@ export default function Home() {
     // factory KV store. Run tombstones are also retained in live sync because
     // the server's additive same-day run merge needs them atomically with the
     // shortened run list to prevent a stale peer from restoring removed runs.
-    return canonicalOperationalSnapshotForPublish({
+    const payload = canonicalOperationalSnapshotForPublish({
       syncVersion: 1,
       completeness: canSendPartial ? "partial" : "complete",
       baseSnapshotId: syncSnapshotIdRef.current,
@@ -9834,6 +9874,11 @@ export default function Home() {
       deletedStamps: loadDeletedStamps(),
       undeletedStamps: loadUndeletedStamps(),
     }, adoptedCanonicalSnapshotRef.current);
+    syncPayloadBuildFenceRef.current.set(payload, {
+      resetEpoch: getStoredResetEpoch(),
+      generation: syncPushGenerationRef.current,
+    });
+    return payload;
   }
 
   // A short debounce keeps ordinary edits responsive without turning a burst

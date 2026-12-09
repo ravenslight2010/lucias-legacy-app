@@ -2650,6 +2650,37 @@ test(
         // canonical run before it becomes the intentionally stale device.
         localStorage.removeItem("run-calc-day");
         const writesKey = "e2e-sync-reset-day-state-writes";
+        const fetchWritesKey = "e2e-sync-reset-fetch-writes";
+        const originalFetch = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+          try {
+            const requestLike = input && typeof input === "object"
+              ? input as { url?: unknown; method?: unknown }
+              : undefined;
+            const requestUrl = typeof requestLike?.url === "string" ? requestLike.url : String(input);
+            const url = new URL(requestUrl, window.location.href);
+            const method = (init?.method
+              ?? (typeof requestLike?.method === "string" ? requestLike.method : "GET")).toUpperCase();
+            if (url.pathname === "/api/sync/today" && method === "PUT") {
+              const entries = JSON.parse(sessionStorage.getItem(fetchWritesKey) ?? "[]") as Array<{
+                at: number;
+                epoch: number | null;
+                stack: string[];
+              }>;
+              entries.push({
+                at: Date.now(),
+                epoch: url.searchParams.has("epoch")
+                  ? Number(url.searchParams.get("epoch"))
+                  : null,
+                stack: (new Error().stack ?? "").split("\n").slice(2, 10).map((line) => line.trim()),
+              });
+              sessionStorage.setItem(fetchWritesKey, JSON.stringify(entries.slice(-20)));
+            }
+          } catch {
+            // Keep this diagnostic route- and stack-only; never retain request bodies.
+          }
+          return originalFetch(input, init);
+        };
         const originalSetItem = Storage.prototype.setItem;
         Storage.prototype.setItem = function (key: string, value: string) {
           if (key === "run-calc-day") {
@@ -2917,6 +2948,11 @@ test(
             ) as Array<{ at: number; epoch: number; containsTestRun: boolean }>;
             return writes.filter((write) => write.at >= after);
           }, resetRequestedAt).catch(() => []),
+          syncPutCallStacks: await peer.evaluate(() => {
+            return JSON.parse(
+              sessionStorage.getItem("e2e-sync-reset-fetch-writes") ?? "[]",
+            ) as Array<{ at: number; epoch: number | null; stack: string[] }>;
+          }).catch(() => []),
           syncRequests: peerSyncRequests,
         };
         await testInfo.attach("peer-reset-diagnostics.json", {
