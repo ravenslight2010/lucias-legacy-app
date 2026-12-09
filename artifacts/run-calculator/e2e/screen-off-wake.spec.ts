@@ -2823,6 +2823,28 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // merely that some unrelated channel accepted a claim.
     expect(authoritativeBatches).toBeLessThan(beforeVisibleBatchStock);
     const wakeClaimChannels: string[] = [];
+    const wakeRunId = (await readLiveRunSnapshot(page)).runId;
+    const wakeSyncWriteValues: Array<{ method: string; trays: unknown; batches: unknown }> = [];
+    const recordWakeSyncWrite = (request: Request) => {
+      if (
+        request.method() === "GET"
+        || new URL(request.url()).pathname !== "/api/sync/today"
+      ) return;
+      try {
+        const body = request.postDataJSON() as {
+          payload?: { runValues?: Record<string, { traysOnLine?: unknown; batchesReady?: unknown }> };
+        } | null;
+        const values = body?.payload?.runValues?.[wakeRunId];
+        if (values) wakeSyncWriteValues.push({
+          method: request.method(),
+          trays: values.traysOnLine,
+          batches: values.batchesReady,
+        });
+      } catch {
+        wakeSyncWriteValues.push({ method: request.method(), trays: "unreadable", batches: "unreadable" });
+      }
+    };
+    page.on("request", recordWakeSyncWrite);
     const recordWakeClaim = (request: Request) => {
       if (
         request.method() !== "POST" ||
@@ -3012,6 +3034,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           actualBatchesField: await page.locator('input[name="batchesReady"]').inputValue(),
           latestServerSnapshot: await readLiveRunSnapshot(page),
           browserClaimsAfterWake: wakeClaimChannels,
+          syncWritesAfterWake: wakeSyncWriteValues,
         }, null, 2),
         contentType: "application/json",
       });
@@ -3020,6 +3043,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await expect(page.locator('input[name="batchesReady"]')).toHaveValue(
       String(wakeAuthoritativeBatches),
     );
+    page.off("request", recordWakeSyncWrite);
 
     await page.locator('[data-testid="tab-run"]').click();
     const currentPressText = await page

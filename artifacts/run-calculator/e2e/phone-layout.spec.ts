@@ -1195,8 +1195,41 @@ test.describe("phone layout smoke", () => {
         );
       }
 
+      const lifecycleSyncEvents: Array<{ phase: "request" | "response"; method: string; path: string; status?: number }> = [];
+      const recordLifecycleSyncRequest = (request: import("@playwright/test").Request) => {
+        const path = new URL(request.url()).pathname;
+        if (path === "/api/sync/today" || path === "/api/sync/auto-track/claim") {
+          lifecycleSyncEvents.push({ phase: "request", method: request.method(), path });
+        }
+      };
+      const recordLifecycleSyncResponse = (response: import("@playwright/test").Response) => {
+        const path = new URL(response.url()).pathname;
+        if (path === "/api/sync/today" || path === "/api/sync/auto-track/claim") {
+          lifecycleSyncEvents.push({ phase: "response", method: response.request().method(), path, status: response.status() });
+        }
+      };
+      page.on("request", recordLifecycleSyncRequest);
+      page.on("response", recordLifecycleSyncResponse);
       await pause.click();
-      await expect(pause).toBeHidden({ timeout: 15_000 });
+      try {
+        await expect(pause).toBeHidden({ timeout: 15_000 });
+      } catch (error) {
+        const recoveryStatus = page.getByTestId("foreground-recovery-status");
+        await testInfo.attach("floor-pause-state.json", {
+          body: JSON.stringify({
+            recoveryMessage: await recoveryStatus.textContent().catch(() => null),
+            recoveryState: await recoveryStatus.getAttribute("data-foreground-recovery-state").catch(() => null),
+            recoveryAcknowledgement: await recoveryStatus.getAttribute("data-foreground-sync-ack").catch(() => null),
+            syncLabel: await syncStatus.getAttribute("aria-label").catch(() => null),
+            lifecycleSyncEvents,
+          }, null, 2),
+          contentType: "application/json",
+        });
+        throw error;
+      } finally {
+        page.off("request", recordLifecycleSyncRequest);
+        page.off("response", recordLifecycleSyncResponse);
+      }
       await expect(page.getByTestId("floor-resume-run")).toBeVisible({ timeout: 15_000 });
       const resume = page.getByTestId("floor-resume-run");
       await resume.click();
