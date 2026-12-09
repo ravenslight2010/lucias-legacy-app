@@ -7,7 +7,7 @@ TypeScript 7's root `typescript` package no longer exposes the legacy JavaScript
 
 **Why:** TypeScript 7 replaces the old in-process compiler API with a `tsgo`-backed project API. Existing source-check scripts and tests that call legacy parser or transpiler methods still need the compatibility package.
 
-**How to apply:** Migrate and verify every legacy compiler-API consumer before removing the workspace TypeScript 6 alias. Converting a single diagnostics test does not make the package unused.
+**How to apply:** Use only `typescript/unstable/ast` and `typescript/unstable/sync` for source-analysis tooling. Do not restore root-package imports or the TypeScript 6 compatibility alias.
 
 When wrapping `typescript/unstable/sync` for source-only checks, keep the API instance alive for the process and let the package's registered exit cleanup stop its child. Calling `api.close()` from an `exit` handler can race that cleanup and fail with an unexpected-EOF error.
 

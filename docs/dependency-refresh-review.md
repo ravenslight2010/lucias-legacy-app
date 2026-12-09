@@ -5,17 +5,15 @@ in-range packages without adding dependencies. The lockfile installs with the
 workspace-pinned pnpm version, and `pnpm audit --audit-level=high` reports no
 known vulnerabilities.
 
-## Deliberately retained compatibility pin
+## TypeScript API boundary
 
-`lib/typescript-api-v6` remains pinned to TypeScript 6.0.3. Its runtime wrapper
-checks that exact compiler API version and fails explicitly if it changes. The
-guard documents the compatibility boundary: upgrading the alias directly can
-silently break consumers of the legacy JavaScript compiler API.
+The workspace uses TypeScript 7 directly. Source-analysis tooling must import
+only the supported `typescript/unstable/ast` and `typescript/unstable/sync`
+interfaces; importing the root package or legacy subpaths fails the boundary
+test. There is no separate TypeScript 6 compatibility alias.
 
-Unblock this update by migrating every compiler-API consumer to the supported
-TypeScript 7 API, then updating the wrapper and its boundary tests together and
-passing the full typecheck, build, and test suites. Do not change the pin before
-that migration is verified.
+The boundary test runs as part of the workspace readiness checks. Keep its
+allowed import list in sync with supported TypeScript APIs.
 
 ## GitHub Actions
 
