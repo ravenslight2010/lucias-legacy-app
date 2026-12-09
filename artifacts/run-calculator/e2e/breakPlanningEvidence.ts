@@ -111,11 +111,19 @@ export function captureNavigationPageErrors(
     });
     const originalFetch = window.fetch.bind(window);
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = input instanceof Request ? input : undefined;
-      const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+      // Request objects can cross WebKit realms, where instanceof Request is
+      // false even though the standard url/method fields remain available.
+      const requestLike = input && typeof input === "object"
+        ? input as { url?: unknown; method?: unknown }
+        : undefined;
+      const inputUrl = typeof requestLike?.url === "string" ? requestLike.url : String(input);
+      const method = (
+        init?.method
+        ?? (typeof requestLike?.method === "string" ? requestLike.method : "GET")
+      ).toUpperCase();
       let path = "/other";
       try {
-        const pathname = new URL(request?.url ?? String(input), window.location.href).pathname;
+        const pathname = new URL(inputUrl, window.location.href).pathname;
         path = SAFE_REQUEST_EVIDENCE_PATHS.has(pathname)
           ? pathname
           : pathname.startsWith("/api/")
