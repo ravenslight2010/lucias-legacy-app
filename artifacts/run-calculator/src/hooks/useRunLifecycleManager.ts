@@ -8,6 +8,7 @@ import type { ForegroundRunControlIntent } from "../foregroundLifecycleIntent";
 import { resolveForegroundRunControlIntent } from "../foregroundLifecycleIntent";
 import { useEvent } from "./useEvent";
 import { initializeApplicatorStockOnRunStart, initializeSauceStockOnRunStart } from "@workspace/live-calc";
+import { isPristineSeedRun } from "../domain/runSyncPolicy";
 
 type InventoryLine = { itemKey: string; qty: number };
 
@@ -350,9 +351,9 @@ export function useRunLifecycleManager(deps: {
   });
 
   const startRun = useEvent(() => {
-    const base = deps.dayStateRef.current;
+    let base = deps.dayStateRef.current;
     const index = base.currentIndex;
-    const activeRun = base.runs[index];
+    let activeRun = base.runs[index];
     if (!activeRun) return;
     if (deps.foregroundSyncBarrierRef.current || deps.formHandoffRef.current) {
       const deferred = deferUntilAdoptionSettles(activeRun.id, "start");
@@ -374,6 +375,20 @@ export function useRunLifecycleManager(deps: {
     // baseline before sending the lifecycle intent; otherwise the server keeps
     // a review-required "missing run" receipt that permanently blocks Pause.
     if (deps.browserIsOnline()) {
+      // A pristine seed placeholder is intentionally omitted from ordinary
+      // sync payloads. Starting it makes it a real run, so materialize that
+      // identity in the pending baseline before sending the lifecycle intent.
+      if (isPristineSeedRun(activeRun)) {
+        const runs = [...base.runs];
+        activeRun = { ...activeRun, seeded: false };
+        runs[index] = activeRun;
+        base = { ...base, runs };
+        deps.dayStateRef.current = base;
+        deps.saveDayState(base);
+        base = { ...base, runs: deps.overlayRunMetaStamps(base.runs) };
+        deps.dayStateRef.current = base;
+        deps.setDayState(base);
+      }
       deps.schedulePush(base, 0);
       if (deps.syncWritePending?.()) {
         const deferred = deferUntilAdoptionSettles(activeRun.id, "start");

@@ -113,7 +113,7 @@ describe("useRunLifecycleManager", () => {
   });
 
   it("confirms a new run baseline before delivering the Start intent", async () => {
-    const { deps, spies, syncPending } = setup(day([run("a")]));
+    const { deps, spies, syncPending } = setup(day([run("a", { brand: "", flavor: "", seeded: true })]));
     let baselinePushes = 0;
     deps.schedulePush.mockImplementation(() => {
       baselinePushes += 1;
@@ -123,6 +123,7 @@ describe("useRunLifecycleManager", () => {
 
     act(() => result.current.startRun());
     expect(deps.schedulePush).toHaveBeenCalledWith(deps.dayStateRef.current, 0);
+    expect(deps.dayStateRef.current.runs[0].seeded).toBe(false);
     expect(spies.queue).not.toHaveBeenCalled();
     expect(deps.showForegroundRecoveryNotice).toHaveBeenCalledWith(
       "recovering",
