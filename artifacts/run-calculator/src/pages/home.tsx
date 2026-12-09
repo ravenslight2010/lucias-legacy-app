@@ -4326,6 +4326,7 @@ export default function Home() {
   // Combined per-user "Alerts & Floor Mode" settings panel (header menu).
   const [showAlertSettings, setShowAlertSettings] = useState(false);
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
+  const [alertSettingsOpenPending, setAlertSettingsOpenPending] = useState(false);
   const restoreMoreFocusAfterAlertDialogRef = useRef(false);
   const alertSettingsIgnoreOutsideUntilRef = useRef(0);
   const alertSettingsOpenPendingRef = useRef(false);
@@ -4366,8 +4367,20 @@ export default function Home() {
     if (alertSettingsOpenPendingRef.current) return;
     restoreMoreFocusAfterAlertDialogRef.current = true;
     alertSettingsOpenPendingRef.current = true;
+    setAlertSettingsOpenPending(true);
     setHeaderMoreMenuOpen(false);
   };
+  useEffect(() => {
+    if (!alertSettingsOpenPending || headerMoreMenuOpen) return;
+    const frame = window.requestAnimationFrame(() => {
+      alertSettingsOpenPendingRef.current = false;
+      setAlertSettingsOpenPending(false);
+      alertSettingsIgnoreOutsideUntilRef.current = performance.now() + 300;
+      reportAlertMenuDebugEvent("dialog-open-after-menu-close");
+      setShowAlertSettings(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [alertSettingsOpenPending, headerMoreMenuOpen, reportAlertMenuDebugEvent]);
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
   const [showManagerAttention, setShowManagerAttention] = useState(false);
@@ -14515,17 +14528,6 @@ export default function Home() {
                     openPwaInstallGuideAfterMenuCloseRef.current = false;
                     event.preventDefault();
                     window.requestAnimationFrame(() => setShowPwaInstallGuide(true));
-                    return;
-                  }
-                  if (alertSettingsOpenPendingRef.current) {
-                    alertSettingsOpenPendingRef.current = false;
-                    event.preventDefault();
-                    alertSettingsIgnoreOutsideUntilRef.current = performance.now() + 300;
-                    reportAlertMenuDebugEvent("menu-close-autofocus");
-                    window.requestAnimationFrame(() => {
-                      reportAlertMenuDebugEvent("dialog-open-after-menu-close");
-                      setShowAlertSettings(true);
-                    });
                     return;
                   }
                 }}
