@@ -7,4 +7,4 @@ Before adopting a reset epoch, raise the client-side sync barrier, cancel queued
 
 **Why:** A browser regression showed an in-memory pre-reset payload sent after the client had stored the new epoch. The server correctly accepted the matching epoch, so it could not infer that the payload was stale and the supposedly empty row was repopulated.
 
-**How to apply:** When changing reset adoption, queue draining, or retry behavior, preserve the invariant that no pre-reset local snapshot can be sent with the newly adopted epoch. Keep an end-to-end check that the post-reset server row remains empty.
+**How to apply:** Stamp a queued write with the epoch/generation that existed when it was built or scheduled; do not read the current generation only when a delayed callback runs. Compare that stamp at the send and manual-retry boundaries. Keep an end-to-end check that the post-reset server row remains empty.
