@@ -14508,7 +14508,7 @@ export default function Home() {
               </DropdownMenuTrigger>
               <DropdownMenuContent
                 align="end"
-                className="[&_[role=menuitem]]:min-h-[48px] data-[state=closed]:invisible data-[state=closed]:pointer-events-none"
+                className="[&_[role=menuitem]]:min-h-[48px] data-[state=closed]:animate-none data-[state=closed]:invisible data-[state=closed]:pointer-events-none"
                 onCloseAutoFocus={(event) => {
                   if (handleAppUpdateMenuCloseAutoFocus(event)) return;
                   if (openPwaInstallGuideAfterMenuCloseRef.current) {
