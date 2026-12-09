@@ -210,10 +210,14 @@ describe("SSE sync baseline gate", () => {
     expect(payloadBuilder).toContain("syncPayloadBuildFenceRef.current.set(payload");
     expect(payloadBuilder).toContain("generation: syncPushGenerationRef.current");
     expect(scheduledPush).toContain("const scheduledGeneration = syncPushGenerationRef.current;");
+    expect(scheduledPush).toContain("const scheduledResetEpoch = getStoredResetEpoch();");
+    expect(scheduledPush).toContain("scheduledResetEpoch !== getStoredResetEpoch()");
     expect(scheduledPush).toContain("doFetch(payload, 3, sig, scheduledGeneration");
     expect(retryLatestSync).toContain("payloadBuildFence.generation !== syncPushGenerationRef.current");
+    expect(retryLatestSync).toContain("payloadBuildFence.resetEpoch !== getStoredResetEpoch()");
     expect(scheduledSend).toContain("const payloadBuildFence = syncPayloadBuildFenceRef.current.get(payload);");
     expect(scheduledSend).toContain("payloadBuildFence.generation !== generation");
+    expect(scheduledSend).toContain("payloadBuildFence.resetEpoch !== getStoredResetEpoch()");
   });
 
   it("routes bounded configuration invalidations through canonical sources and recovers all families at a baseline", () => {
