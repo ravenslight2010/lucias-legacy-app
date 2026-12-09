@@ -116,15 +116,16 @@ export function captureNavigationPageErrors(
       const requestLike = input && typeof input === "object"
          ? input as { url?: unknown; href?: unknown; method?: unknown }
         : undefined;
-      const inputUrl = typeof requestLike?.url === "string"
-        ? requestLike.url
-        : typeof requestLike?.href === "string"
-          ? requestLike.href
-          : String(input);
-      const method = (
-        init?.method
-        ?? (typeof requestLike?.method === "string" ? requestLike.method : "GET")
-      ).toUpperCase();
+      let inputUrl = String(input);
+      let inputMethod = "GET";
+      try {
+        if (typeof requestLike?.url === "string") inputUrl = requestLike.url;
+        else if (typeof requestLike?.href === "string") inputUrl = requestLike.href;
+        if (typeof requestLike?.method === "string") inputMethod = requestLike.method;
+      } catch {
+        // Native Request/URL accessors can reject foreign-realm receivers.
+      }
+      const method = (init?.method ?? inputMethod).toUpperCase();
       let path = "/other";
       try {
         const pathname = new URL(inputUrl, window.location.href).pathname;

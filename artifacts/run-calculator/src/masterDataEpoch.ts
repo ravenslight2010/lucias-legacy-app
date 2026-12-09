@@ -15,10 +15,23 @@ function requestInputLike(input: RequestInfo | URL): RequestInputLike | null {
 }
 function requestInputUrl(input: RequestInfo | URL): string {
   if (typeof input === "string") return input;
-  const requestLike = requestInputLike(input);
-  if (typeof requestLike?.url === "string") return requestLike.url;
-  if (typeof requestLike?.href === "string") return requestLike.href;
+  try {
+    const requestLike = requestInputLike(input);
+    if (typeof requestLike?.url === "string") return requestLike.url;
+    if (typeof requestLike?.href === "string") return requestLike.href;
+  } catch {
+    // Foreign-realm native accessors can reject; preserve the original request.
+  }
   return String(input);
+}
+function requestInputMethod(input: RequestInfo | URL): string | undefined {
+  try {
+    const method = requestInputLike(input)?.method;
+    return typeof method === "string" ? method : undefined;
+  } catch { return undefined; }
+}
+function requestInputHeaders(input: RequestInfo | URL): HeadersInit | undefined {
+  try { return requestInputLike(input)?.headers; } catch { return undefined; }
 }
 function pathFor(input: RequestInfo | URL): string | null {
   try {
@@ -39,24 +52,24 @@ export function masterDataEpochHeaders(resource: string, originalEpoch = masterD
   return { "x-master-data-epoch": originalEpoch };
 }
 export function prepareMasterDataEpochRequest(input: RequestInfo | URL, init?: RequestInit): RequestInit | undefined {
-  const requestLike = requestInputLike(input);
   const method = (
     init?.method
-    ?? (typeof requestLike?.method === "string" ? requestLike.method : "GET")
+    ?? requestInputMethod(input)
+    ?? "GET"
   ).toUpperCase();
   const family = familyFor(pathFor(input));
   if (!family || !["POST", "PUT", "PATCH", "DELETE"].includes(method)) return init;
-  const headers = new Headers(init?.headers ?? requestLike?.headers);
+  const headers = new Headers(init?.headers ?? requestInputHeaders(input));
   // Queued work carries its ORIGINAL epoch, never a fresh read's epoch.
   if (!headers.has("x-master-data-epoch")) headers.set("x-master-data-epoch", masterDataEpoch(family));
   return { ...init, headers };
 }
 export function masterDataEpochReadReceipt(input: RequestInfo | URL, init?: RequestInit): (response: Response) => void {
   const epochGeneration = generation;
-  const requestLike = requestInputLike(input);
   const method = (
     init?.method
-    ?? (typeof requestLike?.method === "string" ? requestLike.method : "GET")
+    ?? requestInputMethod(input)
+    ?? "GET"
   ).toUpperCase();
   const path = pathFor(input);
   return (response) => {

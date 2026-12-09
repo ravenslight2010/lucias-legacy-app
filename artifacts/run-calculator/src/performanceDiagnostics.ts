@@ -180,10 +180,31 @@ function requestInputLike(input: RequestInfo | URL): RequestInputLike | null {
 
 function requestInputUrl(input: RequestInfo | URL): string {
   if (typeof input === "string") return input;
-  const requestLike = requestInputLike(input);
-  if (typeof requestLike?.url === "string") return requestLike.url;
-  if (typeof requestLike?.href === "string") return requestLike.href;
+  try {
+    const requestLike = requestInputLike(input);
+    if (typeof requestLike?.url === "string") return requestLike.url;
+    if (typeof requestLike?.href === "string") return requestLike.href;
+  } catch {
+    // Foreign-realm native accessors can reject; keep instrumentation non-blocking.
+  }
   return String(input);
+}
+
+function requestInputMethod(input: RequestInfo | URL): string | undefined {
+  try {
+    const method = requestInputLike(input)?.method;
+    return typeof method === "string" ? method : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function requestInputSignal(input: RequestInfo | URL): AbortSignal | undefined {
+  try {
+    return requestInputLike(input)?.signal;
+  } catch {
+    return undefined;
+  }
 }
 
 const SAFE_CORRELATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -461,17 +482,17 @@ async function fetchWithFailurePolicy(
   failurePolicy: ApiFailureInstrumentationPolicy,
   transport?: FetchTransport,
 ): Promise<Response> {
-  const requestLike = requestInputLike(input);
   const url = requestInputUrl(input);
   const startedAt = typeof performance === "undefined" ? null : performance.now();
   const startedWallTime = Date.now();
   const operation = operationCategory(url);
   const method = (
     init?.method
-    ?? (typeof requestLike?.method === "string" ? requestLike.method : "GET")
+    ?? requestInputMethod(input)
+    ?? "GET"
   ).toUpperCase();
   const route = requestRoute(url, method);
-  const callerSignal = init?.signal ?? requestLike?.signal;
+  const callerSignal = init?.signal ?? requestInputSignal(input);
   const mayBoundRead = failurePolicy.instrumentDeliveryFailures &&
     (method === "GET" || method === "HEAD") && !callerSignal;
   const timeoutController = mayBoundRead ? new AbortController() : null;
@@ -640,10 +661,10 @@ function sameOriginApiRequest(input: RequestInfo | URL): boolean {
 }
 
 function isDiagnosticDelivery(input: RequestInfo | URL, init?: RequestInit): boolean {
-  const requestLike = requestInputLike(input);
   const method = (
     init?.method
-    ?? (typeof requestLike?.method === "string" ? requestLike.method : "GET")
+    ?? requestInputMethod(input)
+    ?? "GET"
   ).toUpperCase();
   if (method !== "POST") return false;
   try {
