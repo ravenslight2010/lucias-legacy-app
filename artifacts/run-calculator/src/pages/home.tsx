@@ -14032,6 +14032,10 @@ export default function Home() {
           reportAlertMenuDebugEvent(`dialog-open:${open}`);
           setShowAlertSettings(open);
         }}
+        onOpenAutoFocus={(event) => {
+          reportAlertMenuDebugEvent("dialog-open-autofocus");
+          event.preventDefault();
+        }}
         onCloseAutoFocus={(event) => {
           if (!restoreMoreFocusAfterAlertDialogRef.current) return;
           event.preventDefault();
