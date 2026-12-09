@@ -24,6 +24,6 @@
   },
   "devDependencies": {
     "prettier": "^3.10.2",
-    "typescript": "~7.0.2"
+    "typescript": "catalog:"
   }
 }
