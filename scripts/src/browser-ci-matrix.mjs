@@ -138,6 +138,7 @@ export function browserCiMatrix(scope = "all") {
         ],
         grep: "production, warehouse, QC, and management remain connected"
           + "|Floor Mode remains opaque and closable at 375x812"
+          + "|focused sign-in fields stay reachable when the virtual keyboard reduces the viewport"
           + "|speed adjustment during a dough run stays aligned across screen wake",
       },
       {
@@ -145,8 +146,9 @@ export function browserCiMatrix(scope = "all") {
         config: "ci",
         browsers: "chromium",
         browser_cache: "chromium",
-        diagnostic_spec: "e2e/screen-off-wake.spec.ts",
-        grep: "speed adjustment during a dough run stays aligned across screen wake",
+        diagnostic_specs: ["e2e/phone-layout.spec.ts", "e2e/screen-off-wake.spec.ts"],
+        grep: "focused sign-in fields stay reachable when the virtual keyboard reduces the viewport"
+          + "|speed adjustment during a dough run stays aligned across screen wake",
       },
     ] };
   }

@@ -228,6 +228,27 @@ function AuthForm({ mode }: { mode: Mode }) {
   const usernameStatus = useUsernameAvailability(username, isSignUp);
   const endingMessage = sessionEndingMessage(sessionEndedReason);
 
+  useEffect(() => {
+    const keepActiveFieldVisible = () => {
+      const field = document.activeElement;
+      if (
+        !(field instanceof HTMLInputElement)
+        || !field.closest('[data-testid="auth-screen"]')
+      ) return;
+      const visibleHeight = window.visualViewport?.height ?? window.innerHeight;
+      const rect = field.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > visibleHeight) {
+        field.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    };
+    window.addEventListener("resize", keepActiveFieldVisible);
+    window.visualViewport?.addEventListener("resize", keepActiveFieldVisible);
+    return () => {
+      window.removeEventListener("resize", keepActiveFieldVisible);
+      window.visualViewport?.removeEventListener("resize", keepActiveFieldVisible);
+    };
+  }, []);
+
   async function handleTestLogin() {
     setError(null);
     setSubmitting(true);
