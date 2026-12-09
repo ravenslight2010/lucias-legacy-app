@@ -2672,6 +2672,7 @@ test(
         async () => (await localRuns(peer)).some((run) => run.id === runId),
         { timeout: 20_000 },
       ).toBe(true);
+      const peerOrigin = new URL(peer.url()).origin;
       await peerContext.setOffline(true);
       await expect.poll(
         () => peer.evaluate(() => navigator.onLine),
@@ -2738,10 +2739,23 @@ test(
         );
       }
       await peer.waitForLoadState("domcontentloaded");
-      await expect.poll(async () => peer.evaluate(() => {
-        const raw = localStorage.getItem("run-calc-reset-epoch");
-        return raw === null ? 0 : JSON.parse(raw) as number;
-      }), {
+      await expect.poll(async () => {
+        if (new URL(peer.url()).origin !== peerOrigin) return null;
+        return peer.evaluate(() => {
+          const raw = localStorage.getItem("run-calc-reset-epoch");
+          return raw === null ? 0 : JSON.parse(raw) as number;
+        }).catch((error: unknown) => {
+          // WebKit can report the reset reload while the old document is being
+          // replaced, briefly exposing an opaque origin to evaluate(). Retry
+          // only this navigation boundary; a stable wrong origin or epoch still
+          // fails the assertion below.
+          const message = error instanceof Error ? error.message : String(error);
+          if (/SecurityError|execution context was destroyed|frame was detached/i.test(message)) {
+            return null;
+          }
+          throw error;
+        });
+      }, {
         message: "the waking peer adopts the server reset epoch",
         timeout: 20_000,
       }).toBe(reset.body.epoch);
