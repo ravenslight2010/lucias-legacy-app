@@ -9013,6 +9013,7 @@ export default function Home() {
     // reconciliation before changing the stored epoch.
     foregroundSyncBarrierRef.current = true;
     foregroundPushPendingRef.current = false;
+    latestSyncPayloadRef.current = null;
     syncApplyPushPendingRef.current = false;
     syncPushGenerationRef.current += 1;
     if (syncRetryTimerRef.current) {
@@ -9274,6 +9275,20 @@ export default function Home() {
   ) {
     if (screenMode !== null) return;
     if (generation !== syncPushGenerationRef.current) return;
+    const syncPhase = synchronizationStateMachineRef.current.phase;
+    if (syncPhase === "resetting") {
+      // A queued callback can outlive the queue reset and run after the new
+      // epoch is stored. Do not let its captured pre-reset payload acquire the
+      // new epoch and become an apparently current write.
+      foregroundPushPendingRef.current = false;
+      return;
+    }
+    if (foregroundSyncBarrierRef.current) {
+      // Wake recovery owns the next write. Keep the intent pending until the
+      // canonical response has been adopted instead of sending this snapshot.
+      foregroundPushPendingRef.current = true;
+      return;
+    }
     const ownsSession = captureOperationalIdentityFence();
     const deliveryIsCurrent = () => {
       if (generation !== syncPushGenerationRef.current) return false;

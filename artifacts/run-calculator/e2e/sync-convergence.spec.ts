@@ -2598,7 +2598,7 @@ test(
         entry.responseContainsTestRun = runs.some((run) => run.id === runId);
       }
       if (url.pathname === "/api/sync/today" && request.method() === "PUT") {
-        let body: { payload?: { dayState?: { runs?: Array<{ id?: string }> } } } | null = null;
+        let body: { payload?: { dayState?: { resetAt?: number; runs?: Array<{ id?: string }> } } } | null = null;
         try {
           body = request.postDataJSON() as typeof body;
         } catch {
@@ -2607,17 +2607,25 @@ test(
         const runs = body?.payload?.dayState?.runs ?? [];
         entry.requestRunCount = runs.length;
         entry.requestContainsTestRun = runs.some((run) => run.id === runId);
+        entry.requestResetAt = Number.isSafeInteger(body?.payload?.dayState?.resetAt)
+          ? body!.payload!.dayState!.resetAt!
+          : null;
         const responseBody = await response?.json().catch(() => null) as {
           stale?: boolean;
           resetEpoch?: number;
           dayState?: { runs?: Array<{ id?: string }> };
+          data?: { dayState?: { resetAt?: number; runs?: Array<{ id?: string }> } };
         } | null;
+        const responseDayState = responseBody?.data?.dayState ?? responseBody?.dayState;
         entry.responseStale = responseBody?.stale === true;
         entry.responseEpoch = Number.isSafeInteger(responseBody?.resetEpoch)
           ? responseBody!.resetEpoch!
           : null;
-        entry.responseRunCount = responseBody?.dayState?.runs?.length ?? null;
-        entry.responseContainsTestRun = (responseBody?.dayState?.runs ?? [])
+        entry.responseResetAt = Number.isSafeInteger(responseDayState?.resetAt)
+          ? responseDayState!.resetAt!
+          : null;
+        entry.responseRunCount = responseDayState?.runs?.length ?? null;
+        entry.responseContainsTestRun = (responseDayState?.runs ?? [])
           .some((run) => run.id === runId);
       }
       peerSyncRequests.push(entry);

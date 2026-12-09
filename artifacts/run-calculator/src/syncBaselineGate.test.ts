@@ -167,6 +167,23 @@ describe("SSE sync baseline gate", () => {
     expect(source).not.toContain("/api/sync/${newDate}");
   });
 
+  it("does not send queued snapshots after reset adoption raises the sync barrier", () => {
+    const source = readFileSync(resolve(process.cwd(), "src/pages/home.tsx"), "utf8");
+    const resetCancellation = source.slice(
+      source.indexOf("function cancelPendingSyncWritesForReset"),
+      source.indexOf("function requestClientResetReload"),
+    );
+    const doFetch = source.slice(
+      source.indexOf("function doFetch("),
+      source.indexOf("function checkOperationalSnapshotRecovery"),
+    );
+
+    expect(resetCancellation).toContain("latestSyncPayloadRef.current = null;");
+    expect(resetCancellation).toContain("foregroundSyncBarrierRef.current = true;");
+    expect(doFetch).toContain('if (syncPhase === "resetting")');
+    expect(doFetch).toContain("if (foregroundSyncBarrierRef.current)");
+  });
+
   it("routes bounded configuration invalidations through canonical sources and recovers all families at a baseline", () => {
     const source = readFileSync(resolve(process.cwd(), "src/pages/home.tsx"), "utf8");
     expect(source).toContain('family?: "master-data" | "profiles" | "factory-data" | "die-types" | "supervisor-pin" | "name-links" | "merged-away"');

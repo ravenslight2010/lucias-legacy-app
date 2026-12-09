@@ -5,6 +5,7 @@ import * as XLSX from "xlsx";
 import { requireIsolatedTestDatabase } from "./isolation";
 import { signUpAndHandleOnboarding } from "./onboarding";
 import { observeVisualRunWrites, attachVisualRunWrites } from "./run-value-write-diagnostics";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const test = testForRoutedTransport();
@@ -262,7 +263,9 @@ test.describe("intentional visual regression baselines", () => {
 
   test("desktop production states: live run, Mix Plan, import review, and alert dialog", async ({
     page,
-  }) => {
+  }, testInfo) => {
+    const browserErrors: string[] = [];
+    captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
     await signUp(page, username);
     const initialSyncStatus = page.getByTestId("sync-status-button");
     await expect(initialSyncStatus).toHaveAttribute("title", "Sync connected", {
@@ -275,11 +278,63 @@ test.describe("intentional visual regression baselines", () => {
     );
     const initialRecoveryStatus = page.getByTestId("foreground-recovery-status");
     if (await initialRecoveryStatus.isVisible().catch(() => false)) {
-      await expect(initialRecoveryStatus).toHaveAttribute(
-        "data-foreground-recovery-state",
-        "outcome",
-        { timeout: 20_000 },
-      );
+      try {
+        await expect(initialRecoveryStatus).toHaveAttribute(
+          "data-foreground-recovery-state",
+          "outcome",
+          { timeout: 20_000 },
+        );
+      } catch (error) {
+        const diagnostics = await page.evaluate(() => {
+          const target = window as typeof window & {
+            __e2eApiFailureEvidence?: Array<Record<string, unknown>>;
+            __e2eFetchRejectionEvidence?: Array<Record<string, unknown>>;
+          };
+          const syncKeys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
+            .filter((key): key is string => key?.startsWith("run-calc-sync-diagnostics:") === true);
+          const syncEvents = syncKeys.flatMap((key) => {
+            try {
+              return (JSON.parse(localStorage.getItem(key) ?? "[]") as Array<Record<string, unknown>>)
+                .slice(-6)
+                .map((event) => ({
+                  kind: event.kind,
+                  code: event.code,
+                  message: event.message,
+                  at: event.at,
+                }));
+            } catch {
+              return [];
+            }
+          }).slice(-12);
+          let dayState: { date?: string; runs?: Array<{ id?: string }> } = {};
+          try {
+            dayState = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as typeof dayState;
+          } catch {}
+          return {
+            recoveryState: document.querySelector('[data-testid="foreground-recovery-status"]')
+              ?.getAttribute("data-foreground-recovery-state") ?? null,
+            recoveryText: document.querySelector('[data-testid="foreground-recovery-status"]')
+              ?.textContent?.trim().slice(0, 240) ?? null,
+            syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+              ?.getAttribute("aria-label") ?? null,
+            localDay: {
+              date: dayState.date ?? null,
+              runCount: dayState.runs?.length ?? 0,
+              resetEpoch: localStorage.getItem("run-calc-reset-epoch"),
+            },
+            syncEvents,
+            apiFailures: target.__e2eApiFailureEvidence?.slice(-8) ?? [],
+            fetchRejections: target.__e2eFetchRejectionEvidence?.slice(-8) ?? [],
+          };
+        });
+        await testInfo.attach("initial-foreground-recovery-diagnostics.json", {
+          body: JSON.stringify({ ...diagnostics, browserErrorCount: browserErrors.length }, null, 2),
+          contentType: "application/json",
+        }).catch(() => {});
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)}\nInitial foreground recovery diagnostics: ${JSON.stringify(diagnostics)}`,
+        );
+      }
     }
     const startRun = page.getByRole("button", { name: /start run/i });
     await expect(startRun).toBeVisible();
