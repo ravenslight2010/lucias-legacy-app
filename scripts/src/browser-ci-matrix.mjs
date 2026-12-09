@@ -72,6 +72,7 @@ export function browserCiMatrix(scope = "all") {
         browser_cache: webkitSource.browser_cache,
         diagnostic_specs: [
           "e2e/department-workflow-navigation.spec.ts",
+          "e2e/visual-regression.spec.ts",
           "e2e/phone-layout.spec.ts",
           "e2e/dough-correction-resume.spec.ts",
           "e2e/home-deferred-panels.spec.ts",
@@ -90,6 +91,7 @@ export function browserCiMatrix(scope = "all") {
           + "|Floor Mode remains opaque and closable at 375x812"
           + "|manager Dough corrections resume without a catch-up write"
           + "|manager removes saved copies repeatedly without touching pending or active data"
+          + "|Home opens each deferred panel in the selected browser and viewport"
           + "|Frontline App1 batch supply survives off-tab work, adjustment, pause, and reload"
           + "|renders the daily allergen report from recorded current-day sources"
           + "|QC records advisory date codes, approves exact text and retains a mismatch after reload"
@@ -103,6 +105,8 @@ export function browserCiMatrix(scope = "all") {
           + "|D. pause, background sleep, and resume keep all live countdowns aligned"
           + "|speed adjustment during a dough run stays aligned across screen wake"
           + "|keeps the future source available with retry guidance when the destination write fails"
+          + "|wake enforces reset epoch and client-date scope while unchanged writes stay no-op"
+          + "|desktop production states: live run, Mix Plan, import review, and alert dialog"
           + "|reload after a lost move acknowledgement confirms one canonical copy without replay"
           + "|manager can append when the server reports a started-today swap is unavailable"
           + "|shows capped offsite transfer guidance and hides it when onsite stock covers demand"
@@ -116,12 +120,18 @@ export function browserCiMatrix(scope = "all") {
         browsers: chromiumSource.browsers,
         browser_cache: chromiumSource.browser_cache,
         diagnostic_specs: [
+          "e2e/home-deferred-panels.spec.ts",
           "e2e/recipe-refresh-start-freeze.spec.ts",
+          "e2e/sync-convergence.spec.ts",
           "e2e/screen-off-wake.spec.ts",
+          "e2e/visual-regression.spec.ts",
         ],
         grep: "manager weight edits acknowledge, propagate, clear, and remain retryable across devices"
+          + "|Home opens each deferred panel in the selected browser and viewport"
           + "|D. pause, background sleep, and resume keep all live countdowns aligned"
-          + "|speed adjustment during a dough run stays aligned across screen wake",
+          + "|speed adjustment during a dough run stays aligned across screen wake"
+          + "|wake enforces reset epoch and client-date scope while unchanged writes stay no-op"
+          + "|desktop production states: live run, Mix Plan, import review, and alert dialog",
       },
     ] };
   }
