@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type TestInfo } from "@playwright/test";
 import { testForRoutedTransport } from "./routed-transport-fixture";
 import { Client } from "pg";
 import * as XLSX from "xlsx";
@@ -166,6 +166,10 @@ async function settleStartupRecoveryBeforeRunStart(page: Page): Promise<void> {
     "Sync status: Synchronized",
     { timeout: 20_000 },
   );
+  await expect(page.getByTestId("operational-state-badge")).toHaveText(
+    "Confirmed server baseline",
+    { timeout: 20_000 },
+  );
   await syncStatus.click();
   await expect(
     page.getByText("Pending writes", { exact: true })
@@ -176,6 +180,92 @@ async function settleStartupRecoveryBeforeRunStart(page: Page): Promise<void> {
       .locator("xpath=following-sibling::strong[1]"),
   ).toHaveText("0 active", { timeout: 20_000 });
   await syncStatus.click();
+}
+
+async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<void> {
+  const dialogs: string[] = [];
+  const onDialog = async (dialog: import("@playwright/test").Dialog) => {
+    dialogs.push(`${dialog.type()}: ${dialog.message().slice(0, 240)}`);
+    await dialog.dismiss();
+  };
+  page.on("dialog", onDialog);
+  try {
+    const startRun = page.getByRole("button", { name: /start run/i });
+    if (await startRun.isVisible({ timeout: 2_000 }).catch(() => false)) {
+      await page.evaluate(() => {
+        const host = window as typeof window & { __visualStartClickCount?: number };
+        host.__visualStartClickCount = 0;
+        document.querySelector('[data-testid="button-start-run"]')?.addEventListener(
+          "click",
+          () => { host.__visualStartClickCount = (host.__visualStartClickCount ?? 0) + 1; },
+          { capture: true },
+        );
+      });
+      await startRun.click();
+    }
+    await page.getByRole("button", { name: /pause run/i }).waitFor({
+      state: "visible",
+      timeout: 10_000,
+    });
+  } catch (error) {
+    const state = await page.evaluate(() => {
+      const host = window as typeof window & { __visualStartClickCount?: number };
+      let day: {
+        currentIndex?: number;
+        runs?: Array<{ id?: string; startedAt?: number; pausedAt?: number; endedAt?: number }>;
+      } = {};
+      try {
+        day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as typeof day;
+      } catch {}
+      const run = day.runs?.[day.currentIndex ?? 0];
+      let values: Record<string, unknown> = {};
+      try {
+        values = JSON.parse(localStorage.getItem(`run-calc-run-${run?.id ?? ""}`) ?? "{}") as
+          Record<string, unknown>;
+      } catch {}
+      const describeButton = (button: HTMLButtonElement) => ({
+        text: button.textContent?.trim().slice(0, 80) ?? "",
+        label: button.getAttribute("aria-label"),
+        disabled: button.disabled,
+      });
+      return {
+        run: run ? {
+          startedAt: run.startedAt ?? null,
+          pausedAt: run.pausedAt ?? null,
+          endedAt: run.endedAt ?? null,
+        } : null,
+        values: {
+          casesNeeded: values.casesNeeded ?? null,
+          pizzasPerCase: values.pizzasPerCase ?? null,
+          cycleSpeed: values.cycleSpeed ?? null,
+        },
+        startClickCount: host.__visualStartClickCount ?? 0,
+        runButtons: [...document.querySelectorAll<HTMLButtonElement>("button")]
+          .filter((button) => /start run|pause run/i.test(
+            `${button.textContent ?? ""} ${button.getAttribute("aria-label") ?? ""}`,
+          ))
+          .map(describeButton),
+        operationalState: document.querySelector('[data-testid="operational-state-badge"]')
+          ?.textContent?.trim() ?? null,
+        syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+          ?.getAttribute("aria-label") ?? null,
+        recoveryState: document.querySelector('[data-testid="foreground-recovery-status"]')
+          ?.getAttribute("data-foreground-recovery-state") ?? null,
+        recoveryText: document.querySelector('[data-testid="foreground-recovery-status"]')
+          ?.textContent?.trim().slice(0, 240) ?? null,
+        visibleNotices: [...document.querySelectorAll<HTMLElement>('[role="alert"], [role="status"]')]
+          .filter((element) => element.getClientRects().length > 0)
+          .map((element) => element.textContent?.trim().slice(0, 160) ?? ""),
+      };
+    });
+    await testInfo.attach("visual-run-start-failure-diagnostics.json", {
+      body: JSON.stringify({ ...state, dialogs }, null, 2),
+      contentType: "application/json",
+    });
+    throw error;
+  } finally {
+    page.off("dialog", onDialog);
+  }
 }
 
 function importWorkbook(): Buffer {
@@ -697,14 +787,7 @@ test.describe("intentional visual regression baselines", () => {
     await signUp(page, phoneUsername);
     await page.locator('[data-testid="tab-run"]').click();
     await settleStartupRecoveryBeforeRunStart(page);
-    const startRun = page.getByRole("button", { name: /start run/i });
-    if (await startRun.isVisible({ timeout: 2_000 }).catch(() => false)) {
-      await startRun.click();
-    }
-    await page.getByRole("button", { name: /pause run/i }).waitFor({
-      state: "visible",
-      timeout: 10_000,
-    });
+    await startRunAndWaitForPause(page, testInfo);
     await expect(page.getByTestId("operational-state-badge")).toHaveText(
       "Confirmed server baseline",
       { timeout: 15_000 },
@@ -746,14 +829,7 @@ test.describe("intentional visual regression baselines", () => {
     await signUp(page, tabletUsername);
     await page.locator('[data-testid="tab-run"]').click();
     await settleStartupRecoveryBeforeRunStart(page);
-    const startRun = page.getByRole("button", { name: /start run/i });
-    if (await startRun.isVisible({ timeout: 2_000 }).catch(() => false)) {
-      await startRun.click();
-    }
-    await page.getByRole("button", { name: /pause run/i }).waitFor({
-      state: "visible",
-      timeout: 10_000,
-    });
+    await startRunAndWaitForPause(page, testInfo);
     await expect(page.getByTestId("operational-state-badge")).toHaveText(
       "Confirmed server baseline",
       { timeout: 15_000 },

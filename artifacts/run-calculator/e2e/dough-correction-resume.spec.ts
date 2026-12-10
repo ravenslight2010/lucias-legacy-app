@@ -100,6 +100,41 @@ async function setRunInputs(page: Page): Promise<void> {
   await configureLineSetup(page);
 }
 
+async function settleStartupBeforeEditing(page: Page): Promise<void> {
+  const recovery = page.getByTestId("foreground-recovery-status");
+  if (await recovery.isVisible().catch(() => false)) {
+    await expect(recovery).toHaveAttribute("data-foreground-recovery-state", "outcome", {
+      timeout: 20_000,
+    });
+    const message = await recovery.locator("span").first().innerText();
+    expect([
+      "Production state synchronized.",
+      "Latest production snapshot received. Unsaved edits are not confirmed by this refresh; resolve any section warning before saving again.",
+    ]).toContain(message);
+    await recovery.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(recovery).toBeHidden();
+  }
+
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Synchronized", {
+    timeout: 20_000,
+  });
+  await expect(page.getByTestId("operational-state-badge")).toHaveText(
+    "Confirmed server baseline",
+    { timeout: 20_000 },
+  );
+  await syncStatus.click();
+  await expect(
+    page.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 20_000 });
+  await expect(
+    page.getByText("Offline actions", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0 active", { timeout: 20_000 });
+  await syncStatus.click();
+}
+
 async function configureLineSetup(page: Page): Promise<void> {
   await openLineSetup(page);
 
@@ -443,6 +478,7 @@ test("manager Dough corrections resume without a catch-up write", async ({
   expect(manager?.role, "browser session role").toBe("manager");
 
   await page.getByTestId("tab-run").click();
+  await settleStartupBeforeEditing(page);
   await setRunInputs(page);
   await page.getByTestId("button-start-run").click();
   await page.getByRole("button", { name: /pause.?run/i }).waitFor({
