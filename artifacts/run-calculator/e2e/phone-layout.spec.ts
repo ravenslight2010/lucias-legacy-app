@@ -80,6 +80,14 @@ test.afterAll(async () => {
   }
 });
 
+const fixtureCleanupByTest = new Map<string, AuthorizedBrowserFixtures>();
+test.afterEach(async ({}, testInfo) => {
+  const fixtures = fixtureCleanupByTest.get(testInfo.testId);
+  if (!fixtures) return;
+  fixtureCleanupByTest.delete(testInfo.testId);
+  await fixtures.cleanup();
+});
+
 test.beforeEach(async () => {
   requireIsolatedTestDatabase("phone layout smoke beforeEach");
     const db = new Client({ connectionString: process.env.DATABASE_URL });
@@ -1071,10 +1079,78 @@ test.describe("phone layout smoke", () => {
   ] as const) {
     test(`Floor Mode remains opaque and closable at ${viewport.width}x${viewport.height}`, async ({
       page,
+      playwright,
     }, testInfo) => {
       if (testInfo.project.name === "webkit") test.setTimeout(120_000);
       await page.setViewportSize(viewport);
-      await signInToSandbox(page);
+      const apiBase = process.env.PLAYWRIGHT_API_BASE_URL;
+      if (!apiBase) {
+        throw new Error("PLAYWRIGHT_API_BASE_URL must point to the isolated local API.");
+      }
+      const fixtures = await AuthorizedBrowserFixtures.create(
+        playwright,
+        apiBase,
+        getSignupCode(),
+      );
+      fixtureCleanupByTest.set(testInfo.testId, fixtures);
+      const account = await fixtures.createAccount({
+        username: uniqueTestId("floor_mode_layout"),
+        password: RECIPE_PICKER_PASSWORD,
+        capabilities: [],
+        onboardingSeen: true,
+      });
+      const runId = uniqueTestId("floor_mode_run");
+      const today = new Date().toISOString().slice(0, 10);
+      const now = Date.now();
+      await fixtures.seedTodaySync({
+        token: account.token,
+        senderId: uniqueTestId("floor_mode_sender"),
+        date: today,
+        payload: {
+          dayState: {
+            date: today,
+            runs: [{
+              id: runId,
+              brand: "Layout test",
+              flavor: "Floor mode",
+              casesNeeded: 4,
+              metaUpdatedAt: now,
+              seeded: false,
+            }],
+            currentIndex: 0,
+            currentRunId: runId,
+            resetAt: 0,
+            substitutions: [],
+            substitutionLog: [],
+            stagedItems: {},
+          },
+          runValues: {
+            [runId]: {
+              casesNeeded: 4,
+              pizzasPerCase: 1,
+              casesPerSkid: 2,
+              casesPerLayer: 0,
+              crustsPerCycle: 1,
+              cycleSpeed: 1,
+              speedAdjustment: 1,
+              freezerTime: 0,
+              traysOnLine: 0,
+              batchesReady: 0,
+              skidsCompleted: 0,
+              casesOnCurrentSkid: 0,
+            },
+          },
+          runValuesUpdatedAt: { [runId]: now },
+          packagingProgress: {},
+        },
+      });
+      await page.context().addCookies([{
+        name: "rc_auth",
+        value: account.token,
+        url: new URL(apiBase).origin,
+      }]);
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
       await page.getByTestId("tab-run").click();
       const syncStatus = page.getByTestId("sync-status-button");
       await expect(syncStatus).toHaveAttribute(

@@ -3114,7 +3114,14 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           runId: wakeProjection?.runId ?? null,
           speedAdjustment: postWakeValues.speedAdjustment,
           serverTimeMs: wakeProjection?.serverTimeMs ?? null,
-          canonical: { batchesNeeded, traysNeeded },
+          canonical: {
+            wake: { batchesNeeded, traysNeeded },
+            current: {
+              batchesNeeded: currentProjection?.calc?.batchesNeeded ?? null,
+              traysNeeded: currentProjection?.calc?.traysNeeded ?? null,
+            },
+            currentServerTimeMs: currentProjection?.serverTimeMs ?? null,
+          },
           displayed: { batches: displayedBatches?.trim(), trays: displayedTrays?.trim() },
           matches: batchesNeeded !== undefined
             && traysNeeded !== undefined

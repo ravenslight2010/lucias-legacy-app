@@ -187,8 +187,31 @@ async function openMore(page: Page, nextItem: string): Promise<void> {
   await expect(trigger).toBeVisible();
   await expect(trigger).toBeEnabled();
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
-  const clickTracker = await page.evaluateHandle(() => ({ count: 0 }));
+  const clickTracker = await page.evaluateHandle(() => ({
+    count: 0,
+    events: [] as string[],
+    observer: null as MutationObserver | null,
+  }));
   await trigger.evaluate((element, tracker) => {
+    for (const type of ["pointerdown", "pointerup", "click", "focus", "blur", "keydown"]) {
+      element.addEventListener(type, (event) => {
+        const key = event instanceof KeyboardEvent ? `:${event.key}` : "";
+        tracker.events.push(`${type}${key}`);
+      }, { capture: true });
+    }
+    tracker.observer = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.attributeName) {
+          tracker.events.push(
+            `${record.attributeName}=${element.getAttribute(record.attributeName)}`,
+          );
+        }
+      }
+    });
+    tracker.observer.observe(element, {
+      attributes: true,
+      attributeFilter: ["aria-expanded", "data-state"],
+    });
     element.addEventListener(
       "click",
       () => { tracker.count += 1; },
@@ -210,12 +233,20 @@ async function openMore(page: Page, nextItem: string): Promise<void> {
       .allTextContents().catch(() => []);
     const clickCount = await clickTracker.evaluate((tracker) => tracker.count)
       .catch(() => null);
+    const triggerEvents = await clickTracker.evaluate((tracker) => tracker.events)
+      .catch(() => []);
     await clickTracker.dispose();
     throw new Error(
       `${error instanceof Error ? error.message : String(error)}\n`
-      + `More trigger state before ${nextItem}: ${JSON.stringify({ triggerState, panelHeading, clickCount })}`,
+      + `More trigger state before ${nextItem}: ${JSON.stringify({
+        triggerState,
+        panelHeading,
+        clickCount,
+        triggerEvents,
+      })}`,
     );
   }
+  await clickTracker.evaluate((tracker) => tracker.observer?.disconnect());
   await clickTracker.dispose();
 }
 

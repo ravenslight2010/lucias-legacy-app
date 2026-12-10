@@ -731,6 +731,11 @@ test("shows capped offsite transfer guidance and hides it when onsite stock cove
   const browserErrors: string[] = [];
   trackPageErrorsWithReloadProof(page, browserErrors, testInfo, [
     { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
+    {
+      path: "/api/applicator-batch-evidence",
+      readPath: "/api/applicator-batch-evidence?limit=500",
+    },
+    { path: "/api/brand-profiles", readPath: "/api/brand-profiles" },
   ]);
   page.on("response", (response) => {
     if (response.status() >= 500) {
@@ -985,6 +990,13 @@ test("keeps capped offsite transfer guidance readable on a tablet", async ({
     { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
     { path: "/api/spec-import-aliases", readPath: "/api/spec-import-aliases" },
     { path: "/api/photo-aliases", readPath: "/api/photo-aliases" },
+    { path: "/api/factory-data", readPath: "/api/factory-data" },
+    { path: "/api/run-templates", readPath: "/api/run-templates" },
+    {
+      path: "/api/applicator-batch-evidence",
+      readPath: "/api/applicator-batch-evidence?limit=500",
+    },
+    { path: "/api/brand-profiles", readPath: "/api/brand-profiles" },
   ]);
   page.on("response", (response) => {
     if (response.status() >= 500) {

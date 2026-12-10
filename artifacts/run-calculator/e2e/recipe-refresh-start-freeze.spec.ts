@@ -1695,69 +1695,82 @@ for (const scenario of sharedRecipeFreezeScenarios) {
             };
           })
         : null;
-      page.on("request", (request) => {
-        const url = new URL(request.url());
-        if (url.pathname !== "/api/sync/today" || request.method() !== "PUT") return;
-        try {
-          const body = request.postDataJSON() as {
-            payload?: {
+      for (const [contextName, targetPage] of [
+        ["source", page],
+        ["peer", peer],
+      ] as const) {
+        targetPage.on("request", (request) => {
+          const url = new URL(request.url());
+          if (url.pathname !== "/api/sync/today" || request.method() !== "PUT") return;
+          try {
+            const body = request.postDataJSON() as {
+              payload?: {
+                runValues?: Record<string, Record<string, unknown>>;
+              };
+            };
+            recordPropagationEvidence({
+              context: contextName,
+              kind: "sync-write-request",
+              rows: recipeRows(
+                body.payload?.runValues?.[upcomingRunId]?.app1CheeseRecipe,
+              ),
+            });
+          } catch {
+            recordPropagationEvidence({
+              context: contextName,
+              kind: "sync-write-request",
+              rows: null,
+            });
+          }
+        });
+        targetPage.on("response", (response) => {
+          const url = new URL(response.url());
+          const isRecipeSave =
+            contextName === "source"
+            && url.pathname === "/api/cheese-recipes"
+            && response.request().method() === "POST";
+          const isSyncWrite =
+            url.pathname === "/api/sync/today"
+            && response.request().method() === "PUT";
+          if (!isRecipeSave && !isSyncWrite) return;
+          void response.json().then((body: unknown) => {
+            const payload = body as {
+              items?: Array<{
+                name?: string;
+                components?: Array<{ ingredient?: string; lbs?: number }>;
+              }>;
+              data?: {
+                runValues?: Record<string, Record<string, unknown>>;
+              };
               runValues?: Record<string, Record<string, unknown>>;
             };
-          };
-          recordPropagationEvidence({
-            kind: "sync-write-request",
-            rows: recipeRows(
-              body.payload?.runValues?.[upcomingRunId]?.app1CheeseRecipe,
-            ),
-          });
-        } catch {
-          recordPropagationEvidence({ kind: "sync-write-request", rows: null });
-        }
-      });
-      page.on("response", (response) => {
-        const url = new URL(response.url());
-        const isRecipeSave =
-          url.pathname === "/api/cheese-recipes" &&
-          response.request().method() === "POST";
-        const isSyncWrite =
-          url.pathname === "/api/sync/today" &&
-          response.request().method() === "PUT";
-        if (!isRecipeSave && !isSyncWrite) return;
-        void response.json().then((body: unknown) => {
-          const payload = body as {
-            items?: Array<{
-              name?: string;
-              components?: Array<{ ingredient?: string; lbs?: number }>;
-            }>;
-            data?: {
-              runValues?: Record<string, Record<string, unknown>>;
-            };
-            runValues?: Record<string, Record<string, unknown>>;
-          };
-          recordPropagationEvidence({
-            kind: isRecipeSave ? "recipe-save-response" : "sync-write-response",
-            status: response.status(),
-            recipeRows: isRecipeSave
-              ? recipeRows(
-                  payload.items?.find((item) => item.name === recipeName)
-                    ?.components,
-                )
-              : undefined,
-            runRows: isSyncWrite
-              ? recipeRows(
-                  (payload.data?.runValues ?? payload.runValues)
-                    ?.[upcomingRunId]?.app1CheeseRecipe,
-                )
-              : undefined,
-          });
-        }).catch(() => {
-          recordPropagationEvidence({
-            kind: isRecipeSave ? "recipe-save-response" : "sync-write-response",
-            status: response.status(),
-            parseError: true,
+            recordPropagationEvidence({
+              context: contextName,
+              kind: isRecipeSave ? "recipe-save-response" : "sync-write-response",
+              status: response.status(),
+              recipeRows: isRecipeSave
+                ? recipeRows(
+                    payload.items?.find((item) => item.name === recipeName)
+                      ?.components,
+                  )
+                : undefined,
+              runRows: isSyncWrite
+                ? recipeRows(
+                    (payload.data?.runValues ?? payload.runValues)
+                      ?.[upcomingRunId]?.app1CheeseRecipe,
+                  )
+                : undefined,
+            });
+          }).catch(() => {
+            recordPropagationEvidence({
+              context: contextName,
+              kind: isRecipeSave ? "recipe-save-response" : "sync-write-response",
+              status: response.status(),
+              parseError: true,
+            });
           });
         });
-      });
+      }
       await scenario.edit(page, recipeName, scenario.firstLbs);
       const serverAfterFirstEdit = await expectServerRunValueChanged(
         page,
