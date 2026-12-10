@@ -323,6 +323,47 @@ async function advanceServerToFirstTrayTick(page: Page): Promise<void> {
   expect(result.accepted, "first authoritative tray tick should be accepted").toBeGreaterThan(0);
 }
 
+async function advanceServerCaseWhileDoughPaused(page: Page, runId: string): Promise<void> {
+  const before = await readCanonicalCaseProgress(page, runId);
+  expect(before?.casesCompleted, "read the canonical case count before its due tick").toEqual(expect.any(Number));
+  expect(before?.caseCoordination?.nextDueAt, "read the next authoritative case boundary").toEqual(expect.any(Number));
+  const control = await page.evaluate((targetRunId) => {
+    try {
+      const controls = JSON.parse(localStorage.getItem("run-calculator:dough-timer-controls") ?? "{}") as
+        Record<string, { generation?: string; pausedAt?: number; resumeAt?: number }>;
+      const value = controls[targetRunId];
+      return value ? {
+        generation: value.generation ?? null,
+        pausedAt: value.pausedAt ?? 0,
+        resumeAt: value.resumeAt ?? 0,
+      } : null;
+    } catch {
+      return null;
+    }
+  }, runId);
+  expect(control?.pausedAt, "Dough-only pause must be active before the case tick").toBeGreaterThan(0);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const nowMs = Math.max(Date.now() + 1, Math.ceil(before!.caseCoordination!.nextDueAt!) + 1);
+  expect(nowMs, "the authoritative case boundary must fall inside the Dough-only pause")
+    .toBeLessThan(control!.resumeAt!);
+  const tick = await page.request.post(`/api/sync/e2e/auto-track-tick?today=${today}`, {
+    data: { nowMs, rearm: true },
+  });
+  expect(tick.ok(), `authoritative case fixture tick failed: ${tick.status()}`).toBe(true);
+  const result = await tick.json() as { accepted?: number; outcomes?: unknown };
+  expect(result.accepted, `the due case channel should accept a server tick: ${JSON.stringify(result.outcomes)}`)
+    .toBeGreaterThan(0);
+  await expect.poll(async () => {
+    const current = await readCanonicalCaseProgress(page, runId);
+    return current?.casesCompleted ?? before!.casesCompleted!;
+  }, {
+    timeout: 5_000,
+    intervals: [100, 250, 500],
+    message: "the authoritative packaging case tick should publish while Dough timers remain paused",
+  }).toBeGreaterThan(before!.casesCompleted!);
+}
+
 test.beforeEach(async () => {
   requireIsolatedTestDatabase("Dough correction resume browser beforeEach");
   await deleteTodaySyncRow();
@@ -523,6 +564,7 @@ test("manager Dough corrections resume without a catch-up write", async ({
     parseVisibleNumber(await skidsCompleted.textContent()) * 10
     + parseVisibleNumber(await casesOnSkid.textContent());
   try {
+    await advanceServerCaseWhileDoughPaused(page, runId);
     await expect
       .poll(
         async () =>

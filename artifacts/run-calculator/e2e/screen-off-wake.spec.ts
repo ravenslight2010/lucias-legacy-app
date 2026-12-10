@@ -3095,24 +3095,37 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await page
       .getByText("Machine Times", { exact: true })
       .waitFor({ state: "visible" });
-    await expect.poll(async () => {
-      const current = await readLiveRunSnapshot(page);
-      const batchesNeeded = current.operationalProjection?.calc?.batchesNeeded;
-      const traysNeeded = current.operationalProjection?.calc?.traysNeeded;
-      const displayedBatches = await page.getByTestId("output-batches-needed").textContent();
-      const displayedTrays = await page.getByTestId("output-trays-needed").textContent();
-      return {
-        matches: batchesNeeded !== undefined
-          && traysNeeded !== undefined
-          && displayedBatches === batchesNeeded.toFixed(2)
-          && displayedTrays === traysNeeded.toFixed(0),
-        canonical: { batchesNeeded, traysNeeded },
-        displayed: { batches: displayedBatches?.trim(), trays: displayedTrays?.trim() },
-      };
-    }, {
-      timeout: 20_000,
-      message: "Dough outputs should match a fresh canonical post-wake projection",
-    }).toMatchObject({ matches: true });
+    let lastDoughOutputCheck: Record<string, unknown> | null = null;
+    try {
+      await expect.poll(async () => {
+        const current = await readLiveRunSnapshot(page);
+        const batchesNeeded = current.operationalProjection?.calc?.batchesNeeded;
+        const traysNeeded = current.operationalProjection?.calc?.traysNeeded;
+        const displayedBatches = await page.getByTestId("output-batches-needed").textContent();
+        const displayedTrays = await page.getByTestId("output-trays-needed").textContent();
+        lastDoughOutputCheck = {
+          runId: current.runId,
+          speedAdjustment: current.values.speedAdjustment,
+          serverTimeMs: current.operationalProjection?.serverTimeMs ?? null,
+          canonical: { batchesNeeded, traysNeeded },
+          displayed: { batches: displayedBatches?.trim(), trays: displayedTrays?.trim() },
+          matches: batchesNeeded !== undefined
+            && traysNeeded !== undefined
+            && displayedBatches === batchesNeeded.toFixed(2)
+            && displayedTrays === traysNeeded.toFixed(0),
+        };
+        return lastDoughOutputCheck;
+      }, {
+        timeout: 20_000,
+        message: "Dough outputs should match a fresh canonical post-wake projection",
+      }).toMatchObject({ matches: true });
+    } catch (error) {
+      await testInfo.attach("post-wake-dough-output-diagnostic.json", {
+        body: JSON.stringify(lastDoughOutputCheck, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     try {
       await expect.poll(async () => {
         const current = await readLiveRunSnapshot(page);

@@ -196,6 +196,8 @@ export function captureNavigationPageErrors(
   const navigationMethods = new Map<string, Set<string>>();
   const navigationFailures = new Map<string, string[]>();
   const requestEvidence = new Map<string, string[]>();
+  const requestIds = new WeakMap<Request, number>();
+  let nextRequestId = 1;
   const inFlight = new Set<Request>();
   const navigationRequests = new WeakSet<Request>();
   const recentRequestFailures = new Map<string, { at: number; details: string[] }>();
@@ -243,16 +245,38 @@ export function captureNavigationPageErrors(
   let mainFrameNavigationPending = false;
 
   page.on("request", (request) => {
+    const requestId = nextRequestId++;
+    requestIds.set(request, requestId);
     const requestedPath = apiPath(request);
     if (requestedPath && SAFE_REQUEST_EVIDENCE_PATHS.has(requestedPath)) {
       const headers = request.headers();
       const targetOrigin = new URL(request.url()).origin;
-      const requestSource = request.serviceWorker() ? "service-worker" : "page";
+      let requestSource = "page";
+      let frameOrigin = "unavailable";
+      let redirectedFromPath = "none";
+      try {
+        if (request.serviceWorker()) requestSource = "service-worker";
+      } catch {
+        requestSource = "unknown";
+      }
+      try {
+        frameOrigin = new URL(request.frame().url()).origin;
+      } catch {
+        // Service-worker requests do not have an owning page frame.
+      }
+      try {
+        const redirectedFrom = request.redirectedFrom();
+        if (redirectedFrom) redirectedFromPath = apiPath(redirectedFrom) ?? "other";
+      } catch {
+        redirectedFromPath = "unknown";
+      }
       recordRequestEvidence(
         requestedPath,
-        `${request.method()} started (target=${targetOrigin}; `
+        `#${requestId} at=${Date.now()} ${request.method()} started (target=${targetOrigin}; `
         + `origin=${headers.origin ?? "none"}; site=${headers["sec-fetch-site"] ?? "none"}; `
-        + `source=${requestSource})`,
+        + `source=${requestSource}; frame-origin=${frameOrigin}; `
+        + `resource=${request.resourceType()}; navigation=${request.isNavigationRequest()}; `
+        + `redirected-from=${redirectedFromPath})`,
       );
     }
     if (
@@ -303,11 +327,16 @@ export function captureNavigationPageErrors(
       const requestHeaders = response.request().headers();
       const responseHeaders = response.headers();
       const targetOrigin = new URL(response.url()).origin;
+      const responsePath = apiPath(response.request()) ?? "other";
       recordRequestEvidence(
         path,
-        `${response.request().method()} response ${response.status()} `
+        `#${requestIds.get(response.request()) ?? "unknown"} at=${Date.now()} `
+        + `${response.request().method()} response ${response.status()} `
         + `(target=${targetOrigin}; origin=${requestHeaders.origin ?? "none"}; `
         + `allow-origin=${responseHeaders["access-control-allow-origin"] ?? "none"}; `
+        + `response-path=${responsePath}; type=${responseHeaders["content-type"] ?? "none"}; `
+        + `encoding=${responseHeaders["content-encoding"] ?? "none"}; `
+        + `length=${responseHeaders["content-length"] ?? "none"}; `
         + `from-service-worker=${response.fromServiceWorker()})`,
       );
     }
