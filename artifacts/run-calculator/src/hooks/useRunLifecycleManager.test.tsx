@@ -114,10 +114,8 @@ describe("useRunLifecycleManager", () => {
 
   it("confirms a new run baseline before delivering the Start intent", async () => {
     const { deps, spies, syncPending } = setup(day([run("a", { brand: "", flavor: "", seeded: true })]));
-    let baselinePushes = 0;
     deps.schedulePush.mockImplementation(() => {
-      baselinePushes += 1;
-      if (baselinePushes === 1) syncPending.current = true;
+      syncPending.current = true;
     });
     const { result } = renderHook(() => useRunLifecycleManager(deps));
 
@@ -142,7 +140,7 @@ describe("useRunLifecycleManager", () => {
       "outcome",
       "Production state synchronized.",
     );
-    expect(deps.schedulePush).toHaveBeenCalledTimes(3);
+    expect(deps.schedulePush).toHaveBeenCalledTimes(2);
   });
 
   it("does not mutate while the foreground barrier blocks lifecycle commands", () => {

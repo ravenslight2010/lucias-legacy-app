@@ -101,7 +101,9 @@ export function useRunLifecycleManager(deps: {
   const deferredLifecycleRef = useRef<{
     runId: string;
     action: "start" | "pause" | "resume" | "end";
+    baselineScheduled?: boolean;
   } | null>(null);
+  const deferredStartBaselineReadyRef = useRef<string | null>(null);
   const deferredLifecycleTimerRef = useRef<number | null>(null);
   const deferredStartOutcomeMessageRef = useRef<string | null>(null);
   const lifecycleMountedRef = useRef(true);
@@ -197,6 +199,9 @@ export function useRunLifecycleManager(deps: {
       ) {
         scheduleDeferredLifecyclePoll(poll, 25);
         return;
+      }
+      if (action === "start" && deferred.baselineScheduled) {
+        deferredStartBaselineReadyRef.current = runId;
       }
       deferredLifecycleRef.current = null;
       if (action === "pause" || action === "resume") {
@@ -375,6 +380,11 @@ export function useRunLifecycleManager(deps: {
       return;
     }
     deps.flushFormWrites();
+    let baselineAlreadyEstablished =
+      deferredStartBaselineReadyRef.current === activeRun.id;
+    if (baselineAlreadyEstablished) {
+      deferredStartBaselineReadyRef.current = null;
+    }
     // The start command references a server-owned run identity. A fresh local
     // seed may not exist in today's sync row yet, so acknowledge that pending
     // baseline before sending the lifecycle intent; otherwise the server keeps
@@ -393,11 +403,22 @@ export function useRunLifecycleManager(deps: {
         base = { ...base, runs: deps.overlayRunMetaStamps(base.runs) };
         deps.dayStateRef.current = base;
         deps.setDayState(base);
+        baselineAlreadyEstablished = false;
       }
-      deps.schedulePush(base, 0);
+      // A deferred Start resumes only after its pending baseline is
+      // acknowledged. Re-pushing that same baseline here would create another
+      // pending write, defer Start again, and repeat indefinitely.
+      if (!baselineAlreadyEstablished) {
+        deps.schedulePush(base, 0);
+        baselineAlreadyEstablished = true;
+      }
       if (deps.syncWritePending?.()) {
         const deferred = deferUntilAdoptionSettles(activeRun.id, "start");
         if (deferred) {
+          const pendingStart = deferredLifecycleRef.current;
+          if (pendingStart?.runId === activeRun.id && pendingStart.action === "start") {
+            pendingStart.baselineScheduled = baselineAlreadyEstablished;
+          }
           deferredStartOutcomeMessageRef.current = "Production state synchronized.";
         }
         deps.showForegroundRecoveryNotice(

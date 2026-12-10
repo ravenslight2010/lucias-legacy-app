@@ -1659,6 +1659,83 @@ for (const scenario of sharedRecipeFreezeScenarios) {
         page,
         upcomingRunId,
       );
+      const propagationEvidence: Array<Record<string, unknown>> = [];
+      const recordPropagationEvidence = (entry: Record<string, unknown>) => {
+        propagationEvidence.push(entry);
+        if (propagationEvidence.length > 30) propagationEvidence.shift();
+      };
+      const recipeRows = (value: unknown) => Array.isArray(value)
+        ? value.map((row) => {
+            const item = row as { ingredient?: unknown; lbs?: unknown };
+            return {
+              ingredient: String(item.ingredient ?? ""),
+              lbs: Number(item.lbs),
+            };
+          })
+        : null;
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname !== "/api/sync/today" || request.method() !== "PUT") return;
+        try {
+          const body = request.postDataJSON() as {
+            payload?: {
+              runValues?: Record<string, Record<string, unknown>>;
+            };
+          };
+          recordPropagationEvidence({
+            kind: "sync-write-request",
+            rows: recipeRows(
+              body.payload?.runValues?.[upcomingRunId]?.app1CheeseRecipe,
+            ),
+          });
+        } catch {
+          recordPropagationEvidence({ kind: "sync-write-request", rows: null });
+        }
+      });
+      page.on("response", (response) => {
+        const url = new URL(response.url());
+        const isRecipeSave =
+          url.pathname === "/api/cheese-recipes" &&
+          response.request().method() === "POST";
+        const isSyncWrite =
+          url.pathname === "/api/sync/today" &&
+          response.request().method() === "PUT";
+        if (!isRecipeSave && !isSyncWrite) return;
+        void response.json().then((body: unknown) => {
+          const payload = body as {
+            items?: Array<{
+              name?: string;
+              components?: Array<{ ingredient?: string; lbs?: number }>;
+            }>;
+            data?: {
+              runValues?: Record<string, Record<string, unknown>>;
+            };
+            runValues?: Record<string, Record<string, unknown>>;
+          };
+          recordPropagationEvidence({
+            kind: isRecipeSave ? "recipe-save-response" : "sync-write-response",
+            status: response.status(),
+            recipeRows: isRecipeSave
+              ? recipeRows(
+                  payload.items?.find((item) => item.name === recipeName)
+                    ?.components,
+                )
+              : undefined,
+            runRows: isSyncWrite
+              ? recipeRows(
+                  (payload.data?.runValues ?? payload.runValues)
+                    ?.[upcomingRunId]?.app1CheeseRecipe,
+                )
+              : undefined,
+          });
+        }).catch(() => {
+          recordPropagationEvidence({
+            kind: isRecipeSave ? "recipe-save-response" : "sync-write-response",
+            status: response.status(),
+            parseError: true,
+          });
+        });
+      });
       await scenario.edit(page, recipeName, scenario.firstLbs);
       const serverAfterFirstEdit = await expectServerRunValueChanged(
         page,
@@ -1699,13 +1776,31 @@ for (const scenario of sharedRecipeFreezeScenarios) {
         }
       } else if (scenario.kind === "cheese") {
         const expectedRows = [{ ingredient: "Cheese", lbs: Number(scenario.firstLbs) }];
-        await expect.poll(
-          () => readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
-          {
-            timeout: 20_000,
-            message: "the canonical pending run should adopt the saved cheese rows",
-          },
-        ).toEqual(expectedRows);
+        try {
+          await expect.poll(
+            () => readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
+            {
+              timeout: 20_000,
+              message: "the canonical pending run should adopt the saved cheese rows",
+            },
+          ).toEqual(expectedRows);
+        } catch (error) {
+          const [serverRows, sourceRows, peerRows] = await Promise.all([
+            readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
+            readBrowserRecipeRows(page, upcomingRunId, "app1CheeseRecipe"),
+            readBrowserRecipeRows(peer, upcomingRunId, "app1CheeseRecipe"),
+          ]);
+          const cause = error instanceof Error ? error.message : String(error);
+          throw new Error(
+            `${cause}\nSanitized cheese refresh evidence: ${JSON.stringify({
+              serverRows,
+              sourceRows,
+              peerRows,
+              propagationEvidence,
+            })}`,
+            { cause: error },
+          );
+        }
         await expect.poll(
           () => Promise.all([
             readBrowserRecipeRows(page, upcomingRunId, "app1CheeseRecipe"),
