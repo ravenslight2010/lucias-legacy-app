@@ -796,9 +796,90 @@ test.describe("intentional visual regression baselines", () => {
     // Running controls can render before the canonical run's start timestamp
     // reaches the compact timer. Wait for the complete running state so this
     // screenshot does not capture a transient half-started layout.
-    await expect(page.getByTestId("elapsed-card-value")).toBeVisible({
-      timeout: 10_000,
-    });
+    try {
+      await expect(page.getByTestId("elapsed-card-value")).toBeVisible({
+        timeout: 10_000,
+      });
+    } catch (error) {
+      const state = await page.evaluate(async () => {
+        let day: {
+          date?: string;
+          currentIndex?: number;
+          runs?: Array<{ id?: string; startedAt?: number; pausedAt?: number; endedAt?: number }>;
+        } = {};
+        try {
+          day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as typeof day;
+        } catch {}
+        const run = day.runs?.[day.currentIndex ?? 0];
+        let values: Record<string, unknown> = {};
+        try {
+          values = JSON.parse(localStorage.getItem(`run-calc-run-${run?.id ?? ""}`) ?? "{}") as
+            Record<string, unknown>;
+        } catch {}
+        let canonical: Record<string, unknown> | null = null;
+        if (day.date && run?.id) {
+          const controller = new AbortController();
+          const readTimeout = window.setTimeout(() => controller.abort(), 3_000);
+          try {
+            const response = await fetch(
+              `/api/sync/today?today=${encodeURIComponent(day.date)}`,
+              {
+                cache: "no-store",
+                credentials: "same-origin",
+                signal: controller.signal,
+              },
+            );
+            const payload = await response.json() as {
+              dayState?: {
+                runs?: Array<{ id?: string; startedAt?: number; pausedAt?: number; endedAt?: number }>;
+              };
+              runValues?: Record<string, Record<string, unknown>>;
+            };
+            const serverRun = payload.dayState?.runs?.find((candidate) => candidate.id === run.id);
+            const serverValues = payload.runValues?.[run.id];
+            canonical = {
+              status: response.status,
+              startedAt: serverRun?.startedAt ?? null,
+              pausedAt: serverRun?.pausedAt ?? null,
+              endedAt: serverRun?.endedAt ?? null,
+              casesNeeded: serverValues?.casesNeeded ?? null,
+              cycleSpeed: serverValues?.cycleSpeed ?? null,
+            };
+          } catch (cause) {
+            canonical = { readError: cause instanceof Error ? cause.name : "unknown" };
+          } finally {
+            window.clearTimeout(readTimeout);
+          }
+        }
+        return {
+          runId: run?.id ?? null,
+          local: run ? {
+            startedAt: run.startedAt ?? null,
+            pausedAt: run.pausedAt ?? null,
+            endedAt: run.endedAt ?? null,
+          } : null,
+          values: {
+            casesNeeded: values.casesNeeded ?? null,
+            pizzasPerCase: values.pizzasPerCase ?? null,
+            cycleSpeed: values.cycleSpeed ?? null,
+          },
+          canonical,
+          pauseButtonVisible: Boolean(document.querySelector('[data-testid="pause-run"]')),
+          operationalState: document.querySelector('[data-testid="operational-state-badge"]')
+            ?.textContent?.trim() ?? null,
+          syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+            ?.getAttribute("aria-label") ?? null,
+          elapsedCardPresent: Boolean(document.querySelector('[data-testid="elapsed-card-value"]')),
+          runIdentity: document.querySelector('[data-testid="run-identity"]')
+            ?.getAttribute("data-run-id") ?? null,
+        };
+      });
+      await testInfo.attach("visual-phone-elapsed-diagnostics.json", {
+        body: JSON.stringify(state, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     // Match the desktop/tablet capture boundary: the foreground sync outcome
     // is transient and shifts the whole phone layout while it is displayed.
     const syncOutcome = page.getByTestId("foreground-recovery-status");

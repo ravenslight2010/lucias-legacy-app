@@ -108,6 +108,45 @@ async function readCanonicalRunState(
   };
 }
 
+async function settleStartupSyncBeforeRunStart(page: Page): Promise<void> {
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Synchronized",
+    { timeout: 20_000 },
+  );
+  const recovery = page.getByTestId("foreground-recovery-status");
+  if (await recovery.isVisible().catch(() => false)) {
+    await expect(recovery).toHaveAttribute(
+      "data-foreground-recovery-state",
+      "outcome",
+      { timeout: 20_000 },
+    );
+    const message = await recovery.locator("span").first().innerText();
+    expect([
+      "Production state synchronized.",
+      "Latest production snapshot received. Unsaved edits are not confirmed by this refresh; resolve any section warning before saving again.",
+    ]).toContain(message);
+    await recovery.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(recovery).toBeHidden();
+  }
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Synchronized",
+    { timeout: 20_000 },
+  );
+  await syncStatus.click();
+  await expect(
+    page.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 20_000 });
+  await expect(
+    page.getByText("Offline actions", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0 active", { timeout: 20_000 });
+  await syncStatus.click();
+}
+
 async function createStartupFixture(options: {
   casesNeeded?: number;
   skidsCompleted?: number;
@@ -384,6 +423,9 @@ test("Run controls work before delayed optional station panels finish loading", 
     });
     const targetCases = page.getByTestId("input-casesNeeded");
     await expect(targetCases).toHaveValue("10");
+    // Keep the optional station chunks blocked, but do not start a run from a
+    // provisional local snapshot while the canonical seed is still syncing.
+    await settleStartupSyncBeforeRunStart(page);
     const startRun = page.getByTestId("button-start-run");
     await expect(startRun).toBeEnabled();
     await expectReachableInViewport(page, startRun, "start control");

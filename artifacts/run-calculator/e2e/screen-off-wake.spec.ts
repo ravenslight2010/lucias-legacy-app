@@ -3092,13 +3092,14 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       Number(postWakeValues.skidsCompleted ?? 0) * Number(postWakeValues.casesPerSkid ?? 0) +
         Number(postWakeValues.casesOnCurrentSkid ?? 0),
     );
-    // Compare rendered outputs with the canonical projection delivered by this
-    // wake. The synthetic browser clock remains frozen ahead of wall time, so
-    // a later independent API read would represent a different instant.
-    const confirmedCalc = wakeProjection?.calc;
-    expect(confirmedCalc?.casesOnLine).toEqual(expect.any(Number));
-    expect(confirmedCalc?.batchesNeeded).toEqual(expect.any(Number));
-    expect(confirmedCalc?.traysNeeded).toEqual(expect.any(Number));
+    // The wake projection is checked against its exact run values above. The
+    // rendered form may advance to a newer server-time projection while the
+    // browser clock remains frozen, so compare each render to the current
+    // canonical projection captured with that render rather than the older wake.
+    const wakeCalc = wakeProjection?.calc;
+    expect(wakeCalc?.casesOnLine).toEqual(expect.any(Number));
+    expect(wakeCalc?.batchesNeeded).toEqual(expect.any(Number));
+    expect(wakeCalc?.traysNeeded).toEqual(expect.any(Number));
     await page.locator('[data-testid="tab-dough"]').click();
     await page
       .getByText("Machine Times", { exact: true })
@@ -3106,24 +3107,32 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     let lastDoughOutputCheck: Record<string, unknown> | null = null;
     try {
       await expect.poll(async () => {
-        const batchesNeeded = confirmedCalc?.batchesNeeded;
-        const traysNeeded = confirmedCalc?.traysNeeded;
+        const displayedSnapshot = await readLiveRunSnapshot(page);
+        const displayedCalc = displayedSnapshot.operationalProjection?.calc;
+        const batchesNeeded = displayedCalc?.batchesNeeded;
+        const traysNeeded = displayedCalc?.traysNeeded;
         const displayedBatches = await page.getByTestId("output-batches-needed").textContent();
         const displayedTrays = await page.getByTestId("output-trays-needed").textContent();
         lastDoughOutputCheck = {
           runId: wakeProjection?.runId ?? null,
-          speedAdjustment: postWakeValues.speedAdjustment,
+          displayedRunId: displayedSnapshot.runId,
+          speedAdjustment: displayedSnapshot.values.speedAdjustment,
           serverTimeMs: wakeProjection?.serverTimeMs ?? null,
           canonical: {
-            wake: { batchesNeeded, traysNeeded },
-            current: {
-              batchesNeeded: currentProjection?.calc?.batchesNeeded ?? null,
-              traysNeeded: currentProjection?.calc?.traysNeeded ?? null,
+            wake: {
+              batchesNeeded: wakeCalc?.batchesNeeded ?? null,
+              traysNeeded: wakeCalc?.traysNeeded ?? null,
             },
-            currentServerTimeMs: currentProjection?.serverTimeMs ?? null,
+            current: {
+              batchesNeeded,
+              traysNeeded,
+              serverTimeMs: displayedSnapshot.operationalProjection?.serverTimeMs ?? null,
+            },
           },
           displayed: { batches: displayedBatches?.trim(), trays: displayedTrays?.trim() },
-          matches: batchesNeeded !== undefined
+          matches: displayedSnapshot.runId === postWakeSnapshot.runId
+            && Number(displayedSnapshot.values.speedAdjustment) === 0.5
+            && batchesNeeded !== undefined
             && traysNeeded !== undefined
             && displayedBatches === batchesNeeded.toFixed(2)
             && displayedTrays === traysNeeded.toFixed(0),
