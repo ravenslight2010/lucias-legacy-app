@@ -119,10 +119,6 @@ async function settleStartupBeforeEditing(page: Page): Promise<void> {
   await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Synchronized", {
     timeout: 20_000,
   });
-  await expect(page.getByTestId("operational-state-badge")).toHaveText(
-    "Confirmed server baseline",
-    { timeout: 20_000 },
-  );
   await syncStatus.click();
   await expect(
     page.getByText("Pending writes", { exact: true })

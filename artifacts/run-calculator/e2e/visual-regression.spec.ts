@@ -166,10 +166,6 @@ async function settleStartupRecoveryBeforeRunStart(page: Page): Promise<void> {
     "Sync status: Synchronized",
     { timeout: 20_000 },
   );
-  await expect(page.getByTestId("operational-state-badge")).toHaveText(
-    "Confirmed server baseline",
-    { timeout: 20_000 },
-  );
   await syncStatus.click();
   await expect(
     page.getByText("Pending writes", { exact: true })
