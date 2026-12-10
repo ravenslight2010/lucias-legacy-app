@@ -363,14 +363,38 @@ test("Run controls work before delayed optional station panels finish loading", 
   const failedApiRequests: string[] = [];
   const syncResponses: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message.slice(0, 300)));
-  page.on("response", (response) => {
+  page.on("response", async (response) => {
     const file = optionalChunks.find((chunk) =>
       new URL(response.url()).pathname.endsWith(chunk.file),
     )?.file;
     if (file) loadedChunks.push({ file, status: response.status() });
     const path = new URL(response.url()).pathname;
     if (path.startsWith("/api/sync/")) {
-      syncResponses.push(`${response.status()} ${response.request().method()} ${path}`);
+      const method = response.request().method();
+      const evidence: Record<string, unknown> = {
+        status: response.status(),
+        method,
+        path,
+        responseKind: response.headers()["x-sync-response"] ?? null,
+        convergence: response.headers()["x-sync-convergence"] ?? null,
+        operationalUpdate: response.headers()["x-operational-update-required"] ?? null,
+      };
+      if (path === "/api/sync/today" && method === "PUT") {
+        const body = await response.json().catch(() => null) as {
+          partialFallback?: boolean;
+          operationalUpdateRequired?: boolean;
+          code?: string;
+          snapshotId?: string;
+          serverTime?: number;
+        } | null;
+        evidence.partialFallback = body?.partialFallback ?? null;
+        evidence.operationalUpdateRequired = body?.operationalUpdateRequired ?? null;
+        evidence.responseCode = body?.code ?? null;
+        evidence.hasCanonicalData = Boolean(body && "data" in body && body.data);
+        evidence.snapshotId = body?.snapshotId ?? null;
+        evidence.serverTime = body?.serverTime ?? null;
+      }
+      syncResponses.push(JSON.stringify(evidence));
     }
     if (path.startsWith("/api/") && response.status() >= 400) {
       failedApiResponses.push(`${response.status()} ${response.request().method()} ${path}`);
@@ -434,6 +458,7 @@ test("Run controls work before delayed optional station panels finish loading", 
             operationCategory?: string;
             requestRoute?: string;
             requestOutcome?: string;
+            response?: string;
             elapsedMs?: number;
             httpStatus?: number;
           }>;
@@ -452,7 +477,7 @@ test("Run controls work before delayed optional station panels finish loading", 
             .slice(-12)
             .map((event: { kind?: string; code?: string; message?: string; at?: number }) => ({
               kind: event.kind,
-              code: event.code,
+              response: event.response,
               message: event.message?.slice(0, 200),
               at: event.at,
             }));
