@@ -2952,3 +2952,179 @@ async function ensureSauceWeightsOpen(
     await expect(input).toBeVisible({ timeout: 200 });
   }).toPass({ timeout: 5_000, intervals: [250] });
 }
+
+test("renaming a brand moves its saved setups and preserves other brands", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+
+  const brand = `Rename Brand ${uniqueTestId("brand")}`;
+  const renamedBrand = `Renamed Brand ${uniqueTestId("brand")}`;
+  const unrelatedBrand = `Unrelated Brand ${uniqueTestId("brand")}`;
+  const firstFlavor = `Classic ${uniqueTestId("flavor")}`;
+  const secondFlavor = `Garden ${uniqueTestId("flavor")}`;
+  const unrelatedFlavor = `Other ${uniqueTestId("flavor")}`;
+  const firstKey = `${brand.toLowerCase()}__${firstFlavor.toLowerCase()}`;
+  const secondKey = `${brand.toLowerCase()}__${secondFlavor.toLowerCase()}`;
+  const unrelatedKey = `${unrelatedBrand.toLowerCase()}__${unrelatedFlavor.toLowerCase()}`;
+  const renamedFirstKey = `${renamedBrand.toLowerCase()}__${firstFlavor.toLowerCase()}`;
+  const renamedSecondKey = `${renamedBrand.toLowerCase()}__${secondFlavor.toLowerCase()}`;
+  const now = Date.now();
+  const firstValues = {
+    freezerTime: 31,
+    casesPerSkid: 18,
+    frontlineRecipeName: `${brand} Tomato`,
+    frontlineRecipe: [{ ingredient: `${brand} Tomato`, lbs: 4.25 }],
+  };
+  const secondValues = {
+    freezerTime: 47,
+    casesPerSkid: 26,
+    frontlineRecipeName: `${brand} Pesto`,
+    frontlineRecipe: [{ ingredient: `${brand} Basil`, lbs: 7.5 }],
+  };
+  const unrelatedValues = {
+    freezerTime: 53,
+    casesPerSkid: 32,
+    frontlineRecipeName: `${unrelatedBrand} Sauce`,
+    frontlineRecipe: [{ ingredient: `${unrelatedBrand} Ingredient`, lbs: 9 }],
+  };
+  const account = await fixtures.createAccount({
+    username: uniqueTestId("e2e_brand_rename"),
+    password: PASSWORD,
+    capabilities: DEFAULT_MANAGER_CAPABILITIES,
+  });
+  await fixtures.assignManagerRole(account);
+  await fixtures.seedFactoryDirectoryBrands(account, {
+    [brand]: [firstFlavor, secondFlavor],
+    [unrelatedBrand]: [unrelatedFlavor],
+  });
+  await Promise.all([
+    fixtures.seedBrandProfile(account, {
+      brand,
+      flavor: firstFlavor,
+      values: firstValues,
+      crustValues: { crustsPerCycle: 7 },
+      updatedAt: now,
+    }),
+    fixtures.seedBrandProfile(account, {
+      brand,
+      flavor: secondFlavor,
+      values: secondValues,
+      updatedAt: now,
+    }),
+    fixtures.seedBrandProfile(account, {
+      brand: unrelatedBrand,
+      flavor: unrelatedFlavor,
+      values: unrelatedValues,
+      updatedAt: now,
+    }),
+  ]);
+
+  const pageOrigin = baseURL ? new URL(baseURL).origin : new URL(API_BASE).origin;
+  await page.context().addCookies([
+    { name: "rc_auth", value: account.token, url: pageOrigin },
+  ]);
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.getByTestId("tab-run").waitFor({
+    state: "attached",
+    timeout: 25_000,
+  });
+
+  await page.getByRole("button", { name: /^More/ }).click();
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Manage Lists & Settings" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Lists", exact: true }).click();
+  await dialog.getByRole("button", { name: "Brands", exact: true }).click();
+
+  const brandButton = dialog.getByRole("button", { name: brand, exact: true });
+  await expect(brandButton).toBeVisible({ timeout: 25_000 });
+  await brandButton.click();
+  const brandRow = brandButton.locator("..");
+  await brandRow.getByRole("textbox").fill(renamedBrand);
+  await brandRow.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(
+    dialog.getByRole("button", { name: renamedBrand, exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: brand, exact: true }),
+  ).toHaveCount(0);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByTestId("tab-run").waitFor({
+    state: "attached",
+    timeout: 25_000,
+  });
+  const readRelevantProfiles = async () => {
+    const response = await page.request.get("/api/brand-profiles", {
+      headers: { "Cache-Control": "no-cache" },
+    });
+    if (!response.ok()) {
+      throw new Error(`Read canonical profile pool failed (${response.status()})`);
+    }
+    const body = (await response.json()) as {
+      items?: Array<{
+        key: string;
+        brand: string;
+        flavor: string;
+        values: Record<string, unknown>;
+        crustValues: Record<string, unknown>;
+      }>;
+    };
+    return (body.items ?? [])
+      .filter((item) =>
+        [
+          firstKey,
+          secondKey,
+          unrelatedKey,
+          renamedFirstKey,
+          renamedSecondKey,
+        ].includes(item.key),
+      )
+      .map((item) => ({
+        key: item.key,
+        brand: item.brand,
+        flavor: item.flavor,
+        freezerTime: item.values.freezerTime,
+        casesPerSkid: item.values.casesPerSkid,
+        frontlineRecipeName: item.values.frontlineRecipeName,
+        crustsPerCycle: item.crustValues.crustsPerCycle,
+      }))
+      .sort((a, b) => a.key.localeCompare(b.key));
+  };
+
+  await expect
+    .poll(readRelevantProfiles, { timeout: 30_000 })
+    .toEqual(
+      [
+        {
+          key: renamedFirstKey,
+          brand: renamedBrand,
+          flavor: firstFlavor,
+          freezerTime: firstValues.freezerTime,
+          casesPerSkid: firstValues.casesPerSkid,
+          frontlineRecipeName: firstValues.frontlineRecipeName,
+          crustsPerCycle: 7,
+        },
+        {
+          key: renamedSecondKey,
+          brand: renamedBrand,
+          flavor: secondFlavor,
+          freezerTime: secondValues.freezerTime,
+          casesPerSkid: secondValues.casesPerSkid,
+          frontlineRecipeName: secondValues.frontlineRecipeName,
+          crustsPerCycle: undefined,
+        },
+        {
+          key: unrelatedKey,
+          brand: unrelatedBrand,
+          flavor: unrelatedFlavor,
+          freezerTime: unrelatedValues.freezerTime,
+          casesPerSkid: unrelatedValues.casesPerSkid,
+          frontlineRecipeName: unrelatedValues.frontlineRecipeName,
+          crustsPerCycle: undefined,
+        },
+      ].sort((a, b) => a.key.localeCompare(b.key)),
+    );
+});
