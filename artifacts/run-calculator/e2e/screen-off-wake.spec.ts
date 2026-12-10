@@ -2931,6 +2931,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     const finalWakePayload = (await finalWakeResponse.json()) as {
       operationalProjection?: {
         runId?: string;
+        serverTimeMs?: number;
         counters?: {
           traysOnLine?: number;
           batchesReady?: number;
@@ -2945,6 +2946,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       data?: {
         operationalProjection?: {
           runId?: string;
+          serverTimeMs?: number;
           counters?: {
             traysOnLine?: number;
             batchesReady?: number;
@@ -3090,7 +3092,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       Number(postWakeValues.skidsCompleted ?? 0) * Number(postWakeValues.casesPerSkid ?? 0) +
         Number(postWakeValues.casesOnCurrentSkid ?? 0),
     );
-    const confirmedCalc = currentProjection?.calc;
+    // Compare rendered outputs with the canonical projection delivered by this
+    // wake. The synthetic browser clock remains frozen ahead of wall time, so
+    // a later independent API read would represent a different instant.
+    const confirmedCalc = wakeProjection?.calc;
     expect(confirmedCalc?.casesOnLine).toEqual(expect.any(Number));
     expect(confirmedCalc?.batchesNeeded).toEqual(expect.any(Number));
     expect(confirmedCalc?.traysNeeded).toEqual(expect.any(Number));
@@ -3101,15 +3106,14 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     let lastDoughOutputCheck: Record<string, unknown> | null = null;
     try {
       await expect.poll(async () => {
-        const current = await readLiveRunSnapshot(page);
-        const batchesNeeded = current.operationalProjection?.calc?.batchesNeeded;
-        const traysNeeded = current.operationalProjection?.calc?.traysNeeded;
+        const batchesNeeded = confirmedCalc?.batchesNeeded;
+        const traysNeeded = confirmedCalc?.traysNeeded;
         const displayedBatches = await page.getByTestId("output-batches-needed").textContent();
         const displayedTrays = await page.getByTestId("output-trays-needed").textContent();
         lastDoughOutputCheck = {
-          runId: current.runId,
-          speedAdjustment: current.values.speedAdjustment,
-          serverTimeMs: current.operationalProjection?.serverTimeMs ?? null,
+          runId: wakeProjection?.runId ?? null,
+          speedAdjustment: postWakeValues.speedAdjustment,
+          serverTimeMs: wakeProjection?.serverTimeMs ?? null,
           canonical: { batchesNeeded, traysNeeded },
           displayed: { batches: displayedBatches?.trim(), trays: displayedTrays?.trim() },
           matches: batchesNeeded !== undefined

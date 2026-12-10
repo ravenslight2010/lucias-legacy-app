@@ -322,6 +322,7 @@ test("Run controls work before delayed optional station panels finish loading", 
   const pageErrors: string[] = [];
   const failedApiResponses: string[] = [];
   const failedApiRequests: string[] = [];
+  const syncResponses: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message.slice(0, 300)));
   page.on("response", (response) => {
     const file = optionalChunks.find((chunk) =>
@@ -329,6 +330,9 @@ test("Run controls work before delayed optional station panels finish loading", 
     )?.file;
     if (file) loadedChunks.push({ file, status: response.status() });
     const path = new URL(response.url()).pathname;
+    if (path.startsWith("/api/sync/")) {
+      syncResponses.push(`${response.status()} ${response.request().method()} ${path}`);
+    }
     if (path.startsWith("/api/") && response.status() >= 400) {
       failedApiResponses.push(`${response.status()} ${response.request().method()} ${path}`);
     }
@@ -399,6 +403,27 @@ test("Run controls work before delayed optional station panels finish loading", 
           values = JSON.parse(localStorage.getItem(`run-calc-run-${id}`) ?? "{}") as typeof values;
         } catch {}
         const recovery = document.querySelector('[data-testid="foreground-recovery-status"]');
+        const syncDiagnosticKeys = Array.from(
+          { length: localStorage.length },
+          (_, index) => localStorage.key(index),
+        ).filter((key): key is string => key?.startsWith("run-calc-sync-diagnostics:") === true);
+        const syncEvents = syncDiagnosticKeys.flatMap((key) => {
+          try {
+            return (JSON.parse(localStorage.getItem(key) ?? "[]") as Array<{
+              kind?: string;
+              code?: string;
+              message?: string;
+              at?: number;
+            }>).slice(-8).map((event) => ({
+              kind: event.kind,
+              code: event.code,
+              message: event.message?.slice(0, 240),
+              at: event.at,
+            }));
+          } catch {
+            return [];
+          }
+        }).slice(-16);
         return {
           runStarted: typeof day.runs?.find((run) => run.id === id)?.startedAt === "number",
           casesNeeded: Number(values.casesNeeded) || 0,
@@ -407,6 +432,7 @@ test("Run controls work before delayed optional station panels finish loading", 
             ?.getAttribute("aria-label") ?? null,
           recoveryState: recovery?.getAttribute("data-foreground-recovery-state") ?? null,
           recoveryText: recovery?.textContent?.trim().slice(0, 240) ?? null,
+          syncEvents,
           startButtonDisabled: document.querySelector<HTMLButtonElement>(
             '[data-testid="button-start-run"]',
           )?.disabled ?? null,
@@ -417,6 +443,7 @@ test("Run controls work before delayed optional station panels finish loading", 
           clientState,
           failedApiResponses: failedApiResponses.slice(-12),
           failedApiRequests: failedApiRequests.slice(-12),
+          syncResponses: syncResponses.slice(-24),
           pageErrors: pageErrors.slice(-8),
           requestedChunks,
           loadedChunks,

@@ -284,6 +284,11 @@ test.describe("intentional visual regression baselines", () => {
           "outcome",
           { timeout: 20_000 },
         );
+        await initialRecoveryStatus.getByRole("button", {
+          name: "Dismiss",
+          exact: true,
+        }).click();
+        await expect(initialRecoveryStatus).toBeHidden();
       } catch (error) {
         const diagnostics = await page.evaluate(() => {
           const target = window as typeof window & {
