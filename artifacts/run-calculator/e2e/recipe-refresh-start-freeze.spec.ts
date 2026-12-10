@@ -22,6 +22,11 @@ const TODAY = new Date().toISOString().slice(0, 10);
 const TOMORROW = new Date(Date.parse(`${TODAY}T00:00:00Z`) + 86_400_000)
   .toISOString()
   .slice(0, 10);
+const DAY_AFTER_TOMORROW = new Date(
+  Date.parse(`${TOMORROW}T00:00:00Z`) + 86_400_000,
+)
+  .toISOString()
+  .slice(0, 10);
 
 let fixtures: AuthorizedBrowserFixtures;
 
@@ -34,11 +39,13 @@ test.beforeAll(async ({ playwright }) => {
 });
 
 test.beforeEach(async () => {
-  await fixtures.removeTodaySync([TODAY, TOMORROW]);
+  await fixtures.removeTodaySync([TODAY, TOMORROW, DAY_AFTER_TOMORROW]);
 });
 
 test.afterAll(async () => {
-  await fixtures?.cleanup({ syncDates: [TODAY, TOMORROW] });
+  await fixtures?.cleanup({
+    syncDates: [TODAY, TOMORROW, DAY_AFTER_TOMORROW],
+  });
 });
 
 async function openSettings(page: Page): Promise<Locator> {
@@ -2477,10 +2484,25 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
   const activeRunId = uniqueTestId("started-run");
   const pendingRunId = uniqueTestId("pending-run");
   const futurePendingRunId = uniqueTestId("future-pending-run");
+  const secondFuturePendingRunId = uniqueTestId("second-future-pending-run");
   const futureStartedRunId = uniqueTestId("future-started-run");
 
   const futurePausedRunId = uniqueTestId("future-paused-run");
   const futureEndedRunId = uniqueTestId("future-ended-run");
+  const scheduledPendingRuns = [
+    {
+      date: TOMORROW,
+      runId: futurePendingRunId,
+      casesNeeded: 83,
+      carryOverDone: 4,
+    },
+    {
+      date: DAY_AFTER_TOMORROW,
+      runId: secondFuturePendingRunId,
+      casesNeeded: 137,
+      carryOverDone: 9,
+    },
+  ];
   const now = Date.now();
   const baseValues = {
     casesNeeded: 100,
@@ -2592,7 +2614,11 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
         stagedItems: {},
       },
       runValues: {
-        [futurePendingRunId]: baseValues,
+        [futurePendingRunId]: {
+          ...baseValues,
+          casesNeeded: 83,
+          carryOverDone: 4,
+        },
         [futureStartedRunId]: baseValues,
         [futureEndedRunId]: baseValues,
       },
@@ -2600,6 +2626,41 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
         [futurePendingRunId]: now,
         [futureStartedRunId]: now,
         [futureEndedRunId]: now,
+      },
+      packagingProgress: {},
+    },
+  });
+  await fixtures.seedCanonicalTodaySnapshot({
+    token: account.token,
+    senderId: uniqueTestId("second-future-setup-fixture"),
+    date: DAY_AFTER_TOMORROW,
+    payload: {
+      dayState: {
+        date: DAY_AFTER_TOMORROW,
+        runs: [
+          {
+            id: secondFuturePendingRunId,
+            brand,
+            flavor,
+            metaUpdatedAt: now,
+            seeded: false,
+          },
+        ],
+        currentIndex: 0,
+        resetAt: 0,
+        substitutions: [],
+        substitutionLog: [],
+        stagedItems: {},
+      },
+      runValues: {
+        [secondFuturePendingRunId]: {
+          ...baseValues,
+          casesNeeded: 137,
+          carryOverDone: 9,
+        },
+      },
+      runValuesUpdatedAt: {
+        [secondFuturePendingRunId]: now,
       },
       packagingProgress: {},
     },
@@ -2650,6 +2711,20 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
       await readServerRunValue(page, activeRunId),
     ) as Record<string, unknown>;
     return JSON.stringify({ ...DEFAULT_VALUES, ...runValue });
+  };
+  const expectScheduledSetupAndPlanningValues = async () => {
+    for (const fixture of scheduledPendingRuns) {
+      await expect
+        .poll(
+          () => readScheduledRunValues(page, fixture.date, fixture.runId),
+          { timeout: 25_000 },
+        )
+        .toMatchObject({
+          app1BatchLbs: 16,
+          casesNeeded: fixture.casesNeeded,
+          carryOverDone: fixture.carryOverDone,
+        });
+    }
   };
   const activeBefore = await readEffectiveActiveRunValue();
   const futureStartedBefore = await readScheduledRunValues(
@@ -2736,6 +2811,17 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
       async () =>
         (await readScheduledRunValues(page, TOMORROW, futurePendingRunId))
           ?.app1BatchLbs,
+      { timeout: 25_000 },
+    )
+    .toBe(12);
+  await expect
+    .poll(
+      async () =>
+        (await readScheduledRunValues(
+          page,
+          DAY_AFTER_TOMORROW,
+          secondFuturePendingRunId,
+        ))?.app1BatchLbs,
       { timeout: 25_000 },
     )
     .toBe(12);
@@ -2908,11 +2994,15 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
       timeout: 25_000,
     })
     .toBe(16);
+  await expectScheduledSetupAndPlanningValues();
   await expect
     .poll(() => readEffectiveActiveRunValue(), { timeout: 25_000 })
     .toBe(activeBefore);
 
   await setupDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await reloadAfterMasterBootstrap(page);
+  await expectScheduledSetupAndPlanningValues();
+
   const clearDialog = await openIngredientWeights(page, ingredient);
   const clearInput = ingredientWeightInput(clearDialog, ingredient);
   const clearedWeight = waitForBatchWeightWrite(page, ingredient, 0);
