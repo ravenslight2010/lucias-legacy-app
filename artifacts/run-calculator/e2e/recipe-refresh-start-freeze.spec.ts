@@ -435,6 +435,22 @@ async function primeRecipeSettings(
   });
   await dialog.getByRole("button", { name: "Close settings" }).click();
 }
+
+async function waitForSyncWritesToSettle(page: Page): Promise<void> {
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Synchronized",
+    { timeout: 25_000 },
+  );
+  await syncStatus.click();
+  await expect(
+    page.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 25_000 });
+  await syncStatus.click();
+}
+
 async function readIngredientDetail(
   page: Page,
   runId: string,
@@ -1648,6 +1664,12 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       await Promise.all([
         primeRecipeSettings(page, scenario.kind, recipeName),
         primeRecipeSettings(peer, scenario.kind, recipeName),
+      ]);
+      // Let each page acknowledge its initial canonical baseline before the
+      // recipe edit, so a delayed startup snapshot cannot overwrite the edit.
+      await Promise.all([
+        waitForSyncWritesToSettle(page),
+        waitForSyncWritesToSettle(peer),
       ]);
       const [pendingBefore, peerPendingBefore] = await Promise.all([
         readIngredientDetail(page, upcomingRunId),

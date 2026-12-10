@@ -387,6 +387,82 @@ test.describe("intentional visual regression baselines", () => {
       });
       await dialog.dismiss();
     });
+    const runSyncEvidence: Array<Record<string, unknown>> = [];
+    const responseEvidence: Promise<void>[] = [];
+    const recordRunSyncEvidence = (entry: Record<string, unknown>) => {
+      runSyncEvidence.push(entry);
+      if (runSyncEvidence.length > 60) runSyncEvidence.shift();
+    };
+    const summarizeStockValues = (value: unknown): Record<string, unknown> => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+      return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(
+        ([runId, fields]) => {
+          const row = fields && typeof fields === "object" && !Array.isArray(fields)
+            ? fields as Record<string, unknown>
+            : {};
+          return [runId, {
+            applicatorStockInitialized: row.applicatorStockInitialized,
+            sauceStockInitialized: row.sauceStockInitialized,
+            sauceStockBarrels: row.sauceStockBarrels,
+          }];
+        },
+      ));
+    };
+    if (testInfo.project.name === "webkit") {
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname !== "/api/sync/today" &&
+            url.pathname !== "/api/sync/operational-intents") return;
+        let body: Record<string, unknown> = {};
+        try {
+          body = request.postDataJSON() as Record<string, unknown>;
+        } catch {}
+        const payload = body.payload && typeof body.payload === "object"
+          ? body.payload as Record<string, unknown>
+          : body;
+        recordRunSyncEvidence({
+          kind: "request",
+          at: performance.now(),
+          path: url.pathname,
+          method: request.method(),
+          action: body.action ?? body.lifecycle ?? null,
+          runId: body.runId ?? null,
+          stock: summarizeStockValues(payload.runValues),
+        });
+      });
+      page.on("response", (response) => {
+        const url = new URL(response.url());
+        const method = response.request().method();
+        if ((url.pathname !== "/api/sync/today" || method !== "PUT") &&
+            (url.pathname !== "/api/sync/operational-intents" || method !== "POST")) return;
+        responseEvidence.push(response.json().then((body: unknown) => {
+          const envelope = body && typeof body === "object"
+            ? body as Record<string, unknown>
+            : {};
+          const data = envelope.data && typeof envelope.data === "object"
+            ? envelope.data as Record<string, unknown>
+            : envelope;
+          recordRunSyncEvidence({
+            kind: "response",
+            at: performance.now(),
+            path: url.pathname,
+            method,
+            status: response.status(),
+            outcome: envelope.outcome ?? null,
+            stock: summarizeStockValues(data.runValues),
+          });
+        }).catch(() => {
+          recordRunSyncEvidence({
+            kind: "response",
+            at: performance.now(),
+            path: url.pathname,
+            method,
+            status: response.status(),
+            bodyUnavailable: true,
+          });
+        }));
+      });
+    }
     await startRun.click();
     try {
       await page.getByRole("button", { name: /pause run/i }).waitFor({
@@ -519,7 +595,18 @@ test.describe("intentional visual regression baselines", () => {
     await expect(page.getByTestId("text-qc-import-badge-pending")).toBeVisible();
     await expect(page.getByTestId("text-qc-import-badge-rejected")).toBeVisible();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await waitForSavedFlashToSettle(page);
+    try {
+      await waitForSavedFlashToSettle(page);
+    } catch (error) {
+      await Promise.allSettled(responseEvidence);
+      if (testInfo.project.name === "webkit") {
+        await testInfo.attach("visual-run-sync-evidence.json", {
+          body: JSON.stringify(runSyncEvidence, null, 2),
+          contentType: "application/json",
+        });
+      }
+      throw error;
+    }
     await resetScreenshotScroll(page);
 
     await expect(page).toHaveScreenshot("live-run-desktop.png", {
