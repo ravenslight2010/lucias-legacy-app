@@ -3791,16 +3791,45 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         .not.toBe("recovering");
       await page.getByTestId("resume-run").click();
       let resumeTapError: unknown;
+      const resumeTapObservations: Array<Record<string, unknown>> = [];
       try {
         await expect.poll(
           async () => {
-            if (await page.getByTestId("pause-run").count()) return "applied";
+            const pauseCount = await page.getByTestId("pause-run").count();
             const resume = page.getByTestId("resume-run");
-            if (!(await resume.count())) return "transitioning";
+            const resumeCount = await resume.count();
+            if (pauseCount > 0) {
+              resumeTapObservations.push({
+                at: Date.now(),
+                pauseCount,
+                resumeCount,
+                state: "applied",
+              });
+              return "applied";
+            }
+            if (!resumeCount) {
+              resumeTapObservations.push({
+                at: Date.now(),
+                pauseCount,
+                resumeCount,
+                state: "transitioning",
+              });
+              return "transitioning";
+            }
             const text = await resume.innerText();
-            return (await resume.isDisabled()) && /RESUME REQUESTED/i.test(text)
+            const disabled = await resume.isDisabled();
+            const state = disabled && /RESUME REQUESTED/i.test(text)
               ? "queued"
               : "unacknowledged";
+            resumeTapObservations.push({
+              at: Date.now(),
+              pauseCount,
+              resumeCount,
+              disabled,
+              text: text.replace(/\s+/g, " ").slice(0, 80),
+              state,
+            });
+            return state;
           },
           {
             timeout: 5_000,
@@ -3820,6 +3849,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           retryInMs?: number;
         }> = [];
         const terminalCounts: Record<string, number> = {};
+        const terminalActions: string[] = [];
         try {
           for (let index = 0; index < localStorage.length; index++) {
             const key = localStorage.key(index);
@@ -3831,6 +3861,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
             if (key.startsWith(`${prefix}:terminal:`)) {
               const state = typeof item.state === "string" ? item.state : "unknown";
               terminalCounts[state] = (terminalCounts[state] ?? 0) + 1;
+              if (typeof item.action === "string") {
+                terminalActions.push(`${item.action}:${state}`);
+              }
               continue;
             }
             intents.push({
@@ -3863,10 +3896,16 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           syncStatus: sync?.getAttribute("aria-label") ?? null,
           intents,
           terminalCounts,
+          terminalActions: terminalActions.slice(-12),
         };
       });
+      const canonicalAfterResume = await readLiveRunMeta(page).catch(() => null);
       await testInfo.attach("resume-queue-diagnostics.json", {
-        body: Buffer.from(JSON.stringify(resumeQueueDiagnostics, null, 2)),
+        body: Buffer.from(JSON.stringify({
+          ...resumeQueueDiagnostics,
+          canonicalAfterResume,
+          resumeTapObservations,
+        }, null, 2)),
         contentType: "application/json",
       });
       if (resumeTapError) throw resumeTapError;
