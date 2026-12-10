@@ -82,16 +82,59 @@ export function captureNavigationPageErrors(
     accessControlMessage: boolean;
     loadFailureMessage: boolean;
   };
+  type UnhandledRejectionEvidence = {
+    at: number;
+    path: string;
+    errorName: string;
+    accessControlMessage: boolean;
+    loadFailureMessage: boolean;
+  };
   const installApiFailureRecorder = (recordFetchRejections: boolean) => {
     const target = window as typeof window & {
       __e2eApiFailureEvidence?: ApiFailureEvidence[];
       __e2eFetchRejectionEvidence?: FetchRejectionEvidence[];
+      __e2eUnhandledRejectionEvidence?: UnhandledRejectionEvidence[];
       __e2eApiFailureRecorderInstalled?: boolean;
     };
     if (target.__e2eApiFailureRecorderInstalled) return;
     target.__e2eApiFailureRecorderInstalled = true;
     target.__e2eApiFailureEvidence = [];
     target.__e2eFetchRejectionEvidence = [];
+    target.__e2eUnhandledRejectionEvidence = [];
+    window.addEventListener("unhandledrejection", (event) => {
+      const reason = event.reason as { name?: unknown; message?: unknown } | null;
+      const message = String(reason?.message ?? event.reason ?? "");
+      const urlMatch = message.match(/https?:\/\/[^\s]+/);
+      let path = "/other";
+      if (urlMatch) {
+        try {
+          const pathname = new URL(urlMatch[0]).pathname;
+          if (/^\/api(?:\/[a-z0-9_-]+)+$/i.test(pathname) || pathname === "/app-build.json") {
+            path = pathname;
+          } else if (pathname.startsWith("/api/")) {
+            path = `/api/${pathname.split("/")[2]}`;
+          }
+        } catch {
+          // Keep only the error class if the URL cannot be safely parsed.
+        }
+      }
+      target.__e2eUnhandledRejectionEvidence?.push({
+        at: Date.now(),
+        path,
+        errorName: String(reason?.name ?? "unknown"),
+        accessControlMessage: message.endsWith("due to access control checks."),
+        loadFailureMessage: /load failed|load request cancelled/i.test(message),
+      });
+      if (
+        target.__e2eUnhandledRejectionEvidence
+        && target.__e2eUnhandledRejectionEvidence.length > 12
+      ) {
+        target.__e2eUnhandledRejectionEvidence.splice(
+          0,
+          target.__e2eUnhandledRejectionEvidence.length - 12,
+        );
+      }
+    });
     window.addEventListener("app:api-failure", (event) => {
       const detail = (event as CustomEvent<ApiFailureEvidence>).detail;
       if (!detail || typeof detail !== "object") return;
@@ -497,7 +540,7 @@ export function captureNavigationPageErrors(
         recentFailures && Date.now() - recentFailures.at <= 1_000,
       );
       const details = diagnosticPath
-        ? ` [observed path: ${diagnosticPath}; page origins: ${pageOrigins()}; navigation methods: ${[...(navigationMethods.get(diagnosticPath) ?? [])].join(", ") || "none"}; failed requests: ${[
+        ? ` [observed path: ${diagnosticPath}; page origins: ${pageOrigins()}; navigation pending: ${mainFrameNavigationPending}; navigation methods: ${[...(navigationMethods.get(diagnosticPath) ?? [])].join(", ") || "none"}; failed requests: ${[
           ...(navigationFailures.get(diagnosticPath) ?? []),
           ...(hasRecentFailure ? recentFailures!.details : []),
         ].join(", ") || "none"}]`
@@ -522,15 +565,19 @@ export function captureNavigationPageErrors(
           const target = window as typeof window & {
             __e2eApiFailureEvidence?: ApiFailureEvidence[];
             __e2eFetchRejectionEvidence?: FetchRejectionEvidence[];
+            __e2eUnhandledRejectionEvidence?: UnhandledRejectionEvidence[];
           };
           return {
             apiFailures: target.__e2eApiFailureEvidence?.slice(-8) ?? [],
             fetchRejections: target.__e2eFetchRejectionEvidence?.slice(-8) ?? [],
+            unhandledRejections: target.__e2eUnhandledRejectionEvidence?.slice(-8) ?? [],
           };
         }).then((evidence) => {
+          if (errors[errorIndex] !== diagnosticError) return;
           if (
-            (!evidence.apiFailures.length && !evidence.fetchRejections.length)
-            || errors[errorIndex] !== diagnosticError
+            !evidence.apiFailures.length
+            && !evidence.fetchRejections.length
+            && !evidence.unhandledRejections.length
           ) return;
           errors[errorIndex] = `${diagnosticError} [recent API failures: ${JSON.stringify(evidence)}]`;
         }).catch(() => {});

@@ -205,8 +205,14 @@ async function readCanonicalCaseProgress(page: Page, runId: string): Promise<{
   };
   calculatedPpm?: number;
   runStatus?: string;
+  runStartedAt?: number;
   caseCoordination?: { sequence?: number; nextDueAt?: number; updatedAt?: number } | null;
   packagingProgress?: { correctionGeneration?: number; manualOverrideUntil?: number } | null;
+  caseWallClock?: {
+    caseNextDueMs?: number;
+    caseClaimRetry?: boolean;
+    lastExpectedCases?: number;
+  } | null;
 } | null> {
   const today = new Date().toISOString().slice(0, 10);
   const response = await page.request.get(`/api/sync/today?today=${today}`);
@@ -224,7 +230,7 @@ async function readCanonicalCaseProgress(page: Page, runId: string): Promise<{
       casesOnCurrentSkid?: number;
       skidsCompleted?: number;
     }>;
-    dayState?: { runs?: Array<{ id?: string; status?: string }> };
+    dayState?: { runs?: Array<{ id?: string; status?: string; startedAt?: number }> };
     autoTrackCoordination?: {
       runs?: Record<string, Record<string, {
         sequence?: number;
@@ -236,6 +242,13 @@ async function readCanonicalCaseProgress(page: Page, runId: string): Promise<{
       correctionGeneration?: number;
       manualOverrideUntil?: number;
     }>;
+    autoTrackServerState?: {
+      wallClockBookkeeping?: Record<string, {
+        caseNextDueMs?: number;
+        caseClaimRetry?: boolean;
+        lastExpectedCases?: number;
+      }>;
+    };
     serverTime?: number;
     canonicalRevision?: number;
   };
@@ -248,8 +261,10 @@ async function readCanonicalCaseProgress(page: Page, runId: string): Promise<{
     runValues: body.runValues?.[runId],
     calculatedPpm: projection.calc?.ppm,
     runStatus: body.dayState?.runs?.find((run) => run.id === runId)?.status,
+    runStartedAt: body.dayState?.runs?.find((run) => run.id === runId)?.startedAt,
     caseCoordination: body.autoTrackCoordination?.runs?.[runId]?.case ?? null,
     packagingProgress: body.packagingProgress?.[runId] ?? null,
+    caseWallClock: body.autoTrackServerState?.wallClockBookkeeping?.[runId] ?? null,
   };
 }
 
@@ -354,7 +369,7 @@ async function advanceServerCaseWhileDoughPaused(page: Page, runId: string): Pro
   expect(nowMs, "the authoritative case boundary must fall inside the Dough-only pause")
     .toBeLessThan(control!.resumeAt!);
   const tick = await page.request.post(`/api/sync/e2e/auto-track-tick?today=${today}`, {
-    data: { nowMs, rearm: true },
+    data: { nowMs },
   });
   expect(tick.ok(), `authoritative case fixture tick failed: ${tick.status()}`).toBe(true);
   const result = await tick.json() as { accepted?: number; outcomes?: unknown };
