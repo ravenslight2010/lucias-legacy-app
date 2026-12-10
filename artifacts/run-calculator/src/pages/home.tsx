@@ -14621,6 +14621,12 @@ export default function Home() {
                       : "More"
                   }
                   className="responsive-icon-button relative flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                  onClick={() => {
+                    // A closing Radix layer can dismiss the menu during the
+                    // same pointer-down that opens it. Keep the controlled
+                    // menu open for the user's completed trigger activation.
+                    if (!headerMoreMenuOpen) setHeaderMoreMenuOpen(true);
+                  }}
                 >
                   <Menu className="w-4 h-4" />
                   {managerAttentionTotal > 0 && (
