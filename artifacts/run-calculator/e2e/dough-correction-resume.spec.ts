@@ -206,6 +206,7 @@ async function readCanonicalCaseProgress(page: Page, runId: string): Promise<{
   calculatedPpm?: number;
   runStatus?: string;
   caseCoordination?: { sequence?: number; nextDueAt?: number; updatedAt?: number } | null;
+  packagingProgress?: { correctionGeneration?: number; manualOverrideUntil?: number } | null;
 } | null> {
   const today = new Date().toISOString().slice(0, 10);
   const response = await page.request.get(`/api/sync/today?today=${today}`);
@@ -231,6 +232,10 @@ async function readCanonicalCaseProgress(page: Page, runId: string): Promise<{
         updatedAt?: number;
       }>>;
     };
+    packagingProgress?: Record<string, {
+      correctionGeneration?: number;
+      manualOverrideUntil?: number;
+    }>;
     serverTime?: number;
     canonicalRevision?: number;
   };
@@ -244,6 +249,7 @@ async function readCanonicalCaseProgress(page: Page, runId: string): Promise<{
     calculatedPpm: projection.calc?.ppm,
     runStatus: body.dayState?.runs?.find((run) => run.id === runId)?.status,
     caseCoordination: body.autoTrackCoordination?.runs?.[runId]?.case ?? null,
+    packagingProgress: body.packagingProgress?.[runId] ?? null,
   };
 }
 
@@ -315,7 +321,7 @@ async function advanceServerToFirstTrayTick(page: Page): Promise<void> {
   // authoritative server tick without relying on background wall-clock timing.
   const nowMs = Math.max(snapshot.serverTime ?? Date.now(), Math.ceil(trayDueAt!)) + 1;
   const tick = await page.request.post(`/api/sync/e2e/auto-track-tick?today=${today}`, {
-    data: { nowMs, rearm: true },
+    data: { nowMs },
   });
   expect(tick.ok(), `authoritative tray fixture tick failed: ${tick.status()}`).toBe(true);
   const result = await tick.json() as { accepted?: number };
