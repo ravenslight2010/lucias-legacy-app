@@ -81,7 +81,7 @@ export function captureNavigationPageErrors(
     accessControlMessage: boolean;
     loadFailureMessage: boolean;
   };
-  const installApiFailureRecorder = () => {
+  const installApiFailureRecorder = (recordFetchRejections: boolean) => {
     const target = window as typeof window & {
       __e2eApiFailureEvidence?: ApiFailureEvidence[];
       __e2eFetchRejectionEvidence?: FetchRejectionEvidence[];
@@ -109,6 +109,9 @@ export function captureNavigationPageErrors(
         target.__e2eApiFailureEvidence.splice(0, target.__e2eApiFailureEvidence.length - 12);
       }
     });
+    // WebKit's inspector installs its own Fetch wrapper. Leave native Fetch
+    // untouched there and keep route evidence in Playwright request events.
+    if (!recordFetchRejections) return;
     const originalFetch = window.fetch.bind(window);
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       // Request objects can cross WebKit realms, where instanceof Request is
@@ -175,10 +178,10 @@ export function captureNavigationPageErrors(
     };
   };
   if (typeof page.addInitScript === "function") {
-    void page.addInitScript(installApiFailureRecorder).catch(() => {});
+    void page.addInitScript(installApiFailureRecorder, !webkit).catch(() => {});
   }
   if (typeof page.evaluate === "function") {
-    void page.evaluate(installApiFailureRecorder).catch(() => {});
+    void page.evaluate(installApiFailureRecorder, !webkit).catch(() => {});
   }
   const successfulOrigins = new Set<string>();
   const navigationPaths = new Set<string>();
