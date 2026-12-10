@@ -2849,15 +2849,10 @@ test(
           `${error instanceof Error ? error.message : String(error)}\nReset adoption evidence: ${JSON.stringify(diagnostics)}`,
         );
       }
-      await peer.getByTestId("tab-run").waitFor({
-        state: "attached",
-        timeout: 20_000,
-      });
-      const adoptedResetEpoch = await peer.evaluate(() => {
-        const raw = localStorage.getItem("run-calc-reset-epoch");
-        return raw === null ? 0 : JSON.parse(raw) as number;
-      });
-      expect(adoptedResetEpoch).toBe(reset.body.epoch);
+      // The exact epoch was asserted by the retrying poll above. Avoid a
+      // second one-shot page evaluation here: the reset handler can reload
+      // immediately after that acknowledgement, and the baseline poll below
+      // already waits through that expected document replacement.
       try {
         await expect.poll(
           async () => peer.evaluate((after) => {

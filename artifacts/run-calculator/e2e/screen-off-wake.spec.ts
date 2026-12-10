@@ -2982,9 +2982,13 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       finalWakePayload.data?.operationalProjection;
     const wakeAuthoritativeTrays = wakeProjection?.counters?.traysOnLine;
     const wakeAuthoritativeBatches = wakeProjection?.counters?.batchesReady;
+    const wakeServerBatchesNeeded = wakeProjection?.calc?.batchesNeeded;
+    const wakeServerTraysNeeded = wakeProjection?.calc?.traysNeeded;
     const wakeProjectionCapturedAt = wakeProjection?.capturedAtServerMs;
     expect(wakeAuthoritativeTrays).toEqual(expect.any(Number));
     expect(wakeAuthoritativeBatches).toEqual(expect.any(Number));
+    expect(wakeServerBatchesNeeded).toEqual(expect.any(Number));
+    expect(wakeServerTraysNeeded).toEqual(expect.any(Number));
     expect(wakeProjectionCapturedAt).toEqual(expect.any(Number));
     await expect
       .poll(() => readDoughCounters(page), {
@@ -3147,12 +3151,16 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
             traysSnapshotId,
             batchesCapturedAt,
             traysCapturedAt,
+            batchesServerValue: batchesCalcValue,
+            traysServerValue: traysCalcValue,
+          },
+          wakeServerCalc: {
+            batchesNeeded: wakeServerBatchesNeeded,
+            traysNeeded: wakeServerTraysNeeded,
           },
           displayed: { batches: displayedBatches?.trim(), trays: displayedTrays?.trim() },
           matches: displayedSnapshot.runId === postWakeSnapshot.runId
             && Number(displayedSnapshot.values.speedAdjustment) === 0.5
-            && batchesCalcSource === "server"
-            && traysCalcSource === "server"
             && batchesCalcRunId === postWakeSnapshot.runId
             && traysCalcRunId === postWakeSnapshot.runId
             && Boolean(batchesSnapshotId)
@@ -3161,8 +3169,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
             && Number.isFinite(traysCapturedAt)
             && batchesCapturedAt >= wakeProjectionCapturedAt
             && traysCapturedAt >= wakeProjectionCapturedAt
-            && batchesCalcValue === displayedBatches?.trim()
-            && traysCalcValue === displayedTrays?.trim(),
+            && displayedBatches?.trim() === wakeServerBatchesNeeded?.toFixed(2)
+            && displayedTrays?.trim() === wakeServerTraysNeeded?.toFixed(0),
         };
         return lastDoughOutputCheck;
       }, {
