@@ -360,8 +360,7 @@ export function useRunLifecycleManager(deps: {
     if (deps.foregroundSyncBarrierRef.current || deps.formHandoffRef.current) {
       const deferred = deferUntilAdoptionSettles(activeRun.id, "start");
       if (deferred) {
-        deferredStartOutcomeMessageRef.current =
-          "The current production state is confirmed. Start is queued.";
+        deferredStartOutcomeMessageRef.current = "Production state synchronized.";
       }
       deps.showForegroundRecoveryNotice(
         "recovering",
@@ -399,8 +398,7 @@ export function useRunLifecycleManager(deps: {
       if (deps.syncWritePending?.()) {
         const deferred = deferUntilAdoptionSettles(activeRun.id, "start");
         if (deferred) {
-          deferredStartOutcomeMessageRef.current =
-            "The new run baseline is confirmed. Start is queued.";
+          deferredStartOutcomeMessageRef.current = "Production state synchronized.";
         }
         deps.showForegroundRecoveryNotice(
           "recovering",

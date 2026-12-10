@@ -28,6 +28,8 @@ type SyncDoughObservation = {
   runId?: string;
   traysOnLine?: number;
   batchesReady?: number;
+  casesOnCurrentSkid?: number;
+  skidsCompleted?: number;
 };
 
 function parseVisibleNumber(text: string | null): number {
@@ -146,6 +148,8 @@ function captureSyncDoughWrites(page: Page, runId: string): SyncDoughObservation
           runValues?: Record<string, {
             traysOnLine?: number;
             batchesReady?: number;
+            casesOnCurrentSkid?: number;
+            skidsCompleted?: number;
           }>;
         };
       };
@@ -156,6 +160,8 @@ function captureSyncDoughWrites(page: Page, runId: string): SyncDoughObservation
         runId,
         traysOnLine: values.traysOnLine,
         batchesReady: values.batchesReady,
+        casesOnCurrentSkid: values.casesOnCurrentSkid,
+        skidsCompleted: values.skidsCompleted,
       });
     } catch {
       // A malformed request will be surfaced by the browser/API assertions;
@@ -183,6 +189,31 @@ async function readCanonicalDoughValues(
   return {
     traysOnLine: projection.counters.traysOnLine,
     batchesReady: projection.counters.batchesReady,
+  };
+}
+
+async function readCanonicalCaseProgress(page: Page, runId: string): Promise<{
+  casesCompleted?: number;
+  serverTime?: number;
+  canonicalRevision?: number;
+} | null> {
+  const today = new Date().toISOString().slice(0, 10);
+  const response = await page.request.get(`/api/sync/today?today=${today}`);
+  if (!response.ok()) return null;
+  const body = await response.json() as {
+    operationalProjection?: {
+      runId?: string;
+      counters?: { casesCompleted?: number };
+    };
+    serverTime?: number;
+    canonicalRevision?: number;
+  };
+  const projection = body.operationalProjection;
+  if (projection?.runId !== runId) return null;
+  return {
+    casesCompleted: projection.counters?.casesCompleted,
+    serverTime: body.serverTime,
+    canonicalRevision: body.canonicalRevision,
   };
 }
 
@@ -461,18 +492,39 @@ test("manager Dough corrections resume without a catch-up write", async ({
   const completedCasesBefore =
     parseVisibleNumber(await skidsCompleted.textContent()) * 10
     + parseVisibleNumber(await casesOnSkid.textContent());
-  await expect
-    .poll(
-      async () =>
-        parseVisibleNumber(await skidsCompleted.textContent()) * 10
-        + parseVisibleNumber(await casesOnSkid.textContent()),
-      {
-        timeout: 5_000,
-        intervals: [250, 500],
-        message: "Packaging case progress should continue during the Dough-only pause",
-      },
-    )
-    .toBeGreaterThan(completedCasesBefore);
+  try {
+    await expect
+      .poll(
+        async () =>
+          parseVisibleNumber(await skidsCompleted.textContent()) * 10
+          + parseVisibleNumber(await casesOnSkid.textContent()),
+        {
+          timeout: 5_000,
+          intervals: [250, 500],
+          message: "Packaging case progress should continue during the Dough-only pause",
+        },
+      )
+      .toBeGreaterThan(completedCasesBefore);
+  } catch (error) {
+    const caseProgress = await readCanonicalCaseProgress(page, runId).catch(() => null);
+    const visibleProgress = await page.evaluate(() => ({
+      visibilityState: document.visibilityState,
+      casesOnCurrentSkid: document.querySelector('[data-testid="text-casesOnCurrentSkid"]')?.textContent?.trim() ?? null,
+      skidsCompleted: document.querySelector('[data-testid="text-skidsCompleted"]')?.textContent?.trim() ?? null,
+      doughTimerControls: localStorage.getItem("run-calculator:dough-timer-controls"),
+    })).catch(() => null);
+    await testInfo.attach("packaging-progress-diagnostics.json", {
+      body: JSON.stringify({
+        completedCasesBefore,
+        caseProgress,
+        visibleProgress,
+        recentClientSyncWrites: syncWrites.slice(-12),
+        recentTodaySyncResponses: todaySyncResponses.slice(-12),
+      }, null, 2),
+      contentType: "application/json",
+    });
+    throw error;
+  }
   await page.getByTestId("tab-dough").click();
 
   // Wait for the correction's one-tray pause. Expiry should re-arm the Dough

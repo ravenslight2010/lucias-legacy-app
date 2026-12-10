@@ -14,6 +14,7 @@ import {
   DEFAULT_MANAGER_CAPABILITIES,
   type E2ECapability,
 } from "./isolation";
+import { MANUAL_SECTION_FIELDS } from "@workspace/sync-contract";
 import type { FormValues } from "../src/types";
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -769,6 +770,28 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   const readCanonicalStock = async () => (await readCanonicalApp1Values()).app1StockLbs;
   const readCanonicalApp1BatchesMade = async () =>
     (await readCanonicalApp1Values()).app1BatchesMade;
+  const app1SectionMatchesCanonical = async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const response = await page.request.get(`/api/sync/today?today=${today}`);
+    if (!response.ok()) return false;
+    const sync = await response.json() as {
+      runValues?: Record<string, Record<string, unknown>>;
+    };
+    const canonical = sync.runValues?.[fixture.runId];
+    if (!canonical) return false;
+    const local = await page.evaluate((id) => {
+      try {
+        const raw = localStorage.getItem(`run-calc-run-${id}`);
+        return raw ? JSON.parse(raw) as Record<string, unknown> : null;
+      } catch {
+        return null;
+      }
+    }, fixture.runId);
+    if (!local) return false;
+    return MANUAL_SECTION_FIELDS.app1.every((field) =>
+      Math.abs(Number(local[field] ?? 0) - Number(canonical[field] ?? 0)) < 1e-9,
+    );
+  };
   const readCanonicalPausedAt = async () => {
     const today = new Date().toISOString().slice(0, 10);
     const response = await page.request.get(`/api/sync/today?today=${today}`);
@@ -950,7 +973,13 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   }, { timeout: 8_000 }).toBeLessThan(0.005);
 
   // A manual correction removes one batch unit without changing the completed
-  // run's production counters.
+  // run's production counters. Wait for the entire section baseline, not only
+  // the displayed stock total, so WebKit cannot submit a stale generation or
+  // anchor while its sync-event reconciliation is still being painted.
+  await expect.poll(app1SectionMatchesCanonical, {
+    timeout: 10_000,
+    message: "App 1 manual-section baseline did not converge before correction",
+  }).toBe(true);
   const beforeCorrection = await readCanonicalApp1Values();
   const stockBeforeCorrection = beforeCorrection.app1StockLbs;
   const batchWeightBeforeCorrection = beforeCorrection.effectiveBatchWeightLbs;

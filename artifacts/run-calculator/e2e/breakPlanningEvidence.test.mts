@@ -39,6 +39,16 @@ test("classifies the observed run-template navigation path", () => {
   }), "/api/run-templates");
 });
 
+test("classifies the exact signed-in session probe path", () => {
+  assert.equal(cancelledDocumentMessage({
+    webkit: true,
+    text: "Fetch API cannot load http://127.0.0.1:5000/api/me due to access control checks.",
+    successfulOrigins: new Set(["http://127.0.0.1:5000"]),
+    navigationPaths: new Set(["/api/me"]),
+    duringReload: false,
+  }), "/api/me");
+});
+
 test("leaves native Fetch untouched in WebKit diagnostics", () => {
   const recorderArguments: unknown[] = [];
   const frame = { url: () => "http://127.0.0.1:5000/" };

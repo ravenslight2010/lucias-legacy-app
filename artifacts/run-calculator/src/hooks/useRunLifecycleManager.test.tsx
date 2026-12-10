@@ -140,7 +140,7 @@ describe("useRunLifecycleManager", () => {
     }));
     expect(deps.showForegroundRecoveryNotice).toHaveBeenLastCalledWith(
       "outcome",
-      "The new run baseline is confirmed. Start is queued.",
+      "Production state synchronized.",
     );
     expect(deps.schedulePush).toHaveBeenCalledTimes(3);
   });

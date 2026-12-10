@@ -2349,6 +2349,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       });
       await seedDoughCounters(page, { trays: 10, batches: 2 }, {
         pauseWhileSeeding: true,
+        drainSyncBeforeResume: true,
       });
       await page.locator('[data-testid="tab-dough"]').click();
       await resumeDoughTrackingIfVisible(page);
