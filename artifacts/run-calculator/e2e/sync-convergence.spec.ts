@@ -202,6 +202,7 @@ function observeScheduleMoveEvidence(page: Page, webkit: boolean) {
   const consoleMessages: string[] = [];
   const pageErrors: string[] = [];
   const backendResponses: string[] = [];
+  const scheduleMoveRequests: string[] = [];
   captureNavigationPageErrors(page, webkit, pageErrors);
   page.on("console", (message) => {
     if (message.type() === "error" || message.type() === "warning") {
@@ -213,7 +214,12 @@ function observeScheduleMoveEvidence(page: Page, webkit: boolean) {
       backendResponses.push(`${response.status()} ${response.request().method()} ${response.url()}`);
     }
   });
-  return { consoleMessages, pageErrors, backendResponses };
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/sync/schedule-move") {
+      scheduleMoveRequests.push(request.method());
+    }
+  });
+  return { consoleMessages, pageErrors, backendResponses, scheduleMoveRequests };
 }
 
 async function attachScheduleMoveEvidence(
@@ -3187,7 +3193,12 @@ test(
       // The failed destination write leaves the same move controls active. A
       // retry after the injected failure should now complete normally.
       await page.unroute("**/api/sync/**", destinationFailureRoute);
-      await futureDay.getByRole("button", { name: "Move", exact: true }).last().click();
+      const retryButton = futureDay.getByRole("button", { name: "Move", exact: true }).last();
+      await expect(retryButton).toBeEnabled();
+      await retryButton.click();
+      await expect.poll(() => evidence.scheduleMoveRequests.length, {
+        message: "The retry should issue a second schedule-move request",
+      }).toBe(2);
       await expect(page.getByTestId("schedule-today-card")).toContainText("2 runs on today's plan");
       await expect(page.getByTestId(`schedule-day-${fixture.futureDate}`)).toHaveCount(0);
       expect(evidence.pageErrors).toEqual([]);

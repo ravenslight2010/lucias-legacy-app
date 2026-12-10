@@ -186,6 +186,14 @@ async function openMore(page: Page, nextItem: string): Promise<void> {
   await expect(trigger).toBeVisible();
   await expect(trigger).toBeEnabled();
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  const clickTracker = await page.evaluateHandle(() => ({ count: 0 }));
+  await trigger.evaluate((element, tracker) => {
+    element.addEventListener(
+      "click",
+      () => { tracker.count += 1; },
+      { capture: true, once: true },
+    );
+  }, clickTracker);
   await trigger.click();
   try {
     await expect(trigger, `More should report open before selecting ${nextItem}`)
@@ -199,11 +207,15 @@ async function openMore(page: Page, nextItem: string): Promise<void> {
     })).catch(() => null);
     const panelHeading = await page.locator('[role="tabpanel"] h1, [role="tabpanel"] h2')
       .allTextContents().catch(() => []);
+    const clickCount = await clickTracker.evaluate((tracker) => tracker.count)
+      .catch(() => null);
+    await clickTracker.dispose();
     throw new Error(
       `${error instanceof Error ? error.message : String(error)}\n`
-      + `More trigger state before ${nextItem}: ${JSON.stringify({ triggerState, panelHeading })}`,
+      + `More trigger state before ${nextItem}: ${JSON.stringify({ triggerState, panelHeading, clickCount })}`,
     );
   }
+  await clickTracker.dispose();
 }
 
 async function openMoreItem(page: Page, label: string): Promise<void> {
