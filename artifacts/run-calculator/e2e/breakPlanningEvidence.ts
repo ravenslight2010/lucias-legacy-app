@@ -16,7 +16,31 @@ const CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS = [
   "/api/factory-data",
   "/app-build.json",
 ] as const;
-const SAFE_REQUEST_EVIDENCE_PATHS = new Set<string>(CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS);
+const SAFE_REQUEST_EVIDENCE_PATHS = new Set<string>([
+  ...CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS,
+  "/api/merged-away",
+]);
+
+function observedRequestEvidencePath(input: {
+  webkit: boolean;
+  text: string;
+  successfulOrigins: ReadonlySet<string>;
+}): string | undefined {
+  if (!input.webkit || !input.text.endsWith("due to access control checks.")) return;
+  for (const origin of input.successfulOrigins) {
+    let parsedOrigin: URL;
+    try {
+      parsedOrigin = new URL(origin);
+    } catch {
+      continue;
+    }
+    if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") continue;
+    const path = [...SAFE_REQUEST_EVIDENCE_PATHS].find((candidate) =>
+      input.text.includes(`${parsedOrigin.host}${candidate} `)
+      || input.text.includes(`${parsedOrigin.host}${candidate}?`));
+    if (path) return path;
+  }
+}
 
 function observedAccessControlPath(input: {
   webkit: boolean;
@@ -355,6 +379,9 @@ export function captureNavigationPageErrors(
       if (path) {
         navigationRequests.add(request);
         navigationPaths.add(path);
+        const methods = navigationMethods.get(path) ?? new Set<string>();
+        methods.add(request.method());
+        navigationMethods.set(path, methods);
       }
     }
     inFlight.add(request);
@@ -506,7 +533,7 @@ export function captureNavigationPageErrors(
       ]),
       duringReload: mainFrameNavigationPending,
     });
-    const diagnosticPath = path ?? observedAccessControlPath({
+    const diagnosticPath = path ?? observedRequestEvidencePath({
       webkit,
       text: error.message,
       successfulOrigins,
