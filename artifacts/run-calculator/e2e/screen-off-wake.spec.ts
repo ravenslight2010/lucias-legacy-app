@@ -3507,6 +3507,23 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       DEFAULT_MANAGER_CAPABILITIES,
     );
     const activeStatus = page.getByTestId("foreground-recovery-status");
+    const readActiveRecoveryState = () => page.evaluate(() => {
+      const status = document.querySelector('[data-testid="foreground-recovery-status"]');
+      const sync = document.querySelector('[data-testid="sync-status-button"]');
+      const pause = document.querySelector('[data-testid="pause-run"]') as HTMLButtonElement | null;
+      return {
+        visibility: document.visibilityState,
+        online: navigator.onLine,
+        recoveryState: status?.getAttribute("data-foreground-recovery-state") ?? null,
+        recoveryText: status?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+        recoveryVisible: status
+          ? status.getClientRects().length > 0
+          : false,
+        foregroundSyncAck: status?.getAttribute("data-foreground-sync-ack") ?? null,
+        syncStatus: sync?.getAttribute("aria-label") ?? null,
+        pauseButtonDisabled: pause?.disabled ?? null,
+      };
+    });
     await expect(activeStatus).toContainText("Latest production snapshot received.", {
       timeout: 20_000,
     });
@@ -3517,6 +3534,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     );
     await activeStatus.getByRole("button", { name: "Dismiss", exact: true }).click();
     await expect(activeStatus).toBeHidden();
+    // Keep the lifecycle-editing client visible while Playwright opens and
+    // wakes the second browser context.
+    await installHiddenMock(page);
 
     const peer = await browser.newContext({
       storageState: await page.context().storageState(),
@@ -3588,21 +3608,25 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await expect
         .poll(() => heldOnlineWakePulls, { timeout: 8_000 })
         .toBe(1);
-      // Opening the peer in a separate browser context can change which page
-      // receives focus. Keep the lifecycle-editing client foreground while its
-      // peer's online pull remains held.
-      await page.bringToFront();
-      await expect
-        .poll(() =>
-          activeStatus
-            .getAttribute("data-foreground-recovery-state")
-            .catch(() => null),
-          {
-            timeout: 20_000,
-            message: "foreground recovery did not settle before the active client edited the run",
-          },
-        )
-        .not.toBe("recovering");
+      try {
+        await expect
+          .poll(() =>
+            activeStatus
+              .getAttribute("data-foreground-recovery-state")
+              .catch(() => null),
+            {
+              timeout: 20_000,
+              message: "foreground recovery did not settle before the active client edited the run",
+            },
+          )
+          .not.toBe("recovering");
+      } catch (error) {
+        await testInfo.attach("active-client-recovery-before-edit.json", {
+          body: Buffer.from(JSON.stringify(await readActiveRecoveryState(), null, 2)),
+          contentType: "application/json",
+        });
+        throw error;
+      }
       await expect(page.getByTestId("pause-run")).toBeEnabled();
       await page.getByTestId("pause-run").click();
       await chooseRunningTunnelIfPrompted(page);
