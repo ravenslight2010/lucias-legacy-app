@@ -496,7 +496,7 @@ test.describe("intentional visual regression baselines", () => {
     const responseEvidence: Promise<void>[] = [];
     const recordRunSyncEvidence = (entry: Record<string, unknown>) => {
       runSyncEvidence.push(entry);
-      if (runSyncEvidence.length > 60) runSyncEvidence.shift();
+      if (runSyncEvidence.length > 180) runSyncEvidence.shift();
     };
     const summarizeStockValues = (value: unknown): Record<string, unknown> => {
       if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -506,6 +506,7 @@ test.describe("intentional visual regression baselines", () => {
             ? fields as Record<string, unknown>
             : {};
           return [runId, {
+            fields: Object.keys(row).sort(),
             applicatorStockInitialized: row.applicatorStockInitialized,
             sauceStockInitialized: row.sauceStockInitialized,
             sauceStockBarrels: row.sauceStockBarrels,
@@ -531,6 +532,13 @@ test.describe("intentional visual regression baselines", () => {
           path: url.pathname,
           method: request.method(),
           action: body.action ?? body.lifecycle ?? null,
+          intent: body.intent && typeof body.intent === "object"
+            ? {
+              action: (body.intent as Record<string, unknown>).action ?? null,
+              lifecycle: (body.intent as Record<string, unknown>).lifecycle ?? null,
+              runId: (body.intent as Record<string, unknown>).runId ?? null,
+            }
+            : null,
           runId: body.runId ?? null,
           stock: summarizeStockValues(payload.runValues),
         });
@@ -554,6 +562,7 @@ test.describe("intentional visual regression baselines", () => {
             method,
             status: response.status(),
             outcome: envelope.outcome ?? null,
+            dataFields: Object.keys(data).sort(),
             stock: summarizeStockValues(data.runValues),
           });
         }).catch(() => {

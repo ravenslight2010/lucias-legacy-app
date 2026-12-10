@@ -3092,14 +3092,20 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       Number(postWakeValues.skidsCompleted ?? 0) * Number(postWakeValues.casesPerSkid ?? 0) +
         Number(postWakeValues.casesOnCurrentSkid ?? 0),
     );
-    // The wake projection is checked against its exact run values above. The
-    // rendered form may advance to a newer server-time projection while the
-    // browser clock remains frozen, so compare each render to the current
-    // canonical projection captured with that render rather than the older wake.
-    const wakeCalc = wakeProjection?.calc;
-    expect(wakeCalc?.casesOnLine).toEqual(expect.any(Number));
-    expect(wakeCalc?.batchesNeeded).toEqual(expect.any(Number));
-    expect(wakeCalc?.traysNeeded).toEqual(expect.any(Number));
+    // The page clock is intentionally at the simulated visible interval, while
+    // an ordinary sync read uses wall time. Ask the existing fixture endpoint
+    // for the canonical projection at the exact visible client time, without
+    // consuming another auto-track interval, so the UI and expected values use
+    // the same temporal basis.
+    const visibleTimeProjectionResult = await mockDateNow(page, finalWakeAt, {
+      skipAutoTrack: true,
+      settleBeforeTick: false,
+    });
+    const visibleTimeProjection = visibleTimeProjectionResult.operationalProjection;
+    expect(visibleTimeProjection?.runId).toBe(postWakeSnapshot.runId);
+    expect(visibleTimeProjection?.calc?.casesOnLine).toEqual(expect.any(Number));
+    expect(visibleTimeProjection?.calc?.batchesNeeded).toEqual(expect.any(Number));
+    expect(visibleTimeProjection?.calc?.traysNeeded).toEqual(expect.any(Number));
     await page.locator('[data-testid="tab-dough"]').click();
     await page
       .getByText("Machine Times", { exact: true })
@@ -3108,7 +3114,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     try {
       await expect.poll(async () => {
         const displayedSnapshot = await readLiveRunSnapshot(page);
-        const displayedCalc = displayedSnapshot.operationalProjection?.calc;
+        const displayedCalc = visibleTimeProjection?.calc;
         const batchesNeeded = displayedCalc?.batchesNeeded;
         const traysNeeded = displayedCalc?.traysNeeded;
         const displayedBatches = await page.getByTestId("output-batches-needed").textContent();
@@ -3117,17 +3123,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           runId: wakeProjection?.runId ?? null,
           displayedRunId: displayedSnapshot.runId,
           speedAdjustment: displayedSnapshot.values.speedAdjustment,
-          serverTimeMs: wakeProjection?.serverTimeMs ?? null,
+          browserTimeMs: finalWakeAt,
           canonical: {
-            wake: {
-              batchesNeeded: wakeCalc?.batchesNeeded ?? null,
-              traysNeeded: wakeCalc?.traysNeeded ?? null,
-            },
-            current: {
-              batchesNeeded,
-              traysNeeded,
-              serverTimeMs: displayedSnapshot.operationalProjection?.serverTimeMs ?? null,
-            },
+            batchesNeeded,
+            traysNeeded,
+            counters: visibleTimeProjection?.counters ?? null,
           },
           displayed: { batches: displayedBatches?.trim(), trays: displayedTrays?.trim() },
           matches: displayedSnapshot.runId === postWakeSnapshot.runId
@@ -3141,7 +3141,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       }, {
         timeout: 20_000,
         message: "Dough outputs should match a fresh canonical post-wake projection",
-      }).toMatchObject({ matches: true });
+        }).toMatchObject({ matches: true });
     } catch (error) {
       await testInfo.attach("post-wake-dough-output-diagnostic.json", {
         body: JSON.stringify(lastDoughOutputCheck, null, 2),

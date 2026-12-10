@@ -993,6 +993,7 @@ test("keeps capped offsite transfer guidance readable on a tablet", async ({
     { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
     { path: "/api/spec-import-aliases", readPath: "/api/spec-import-aliases" },
     { path: "/api/photo-aliases", readPath: "/api/photo-aliases" },
+    { path: "/api/die-types", readPath: "/api/die-types" },
     { path: "/api/factory-data", readPath: "/api/factory-data" },
     { path: "/api/run-templates", readPath: "/api/run-templates" },
     { path: "/api/incidents", readPath: "/api/incidents" },
