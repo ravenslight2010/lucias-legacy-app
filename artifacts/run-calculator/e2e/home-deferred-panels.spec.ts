@@ -179,9 +179,10 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
 
 async function openMore(page: Page, nextItem: string): Promise<void> {
   const menu = page.getByRole("menu");
-  if (await menu.isVisible().catch(() => false)) {
-    await expect(menu).toBeHidden({ timeout: 5_000 });
-  }
+  await expect(menu).toBeHidden({ timeout: 5_000 });
+  // Radix animates menu exit. A hidden-but-mounted previous menu can still
+  // own pointer/focus cleanup while the next header trigger is clicked.
+  await expect(menu).toHaveCount(0, { timeout: 5_000 });
   const trigger = page.getByTitle("More");
   await expect(trigger).toBeVisible();
   await expect(trigger).toBeEnabled();
