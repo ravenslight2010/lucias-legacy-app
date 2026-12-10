@@ -49,6 +49,21 @@ test("classifies the exact signed-in session probe path", () => {
   }), "/api/me");
 });
 
+test("classifies the merged-away read only during an observed navigation", () => {
+  const input = {
+    webkit: true,
+    text: "Fetch API cannot load http://127.0.0.1:5000/api/merged-away due to access control checks.",
+    successfulOrigins: new Set(["http://127.0.0.1:5000"]),
+    navigationPaths: new Set<string>(),
+    duringReload: true,
+  };
+  assert.equal(cancelledDocumentMessage(input), "/api/merged-away");
+  assert.equal(cancelledDocumentMessage({
+    ...input,
+    duringReload: false,
+  }), undefined);
+});
+
 test("leaves native Fetch untouched in WebKit diagnostics", () => {
   const recorderArguments: unknown[] = [];
   const frame = { url: () => "http://127.0.0.1:5000/" };

@@ -2,6 +2,7 @@ import type { Page, Request } from "@playwright/test";
 
 const CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS = [
   "/api/run-templates",
+  "/api/merged-away",
   "/api/me",
   "/api/incidents/actionable-count",
   "/api/incidents",
