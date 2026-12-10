@@ -782,7 +782,7 @@ test.describe("intentional visual regression baselines", () => {
     });
   });
 
-  test("phone compact presentation and stop dialog", async ({ page }) => {
+  test("phone compact presentation and stop dialog", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signUp(page, phoneUsername);
     await page.locator('[data-testid="tab-run"]').click();
@@ -825,7 +825,7 @@ test.describe("intentional visual regression baselines", () => {
     });
   });
 
-  test("tablet portrait and landscape compact presentation", async ({ page }) => {
+  test("tablet portrait and landscape compact presentation", async ({ page }, testInfo) => {
     await signUp(page, tabletUsername);
     await page.locator('[data-testid="tab-run"]').click();
     await settleStartupRecoveryBeforeRunStart(page);
