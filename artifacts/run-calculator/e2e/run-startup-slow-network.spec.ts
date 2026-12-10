@@ -362,7 +362,36 @@ test("Run controls work before delayed optional station panels finish loading", 
   const failedApiResponses: string[] = [];
   const failedApiRequests: string[] = [];
   const syncResponses: string[] = [];
+  const syncWrites: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message.slice(0, 300)));
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path !== "/api/sync/today" || request.method() !== "PUT") return;
+    let body: {
+      snapshotId?: unknown;
+      payload?: {
+        baseSnapshotId?: unknown;
+        completeness?: unknown;
+        dayState?: { date?: unknown; runs?: Array<{ id?: unknown }> };
+        runValues?: Record<string, unknown>;
+      };
+    } | null = null;
+    try {
+      body = request.postDataJSON() as typeof body;
+    } catch {}
+    const runs = body?.payload?.dayState?.runs ?? [];
+    syncWrites.push(JSON.stringify({
+      snapshotId: typeof body?.snapshotId === "string" ? body.snapshotId : null,
+      baseSnapshotId: typeof body?.payload?.baseSnapshotId === "string"
+        ? body.payload.baseSnapshotId
+        : null,
+      completeness: body?.payload?.completeness ?? null,
+      date: body?.payload?.dayState?.date ?? null,
+      runCount: runs.length,
+      runIds: runs.map((run) => typeof run.id === "string" ? run.id : null),
+      runValueIds: Object.keys(body?.payload?.runValues ?? {}).sort(),
+    }));
+  });
   page.on("response", async (response) => {
     const file = optionalChunks.find((chunk) =>
       new URL(response.url()).pathname.endsWith(chunk.file),
@@ -385,14 +414,21 @@ test("Run controls work before delayed optional station panels finish loading", 
           operationalUpdateRequired?: boolean;
           code?: string;
           snapshotId?: string;
+          requestedSnapshotId?: string;
           serverTime?: number;
+          data?: { dayState?: { date?: unknown; runs?: unknown[] } } | null;
         } | null;
         evidence.partialFallback = body?.partialFallback ?? null;
         evidence.operationalUpdateRequired = body?.operationalUpdateRequired ?? null;
         evidence.responseCode = body?.code ?? null;
         evidence.hasCanonicalData = Boolean(body && "data" in body && body.data);
         evidence.snapshotId = body?.snapshotId ?? null;
+        evidence.requestedSnapshotId = body?.requestedSnapshotId ?? null;
         evidence.serverTime = body?.serverTime ?? null;
+        evidence.canonicalRunCount = body?.data?.dayState?.runs?.length ?? null;
+        evidence.canonicalDate = typeof body?.data?.dayState?.date === "string"
+          ? body.data.dayState.date
+          : null;
       }
       syncResponses.push(JSON.stringify(evidence));
     }
@@ -496,6 +532,7 @@ test("Run controls work before delayed optional station panels finish loading", 
           failedApiResponses: failedApiResponses.slice(-12),
           failedApiRequests: failedApiRequests.slice(-12),
           syncResponses: syncResponses.slice(-24),
+          syncWrites: syncWrites.slice(-12),
           pageErrors: pageErrors.slice(-8),
           requestedChunks,
           loadedChunks,
