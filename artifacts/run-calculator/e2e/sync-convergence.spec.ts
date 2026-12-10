@@ -2831,7 +2831,16 @@ test(
                 return false;
               }
             });
-          }, resetRequestedAt),
+          }, resetRequestedAt).catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error);
+            // Cross-tab reset adoption deliberately reloads a stale document.
+            // Retry only while WebKit tears down the old execution context;
+            // the baseline acknowledgement assertion remains exact.
+            if (/SecurityError|execution context was destroyed|frame was detached/i.test(message)) {
+              return false;
+            }
+            throw error;
+          }),
           {
             message: "peer accepted a canonical baseline after the reset",
             timeout: 20_000,

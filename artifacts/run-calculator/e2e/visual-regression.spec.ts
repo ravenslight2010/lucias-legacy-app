@@ -367,6 +367,28 @@ test.describe("intentional visual regression baselines", () => {
             __e2eApiFailureEvidence?: Array<Record<string, unknown>>;
             __e2eFetchRejectionEvidence?: Array<Record<string, unknown>>;
           };
+          const syncEvents = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
+            .filter((key): key is string => key?.startsWith("run-calc-sync-diagnostics:") === true)
+            .flatMap((key) => {
+              try {
+                return (JSON.parse(localStorage.getItem(key) ?? "[]") as Array<{
+                  kind?: string;
+                  code?: string;
+                  message?: string;
+                  response?: string;
+                  at?: number;
+                }>).map((event) => ({
+                  kind: event.kind,
+                  code: event.code,
+                  message: event.message,
+                  response: event.response,
+                  at: event.at,
+                }));
+              } catch {
+                return [];
+              }
+            })
+            .slice(-16);
           return {
             recoveryState: document.querySelector('[data-testid="foreground-recovery-status"]')
               ?.getAttribute("data-foreground-recovery-state") ?? null,
@@ -378,6 +400,7 @@ test.describe("intentional visual regression baselines", () => {
               ?.getAttribute("aria-label") ?? null,
             syncStatusText: document.querySelector('[data-testid="sync-status-button"]')
               ?.textContent?.trim().slice(0, 120) ?? null,
+            syncEvents,
             apiFailures: target.__e2eApiFailureEvidence?.slice(-8) ?? [],
             fetchRejections: target.__e2eFetchRejectionEvidence?.slice(-8) ?? [],
           };

@@ -175,17 +175,32 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
   };
 }
 
-async function openMore(page: Page): Promise<void> {
+async function openMore(page: Page, nextItem: string): Promise<void> {
   const menu = page.getByRole("menu");
   if (await menu.isVisible().catch(() => false)) {
     await expect(menu).toBeHidden({ timeout: 5_000 });
   }
-  await page.getByTitle("More").click();
-  await expect(menu).toBeVisible();
+  const trigger = page.getByTitle("More");
+  await trigger.click();
+  try {
+    await expect(menu, `More should open before selecting ${nextItem}`).toBeVisible();
+  } catch (error) {
+    const triggerState = await trigger.evaluate((element) => ({
+      expanded: element.getAttribute("aria-expanded"),
+      state: element.getAttribute("data-state"),
+      connected: element.isConnected,
+    })).catch(() => null);
+    const panelHeading = await page.locator('[role="tabpanel"] h1, [role="tabpanel"] h2')
+      .allTextContents().catch(() => []);
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)}\n`
+      + `More trigger state before ${nextItem}: ${JSON.stringify({ triggerState, panelHeading })}`,
+    );
+  }
 }
 
 async function openMoreItem(page: Page, label: string): Promise<void> {
-  await openMore(page);
+  await openMore(page, label);
   await page.getByRole("menuitem", { name: label, exact: true }).click();
 }
 
