@@ -2865,6 +2865,113 @@ export function deleteProfileEntry(brand: string, flavor: string): void {
   markProfileDeleted(canonicalProfileKey(brand, flavor));
 }
 
+function removeProfileBlob(key: string, kind: "dough" | "crust"): void {
+  if (profileCacheIsActive()) {
+    writeCachedProfileBlobs(key, { [kind]: null });
+    return;
+  }
+  const [brand = "", ...flavorParts] = key.split("__");
+  const flavor = flavorParts.join("__");
+  localStorage.removeItem(
+    kind === "dough" ? PROFILE_KEY(brand, flavor) : CRUST_PROFILE_KEY(brand, flavor),
+  );
+}
+
+function moveProfileIdentity(
+  oldBrand: string,
+  oldFlavor: string,
+  newBrand: string,
+  newFlavor: string,
+): boolean {
+  if (!profileWritesAllowed || typeof localStorage === "undefined") return false;
+  const oldKey = canonicalProfileKey(oldBrand, oldFlavor);
+  const newKey = canonicalProfileKey(newBrand, newFlavor);
+  if (!oldKey || oldKey === "__" || oldKey === newKey) return false;
+
+  const dough = readProfileBlob(oldKey, "dough");
+  const crust = readProfileBlob(oldKey, "crust");
+  if (dough === null && crust === null) return false;
+
+  const oldSubTabKey = `${oldKey}:subtab`;
+  const newSubTabKey = `${newKey}:subtab`;
+  const oldSubTab = profileCacheIsActive()
+    ? null
+    : localStorage.getItem(oldSubTabKey);
+
+  if (dough === null) removeProfileBlob(newKey, "dough");
+  else writeProfileBlob(newKey, "dough", dough);
+  if (crust === null) removeProfileBlob(newKey, "crust");
+  else writeProfileBlob(newKey, "crust", crust);
+
+  if (oldSubTab === null) localStorage.removeItem(newSubTabKey);
+  else localStorage.setItem(newSubTabKey, oldSubTab);
+
+  deleteCachedProfile(oldKey);
+  localStorage.removeItem(PROFILE_KEY(oldBrand, oldFlavor));
+  localStorage.removeItem(CRUST_PROFILE_KEY(oldBrand, oldFlavor));
+  localStorage.removeItem(oldSubTabKey);
+
+  const remotelyDeleted = loadRemotelyDeletedProfiles();
+  if (remotelyDeleted.delete(newKey)) {
+    saveRemotelyDeletedProfiles(remotelyDeleted);
+  }
+  loadedProfileSnapshots.delete(oldKey);
+  loadedProfileSnapshots.delete(newKey);
+
+  // Queue the destination first so an acknowledged rename never leaves only
+  // the old identity in the shared profile pool.
+  markProfileEdited(newKey, { brand: newBrand, flavor: newFlavor });
+  markProfileDeleted(oldKey);
+  return true;
+}
+
+/**
+ * Move the saved setup and line-type preference with a renamed flavor. Profile
+ * blobs stay in the authenticated cache when it is active; unscoped local
+ * storage is only used for the legacy unauthenticated path.
+ */
+export function moveProfileEntry(
+  brand: string,
+  oldFlavor: string,
+  newFlavor: string,
+): boolean {
+  return moveProfileIdentity(brand, oldFlavor, brand, newFlavor);
+}
+
+/**
+ * Move all saved flavor setups when a brand is renamed. The supplied flavor
+ * names preserve display casing in the server pool; cached orphan profiles
+ * still move with a lowercase fallback rather than being stranded.
+ */
+export function moveProfilesForBrandRename(
+  oldBrand: string,
+  newBrand: string,
+  flavors: readonly string[] = [],
+): number {
+  if (!profileWritesAllowed || typeof localStorage === "undefined") return 0;
+  const prefix = `${oldBrand.trim().toLowerCase()}__`;
+  if (prefix === "__") return 0;
+
+  const displayNames = new Map(
+    flavors
+      .map((flavor) => [flavor.trim().toLowerCase(), flavor.trim()] as const)
+      .filter(([key, value]) => key && value),
+  );
+  const profileKeys = new Set(
+    profileBlobEntries()
+      .map((entry) => entry.key)
+      .filter((key) => key.startsWith(prefix)),
+  );
+
+  let moved = 0;
+  for (const key of profileKeys) {
+    const flavorKey = key.slice(prefix.length);
+    const flavor = displayNames.get(flavorKey) ?? flavorKey;
+    if (moveProfileIdentity(oldBrand, flavor, newBrand, flavor)) moved++;
+  }
+  return moved;
+}
+
 const PURGE_ORPHANED_PROFILES_KEY = "run-calc-purge-orphaned-profiles-v2";
 
 /**
