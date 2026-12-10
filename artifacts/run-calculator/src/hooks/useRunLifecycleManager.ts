@@ -103,6 +103,7 @@ export function useRunLifecycleManager(deps: {
     action: "start" | "pause" | "resume" | "end";
   } | null>(null);
   const deferredLifecycleTimerRef = useRef<number | null>(null);
+  const deferredStartOutcomeMessageRef = useRef<string | null>(null);
   const lifecycleMountedRef = useRef(true);
   const startRunRef = useRef<() => void>(() => {});
   const pauseRunRef = useRef<() => void>(() => {});
@@ -239,6 +240,7 @@ export function useRunLifecycleManager(deps: {
         ];
         if (currentRun?.id === runId) startRunRef.current();
         else {
+          deferredStartOutcomeMessageRef.current = null;
           deps.showForegroundRecoveryNotice(
             "outcome",
             "Start was not applied because the displayed run changed. Review the current run.",
@@ -357,6 +359,10 @@ export function useRunLifecycleManager(deps: {
     if (!activeRun) return;
     if (deps.foregroundSyncBarrierRef.current || deps.formHandoffRef.current) {
       const deferred = deferUntilAdoptionSettles(activeRun.id, "start");
+      if (deferred) {
+        deferredStartOutcomeMessageRef.current =
+          "The current production state is confirmed. Start is queued.";
+      }
       deps.showForegroundRecoveryNotice(
         "recovering",
         deferred
@@ -392,6 +398,10 @@ export function useRunLifecycleManager(deps: {
       deps.schedulePush(base, 0);
       if (deps.syncWritePending?.()) {
         const deferred = deferUntilAdoptionSettles(activeRun.id, "start");
+        if (deferred) {
+          deferredStartOutcomeMessageRef.current =
+            "The new run baseline is confirmed. Start is queued.";
+        }
         deps.showForegroundRecoveryNotice(
           "recovering",
           deferred
@@ -416,6 +426,11 @@ export function useRunLifecycleManager(deps: {
       baseRevision: canonicalRevision(),
       preLifecycle: deps.capturePreEndLifecycle(observedActiveRun),
     });
+    const deferredStartOutcomeMessage = deferredStartOutcomeMessageRef.current;
+    if (deferredStartOutcomeMessage) {
+      deferredStartOutcomeMessageRef.current = null;
+      deps.showForegroundRecoveryNotice("outcome", deferredStartOutcomeMessage);
+    }
     void deps.flushOperationalIntentOutbox();
     const opening = deps.form.getValues();
     const isolated = deps.isolatePendingRunPackagingProgress(activeRun, opening);

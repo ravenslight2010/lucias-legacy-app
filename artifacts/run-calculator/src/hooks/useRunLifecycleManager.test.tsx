@@ -138,6 +138,10 @@ describe("useRunLifecycleManager", () => {
       action: "lifecycle",
       lifecycle: "start",
     }));
+    expect(deps.showForegroundRecoveryNotice).toHaveBeenLastCalledWith(
+      "outcome",
+      "The new run baseline is confirmed. Start is queued.",
+    );
     expect(deps.schedulePush).toHaveBeenCalledTimes(3);
   });
 
