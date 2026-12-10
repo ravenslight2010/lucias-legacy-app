@@ -97,6 +97,68 @@ test("keeps an unproven access-control error visible with same-path evidence", (
   assert.match(errors[0]!, /same-path request evidence: none observed/u);
 });
 
+test("classifies allow-listed WebKit fetch errors during an observed main-frame navigation", () => {
+  const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+  const frame = {};
+  const page = {
+    url: () => "http://127.0.0.1:5000/",
+    mainFrame: () => frame,
+    frames: () => [frame],
+    on: (event: string, listener: (...args: unknown[]) => void) => {
+      const entries = listeners.get(event) ?? [];
+      entries.push(listener);
+      listeners.set(event, entries);
+      return page;
+    },
+  } as unknown as Page;
+  const errors: string[] = [];
+  const classified: string[] = [];
+  captureNavigationPageErrors(page, true, errors, classified);
+
+  const navigation = {
+    url: () => "http://127.0.0.1:5000/reload",
+    isNavigationRequest: () => true,
+    frame: () => frame,
+  } as unknown as Request;
+  listeners.get("request")?.forEach((listener) => listener(navigation));
+  listeners.get("pageerror")?.forEach((listener) => listener(new Error(navigationError)));
+
+  assert.deepEqual(errors, []);
+  assert.deepEqual(classified, ["/api/sync/today"]);
+});
+
+test("keeps unlisted WebKit paths visible during a main-frame navigation", () => {
+  const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+  const frame = {};
+  const page = {
+    url: () => "http://127.0.0.1:5000/",
+    mainFrame: () => frame,
+    frames: () => [frame],
+    on: (event: string, listener: (...args: unknown[]) => void) => {
+      const entries = listeners.get(event) ?? [];
+      entries.push(listener);
+      listeners.set(event, entries);
+      return page;
+    },
+  } as unknown as Page;
+  const errors: string[] = [];
+  const classified: string[] = [];
+  captureNavigationPageErrors(page, true, errors, classified);
+
+  const navigation = {
+    url: () => "http://127.0.0.1:5000/reload",
+    isNavigationRequest: () => true,
+    frame: () => frame,
+  } as unknown as Request;
+  listeners.get("request")?.forEach((listener) => listener(navigation));
+  listeners.get("pageerror")?.forEach((listener) => listener(new Error(
+    "Fetch API cannot load http://127.0.0.1:5000/api/unlisted due to access control checks.",
+  )));
+
+  assert.equal(errors.length, 1);
+  assert.deepEqual(classified, []);
+});
+
 test("correlates WebKit errors that arrive before an explicitly cancelled read", () => {
   const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
   const frame = {};

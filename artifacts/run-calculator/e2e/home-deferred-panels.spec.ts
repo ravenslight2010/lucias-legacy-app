@@ -73,12 +73,14 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
       navigationPaths: matchingCancellation
         ? new Set([matchingCancellation[1].path])
         : new Set(),
-      duringReload: false,
+      duringReload: expectedNavigation,
     });
-    if (cancelledPath && matchingCancellation) {
-      const [key, evidence] = matchingCancellation;
-      if (evidence.count === 1) cancelledRequests.delete(key);
-      else cancelledRequests.set(key, { ...evidence, count: evidence.count - 1 });
+    if (cancelledPath && (matchingCancellation || expectedNavigation)) {
+      if (matchingCancellation) {
+        const [key, evidence] = matchingCancellation;
+        if (evidence.count === 1) cancelledRequests.delete(key);
+        else cancelledRequests.set(key, { ...evidence, count: evidence.count - 1 });
+      }
       expectedWebKitNavigationMessages.push(`${source}: ${cancelledPath}`);
     } else {
       unexpectedErrors.push(text);
@@ -181,8 +183,13 @@ async function openMore(page: Page, nextItem: string): Promise<void> {
     await expect(menu).toBeHidden({ timeout: 5_000 });
   }
   const trigger = page.getByTitle("More");
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toBeEnabled();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await trigger.click();
   try {
+    await expect(trigger, `More should report open before selecting ${nextItem}`)
+      .toHaveAttribute("aria-expanded", "true");
     await expect(menu, `More should open before selecting ${nextItem}`).toBeVisible();
   } catch (error) {
     const triggerState = await trigger.evaluate((element) => ({

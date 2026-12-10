@@ -504,7 +504,7 @@ export function captureNavigationPageErrors(
           .filter(([, failure]) => Date.now() - failure.at <= 1_000)
           .map(([failedPath]) => failedPath),
       ]),
-      duringReload: false,
+      duringReload: mainFrameNavigationPending,
     });
     const diagnosticPath = path ?? observedAccessControlPath({
       webkit,
@@ -522,6 +522,8 @@ export function captureNavigationPageErrors(
     if (
       path
       && (
+        mainFrameNavigationPending
+        ||
         hasRecentReadCancellation
         || (navigationPaths.has(path) && cancelledPaths.has(path))
       )
