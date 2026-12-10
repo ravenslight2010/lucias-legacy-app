@@ -927,7 +927,20 @@ test("frontline supply recovers across runs and converges with a second tab", as
     const beforeNeeded = Number.parseFloat(
       (await page.getByTestId("output-app1-batches").textContent()) ?? "",
     );
+    const app1CorrectionResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/sync/manual-section"
+      && response.request().method() === "POST"
+      && response.request().postDataJSON()?.section === "app1",
+    { timeout: 10_000 },
+    );
     await supply(page).getByRole("button", { name: "Increase app1 batches on line" }).click();
+    const correction = await app1CorrectionResponse;
+    const correctionBody = await correction.json() as { outcome?: string; code?: string };
+    expect(
+      correction.status(),
+      `Applicator correction response: ${JSON.stringify(correctionBody)}`,
+    ).toBe(200);
+    expect(correctionBody.outcome).toBe("accepted");
     await expect.poll(async () => (await canonical()).runValues[runA].app1StockLbs).toBe(beforeLoad + 25);
     expect((await canonical()).runValues[runA].app1StockConsumedLbs).toBe(beforeConsumed);
     await expect.poll(() => batchesOnLine(page)).toBeCloseTo((beforeLoad + 25) / 25, 2);
@@ -3171,6 +3184,7 @@ test(
       page,
       testInfo.project.name.includes("webkit"),
       testInfo,
+      true,
     );
     let forcedDestinationFailures = 0;
     const destinationFailureRoute = async (route: Route) => {

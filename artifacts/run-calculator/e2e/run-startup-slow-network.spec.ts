@@ -425,7 +425,60 @@ test("Run controls work before delayed optional station panels finish loading", 
     await expect(targetCases).toHaveValue("10");
     // Keep the optional station chunks blocked, but do not start a run from a
     // provisional local snapshot while the canonical seed is still syncing.
-    await settleStartupSyncBeforeRunStart(page);
+    try {
+      await settleStartupSyncBeforeRunStart(page);
+    } catch (error) {
+      const syncClientEvidence = await page.evaluate(() => {
+        const target = window as typeof window & {
+          __e2eApiFailureEvidence?: Array<{
+            operationCategory?: string;
+            requestRoute?: string;
+            requestOutcome?: string;
+            elapsedMs?: number;
+            httpStatus?: number;
+          }>;
+          __e2eFetchRejectionEvidence?: Array<{
+            path?: string;
+            method?: string;
+            errorName?: string;
+          }>;
+        };
+        const key = Array.from({ length: localStorage.length }, (_, index) =>
+          localStorage.key(index),
+        ).find((candidate) => candidate?.startsWith("run-calc-sync-diagnostics:"));
+        let syncEvents: unknown[] = [];
+        try {
+          syncEvents = JSON.parse(localStorage.getItem(key ?? "") ?? "[]")
+            .slice(-12)
+            .map((event: { kind?: string; code?: string; message?: string; at?: number }) => ({
+              kind: event.kind,
+              code: event.code,
+              message: event.message?.slice(0, 200),
+              at: event.at,
+            }));
+        } catch {}
+        return {
+          status: document.querySelector('[data-testid="sync-status-button"]')
+            ?.getAttribute("aria-label") ?? null,
+          syncEvents,
+          apiFailures: target.__e2eApiFailureEvidence?.slice(-8) ?? [],
+          fetchRejections: target.__e2eFetchRejectionEvidence?.slice(-8) ?? [],
+        };
+      });
+      await testInfo.attach("slow-network-prestart-sync-diagnostics.json", {
+        body: JSON.stringify({
+          syncClientEvidence,
+          failedApiResponses: failedApiResponses.slice(-12),
+          failedApiRequests: failedApiRequests.slice(-12),
+          syncResponses: syncResponses.slice(-24),
+          pageErrors: pageErrors.slice(-8),
+          requestedChunks,
+          loadedChunks,
+        }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     const startRun = page.getByTestId("button-start-run");
     await expect(startRun).toBeEnabled();
     await expectReachableInViewport(page, startRun, "start control");

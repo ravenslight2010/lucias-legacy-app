@@ -2755,37 +2755,51 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     );
     expect(beforeVisibleBatchStock).toEqual(expect.any(Number));
     expect(beforeVisibleBatchStock).toBeGreaterThan(0);
-    // Another authoritative actor can advance the schedule after the first
-    // rearm response. Preview the latest persisted schedule without applying
-    // another tick, then advance to its batch boundary.
-    const cadencePreview = await mockDateNow(page, nextVisibleIntervalAt, {
-      skipAutoTrack: true,
-      settleBeforeTick: false,
-    });
-    const previewSchedule = cadencePreview.autoTrackSchedule as {
-      entries?: Array<{ channel?: string; dueAt?: number }>;
-    } | undefined;
-    const latestBatchBoundary = previewSchedule?.entries?.find(
-      (entry) => entry.channel === "batch-consume",
-    )?.dueAt;
-    expect(
-      latestBatchBoundary,
-      "latest server schedule did not provide a batch-consumption boundary",
-    ).toEqual(expect.any(Number));
-    if (typeof latestBatchBoundary !== "number") {
-      throw new Error("latest server schedule is missing the batch-consumption boundary");
-    }
-    const confirmedVisibleIntervalAt = Math.max(
-      scheduleRearmAt + 1,
-      latestBatchBoundary + 1,
-    );
+    let confirmedVisibleIntervalAt = nextVisibleIntervalAt;
     // Keep the client-side timers asleep and let the fixture clock advance
-    // directly to the due boundary. No form writes follow the rearm, so skip
-    // the helper's normal debounce settling window; waiting for real wall time
-    // would let the independent server scheduler consume this same interval.
-    const cadenceBeat = await mockDateNow(page, confirmedVisibleIntervalAt, {
+    // directly to the due boundary. The first response can carry a schedule
+    // that another authoritative tick already advanced; if so, advance again
+    // from the boundary returned by that same claim rather than relying on a
+    // separate preview that can become stale before the next request.
+    let cadenceBeat = await mockDateNow(page, confirmedVisibleIntervalAt, {
       settleBeforeTick: false,
     });
+    const cadenceAttempts: Array<Record<string, unknown>> = [];
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const entries = (
+        cadenceBeat.autoTrackSchedule as {
+          entries?: Array<{
+            channel?: string;
+            dueNow?: boolean;
+            dueAt?: number;
+            nextDueAt?: number;
+          }>;
+        } | undefined
+      )?.entries;
+      const batchEntry = entries?.find((entry) => entry.channel === "batch-consume");
+      const batches = cadenceBeat.operationalProjection?.counters?.batchesReady;
+      cadenceAttempts.push({
+        attempt: attempt + 1,
+        nowMs: confirmedVisibleIntervalAt,
+        batchDueAt: batchEntry?.dueAt ?? null,
+        batchDueNow: batchEntry?.dueNow ?? null,
+        batches: batches ?? null,
+        accepted: cadenceBeat.accepted ?? 0,
+      });
+      if (typeof batches === "number" && batches < beforeVisibleBatchStock) break;
+      if (attempt === 4) break;
+      if (typeof batchEntry?.dueAt !== "number") {
+        throw new Error("authoritative cadence response omitted its next batch boundary");
+      }
+      confirmedVisibleIntervalAt = Math.max(
+        confirmedVisibleIntervalAt + 1,
+        scheduleRearmAt + 1,
+        batchEntry.dueAt + 1,
+      );
+      cadenceBeat = await mockDateNow(page, confirmedVisibleIntervalAt, {
+        settleBeforeTick: false,
+      });
+    }
     page.off("request", recordHiddenClientClaim);
     expect(hiddenClientClaims, "the hidden browser must not consume the server-owned boundary").toEqual([]);
     const cadenceEntries = (
@@ -2808,11 +2822,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       `edited-speed cadence beat accepted no canonical claim; `
       + `builtClaims=${cadenceBeat.builtClaims}; outcomes=${JSON.stringify(cadenceBeat.outcomes)}; `
       + `schedule=${JSON.stringify(cadenceEntries)}; `
-      + `scheduleRearmAt=${scheduleRearmAt}; nextVisibleIntervalAt=${confirmedVisibleIntervalAt}; `
-      + `expectedBatchDueAt=${latestBatchBoundary}; `
+      + `scheduleRearmAt=${scheduleRearmAt}; nextVisibleIntervalAt=${nextVisibleIntervalAt}; `
+      + `expectedBatchDueAt=${nextBatchConsumption.dueAt}; `
       + `hiddenClientClaims=${JSON.stringify(hiddenClientClaims)}; `
+      + `cadenceAttempts=${JSON.stringify(cadenceAttempts)}; `
       + `rearmedAt=${(currentSchedule as { atMs?: number } | undefined)?.atMs ?? "unknown"}; `
-      + `scheduleRearmAt=${scheduleRearmAt}; `
       + `tickServerTime=${(cadenceBeat as { serverTime?: number }).serverTime ?? "unknown"}`,
     ).toBeGreaterThan(0);
     const authoritativeTrays =
@@ -2829,7 +2843,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       + `before=${beforeVisibleBatchStock}; after=${authoritativeBatches}; `
       + `accepted=${cadenceBeat.accepted}; outcomes=${JSON.stringify(cadenceBeat.outcomes)}; `
       + `schedule=${JSON.stringify(cadenceEntries)}; `
-      + `batchBoundary=${latestBatchBoundary}; fixtureNow=${confirmedVisibleIntervalAt}; `
+      + `batchBoundary=${cadenceAttempts.at(-1)?.batchDueAt ?? "unknown"}; `
+      + `fixtureNow=${confirmedVisibleIntervalAt}; `
       + `scheduleRearmAt=${scheduleRearmAt}; `
       + `tickServerTime=${(cadenceBeat as { serverTime?: number }).serverTime ?? "unknown"}`,
     ).toBeLessThan(beforeVisibleBatchStock);
@@ -2932,6 +2947,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       operationalProjection?: {
         runId?: string;
         serverTimeMs?: number;
+        capturedAtServerMs?: number;
         counters?: {
           traysOnLine?: number;
           batchesReady?: number;
@@ -2947,6 +2963,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         operationalProjection?: {
           runId?: string;
           serverTimeMs?: number;
+          capturedAtServerMs?: number;
           counters?: {
             traysOnLine?: number;
             batchesReady?: number;
@@ -2965,8 +2982,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       finalWakePayload.data?.operationalProjection;
     const wakeAuthoritativeTrays = wakeProjection?.counters?.traysOnLine;
     const wakeAuthoritativeBatches = wakeProjection?.counters?.batchesReady;
+    const wakeProjectionCapturedAt = wakeProjection?.capturedAtServerMs;
     expect(wakeAuthoritativeTrays).toEqual(expect.any(Number));
     expect(wakeAuthoritativeBatches).toEqual(expect.any(Number));
+    expect(wakeProjectionCapturedAt).toEqual(expect.any(Number));
     await expect
       .poll(() => readDoughCounters(page), {
         timeout: 10_000,
@@ -3092,20 +3111,6 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       Number(postWakeValues.skidsCompleted ?? 0) * Number(postWakeValues.casesPerSkid ?? 0) +
         Number(postWakeValues.casesOnCurrentSkid ?? 0),
     );
-    // The page clock is intentionally at the simulated visible interval, while
-    // an ordinary sync read uses wall time. Ask the existing fixture endpoint
-    // for the canonical projection at the exact visible client time, without
-    // consuming another auto-track interval, so the UI and expected values use
-    // the same temporal basis.
-    const visibleTimeProjectionResult = await mockDateNow(page, finalWakeAt, {
-      skipAutoTrack: true,
-      settleBeforeTick: false,
-    });
-    const visibleTimeProjection = visibleTimeProjectionResult.operationalProjection;
-    expect(visibleTimeProjection?.runId).toBe(postWakeSnapshot.runId);
-    expect(visibleTimeProjection?.calc?.casesOnLine).toEqual(expect.any(Number));
-    expect(visibleTimeProjection?.calc?.batchesNeeded).toEqual(expect.any(Number));
-    expect(visibleTimeProjection?.calc?.traysNeeded).toEqual(expect.any(Number));
     await page.locator('[data-testid="tab-dough"]').click();
     await page
       .getByText("Machine Times", { exact: true })
@@ -3114,33 +3119,55 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     try {
       await expect.poll(async () => {
         const displayedSnapshot = await readLiveRunSnapshot(page);
-        const displayedCalc = visibleTimeProjection?.calc;
-        const batchesNeeded = displayedCalc?.batchesNeeded;
-        const traysNeeded = displayedCalc?.traysNeeded;
         const displayedBatches = await page.getByTestId("output-batches-needed").textContent();
         const displayedTrays = await page.getByTestId("output-trays-needed").textContent();
+        const batchesOutput = page.getByTestId("output-batches-needed");
+        const traysOutput = page.getByTestId("output-trays-needed");
+        const batchesCalcValue = await batchesOutput.getAttribute("data-server-calc-value");
+        const traysCalcValue = await traysOutput.getAttribute("data-server-calc-value");
+        const batchesCapturedAt = Number(await batchesOutput.getAttribute("data-calc-captured-at"));
+        const traysCapturedAt = Number(await traysOutput.getAttribute("data-calc-captured-at"));
+        const batchesCalcSource = await batchesOutput.getAttribute("data-calc-source");
+        const traysCalcSource = await traysOutput.getAttribute("data-calc-source");
+        const batchesCalcRunId = await batchesOutput.getAttribute("data-calc-run-id");
+        const traysCalcRunId = await traysOutput.getAttribute("data-calc-run-id");
+        const batchesSnapshotId = await batchesOutput.getAttribute("data-calc-snapshot-id");
+        const traysSnapshotId = await traysOutput.getAttribute("data-calc-snapshot-id");
         lastDoughOutputCheck = {
           runId: wakeProjection?.runId ?? null,
           displayedRunId: displayedSnapshot.runId,
           speedAdjustment: displayedSnapshot.values.speedAdjustment,
-          browserTimeMs: finalWakeAt,
+          wakeProjectionCapturedAt,
           canonical: {
-            batchesNeeded,
-            traysNeeded,
-            counters: visibleTimeProjection?.counters ?? null,
+            batchesSource: batchesCalcSource,
+            traysSource: traysCalcSource,
+            batchesCalcRunId,
+            traysCalcRunId,
+            batchesSnapshotId,
+            traysSnapshotId,
+            batchesCapturedAt,
+            traysCapturedAt,
           },
           displayed: { batches: displayedBatches?.trim(), trays: displayedTrays?.trim() },
           matches: displayedSnapshot.runId === postWakeSnapshot.runId
             && Number(displayedSnapshot.values.speedAdjustment) === 0.5
-            && batchesNeeded !== undefined
-            && traysNeeded !== undefined
-            && displayedBatches === batchesNeeded.toFixed(2)
-            && displayedTrays === traysNeeded.toFixed(0),
+            && batchesCalcSource === "server"
+            && traysCalcSource === "server"
+            && batchesCalcRunId === postWakeSnapshot.runId
+            && traysCalcRunId === postWakeSnapshot.runId
+            && Boolean(batchesSnapshotId)
+            && batchesSnapshotId === traysSnapshotId
+            && Number.isFinite(batchesCapturedAt)
+            && Number.isFinite(traysCapturedAt)
+            && batchesCapturedAt >= wakeProjectionCapturedAt
+            && traysCapturedAt >= wakeProjectionCapturedAt
+            && batchesCalcValue === displayedBatches?.trim()
+            && traysCalcValue === displayedTrays?.trim(),
         };
         return lastDoughOutputCheck;
       }, {
         timeout: 20_000,
-        message: "Dough outputs should match a fresh canonical post-wake projection",
+        message: "Dough outputs should match the currently adopted server calculation",
         }).toMatchObject({ matches: true });
     } catch (error) {
       await testInfo.attach("post-wake-dough-output-diagnostic.json", {

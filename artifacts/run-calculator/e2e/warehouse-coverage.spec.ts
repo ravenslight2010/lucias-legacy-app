@@ -732,6 +732,8 @@ test("shows capped offsite transfer guidance and hides it when onsite stock cove
   trackPageErrorsWithReloadProof(page, browserErrors, testInfo, [
     { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
     { path: "/api/factory-data", readPath: "/api/factory-data" },
+    { path: "/api/die-types", readPath: "/api/die-types" },
+    { path: "/api/supervisor-pin", readPath: "/api/supervisor-pin" },
     {
       path: "/api/applicator-batch-evidence",
       readPath: "/api/applicator-batch-evidence?limit=500",
@@ -899,7 +901,32 @@ test("keeps capped offsite transfer guidance readable on a phone", async ({
 
   const runId = uniqueTestId("warehouse_phone_run");
   const browserErrors: string[] = [];
+  const batchEvidenceLifecycle: string[] = [];
   captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/applicator-batch-evidence") {
+      batchEvidenceLifecycle.push(
+        `${request.method()} started at ${Date.now()} (${request.resourceType()})`,
+      );
+    }
+  });
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.pathname === "/api/applicator-batch-evidence") {
+      batchEvidenceLifecycle.push(
+        `${response.request().method()} response ${response.status()} at ${Date.now()}`,
+      );
+    }
+  });
+  page.on("requestfailed", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/applicator-batch-evidence") {
+      batchEvidenceLifecycle.push(
+        `${request.method()} failed (${request.failure()?.errorText ?? "unknown"}) at ${Date.now()}`,
+      );
+    }
+  });
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -977,7 +1004,18 @@ test("keeps capped offsite transfer guidance readable on a phone", async ({
       path: testInfo.outputPath("warehouse-coverage-phone-substitution-form-viewport.png"),
     });
   } finally {
-    await db.end().catch(() => {});
+    try {
+      await testInfo.attach("warehouse-phone-applicator-read-lifecycle.json", {
+        contentType: "application/json",
+        body: JSON.stringify({
+          engine: testInfo.project.name,
+          events: batchEvidenceLifecycle.slice(-24),
+          browserErrors: browserErrors.slice(-8),
+        }, null, 2),
+      });
+    } finally {
+      await db.end().catch(() => {});
+    }
   }
 });
 
@@ -994,6 +1032,7 @@ test("keeps capped offsite transfer guidance readable on a tablet", async ({
     { path: "/api/spec-import-aliases", readPath: "/api/spec-import-aliases" },
     { path: "/api/photo-aliases", readPath: "/api/photo-aliases" },
     { path: "/api/die-types", readPath: "/api/die-types" },
+    { path: "/api/supervisor-pin", readPath: "/api/supervisor-pin" },
     { path: "/api/factory-data", readPath: "/api/factory-data" },
     { path: "/api/run-templates", readPath: "/api/run-templates" },
     { path: "/api/incidents", readPath: "/api/incidents" },
