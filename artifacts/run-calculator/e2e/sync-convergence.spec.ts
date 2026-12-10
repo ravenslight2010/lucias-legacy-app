@@ -10,6 +10,7 @@
 import { expect, type Browser, type Page, type Route, type TestInfo } from "@playwright/test";
 import { testForRoutedTransport } from "./routed-transport-fixture";
 import { captureNavigationPageErrors } from "./breakPlanningEvidence";
+import { trackPageErrorsWithReloadProof, verifyReloadDiagnostics } from "./reload-diagnostic-proof.mjs";
 import { Client } from "pg";
 import { DEFAULT_VALUES, type FormValues } from "../src/types";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
@@ -198,12 +199,23 @@ async function seedScheduleMoveFixture(page: Page, fixture: ScheduleMoveFixture)
   }, fixture);
 }
 
-function observeScheduleMoveEvidence(page: Page, webkit: boolean) {
+function observeScheduleMoveEvidence(
+  page: Page,
+  webkit: boolean,
+  testInfo: TestInfo,
+  proveBootstrapAfterReload = false,
+) {
   const consoleMessages: string[] = [];
   const pageErrors: string[] = [];
   const backendResponses: string[] = [];
   const scheduleMoveRequests: string[] = [];
-  captureNavigationPageErrors(page, webkit, pageErrors);
+  if (proveBootstrapAfterReload) {
+    trackPageErrorsWithReloadProof(page, pageErrors, testInfo, [
+      { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
+    ]);
+  } else {
+    captureNavigationPageErrors(page, webkit, pageErrors);
+  }
   page.on("console", (message) => {
     if (message.type() === "error" || message.type() === "warning") {
       consoleMessages.push(`${message.type()}: ${message.text()}`);
@@ -961,6 +973,12 @@ test("frontline supply recovers across runs and converges with a second tab", as
       const run = (await canonical()).dayState.runs.find((candidate) => candidate.id === runA);
       return run ? Boolean(run.pausedAt) : null;
     }).toBe(false);
+    await expect(page.getByTestId("pause-run")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+      "title",
+      "Sync connected",
+      { timeout: 20_000 },
+    );
     await page.getByTestId("tab-packaging").click();
     const beforeCorrection = (await canonical()).runValues[runA].casesOnCurrentSkid || 0;
     await page.getByTestId("btn-inc-casesOnCurrentSkid").click();
@@ -3137,7 +3155,11 @@ test(
     const username = uid();
     users.add(username);
     const fixture = scheduleMoveFixture();
-    const evidence = observeScheduleMoveEvidence(page, testInfo.project.name.includes("webkit"));
+    const evidence = observeScheduleMoveEvidence(
+      page,
+      testInfo.project.name.includes("webkit"),
+      testInfo,
+    );
     let forcedDestinationFailures = 0;
     const destinationFailureRoute = async (route: Route) => {
       const request = route.request();
@@ -3216,7 +3238,12 @@ test(
     const username = uid();
     users.add(username);
     const fixture = scheduleMoveFixture();
-    const evidence = observeScheduleMoveEvidence(page, testInfo.project.name.includes("webkit"));
+    const evidence = observeScheduleMoveEvidence(
+      page,
+      testInfo.project.name.includes("webkit"),
+      testInfo,
+      true,
+    );
     let committedResponsesHidden = 0;
     const lostAcknowledgementRoute = async (route: Route) => {
       const request = route.request();
@@ -3286,6 +3313,7 @@ test(
         fixture.liveRunId,
         fixture.futureRunId,
       ]);
+      await verifyReloadDiagnostics(evidence.pageErrors, testInfo);
       expect(evidence.pageErrors).toEqual([]);
       await page.screenshot({
         path: testInfo.outputPath("06-lost-move-after-reload.png"),
@@ -3317,7 +3345,11 @@ test(
     })();
     const secondRunId = `${fixture.futureRunId}-second`;
     const appendRunId = `${fixture.futureRunId}-append`;
-    const evidence = observeScheduleMoveEvidence(page, testInfo.project.name.includes("webkit"));
+    const evidence = observeScheduleMoveEvidence(
+      page,
+      testInfo.project.name.includes("webkit"),
+      testInfo,
+    );
     const readRunIds = (date: string) => page.evaluate(async (targetDate) => {
       const response = await fetch(`/api/sync/${targetDate}`, { cache: "no-store" });
       const data = await response.json() as { dayState?: { runs?: Array<{ id?: string }> } } | null;
@@ -3382,7 +3414,11 @@ test(
     const username = uid();
     users.add(username);
     const fixture = scheduleMoveFixture();
-    const evidence = observeScheduleMoveEvidence(page, testInfo.project.name.includes("webkit"));
+    const evidence = observeScheduleMoveEvidence(
+      page,
+      testInfo.project.name.includes("webkit"),
+      testInfo,
+    );
     let eligibilityChecks = 0;
     // API integration coverage checks the real started-run/time boundary.
     // This browser fixture isolates the UI branch from wall-clock timing.

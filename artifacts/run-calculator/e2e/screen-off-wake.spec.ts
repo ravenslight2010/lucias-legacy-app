@@ -3510,6 +3510,13 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await expect(activeStatus).toContainText("Latest production snapshot received.", {
       timeout: 20_000,
     });
+    await expect(activeStatus).toHaveAttribute(
+      "data-foreground-recovery-state",
+      "outcome",
+      { timeout: 20_000 },
+    );
+    await activeStatus.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(activeStatus).toBeHidden();
 
     const peer = await browser.newContext({
       storageState: await page.context().storageState(),

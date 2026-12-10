@@ -951,7 +951,9 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   // station is mounted, then the canonical value is visible on return.
   await page.getByTestId("tab-dough").click();
   await expect(page.getByTestId("text-target-ball-weight")).toHaveText("10 oz");
-  const tick = await runAuthoritativeAutoTrackTick(page, Date.now());
+  // Move beyond the next server-calculated due boundary; runner and disposable
+  // PostgreSQL clocks can differ by a few milliseconds.
+  const tick = await runAuthoritativeAutoTrackTick(page, Date.now() + 1_000);
   expect(tick.accepted, JSON.stringify(tick)).toBeGreaterThan(0);
   await expect.poll(readCanonicalApp1BatchesMade, { timeout: 8_000 })
     .toBeGreaterThan(batchesBeforeTick);
@@ -1072,7 +1074,7 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   // before the pause acknowledgement. Compare the paused tick with the stock
   // at the acknowledged pause, not with the earlier manual correction value.
   const stockAtPause = await readCanonicalStock();
-  await runAuthoritativeAutoTrackTick(page, Date.now());
+  await runAuthoritativeAutoTrackTick(page, Date.now() + 1_000);
   await expect.poll(readCanonicalStock).toBeCloseTo(stockAtPause, 2);
   const resumeEvidenceStart = lifecycleNetworkEvidence.length;
   await page.getByRole("button", { name: /resume.?run/i }).click();

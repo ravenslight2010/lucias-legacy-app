@@ -137,6 +137,28 @@ async function goToMixPlan(page: Page): Promise<void> {
     .toBe(true);
 }
 
+async function settleStartupRecoveryBeforeRunStart(page: Page): Promise<void> {
+  await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+    "aria-label",
+    "Sync status: Synchronized",
+    { timeout: 20_000 },
+  );
+  const recovery = page.getByTestId("foreground-recovery-status");
+  if (!(await recovery.isVisible().catch(() => false))) return;
+  await expect(recovery).toHaveAttribute(
+    "data-foreground-recovery-state",
+    "outcome",
+    { timeout: 20_000 },
+  );
+  const message = await recovery.locator("span").first().innerText();
+  expect([
+    "Production state synchronized.",
+    "Latest production snapshot received. Unsaved edits are not confirmed by this refresh; resolve any section warning before saving again.",
+  ]).toContain(message);
+  await recovery.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect(recovery).toBeHidden();
+}
+
 function importWorkbook(): Buffer {
   const sheet = XLSX.utils.aoa_to_sheet([
     ["Brand", "Flavor", "Cases Planned", "Notes"],
@@ -568,6 +590,7 @@ test.describe("intentional visual regression baselines", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signUp(page, phoneUsername);
     await page.locator('[data-testid="tab-run"]').click();
+    await settleStartupRecoveryBeforeRunStart(page);
     const startRun = page.getByRole("button", { name: /start run/i });
     if (await startRun.isVisible({ timeout: 2_000 }).catch(() => false)) {
       await startRun.click();
@@ -616,6 +639,7 @@ test.describe("intentional visual regression baselines", () => {
   test("tablet portrait and landscape compact presentation", async ({ page }) => {
     await signUp(page, tabletUsername);
     await page.locator('[data-testid="tab-run"]').click();
+    await settleStartupRecoveryBeforeRunStart(page);
     const startRun = page.getByRole("button", { name: /start run/i });
     if (await startRun.isVisible({ timeout: 2_000 }).catch(() => false)) {
       await startRun.click();

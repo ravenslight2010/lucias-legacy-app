@@ -44,6 +44,8 @@ const reloadDiagnosticPaths = [
     path: "/api/sync/operational-intents/cursor",
     readPath: "/api/sync/operational-intents/cursor?after=200",
   },
+  { path: "/api/sync/events", readPath: "/api/sync/today" },
+  "/api/sync/today",
   "/api/die-types", "/api/supervisor-pin",
 ];
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -467,6 +469,10 @@ test("loads the active view without hiding large queue history", async ({
   const resolvedOption = page
     .getByLabel("Filter action status")
     .locator("option[value='resolved']");
+  await expect.poll(async () => {
+    const text = await resolvedOption.textContent();
+    return Number(text?.match(/\((\d+)\)\s*$/)?.[1] ?? 0);
+  }).toBeGreaterThanOrEqual(LARGE_HISTORY_COUNT);
   const resolvedOptionText = await resolvedOption.textContent();
   const resolvedOptionCount = Number(
     resolvedOptionText?.match(/\((\d+)\)\s*$/)?.[1],

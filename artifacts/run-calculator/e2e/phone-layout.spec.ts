@@ -1123,6 +1123,16 @@ test.describe("phone layout smoke", () => {
         timeout: 20_000,
         message: "the client did not adopt the server reset epoch before Start",
       }).toBe(true);
+      const recovery = page.getByTestId("foreground-recovery-status");
+      if (await recovery.isVisible().catch(() => false)) {
+        await expect(recovery).toHaveAttribute(
+          "data-foreground-recovery-state",
+          "outcome",
+          { timeout: 20_000 },
+        );
+        await recovery.getByRole("button", { name: "Dismiss", exact: true }).click();
+        await expect(recovery).toBeHidden();
+      }
       const startRun = page.getByTestId("button-start-run");
       await assertRunActionTouchTarget(
         page,

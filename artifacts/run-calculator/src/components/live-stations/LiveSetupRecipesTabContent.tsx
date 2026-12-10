@@ -959,6 +959,7 @@ export const LiveSetupRecipesTabContent = memo(function LiveSetupRecipesTabConte
                       type="button"
                       onClick={() => setSauceWeightsOpen((o: any) => !o)}
                       className="w-full text-left"
+                      aria-expanded={sauceWeightsOpen}
                     >
                       <CardHeader className="pb-2 pt-4 px-5">
                         <CardTitle className="text-sm font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">

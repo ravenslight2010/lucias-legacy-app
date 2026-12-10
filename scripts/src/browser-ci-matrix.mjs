@@ -72,6 +72,8 @@ export function browserCiMatrix(scope = "all") {
         browser_cache: webkitSource.browser_cache,
         diagnostic_specs: [
           "e2e/department-workflow-navigation.spec.ts",
+          "e2e/accessibility-smoke.spec.ts",
+          "e2e/manager-action-queue-stale.spec.ts",
           "e2e/visual-regression.spec.ts",
           "e2e/phone-layout.spec.ts",
           "e2e/dough-correction-resume.spec.ts",
@@ -82,13 +84,19 @@ export function browserCiMatrix(scope = "all") {
           "e2e/qc-import-review-authenticated.spec.ts",
           "e2e/qc-import-review-reload-badge.spec.ts",
           "e2e/recipe-refresh-start-freeze.spec.ts",
+          "e2e/spec-import-unit-provenance.spec.ts",
           "e2e/run-startup-slow-network.spec.ts",
           "e2e/screen-off-wake.spec.ts",
           "e2e/sync-convergence.spec.ts",
           "e2e/warehouse-coverage.spec.ts",
         ],
         grep: "production, warehouse, QC, and management remain connected"
+          + "|schedule calendar is labeled, keyboard operable, and free of obvious violations"
+          + "|loads the active view without hiding large queue history"
+          + "|opens a scoped sync queue item in the sync diagnostics workflow"
           + "|Floor Mode remains opaque and closable at 375x812"
+          + "|Floor Mode remains opaque and closable at 1280x800"
+          + "|phone compact presentation and stop dialog"
           + "|manager Dough corrections resume without a catch-up write"
           + "|manager removes saved copies repeatedly without touching pending or active data"
           + "|Home opens each deferred panel in the selected browser and viewport"
@@ -101,11 +109,14 @@ export function browserCiMatrix(scope = "all") {
           + "|dough recipe refresh stays with its original run after a rapid switch"
           + "|sauce recipe refresh stays with its original run after a rapid switch"
           + "|remembered plain ingredient batch weights survive a fresh sign-in"
+          + "|shows amount advisories and recipe unit provenance without rescaling or blocking Apply"
           + "|Run controls work before delayed optional station panels finish loading"
           + "|D. pause, background sleep, and resume keep all live countdowns aligned"
           + "|speed adjustment during a dough run stays aligned across screen wake"
           + "|keeps the future source available with retry guidance when the destination write fails"
           + "|wake enforces reset epoch and client-date scope while unchanged writes stay no-op"
+          + "|two live sessions converge through visible retry after an offline wake"
+          + "|frontline supply recovers across runs and converges with a second tab"
           + "|desktop production states: live run, Mix Plan, import review, and alert dialog"
           + "|reload after a lost move acknowledgement confirms one canonical copy without replay"
           + "|manager can append when the server reports a started-today swap is unavailable"
@@ -120,17 +131,30 @@ export function browserCiMatrix(scope = "all") {
         browsers: chromiumSource.browsers,
         browser_cache: chromiumSource.browser_cache,
         diagnostic_specs: [
+          "e2e/accessibility-smoke.spec.ts",
           "e2e/home-deferred-panels.spec.ts",
+          "e2e/live-sauce-dough-phone.spec.ts",
+          "e2e/manager-action-queue-stale.spec.ts",
+          "e2e/phone-layout.spec.ts",
           "e2e/recipe-refresh-start-freeze.spec.ts",
+          "e2e/spec-import-unit-provenance.spec.ts",
           "e2e/sync-convergence.spec.ts",
           "e2e/screen-off-wake.spec.ts",
           "e2e/visual-regression.spec.ts",
         ],
         grep: "manager weight edits acknowledge, propagate, clear, and remain retryable across devices"
+          + "|schedule calendar is labeled, keyboard operable, and free of obvious violations"
+          + "|loads the active view without hiding large queue history"
+          + "|opens a scoped sync queue item in the sync diagnostics workflow"
+          + "|shows amount advisories and recipe unit provenance without rescaling or blocking Apply"
           + "|Home opens each deferred panel in the selected browser and viewport"
+          + "|Floor Mode remains opaque and closable at 1280x800"
+          + "|phone compact presentation and stop dialog"
           + "|D. pause, background sleep, and resume keep all live countdowns aligned"
           + "|speed adjustment during a dough run stays aligned across screen wake"
           + "|wake enforces reset epoch and client-date scope while unchanged writes stay no-op"
+          + "|two live sessions converge through visible retry after an offline wake"
+          + "|frontline supply recovers across runs and converges with a second tab"
           + "|desktop production states: live run, Mix Plan, import review, and alert dialog",
       },
     ] };

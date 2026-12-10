@@ -58,6 +58,10 @@ function safeDiagnostic(value: string) {
 }
 
 test("authenticated managers review committed imports with stale conflict, retry, badge refresh, and persistence", async ({ browser, playwright, baseURL }, testInfo) => {
+  // This journey drives three authenticated browsers through four viewport
+  // sizes, two retries, and multiple reloads; WebKit needs a bounded allowance
+  // for the same complete assertions and screenshots.
+  test.setTimeout(120_000);
   const apiOrigin = requireLocalFixtureApiOrigin("QC import-review synthetic verification");
   const dbUrl = requireDedicatedTestDatabase("QC import-review synthetic verification");
   const fixtures = await AuthorizedBrowserFixtures.create(

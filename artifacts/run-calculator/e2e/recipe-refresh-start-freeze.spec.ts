@@ -2628,7 +2628,11 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
   await selectCanonicalFixtureRun(page, activeRunId);
   await page.getByRole("button", { name: /^More/ }).click();
   await page.getByRole("menuitem", { name: "Setup", exact: true }).click();
-  await page.getByRole("button", { name: "Sauce & Applicator Weights" }).click();
+  const sauceWeightsToggle = page.getByRole("button", { name: "Sauce & Applicator Weights" });
+  if (await sauceWeightsToggle.getAttribute("aria-expanded") !== "true") {
+    await sauceWeightsToggle.click();
+  }
+  await expect(sauceWeightsToggle).toHaveAttribute("aria-expanded", "true");
   await expect(
     page.getByTestId("input-app1BatchLbs"),
     "active profile batch weight did not hydrate",
