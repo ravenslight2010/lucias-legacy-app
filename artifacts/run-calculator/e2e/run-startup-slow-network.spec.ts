@@ -475,7 +475,7 @@ test("Run controls work before delayed optional station panels finish loading", 
         try {
           syncEvents = JSON.parse(localStorage.getItem(key ?? "") ?? "[]")
             .slice(-12)
-            .map((event: { kind?: string; code?: string; message?: string; at?: number }) => ({
+            .map((event: { kind?: string; response?: string; message?: string; at?: number }) => ({
               kind: event.kind,
               response: event.response,
               message: event.message?.slice(0, 200),
