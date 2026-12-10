@@ -2714,11 +2714,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     if (wallClockCatchUpMs > 0) {
       await page.waitForTimeout(Math.ceil(wallClockCatchUpMs) + 25);
     }
-    // Keep the simulated schedule boundary several wall-clock seconds ahead.
-    // The fixture clock can jump forward without waiting, so the independent
-    // production scheduler cannot claim this same boundary while the fixture
-    // request is in flight.
-    const scheduleRearmAt = Math.max(Date.now(), wakeAt, scheduleServerTime) + 5_000;
+    // Keep the simulated schedule boundary a full minute ahead of wall time.
+    // The fixture clock can jump forward without waiting, but this suite's
+    // server setup and report traffic can take several seconds; a short lead
+    // lets the independent production scheduler claim the same boundary first.
+    const scheduleRearmAt = Math.max(Date.now(), wakeAt, scheduleServerTime) + 60_000;
     const currentScheduleBeat = await mockDateNow(page, scheduleRearmAt, {
       rearm: true,
     });
@@ -2812,6 +2812,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       + `expectedBatchDueAt=${latestBatchBoundary}; `
       + `hiddenClientClaims=${JSON.stringify(hiddenClientClaims)}; `
       + `rearmedAt=${(currentSchedule as { atMs?: number } | undefined)?.atMs ?? "unknown"}; `
+      + `scheduleRearmAt=${scheduleRearmAt}; `
       + `tickServerTime=${(cadenceBeat as { serverTime?: number }).serverTime ?? "unknown"}`,
     ).toBeGreaterThan(0);
     const authoritativeTrays =
@@ -2828,7 +2829,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       + `before=${beforeVisibleBatchStock}; after=${authoritativeBatches}; `
       + `accepted=${cadenceBeat.accepted}; outcomes=${JSON.stringify(cadenceBeat.outcomes)}; `
       + `schedule=${JSON.stringify(cadenceEntries)}; `
-      + `batchBoundary=${latestBatchBoundary}; fixtureNow=${confirmedVisibleIntervalAt}`,
+      + `batchBoundary=${latestBatchBoundary}; fixtureNow=${confirmedVisibleIntervalAt}; `
+      + `scheduleRearmAt=${scheduleRearmAt}; `
+      + `tickServerTime=${(cadenceBeat as { serverTime?: number }).serverTime ?? "unknown"}`,
     ).toBeLessThan(beforeVisibleBatchStock);
     const wakeClaimChannels: string[] = [];
     const wakeRunId = (await readLiveRunSnapshot(page)).runId;

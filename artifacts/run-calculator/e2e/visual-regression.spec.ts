@@ -343,11 +343,49 @@ test.describe("intentional visual regression baselines", () => {
     const startRun = page.getByRole("button", { name: /start run/i });
     await expect(startRun).toBeVisible();
     await expect(startRun).toBeEnabled();
-    await startRun.click();
-    await page.getByRole("button", { name: /pause run/i }).waitFor({
-      state: "visible",
-      timeout: 10_000,
+    const startDialogs: Array<{ type: string; expectedOrderWarning: boolean }> = [];
+    page.on("dialog", async (dialog) => {
+      startDialogs.push({
+        type: dialog.type(),
+        expectedOrderWarning: /next in the schedule/i.test(dialog.message()),
+      });
+      await dialog.dismiss();
     });
+    await startRun.click();
+    try {
+      await page.getByRole("button", { name: /pause run/i }).waitFor({
+        state: "visible",
+        timeout: 10_000,
+      });
+    } catch (error) {
+      const startState = await page.evaluate(() => {
+        let day: { currentIndex?: number; runs?: Array<{ id?: string; startedAt?: number }> } = {};
+        try {
+          day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as typeof day;
+        } catch {}
+        const run = day.runs?.[day.currentIndex ?? 0];
+        let values: { casesNeeded?: number; pizzasPerCase?: number; cycleSpeed?: number } = {};
+        try {
+          values = JSON.parse(localStorage.getItem(`run-calc-run-${run?.id ?? ""}`) ?? "{}") as typeof values;
+        } catch {}
+        const button = document.querySelector<HTMLButtonElement>('[data-testid="button-start-run"]');
+        return {
+          runStatus: run?.startedAt ? "started" : "pending",
+          casesNeeded: Number(values.casesNeeded) || 0,
+          pizzasPerCase: Number(values.pizzasPerCase) || 0,
+          cycleSpeed: Number(values.cycleSpeed) || 0,
+          startButtonDisabled: button?.disabled ?? null,
+          startButtonTitle: button?.title ?? null,
+          visibleSetupDialog: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')]
+            .some((element) => element.getClientRects().length > 0),
+        };
+      });
+      await testInfo.attach("visual-run-start-diagnostics.json", {
+        body: JSON.stringify({ ...startState, dialogs: startDialogs }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     await expect(page.getByTestId("operational-state-badge")).toHaveText(
       "Confirmed server baseline",
     );
