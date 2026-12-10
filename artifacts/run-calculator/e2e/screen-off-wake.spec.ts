@@ -2714,11 +2714,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     if (wallClockCatchUpMs > 0) {
       await page.waitForTimeout(Math.ceil(wallClockCatchUpMs) + 25);
     }
-    // Keep the simulated schedule boundary a full minute ahead of wall time.
-    // The fixture clock can jump forward without waiting, but this suite's
-    // server setup and report traffic can take several seconds; a short lead
-    // lets the independent production scheduler claim the same boundary first.
-    const scheduleRearmAt = Math.max(Date.now(), wakeAt, scheduleServerTime) + 60_000;
+    // Give the fixture several seconds of wall-clock headroom so the
+    // independent production scheduler cannot claim this same boundary while
+    // the final fixture request is in flight, without advancing far enough to
+    // cross another machine-production interval.
+    const scheduleRearmAt = Math.max(Date.now(), wakeAt, scheduleServerTime) + 15_000;
     const currentScheduleBeat = await mockDateNow(page, scheduleRearmAt, {
       rearm: true,
     });

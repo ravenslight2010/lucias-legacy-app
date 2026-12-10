@@ -343,6 +343,15 @@ test.describe("intentional visual regression baselines", () => {
     const startRun = page.getByRole("button", { name: /start run/i });
     await expect(startRun).toBeVisible();
     await expect(startRun).toBeEnabled();
+    await page.evaluate(() => {
+      const target = window as typeof window & { __e2eStartClickCount?: number };
+      target.__e2eStartClickCount = 0;
+      document.querySelector('[data-testid="button-start-run"]')?.addEventListener(
+        "click",
+        () => { target.__e2eStartClickCount = (target.__e2eStartClickCount ?? 0) + 1; },
+        { capture: true },
+      );
+    });
     const startDialogs: Array<{ type: string; expectedOrderWarning: boolean }> = [];
     page.on("dialog", async (dialog) => {
       startDialogs.push({
@@ -359,6 +368,12 @@ test.describe("intentional visual regression baselines", () => {
       });
     } catch (error) {
       const startState = await page.evaluate(() => {
+        const target = window as typeof window & {
+          __e2eApiFailureEvidence?: Array<Record<string, unknown>>;
+          __e2eFetchRejectionEvidence?: Array<Record<string, unknown>>;
+          __e2eUnhandledRejectionEvidence?: Array<Record<string, unknown>>;
+          __e2eStartClickCount?: number;
+        };
         let day: { currentIndex?: number; runs?: Array<{ id?: string; startedAt?: number }> } = {};
         try {
           day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as typeof day;
@@ -378,6 +393,18 @@ test.describe("intentional visual regression baselines", () => {
           startButtonTitle: button?.title ?? null,
           visibleSetupDialog: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')]
             .some((element) => element.getClientRects().length > 0),
+          startClickCount: target.__e2eStartClickCount ?? 0,
+          syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+            ?.getAttribute("aria-label") ?? null,
+          syncStatusText: document.querySelector('[data-testid="sync-status-button"]')
+            ?.textContent?.trim().slice(0, 120) ?? null,
+          recoveryState: document.querySelector('[data-testid="foreground-recovery-status"]')
+            ?.getAttribute("data-foreground-recovery-state") ?? null,
+          recoveryText: document.querySelector('[data-testid="foreground-recovery-status"]')
+            ?.textContent?.trim().slice(0, 240) ?? null,
+          apiFailures: target.__e2eApiFailureEvidence?.slice(-8) ?? [],
+          fetchRejections: target.__e2eFetchRejectionEvidence?.slice(-8) ?? [],
+          unhandledRejections: target.__e2eUnhandledRejectionEvidence?.slice(-8) ?? [],
         };
       });
       await testInfo.attach("visual-run-start-diagnostics.json", {

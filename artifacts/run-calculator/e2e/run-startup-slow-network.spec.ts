@@ -320,12 +320,24 @@ test("Run controls work before delayed optional station panels finish loading", 
   const requestedChunks: string[] = [];
   const loadedChunks: Array<{ file: string; status: number }> = [];
   const pageErrors: string[] = [];
+  const failedApiResponses: string[] = [];
+  const failedApiRequests: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message.slice(0, 300)));
   page.on("response", (response) => {
     const file = optionalChunks.find((chunk) =>
       new URL(response.url()).pathname.endsWith(chunk.file),
     )?.file;
     if (file) loadedChunks.push({ file, status: response.status() });
+    const path = new URL(response.url()).pathname;
+    if (path.startsWith("/api/") && response.status() >= 400) {
+      failedApiResponses.push(`${response.status()} ${response.request().method()} ${path}`);
+    }
+  });
+  page.on("requestfailed", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/")) {
+      failedApiRequests.push(`${request.method()} ${path}: ${request.failure()?.errorText ?? "unknown"}`);
+    }
   });
 
   for (const chunk of optionalChunks) {
@@ -372,9 +384,47 @@ test("Run controls work before delayed optional station panels finish loading", 
     await expect(startRun).toBeEnabled();
     await expectReachableInViewport(page, startRun, "start control");
     await startRun.click();
-    await expect.poll(() => readRunStartedAt(page, runOne)).toEqual(
-      expect.any(Number),
-    );
+    try {
+      await expect.poll(() => readRunStartedAt(page, runOne)).toEqual(
+        expect.any(Number),
+      );
+    } catch (error) {
+      const clientState = await page.evaluate((id) => {
+        let day: { currentIndex?: number; runs?: Array<{ id?: string; startedAt?: number }> } = {};
+        try {
+          day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as typeof day;
+        } catch {}
+        let values: { casesNeeded?: number; pizzasPerCase?: number } = {};
+        try {
+          values = JSON.parse(localStorage.getItem(`run-calc-run-${id}`) ?? "{}") as typeof values;
+        } catch {}
+        const recovery = document.querySelector('[data-testid="foreground-recovery-status"]');
+        return {
+          runStarted: typeof day.runs?.find((run) => run.id === id)?.startedAt === "number",
+          casesNeeded: Number(values.casesNeeded) || 0,
+          pizzasPerCase: Number(values.pizzasPerCase) || 0,
+          syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+            ?.getAttribute("aria-label") ?? null,
+          recoveryState: recovery?.getAttribute("data-foreground-recovery-state") ?? null,
+          recoveryText: recovery?.textContent?.trim().slice(0, 240) ?? null,
+          startButtonDisabled: document.querySelector<HTMLButtonElement>(
+            '[data-testid="button-start-run"]',
+          )?.disabled ?? null,
+        };
+      }, runOne);
+      await testInfo.attach("slow-network-start-diagnostics.json", {
+        body: JSON.stringify({
+          clientState,
+          failedApiResponses: failedApiResponses.slice(-12),
+          failedApiRequests: failedApiRequests.slice(-12),
+          pageErrors: pageErrors.slice(-8),
+          requestedChunks,
+          loadedChunks,
+        }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     await expect(page.getByText("Run 1 of 2", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "PAUSE RUN", exact: true }))
       .toBeVisible({ timeout: 20_000 });

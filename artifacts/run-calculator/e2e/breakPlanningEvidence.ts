@@ -20,6 +20,8 @@ const CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS = [
 const SAFE_REQUEST_EVIDENCE_PATHS = new Set<string>([
   ...CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS,
   "/api/merged-away",
+  "/api/spec-import-aliases",
+  "/api/photo-aliases",
 ]);
 
 function observedRequestEvidencePath(input: {
