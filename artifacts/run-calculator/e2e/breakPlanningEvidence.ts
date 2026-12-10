@@ -247,10 +247,12 @@ export function captureNavigationPageErrors(
     if (requestedPath && SAFE_REQUEST_EVIDENCE_PATHS.has(requestedPath)) {
       const headers = request.headers();
       const targetOrigin = new URL(request.url()).origin;
+      const requestSource = request.serviceWorker() ? "service-worker" : "page";
       recordRequestEvidence(
         requestedPath,
         `${request.method()} started (target=${targetOrigin}; `
-        + `origin=${headers.origin ?? "none"}; site=${headers["sec-fetch-site"] ?? "none"})`,
+        + `origin=${headers.origin ?? "none"}; site=${headers["sec-fetch-site"] ?? "none"}; `
+        + `source=${requestSource})`,
       );
     }
     if (
@@ -305,7 +307,8 @@ export function captureNavigationPageErrors(
         path,
         `${response.request().method()} response ${response.status()} `
         + `(target=${targetOrigin}; origin=${requestHeaders.origin ?? "none"}; `
-        + `allow-origin=${responseHeaders["access-control-allow-origin"] ?? "none"})`,
+        + `allow-origin=${responseHeaders["access-control-allow-origin"] ?? "none"}; `
+        + `from-service-worker=${response.fromServiceWorker()})`,
       );
     }
     if (!response.ok()) return;

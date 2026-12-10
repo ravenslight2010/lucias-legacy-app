@@ -196,6 +196,16 @@ async function readCanonicalCaseProgress(page: Page, runId: string): Promise<{
   casesCompleted?: number;
   serverTime?: number;
   canonicalRevision?: number;
+  runValues?: {
+    casesNeeded?: number;
+    cycleSpeed?: number;
+    pizzasPerCase?: number;
+    casesOnCurrentSkid?: number;
+    skidsCompleted?: number;
+  };
+  calculatedPpm?: number;
+  runStatus?: string;
+  caseCoordination?: { sequence?: number; nextDueAt?: number; updatedAt?: number } | null;
 } | null> {
   const today = new Date().toISOString().slice(0, 10);
   const response = await page.request.get(`/api/sync/today?today=${today}`);
@@ -204,6 +214,22 @@ async function readCanonicalCaseProgress(page: Page, runId: string): Promise<{
     operationalProjection?: {
       runId?: string;
       counters?: { casesCompleted?: number };
+      calc?: { ppm?: number };
+    };
+    runValues?: Record<string, {
+      casesNeeded?: number;
+      cycleSpeed?: number;
+      pizzasPerCase?: number;
+      casesOnCurrentSkid?: number;
+      skidsCompleted?: number;
+    }>;
+    dayState?: { runs?: Array<{ id?: string; status?: string }> };
+    autoTrackCoordination?: {
+      runs?: Record<string, Record<string, {
+        sequence?: number;
+        nextDueAt?: number;
+        updatedAt?: number;
+      }>>;
     };
     serverTime?: number;
     canonicalRevision?: number;
@@ -214,6 +240,10 @@ async function readCanonicalCaseProgress(page: Page, runId: string): Promise<{
     casesCompleted: projection.counters?.casesCompleted,
     serverTime: body.serverTime,
     canonicalRevision: body.canonicalRevision,
+    runValues: body.runValues?.[runId],
+    calculatedPpm: projection.calc?.ppm,
+    runStatus: body.dayState?.runs?.find((run) => run.id === runId)?.status,
+    caseCoordination: body.autoTrackCoordination?.runs?.[runId]?.case ?? null,
   };
 }
 
