@@ -3137,6 +3137,19 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         const traysCalcRunId = await traysOutput.getAttribute("data-calc-run-id");
         const batchesSnapshotId = await batchesOutput.getAttribute("data-calc-snapshot-id");
         const traysSnapshotId = await traysOutput.getAttribute("data-calc-snapshot-id");
+        const serverCalcIsAdopted =
+          batchesCalcSource === "server" && traysCalcSource === "server";
+        const localCalcFallbackIsActive =
+          batchesCalcSource === "local" && traysCalcSource === "local";
+        // The provider may adopt a newer server calc after the wake response.
+        // Compare against that exact receipt when present; otherwise retain
+        // the exact wake response as the expected frame for local fallback.
+        const expectedBatchesText = serverCalcIsAdopted
+          ? batchesCalcValue
+          : wakeServerBatchesNeeded?.toFixed(2);
+        const expectedTraysText = serverCalcIsAdopted
+          ? traysCalcValue
+          : wakeServerTraysNeeded?.toFixed(0);
         lastDoughOutputCheck = {
           runId: wakeProjection?.runId ?? null,
           displayedRunId: displayedSnapshot.runId,
@@ -3161,6 +3174,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           displayed: { batches: displayedBatches?.trim(), trays: displayedTrays?.trim() },
           matches: displayedSnapshot.runId === postWakeSnapshot.runId
             && Number(displayedSnapshot.values.speedAdjustment) === 0.5
+            && (serverCalcIsAdopted || localCalcFallbackIsActive)
             && batchesCalcRunId === postWakeSnapshot.runId
             && traysCalcRunId === postWakeSnapshot.runId
             && Boolean(batchesSnapshotId)
@@ -3169,8 +3183,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
             && Number.isFinite(traysCapturedAt)
             && batchesCapturedAt >= wakeProjectionCapturedAt
             && traysCapturedAt >= wakeProjectionCapturedAt
-            && displayedBatches?.trim() === wakeServerBatchesNeeded?.toFixed(2)
-            && displayedTrays?.trim() === wakeServerTraysNeeded?.toFixed(0),
+            && displayedBatches?.trim() === expectedBatchesText
+            && displayedTrays?.trim() === expectedTraysText,
         };
         return lastDoughOutputCheck;
       }, {
