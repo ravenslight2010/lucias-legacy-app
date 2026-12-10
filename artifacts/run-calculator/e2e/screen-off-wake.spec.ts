@@ -3691,9 +3691,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       try {
         await expect
           .poll(() =>
-            activeStatus
-              .getAttribute("data-foreground-recovery-state")
-              .catch(() => null),
+            readActiveRecoveryState().then((state) => state.recoveryState),
             {
               timeout: 20_000,
               message: "foreground recovery did not settle before the active client edited the run",
@@ -3722,9 +3720,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         .toBeVisible({ timeout: 15_000 });
       await expect
         .poll(
-          () => activeStatus
-            .getAttribute("data-foreground-recovery-state")
-            .catch(() => null),
+          () => readActiveRecoveryState().then((state) => state.recoveryState),
           { timeout: 20_000 },
         )
         .not.toBe("recovering");
