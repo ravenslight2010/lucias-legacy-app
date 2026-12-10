@@ -138,25 +138,44 @@ async function goToMixPlan(page: Page): Promise<void> {
 }
 
 async function settleStartupRecoveryBeforeRunStart(page: Page): Promise<void> {
-  await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute(
     "aria-label",
     "Sync status: Synchronized",
     { timeout: 20_000 },
   );
   const recovery = page.getByTestId("foreground-recovery-status");
-  if (!(await recovery.isVisible().catch(() => false))) return;
-  await expect(recovery).toHaveAttribute(
-    "data-foreground-recovery-state",
-    "outcome",
+  if (await recovery.isVisible().catch(() => false)) {
+    await expect(recovery).toHaveAttribute(
+      "data-foreground-recovery-state",
+      "outcome",
+      { timeout: 20_000 },
+    );
+    const message = await recovery.locator("span").first().innerText();
+    expect([
+      "Production state synchronized.",
+      "Latest production snapshot received. Unsaved edits are not confirmed by this refresh; resolve any section warning before saving again.",
+    ]).toContain(message);
+    await recovery.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(recovery).toBeHidden();
+  }
+  // The synchronized label can precede queued writes from startup recovery.
+  // Do not start a run until its canonical baseline and offline queue are clear.
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Synchronized",
     { timeout: 20_000 },
   );
-  const message = await recovery.locator("span").first().innerText();
-  expect([
-    "Production state synchronized.",
-    "Latest production snapshot received. Unsaved edits are not confirmed by this refresh; resolve any section warning before saving again.",
-  ]).toContain(message);
-  await recovery.getByRole("button", { name: "Dismiss", exact: true }).click();
-  await expect(recovery).toBeHidden();
+  await syncStatus.click();
+  await expect(
+    page.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 20_000 });
+  await expect(
+    page.getByText("Offline actions", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0 active", { timeout: 20_000 });
+  await syncStatus.click();
 }
 
 function importWorkbook(): Buffer {
