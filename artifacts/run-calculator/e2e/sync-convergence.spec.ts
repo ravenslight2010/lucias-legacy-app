@@ -212,6 +212,7 @@ function observeScheduleMoveEvidence(
   if (proveBootstrapAfterReload) {
     trackPageErrorsWithReloadProof(page, pageErrors, testInfo, [
       { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
+      { path: "/api/factory-data", readPath: "/api/factory-data" },
     ]);
   } else {
     captureNavigationPageErrors(page, webkit, pageErrors);

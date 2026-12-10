@@ -101,6 +101,22 @@ test("a POST-only diagnostic uses its explicitly configured safe read counterpar
   assert.equal(proof.freshBrowserReadProof[0].path, "/api/field-checks");
 });
 
+test("factory-data reload diagnostics require a fresh same-origin JSON read", async () => {
+  const f = fixture("webkit", true, { paths: ["/api/factory-data"] });
+  f.navigate();
+  f.page.emit("pageerror", {
+    ...f.diagnostic,
+    message: "/127.0.0.1:12345/api/factory-data due to access control checks.",
+  });
+  await verifyReloadDiagnostics(f.errors, f.info);
+  assert.deepEqual(f.errors, []);
+  const proof = JSON.parse(f.attachments[0].value.body.toString());
+  assert.equal(proof.events[0].path, "/api/factory-data");
+  assert.deepEqual(proof.freshBrowserReadProof, [{
+    path: "/api/factory-data", status: 200, json: true,
+  }]);
+});
+
 test("normal-operation diagnostics, genuine JS errors, and Chromium remain fatal", async () => {
   for (const engine of ["chromium", "webkit"]) {
     const f = fixture(engine);

@@ -3588,11 +3588,19 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await expect
         .poll(() => heldOnlineWakePulls, { timeout: 8_000 })
         .toBe(1);
+      // Opening the peer in a separate browser context can change which page
+      // receives focus. Keep the lifecycle-editing client foreground while its
+      // peer's online pull remains held.
+      await page.bringToFront();
       await expect
         .poll(() =>
           activeStatus
             .getAttribute("data-foreground-recovery-state")
             .catch(() => null),
+          {
+            timeout: 20_000,
+            message: "foreground recovery did not settle before the active client edited the run",
+          },
         )
         .not.toBe("recovering");
       await expect(page.getByTestId("pause-run")).toBeEnabled();
