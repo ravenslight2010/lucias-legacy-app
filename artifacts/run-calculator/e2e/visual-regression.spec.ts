@@ -372,8 +372,12 @@ test.describe("intentional visual regression baselines", () => {
               ?.getAttribute("data-foreground-recovery-state") ?? null,
             recoveryText: document.querySelector('[data-testid="foreground-recovery-status"]')
               ?.textContent?.trim().slice(0, 240) ?? null,
+            foregroundSyncAck: document.querySelector('[data-testid="foreground-recovery-status"]')
+              ?.getAttribute("data-foreground-sync-ack") ?? null,
             syncStatus: document.querySelector('[data-testid="sync-status-button"]')
               ?.getAttribute("aria-label") ?? null,
+            syncStatusText: document.querySelector('[data-testid="sync-status-button"]')
+              ?.textContent?.trim().slice(0, 120) ?? null,
             apiFailures: target.__e2eApiFailureEvidence?.slice(-8) ?? [],
             fetchRejections: target.__e2eFetchRejectionEvidence?.slice(-8) ?? [],
           };
