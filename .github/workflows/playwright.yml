@@ -105,7 +105,7 @@ jobs:
         run: pnpm --filter @workspace/db run push
         shell: bash
       - name: Restore versioned Playwright browser cache
-        uses: actions/cache@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v4.2.4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu-latest-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}
