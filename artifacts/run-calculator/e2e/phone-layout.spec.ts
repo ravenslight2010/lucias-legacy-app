@@ -1087,6 +1087,10 @@ test.describe("phone layout smoke", () => {
       if (!apiBase) {
         throw new Error("PLAYWRIGHT_API_BASE_URL must point to the isolated local API.");
       }
+      const appBase = process.env.PLAYWRIGHT_BASE_URL;
+      if (!appBase) {
+        throw new Error("PLAYWRIGHT_BASE_URL must point to the isolated local app.");
+      }
       const fixtures = await AuthorizedBrowserFixtures.create(
         playwright,
         apiBase,
@@ -1147,7 +1151,7 @@ test.describe("phone layout smoke", () => {
       await page.context().addCookies([{
         name: "rc_auth",
         value: account.token,
-        url: new URL(apiBase).origin,
+        url: new URL(appBase).origin,
       }]);
       await page.goto("/", { waitUntil: "domcontentloaded" });
       await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
