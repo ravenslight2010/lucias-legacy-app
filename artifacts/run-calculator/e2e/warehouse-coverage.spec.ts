@@ -18,6 +18,10 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { captureNavigationPageErrors } from "./breakPlanningEvidence";
+import {
+  trackPageErrorsWithReloadProof,
+  verifyReloadDiagnostics,
+} from "./reload-diagnostic-proof.mjs";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -725,7 +729,9 @@ test("shows capped offsite transfer guidance and hides it when onsite stock cove
 }, testInfo) => {
   const runId = uniqueTestId("warehouse_run");
   const browserErrors: string[] = [];
-  captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, [
+    { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
+  ]);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -786,6 +792,7 @@ test("shows capped offsite transfer guidance and hides it when onsite stock cove
       path: testInfo.outputPath("warehouse-coverage-onsite-covered.png"),
       fullPage: true,
     });
+    await verifyReloadDiagnostics(browserErrors, testInfo);
     expect(browserErrors).toEqual([]);
   } finally {
     await db.end().catch(() => {});
@@ -974,7 +981,11 @@ test("keeps capped offsite transfer guidance readable on a tablet", async ({
 
   const runId = uniqueTestId("warehouse_tablet_run");
   const browserErrors: string[] = [];
-  captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, [
+    { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
+    { path: "/api/spec-import-aliases", readPath: "/api/spec-import-aliases" },
+    { path: "/api/photo-aliases", readPath: "/api/photo-aliases" },
+  ]);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -1010,6 +1021,7 @@ test("keeps capped offsite transfer guidance readable on a tablet", async ({
     expect(layout.scrollWidth).toBe(layout.clientWidth);
     expect(layout.scrollHeight).toBe(layout.clientHeight);
     expect(layout.right).toBeLessThanOrEqual(viewport.width);
+    await verifyReloadDiagnostics(browserErrors, testInfo);
     expect(browserErrors).toEqual([]);
 
     await page.screenshot({

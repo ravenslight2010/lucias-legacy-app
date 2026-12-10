@@ -213,6 +213,11 @@ function observeScheduleMoveEvidence(
     trackPageErrorsWithReloadProof(page, pageErrors, testInfo, [
       { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
       { path: "/api/factory-data", readPath: "/api/factory-data" },
+      { path: "/api/incidents", readPath: "/api/incidents" },
+      {
+        path: "/api/field-checks/observations",
+        readPath: "/api/field-checks",
+      },
     ]);
   } else {
     captureNavigationPageErrors(page, webkit, pageErrors);

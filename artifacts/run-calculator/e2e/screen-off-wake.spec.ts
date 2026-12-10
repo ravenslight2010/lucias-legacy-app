@@ -3522,6 +3522,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         foregroundSyncAck: status?.getAttribute("data-foreground-sync-ack") ?? null,
         syncStatus: sync?.getAttribute("aria-label") ?? null,
         pauseButtonDisabled: pause?.disabled ?? null,
+        recoveryTransitions: (
+          window as typeof window & {
+            __e2eActiveRecoveryTransitions?: unknown[];
+          }
+        ).__e2eActiveRecoveryTransitions ?? [],
       };
     });
     await expect(activeStatus).toContainText("Latest production snapshot received.", {
@@ -3534,6 +3539,81 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     );
     await activeStatus.getByRole("button", { name: "Dismiss", exact: true }).click();
     await expect(activeStatus).toBeHidden();
+    const activeSyncNetworkEvents: Array<Record<string, string | number>> = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (!url.pathname.startsWith("/api/sync/")) return;
+      activeSyncNetworkEvents.push({
+        kind: "request",
+        at: performance.now(),
+        method: request.method(),
+        path: url.pathname,
+      });
+      if (activeSyncNetworkEvents.length > 60) activeSyncNetworkEvents.shift();
+    });
+    page.on("response", (response) => {
+      const url = new URL(response.url());
+      if (!url.pathname.startsWith("/api/sync/")) return;
+      activeSyncNetworkEvents.push({
+        kind: "response",
+        at: performance.now(),
+        method: response.request().method(),
+        path: url.pathname,
+        status: response.status(),
+      });
+      if (activeSyncNetworkEvents.length > 60) activeSyncNetworkEvents.shift();
+    });
+    await page.evaluate(() => {
+      type RecoveryTransition = {
+        at: number;
+        state: string | null;
+        text: string | null;
+        ack: string | null;
+        syncStatus: string | null;
+      };
+      const target = window as typeof window & {
+        __e2eActiveRecoveryTransitions?: RecoveryTransition[];
+      };
+      const snapshot = (): RecoveryTransition => {
+        const status = document.querySelector('[data-testid="foreground-recovery-status"]');
+        return {
+          at: performance.now(),
+          state: status?.getAttribute("data-foreground-recovery-state") ?? null,
+          text: status?.textContent?.replace(/\s+/g, " ").trim().slice(0, 180) ?? null,
+          ack: status?.getAttribute("data-foreground-sync-ack") ?? null,
+          syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+            ?.getAttribute("aria-label") ?? null,
+        };
+      };
+      target.__e2eActiveRecoveryTransitions = [snapshot()];
+      const observer = new MutationObserver(() => {
+        const next = snapshot();
+        const events = target.__e2eActiveRecoveryTransitions ?? [];
+        const previous = events.at(-1);
+        if (
+          !previous
+          || previous.state !== next.state
+          || previous.text !== next.text
+          || previous.ack !== next.ack
+          || previous.syncStatus !== next.syncStatus
+        ) {
+          events.push(next);
+          if (events.length > 60) events.shift();
+          target.__e2eActiveRecoveryTransitions = events;
+        }
+      });
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: [
+          "data-foreground-recovery-state",
+          "data-foreground-sync-ack",
+          "aria-label",
+        ],
+      });
+    });
     // Keep the lifecycle-editing client visible while Playwright opens and
     // wakes the second browser context.
     await installHiddenMock(page);
@@ -3622,7 +3702,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           .not.toBe("recovering");
       } catch (error) {
         await testInfo.attach("active-client-recovery-before-edit.json", {
-          body: Buffer.from(JSON.stringify(await readActiveRecoveryState(), null, 2)),
+          body: Buffer.from(JSON.stringify({
+            state: await readActiveRecoveryState(),
+            syncNetworkEvents: activeSyncNetworkEvents,
+          }, null, 2)),
           contentType: "application/json",
         });
         throw error;

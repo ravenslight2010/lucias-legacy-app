@@ -1133,6 +1133,23 @@ test.describe("phone layout smoke", () => {
         await recovery.getByRole("button", { name: "Dismiss", exact: true }).click();
         await expect(recovery).toBeHidden();
       }
+      // Recovery may schedule a canonical re-push after the earlier startup
+      // check. Start only after that acknowledged write has fully settled.
+      await expect(syncStatus).toHaveAttribute(
+        "aria-label",
+        "Sync status: Synchronized",
+        { timeout: 20_000 },
+      );
+      await syncStatus.click();
+      await expect(
+        page.getByText("Pending writes", { exact: true })
+          .locator("xpath=following-sibling::strong[1]"),
+      ).toHaveText("0", { timeout: 20_000 });
+      await expect(
+        page.getByText("Offline actions", { exact: true })
+          .locator("xpath=following-sibling::strong[1]"),
+      ).toHaveText("0 active", { timeout: 20_000 });
+      await syncStatus.click();
       const startRun = page.getByTestId("button-start-run");
       await assertRunActionTouchTarget(
         page,
