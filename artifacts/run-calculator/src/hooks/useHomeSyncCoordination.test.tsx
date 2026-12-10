@@ -47,7 +47,9 @@ describe("useHomeSyncCoordination", () => {
     vi.unstubAllGlobals();
   });
 
-  it("interrupts a baseline only for a genuinely newer reset epoch", () => {
+  it("interrupts an old document even when another tab already updated shared storage", () => {
+    // The sibling may already have persisted epoch 8; this document still
+    // started at 7 and must reload instead of publishing its in-memory snapshot.
     expect(initialResetRequiresReload(8, 7)).toBe(true);
     expect(initialResetRequiresReload(7, 7)).toBe(false);
     expect(initialResetRequiresReload(6, 7)).toBe(false);

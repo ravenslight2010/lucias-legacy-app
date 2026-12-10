@@ -111,6 +111,9 @@ describe("SSE sync baseline gate", () => {
       resolve(process.cwd(), "src/hooks/useHomeFormLifecycle.ts"),
       "utf8",
     );
+    expect(source).toContain("const documentStartResetEpochRef = useRef(getStoredResetEpoch());");
+    expect(source).toContain("initialResetRequiresReload(msg.resetEpoch, documentStartResetEpochRef.current)");
+    expect(source).toContain("epoch > documentStartResetEpochRef.current");
     expect(source).toContain("initialSnapshot: msg.initial === true");
     expect(source).toContain("shouldAtomicallyAdoptFirstSnapshot");
     expect(source).toContain("hasLocalUserEdit: form.formState.isDirty");

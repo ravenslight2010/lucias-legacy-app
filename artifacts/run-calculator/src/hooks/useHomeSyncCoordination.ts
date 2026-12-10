@@ -197,9 +197,12 @@ type CancelledForegroundReleaseOptions = {
   releaseFence: () => void;
   discardQueuedWrite: () => void;
 };
-/** Only a reset marker newer than local durable state may interrupt baseline adoption. */
-export function initialResetRequiresReload(messageEpoch: number, storedEpoch: number): boolean {
-  return messageEpoch > storedEpoch;
+/** Compare with this document's startup epoch; another tab may already update shared storage. */
+export function initialResetRequiresReload(
+  messageEpoch: number,
+  documentStartEpoch: number,
+): boolean {
+  return messageEpoch > documentStartEpoch;
 }
 
 /**

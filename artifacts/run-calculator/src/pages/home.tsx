@@ -6383,6 +6383,10 @@ export default function Home() {
     })()
   );
   const lastLocalEditRef = useRef(0);
+  // localStorage is shared across tabs, but reset adoption is document-local.
+  // Capture the durable epoch at this document's start so a sibling tab's
+  // reset cannot make an older in-memory day look current.
+  const documentStartResetEpochRef = useRef(getStoredResetEpoch());
   // Tracks which run the live form was last reset to. The autosave useEffect([v])
   // reads run identity from dayStateRef.current (always the latest ref), so if
   // dayState.currentIndex advances to run B while `v` still carries run A's values
@@ -8301,7 +8305,7 @@ export default function Home() {
         // slate. applyResetWipe records the new epoch so this fires exactly once.
         if ((msg.reset || msg.rollover) && typeof msg.resetEpoch === "number") {
           recordSyncEvent("reset", "Server reset received; local data will reload");
-          if (initialResetRequiresReload(msg.resetEpoch, getStoredResetEpoch())) {
+          if (initialResetRequiresReload(msg.resetEpoch, documentStartResetEpochRef.current)) {
             adoptClientResetEpoch(msg.resetEpoch, msg.rollover === true);
             return false;
           }
@@ -8524,7 +8528,7 @@ export default function Home() {
               failurePhase = "reset-adoption";
               const stateMachine = synchronizationStateMachineRef.current;
               if (
-                resetEpoch <= getStoredResetEpoch()
+                resetEpoch <= documentStartResetEpochRef.current
                 && (
                   stateMachine.phase !== "resetting"
                   || resetEpoch > stateMachine.resetEpoch
@@ -9053,6 +9057,19 @@ export default function Home() {
       // offline. Retry it on the next canonical read instead of accepting an
       // empty snapshot and replaying the pre-reset in-memory day.
       if (navigator.onLine) requestClientResetReload(epoch);
+      return true;
+    }
+    if (
+      epoch <= getStoredResetEpoch()
+      && epoch > documentStartResetEpochRef.current
+    ) {
+      // A different tab already persisted and wiped this shared browser store.
+      // This document still has its pre-reset React state in memory, so it must
+      // cross the same reload barrier even though applyResetWipe is now a no-op.
+      const generation = stateMachine.beginReset(epoch);
+      foregroundRecoveryOwnerRef.current = generation;
+      cancelPendingSyncWritesForReset();
+      requestClientResetReload(epoch);
       return true;
     }
     const generation = stateMachine.beginReset(epoch);
