@@ -731,6 +731,9 @@ test("shows capped offsite transfer guidance and hides it when onsite stock cove
   const browserErrors: string[] = [];
   trackPageErrorsWithReloadProof(page, browserErrors, testInfo, [
     { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
+    { path: "/api/spec-import-aliases", readPath: "/api/spec-import-aliases" },
+    { path: "/api/photo-aliases", readPath: "/api/photo-aliases" },
+    { path: "/api/merged-away", readPath: "/api/merged-away" },
     { path: "/api/factory-data", readPath: "/api/factory-data" },
     { path: "/api/die-types", readPath: "/api/die-types" },
     { path: "/api/supervisor-pin", readPath: "/api/supervisor-pin" },

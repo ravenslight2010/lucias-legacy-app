@@ -180,8 +180,17 @@ async function settleStartupRecoveryBeforeRunStart(page: Page): Promise<void> {
 
 async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<void> {
   const dialogs: string[] = [];
+  const browserErrors: string[] = [];
+  const failedIntentRequests: string[] = [];
   const syncEvidence: Array<Record<string, unknown>> = [];
   const responseEvidence: Promise<void>[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message.slice(0, 300)));
+  page.on("requestfailed", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/sync/operational-intents") {
+      failedIntentRequests.push(`${request.method()} ${url.pathname}: ${request.failure()?.errorText ?? "unknown"}`);
+    }
+  });
   const recordSyncEvidence = (entry: Record<string, unknown>) => {
     syncEvidence.push(entry);
     if (syncEvidence.length > 100) syncEvidence.shift();
@@ -290,6 +299,13 @@ async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<
   };
   page.on("dialog", onDialog);
   try {
+    await page.evaluate(() => {
+      const host = window as typeof window & { __visualUnhandledErrors?: string[] };
+      host.__visualUnhandledErrors = [];
+      window.addEventListener("unhandledrejection", (event) => {
+        host.__visualUnhandledErrors?.push(String(event.reason).slice(0, 300));
+      });
+    });
     const startRun = page.getByRole("button", { name: /start run/i });
     if (await startRun.isVisible({ timeout: 2_000 }).catch(() => false)) {
       await page.evaluate(() => {
@@ -324,6 +340,46 @@ async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<
         values = JSON.parse(localStorage.getItem(`run-calc-run-${run?.id ?? ""}`) ?? "{}") as
           Record<string, unknown>;
       } catch {}
+      const prefix = "run-calculator:operational-intent-outbox:v1:";
+      const outbox = [];
+      for (let index = 0; index < localStorage.length; index++) {
+        const key = localStorage.key(index);
+        if (!key?.startsWith(`${prefix}pending:`) && !key?.startsWith(`${prefix}terminal:`)) continue;
+        try {
+          const item = JSON.parse(localStorage.getItem(key) ?? "null");
+          if (item && typeof item === "object") {
+            outbox.push({
+              action: item.action ?? null,
+              lifecycle: item.lifecycle ?? null,
+              runId: item.runId ?? null,
+              state: item.state ?? null,
+              attempts: item.attempts ?? null,
+              failure: item.failure ?? null,
+              nextRetryAt: item.nextRetryAt ?? null,
+              resetEpoch: item.resetEpoch ?? null,
+            });
+          }
+        } catch {}
+      }
+      let flushLock = null;
+      try {
+        const value = JSON.parse(localStorage.getItem(`${prefix}flush-lock`) ?? "null");
+        if (value && typeof value.until === "number") {
+          flushLock = { remainingMs: value.until - Date.now() };
+        }
+      } catch {}
+      const operationalIntentRequests = performance.getEntriesByType("resource")
+        .flatMap((entry) => {
+          try {
+            const url = new URL(entry.name);
+            return url.pathname === "/api/sync/operational-intents"
+              ? [{ method: "resource", pathname: url.pathname, durationMs: Math.round(entry.duration) }]
+              : [];
+          } catch {
+            return [];
+          }
+        })
+        .slice(-20);
       const describeButton = (button: HTMLButtonElement) => ({
         text: button.textContent?.trim().slice(0, 80) ?? "",
         label: button.getAttribute("aria-label"),
@@ -331,6 +387,9 @@ async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<
       });
       return {
         run: run ? {
+          seeded: (run as typeof run & { seeded?: boolean }).seeded ?? null,
+          hasBrand: Boolean((run as typeof run & { brand?: string }).brand),
+          hasFlavor: Boolean((run as typeof run & { flavor?: string }).flavor),
           startedAt: run.startedAt ?? null,
           pausedAt: run.pausedAt ?? null,
           endedAt: run.endedAt ?? null,
@@ -346,6 +405,10 @@ async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<
             `${button.textContent ?? ""} ${button.getAttribute("aria-label") ?? ""}`,
           ))
           .map(describeButton),
+        outbox,
+        flushLock,
+        operationalIntentRequests,
+        unhandledErrors: host.__visualUnhandledErrors?.slice(-10) ?? [],
         operationalState: document.querySelector('[data-testid="operational-state-badge"]')
           ?.textContent?.trim() ?? null,
         syncStatus: document.querySelector('[data-testid="sync-status-button"]')
@@ -363,6 +426,8 @@ async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<
       body: JSON.stringify({
         ...state,
         dialogs,
+        browserErrors: browserErrors.slice(-10),
+        failedIntentRequests: failedIntentRequests.slice(-10),
         syncEvidence: syncEvidence.slice(-60),
       }, null, 2),
       contentType: "application/json",
