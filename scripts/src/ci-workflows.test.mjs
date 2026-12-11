@@ -35,7 +35,7 @@ test("the app runtime and shared Node types stay aligned at Node 26", () => {
   assert.match(repl, /nodejs-26/);
   assert.match(nvmrc, /^26\./);
 
-  for (const name of ["ci.yml", "playwright.yml", "security.yml", "mobile-platforms.yml"]) {
+  for (const name of ["ci.yml", "playwright.yml", "security.yml", "mobile-platforms.yml", "production-backup.yml"]) {
     const source = read(name);
     assert.match(source, /node-version: 26/, `${name}: Node.js setup must use 26`);
     assert.doesNotMatch(source, /node-version: 24/, `${name}: stale Node.js 24 setup`);
@@ -263,4 +263,16 @@ test("a restored preview artifact enables both its server and its test surfaces"
   for (const surface of harness.surfaces.filter((surface) => surface.preview)) {
     assert.ok(surface.url.startsWith(`${previewServer.url}/preview/`));
   }
+});
+
+test("scheduled production backup workflow is opt-in gated, non-cancelling, and never uploads backup artifacts", () => {
+  const source = read("production-backup.yml");
+  assert.match(source, /vars\.PRODUCTION_BACKUP_ENABLED == 'true'/);
+  assert.match(source, /cancel-in-progress: false/);
+  assert.match(source, /cron: "0 3 \* \* \*"/);
+  assert.match(source, /cron: "0 5 \* \* \*"/);
+  assert.match(source, /node scripts\/src\/postgres-backup-offsite\.mjs run/);
+  assert.match(source, /node scripts\/src\/postgres-backup-offsite\.mjs check-health/);
+  assert.doesNotMatch(source, /upload-artifact/);
+  assert.doesNotMatch(source, /--passphrase/);
 });

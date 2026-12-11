@@ -216,10 +216,98 @@ key recovery. Verify after upload/download, alert on job failures, verify backup
 age/size, and rehearse restoration periodically with recorded elapsed time.
 Do not put raw data or credentials in backup notifications.
 
-**No provider schedule or offsite storage is configured by this repository.**
-The deployment owner must select the actual database/storage provider and
-configure its native scheduler, retention, credential rotation, alerts and PITR
-where available. A documented policy alone is not an operational backup.
+**Production provider credentials and live buckets are not stored in this repository.**
+This repository ships the automated offsite replication, retention, health-check, and
+alerting runner (`scripts/src/postgres-backup-offsite.mjs`) plus an opt-in scheduled
+GitHub Actions workflow (`.github/workflows/production-backup.yml`), which stays idle
+until the deployment owner configures their secrets and sets
+`PRODUCTION_BACKUP_ENABLED=true`. Enable provider-native automated backups and PITR
+separately in your production PostgreSQL host. A documented policy alone is not an
+operational backup.
+
+## Automated free-tier scheduling, offsite storage, and alerting
+
+You can run encrypted daily backups, offsite storage, retention pruning, and
+failure/staleness/size-drop alerting at **$0/month** with zero extra npm dependencies:
+
+1. **Scheduler (free)**: `.github/workflows/production-backup.yml` runs on GitHub Actions
+   (free on public repos, or ~30 min/month out of 2,000 free minutes/month on private
+   repos):
+   - `03:00 UTC` daily: dumps, encrypts (AES-256-GCM), verifies locally, uploads to
+     offsite storage, verifies remote byte size, checks for unexpected size drops, and
+     prunes expired backups using GFS retention (`14` daily / `8` weekly / `12` monthly).
+   - `05:00 UTC` daily: independent `check-health` job verifies a fresh backup exists
+     within `BACKUP_MAX_AGE_HOURS` (default `26` hours) and did not drop below
+     `BACKUP_MIN_SIZE_RATIO` (default `0.7`) of the recent median size. Running this
+     separately catches missed backup runs even if the 03:00 job failed to start.
+   - Never uploads `.pgdump.enc` files as GitHub Actions artifacts.
+2. **Offsite storage (pick one free backend via `BACKUP_STORAGE_BACKEND`)**:
+   - **Option A — S3-compatible object storage (`BACKUP_STORAGE_BACKEND=s3`, recommended)**:
+     Works with **Cloudflare R2** (10 GB/month free, $0 egress) or **Backblaze B2**
+     (10 GB free), as well as AWS S3 and MinIO. Uses built-in AWS SigV4 over HTTPS.
+     Enable bucket versioning / Object Lock where available and use a scoped bucket key.
+     Required settings:
+     - Repo variable `BACKUP_STORAGE_BACKEND=s3`
+     - Repo variables: `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, optional `BACKUP_S3_REGION`
+       (default `auto`), optional `BACKUP_S3_PREFIX` (default `lucia-postgres-backups/`)
+     - Repo secrets: `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`
+   - **Option B — Separate private GitHub repository (`BACKUP_STORAGE_BACKEND=github-releases`)**:
+     Uploads encrypted `.pgdump.enc` and `.meta.json` files as **GitHub Release assets**
+     (not Git commits, avoiding Git history bloat and the 100 MB commit limit; supports up
+     to 2 GiB per backup). The CLI refuses to target the application repository and
+     verifies the target repository is `private: true` before uploading.
+     Required settings:
+     - Repo variable `BACKUP_STORAGE_BACKEND=github-releases`
+     - Repo variable `BACKUP_GITHUB_REPO` (`owner/separate-private-backup-repo`)
+     - Repo secret `BACKUP_GITHUB_TOKEN` (fine-grained PAT scoped **only** to `Contents: Read and write` on that private backup repo)
+   - Never store backups on a branch of the application repository.
+3. **Alerting (free, strictly redacted)**:
+   - Set repo secret `BACKUP_ALERT_WEBHOOK_URL` to a free **Discord webhook**, **Slack
+     incoming webhook**, **ntfy.sh** topic URL, or generic JSON webhook. Format is
+     auto-detected (or override with `BACKUP_ALERT_WEBHOOK_FORMAT=json|slack|discord|ntfy`).
+   - Alerts fire on backup failure, missing/stale runs, and unexpected size drops. All
+     payloads and error messages redact database URLs, passwords, passphrases, tokens,
+     and webhook URLs, and never include database rows or table contents.
+   - GitHub Actions also emails repository watchers on workflow failure by default.
+4. **Activation & key escrow**:
+   - Add repo secrets `BACKUP_SOURCE_DATABASE_URL` (least-privileged read-only backup role
+     with `sslmode=verify-full`) and `BACKUP_ENCRYPTION_PASSPHRASE` (32+ random bytes).
+   - Escrow a copy of `BACKUP_ENCRYPTION_PASSPHRASE` **outside** both the offsite bucket
+     and the backup repository (for example, in an approved team password manager and a
+     sealed break-glass recovery record).
+   - Set repo variable `PRODUCTION_BACKUP_ENABLED=true`, then trigger a manual
+     **workflow_dispatch** run (`mode: run`, followed by `mode: check-health`) to confirm
+     end-to-end delivery.
+5. **Provider-native backups and PITR**:
+   - Logical backups complement — and do not replace — provider-native continuous
+     archiving / point-in-time recovery (PITR). In your chosen production PostgreSQL host
+     (e.g., Neon, Supabase, Render, AWS RDS, or Replit PostgreSQL), enable automated
+     encrypted snapshots and PITR with your approved retention window.
+
+### Operator CLI and self-hosted cron / systemd examples
+
+```sh
+# Run full backup -> verify -> offsite upload -> size check -> GFS prune
+pnpm db:backup:offsite run
+
+# Verify freshness (missing runs) and size-drop thresholds
+pnpm db:backup:offsite check-health
+
+# Inspect retention decisions without deleting anything
+pnpm db:backup:offsite prune --dry-run
+
+# List offsite backups
+pnpm db:backup:offsite list
+```
+
+For a self-hosted Linux host instead of GitHub Actions, run the same commands from a
+root-owned `0600` environment file via `cron` or a `systemd` timer:
+
+```cron
+# /etc/cron.d/lucia-postgres-backup (load secrets from an owner-only env file)
+0 3 * * * backup-op /usr/bin/env bash -c 'set -a; source /etc/lucia-backup.env; set +a; cd /opt/lucia && node scripts/src/postgres-backup-offsite.mjs run'
+0 5 * * * backup-op /usr/bin/env bash -c 'set -a; source /etc/lucia-backup.env; set +a; cd /opt/lucia && node scripts/src/postgres-backup-offsite.mjs check-health'
+```
 
 Before production cutover, obtain approval, announce downtime, stop writers and
 background jobs, reconcile/offload device changes, make a final backup, repeat
@@ -233,7 +321,7 @@ This CLI never changes deployment settings or performs production cutover.
 ## Automated regression coverage
 
 ```sh
-node --test scripts/src/postgres-tools.test.mjs scripts/src/postgres-backup.test.mjs
+node --test scripts/src/postgres-tools.test.mjs scripts/src/postgres-backup.test.mjs scripts/src/postgres-backup-offsite.test.mjs
 node --test lib/db/migrations/postgres-backup-restore.integration.test.mjs
 ```
 
