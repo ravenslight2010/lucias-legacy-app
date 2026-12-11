@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import path from "node:path";
-import { resolvePostgresTools } from "./postgres-tools.mjs";
+import { resolvePostgresClientTools, resolvePostgresTools } from "./postgres-tools.mjs";
 
 const suffix = process.platform === "win32" ? ".exe" : "";
 const toolsIn = (directory) => Object.fromEntries(
   ["initdb", "pg_ctl", "createdb"].map((name) => [name, path.join(directory, name + suffix)]),
+);
+const clientToolsIn = (directory) => Object.fromEntries(
+  ["pg_dump", "pg_restore", "psql"].map((name) => [name, path.join(directory, name + suffix)]),
 );
 const server = path.resolve("fixture-server-bin");
 const client = path.resolve("fixture-client-bin");
@@ -49,4 +52,21 @@ test("fails explicitly without running a database tool when only client binaries
     spawn: () => ({ status: 1 }),
     executable: (file) => file === path.join(client, "createdb" + suffix),
   }), /PostgreSQL server tools.*unavailable/);
+});
+
+test("resolves matching PostgreSQL client binaries for backup and restore", () => {
+  const clientBinaries = new Set(Object.values(clientToolsIn(client)));
+  assert.deepEqual(resolvePostgresClientTools({
+    env: { PATH: client },
+    spawn: () => ({ status: 1 }),
+    executable: (file) => clientBinaries.has(file),
+  }), clientToolsIn(client));
+});
+
+test("fails explicitly when PostgreSQL client binaries are incomplete", () => {
+  assert.throws(() => resolvePostgresClientTools({
+    env: { PATH: client },
+    spawn: () => ({ status: 1 }),
+    executable: (file) => file === path.join(client, "pg_dump" + suffix),
+  }), /PostgreSQL client tools \(pg_dump, pg_restore, psql\) are unavailable/);
 });
