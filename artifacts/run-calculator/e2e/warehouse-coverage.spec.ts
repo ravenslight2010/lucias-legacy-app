@@ -902,7 +902,12 @@ test("keeps capped offsite transfer guidance readable on a phone", async ({
   const runId = uniqueTestId("warehouse_phone_run");
   const browserErrors: string[] = [];
   const batchEvidenceLifecycle: string[] = [];
-  captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, [
+    { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
+    { path: "/api/incidents", readPath: "/api/incidents" },
+    { path: "/api/field-checks/observations", readPath: "/api/field-checks" },
+    { path: "/api/factory-data", readPath: "/api/factory-data" },
+  ]);
   page.on("request", (request) => {
     const url = new URL(request.url());
     if (url.pathname === "/api/applicator-batch-evidence") {
@@ -991,6 +996,7 @@ test("keeps capped offsite transfer guidance readable on a phone", async ({
         && navRect.bottom <= window.innerHeight;
     });
     expect(applyButtonClearsNav).toBe(true);
+    await verifyReloadDiagnostics(browserErrors, testInfo);
     expect(browserErrors).toEqual([]);
 
     await page.screenshot({
@@ -1031,6 +1037,7 @@ test("keeps capped offsite transfer guidance readable on a tablet", async ({
     { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
     { path: "/api/spec-import-aliases", readPath: "/api/spec-import-aliases" },
     { path: "/api/photo-aliases", readPath: "/api/photo-aliases" },
+    { path: "/api/merged-away", readPath: "/api/merged-away" },
     { path: "/api/die-types", readPath: "/api/die-types" },
     { path: "/api/supervisor-pin", readPath: "/api/supervisor-pin" },
     { path: "/api/factory-data", readPath: "/api/factory-data" },

@@ -180,6 +180,110 @@ async function settleStartupRecoveryBeforeRunStart(page: Page): Promise<void> {
 
 async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<void> {
   const dialogs: string[] = [];
+  const syncEvidence: Array<Record<string, unknown>> = [];
+  const responseEvidence: Promise<void>[] = [];
+  const recordSyncEvidence = (entry: Record<string, unknown>) => {
+    syncEvidence.push(entry);
+    if (syncEvidence.length > 100) syncEvidence.shift();
+  };
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (
+      (url.pathname !== "/api/sync/today" || request.method() !== "PUT")
+      && (url.pathname !== "/api/sync/operational-intents" || request.method() !== "POST")
+    ) return;
+    let body: Record<string, unknown> = {};
+    try {
+      body = request.postDataJSON() as Record<string, unknown>;
+    } catch {}
+    const payload = body.payload && typeof body.payload === "object"
+      ? body.payload as Record<string, unknown>
+      : body;
+    const dayState = payload.dayState && typeof payload.dayState === "object"
+      ? payload.dayState as Record<string, unknown>
+      : {};
+    const runs = Array.isArray(dayState.runs) ? dayState.runs : [];
+    recordSyncEvidence({
+      kind: "request",
+      path: url.pathname,
+      method: request.method(),
+      action: body.action ?? body.lifecycle ?? null,
+      intent: body.intent && typeof body.intent === "object"
+        ? {
+          action: (body.intent as Record<string, unknown>).action ?? null,
+          lifecycle: (body.intent as Record<string, unknown>).lifecycle ?? null,
+          runId: (body.intent as Record<string, unknown>).runId ?? null,
+        }
+        : null,
+      runId: body.runId ?? null,
+      snapshotId: body.snapshotId ?? null,
+      baseRevision: body.baseRevision ?? null,
+      completeness: payload.completeness ?? null,
+      runCount: runs.length,
+      runStates: runs.map((value) => {
+        const run = value && typeof value === "object"
+          ? value as Record<string, unknown>
+          : {};
+        return {
+          id: run.id ?? null,
+          startedAt: run.startedAt ?? null,
+          pausedAt: run.pausedAt ?? null,
+          endedAt: run.endedAt ?? null,
+        };
+      }),
+    });
+  });
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    const method = response.request().method();
+    if (
+      (url.pathname !== "/api/sync/today" || method !== "PUT")
+      && (url.pathname !== "/api/sync/operational-intents" || method !== "POST")
+    ) return;
+    responseEvidence.push(response.json().then((value: unknown) => {
+      const envelope = value && typeof value === "object"
+        ? value as Record<string, unknown>
+        : {};
+      const data = envelope.data && typeof envelope.data === "object"
+        ? envelope.data as Record<string, unknown>
+        : {};
+      const dayState = data.dayState && typeof data.dayState === "object"
+        ? data.dayState as Record<string, unknown>
+        : {};
+      const runs = Array.isArray(dayState.runs) ? dayState.runs : [];
+      recordSyncEvidence({
+        kind: "response",
+        path: url.pathname,
+        method,
+        status: response.status(),
+        outcome: envelope.outcome ?? null,
+        code: envelope.code ?? null,
+        snapshotId: envelope.snapshotId ?? null,
+        requestedSnapshotId: envelope.requestedSnapshotId ?? null,
+        completeness: envelope.completeness ?? null,
+        runCount: runs.length,
+        runStates: runs.map((value) => {
+          const run = value && typeof value === "object"
+            ? value as Record<string, unknown>
+            : {};
+          return {
+            id: run.id ?? null,
+            startedAt: run.startedAt ?? null,
+            pausedAt: run.pausedAt ?? null,
+            endedAt: run.endedAt ?? null,
+          };
+        }),
+      });
+    }).catch(() => {
+      recordSyncEvidence({
+        kind: "response",
+        path: url.pathname,
+        method,
+        status: response.status(),
+        bodyUnavailable: true,
+      });
+    }));
+  });
   const onDialog = async (dialog: import("@playwright/test").Dialog) => {
     dialogs.push(`${dialog.type()}: ${dialog.message().slice(0, 240)}`);
     await dialog.dismiss();
@@ -204,6 +308,7 @@ async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<
       timeout: 10_000,
     });
   } catch (error) {
+    await Promise.all(responseEvidence);
     const state = await page.evaluate(() => {
       const host = window as typeof window & { __visualStartClickCount?: number };
       let day: {
@@ -255,7 +360,11 @@ async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<
       };
     });
     await testInfo.attach("visual-run-start-failure-diagnostics.json", {
-      body: JSON.stringify({ ...state, dialogs }, null, 2),
+      body: JSON.stringify({
+        ...state,
+        dialogs,
+        syncEvidence: syncEvidence.slice(-60),
+      }, null, 2),
       contentType: "application/json",
     });
     throw error;
