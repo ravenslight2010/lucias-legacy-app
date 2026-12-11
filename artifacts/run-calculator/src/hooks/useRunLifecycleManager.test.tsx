@@ -143,6 +143,34 @@ describe("useRunLifecycleManager", () => {
     expect(deps.schedulePush).toHaveBeenCalledTimes(2);
   });
 
+  it("uses the adopted run generation when a baseline push settles immediately", () => {
+    const { deps, spies } = setup(day([
+      run("a", { brand: "", flavor: "", seeded: true, metaUpdatedAt: 10 }),
+    ]));
+    deps.schedulePush.mockImplementation(() => {
+      deps.dayStateRef.current = {
+        ...deps.dayStateRef.current,
+        runs: deps.dayStateRef.current.runs.map((candidate) => ({
+          ...candidate,
+          metaUpdatedAt: 42,
+        })),
+      };
+    });
+    const { result, unmount } = renderHook(() => useRunLifecycleManager(deps));
+
+    try {
+      act(() => result.current.startRun());
+      expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+        runId: "a",
+        action: "lifecycle",
+        lifecycle: "start",
+        observedGeneration: "a:42",
+      }));
+    } finally {
+      unmount();
+    }
+  });
+
   it("does not mutate while the foreground barrier blocks lifecycle commands", () => {
     const scenarios = [
       {

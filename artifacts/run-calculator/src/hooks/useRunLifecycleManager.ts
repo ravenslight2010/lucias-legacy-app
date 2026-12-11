@@ -434,7 +434,10 @@ export function useRunLifecycleManager(deps: {
     const activeRunId = activeRun.id;
     // Canonical adoption owns lifecycle generations. Durable browser stamps
     // describe local setup/recovery, not an acknowledged server command base.
-    const observedRuns = base.runs;
+    // A baseline push may finish before the deferred Start runs again. Read the
+    // adopted day state here rather than retaining the snapshot captured before
+    // that push; the server may have advanced the run's lifecycle generation.
+    const observedRuns = deps.dayStateRef.current.runs;
     const observedActiveRun = observedRuns[index] ?? activeRun;
     deps.queueOperationalIntent({
       runId: activeRunId,

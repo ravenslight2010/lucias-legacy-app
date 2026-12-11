@@ -646,6 +646,9 @@ test.describe("intentional visual regression baselines", () => {
               action: (body.intent as Record<string, unknown>).action ?? null,
               lifecycle: (body.intent as Record<string, unknown>).lifecycle ?? null,
               runId: (body.intent as Record<string, unknown>).runId ?? null,
+              observedGeneration: (body.intent as Record<string, unknown>).observedGeneration ?? null,
+              baseRevision: (body.intent as Record<string, unknown>).baseRevision ?? null,
+              effectiveAt: (body.intent as Record<string, unknown>).effectiveAt ?? null,
             }
             : null,
           runId: body.runId ?? null,
@@ -664,6 +667,20 @@ test.describe("intentional visual regression baselines", () => {
           const data = envelope.data && typeof envelope.data === "object"
             ? envelope.data as Record<string, unknown>
             : envelope;
+          const runs = Array.isArray((data.dayState as Record<string, unknown> | undefined)?.runs)
+            ? (data.dayState as { runs: Array<Record<string, unknown>> }).runs
+            : [];
+          const intentOutcomes = Array.isArray(
+            (data.operationalIntentHistory as Record<string, unknown> | undefined)?.outcomes,
+          )
+            ? ((data.operationalIntentHistory as { outcomes: Array<Record<string, unknown>> }).outcomes)
+              .slice(-4)
+              .map((item) => ({
+                outcome: item.outcome ?? null,
+                runId: item.runId ?? null,
+                effectiveAt: item.effectiveAt ?? null,
+              }))
+            : [];
           recordRunSyncEvidence({
             kind: "response",
             at: performance.now(),
@@ -671,7 +688,18 @@ test.describe("intentional visual regression baselines", () => {
             method,
             status: response.status(),
             outcome: envelope.outcome ?? null,
+            code: envelope.code ?? null,
+            canonicalRevision: envelope.canonicalRevision ?? null,
+            serverTime: envelope.serverTime ?? null,
             dataFields: Object.keys(data).sort(),
+            runStates: runs.map((run) => ({
+              id: run.id ?? null,
+              startedAt: run.startedAt ?? null,
+              pausedAt: run.pausedAt ?? null,
+              endedAt: run.endedAt ?? null,
+              metaUpdatedAt: run.metaUpdatedAt ?? null,
+            })),
+            intentOutcomes,
             stock: summarizeStockValues(data.runValues),
           });
         }).catch(() => {

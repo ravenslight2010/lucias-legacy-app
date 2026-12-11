@@ -907,6 +907,11 @@ test("keeps capped offsite transfer guidance readable on a phone", async ({
     { path: "/api/incidents", readPath: "/api/incidents" },
     { path: "/api/field-checks/observations", readPath: "/api/field-checks" },
     { path: "/api/factory-data", readPath: "/api/factory-data" },
+    {
+      path: "/api/applicator-batch-evidence",
+      readPath: "/api/applicator-batch-evidence?limit=500",
+    },
+    { path: "/api/brand-profiles", readPath: "/api/brand-profiles" },
   ]);
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -1044,6 +1049,7 @@ test("keeps capped offsite transfer guidance readable on a tablet", async ({
     { path: "/api/run-templates", readPath: "/api/run-templates" },
     { path: "/api/incidents", readPath: "/api/incidents" },
     { path: "/api/field-checks/observations", readPath: "/api/field-checks" },
+    { path: "/api/sauce-recipes", readPath: "/api/sauce-recipes" },
     {
       path: "/api/applicator-batch-evidence",
       readPath: "/api/applicator-batch-evidence?limit=500",

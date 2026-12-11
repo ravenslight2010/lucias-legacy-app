@@ -1017,7 +1017,9 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     throw error;
   }
   const correctionRequest = manualCorrectionResponse.request().postDataJSON() as {
-    baseValues?: { app1StockLbs?: unknown };
+    section?: unknown;
+    values?: Record<string, unknown>;
+    baseValues?: Record<string, unknown>;
     stockAdjustment?: { deltaLbs?: unknown };
   };
   const stockAtClick = correctionRequest.baseValues?.app1StockLbs;
@@ -1042,7 +1044,47 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   expect(requestedCorrectionDelta).toBeCloseTo(expectedCorrectionDelta, 2);
   const manualCorrectionBody = await manualCorrectionResponse.json() as {
     outcome?: string;
+    code?: string;
+    canonicalRevision?: number;
+    serverTime?: number;
+    data?: {
+      runValues?: Record<string, unknown>;
+      dayState?: { runs?: Array<Record<string, unknown>> };
+    };
   };
+  if (manualCorrectionResponse.status() !== 200) {
+    const canonicalValues = manualCorrectionBody.data?.runValues?.[fixture.runId];
+    const canonicalRun = manualCorrectionBody.data?.dayState?.runs?.find(
+      (candidate) => candidate.id === fixture.runId,
+    );
+    await testInfo.attach("frontline-manual-correction-rejection.json", {
+      body: Buffer.from(JSON.stringify({
+        browser: testInfo.project.name,
+        request: {
+          section: correctionRequest.section,
+          stockAdjustment: correctionRequest.stockAdjustment,
+          values: pickStockEvidence(correctionRequest.values),
+          baseValues: pickStockEvidence(correctionRequest.baseValues),
+        },
+        response: {
+          status: manualCorrectionResponse.status(),
+          code: manualCorrectionBody.code,
+          outcome: manualCorrectionBody.outcome,
+          canonicalRevision: manualCorrectionBody.canonicalRevision,
+          serverTime: manualCorrectionBody.serverTime,
+          run: canonicalRun ? {
+            startedAt: canonicalRun.startedAt ?? null,
+            pausedAt: canonicalRun.pausedAt ?? null,
+            endedAt: canonicalRun.endedAt ?? null,
+            metaUpdatedAt: canonicalRun.metaUpdatedAt ?? null,
+          } : null,
+          values: pickStockEvidence(canonicalValues),
+        },
+        data: "synthetic fixture evidence; credentials and unrelated fields omitted",
+      }, null, 2)),
+      contentType: "application/json",
+    }).catch(() => {});
+  }
   expect(manualCorrectionResponse.status(), JSON.stringify(manualCorrectionBody)).toBe(200);
   expect(manualCorrectionBody.outcome).toBe("accepted");
   const correctedStockCeiling =
