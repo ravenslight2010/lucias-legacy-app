@@ -244,3 +244,32 @@ used as an admin/test target; missing local tools fail explicitly. Tests seed
 synthetic data only, verify advanced sequence state and active protections, and
 check single-transaction rollback on a missing owner. They do not download,
 upload, or access production backups.
+
+The same drill boots the real API entrypoint against the freshly restored target
+using a password-authenticated, non-superuser application role. That role has no
+object ownership, maintenance membership, replication bypass, database creation,
+or role administration rights. Its table and sequence grants come from the
+archive; the target only pre-provisions the role definition and enables a
+synthetic login after restore. No schema push or startup-test bypass runs against
+the restored copy.
+
+The drill verifies:
+
+- Full startup, liveness, readiness and health compatibility probes.
+- Authentication enforcement, synthetic manager signup/sign-in, restored run,
+  audit and QC history reads, and API run creation/readback/deletion using the
+  restored sequence high-water mark.
+- Ordinary-role audit/QC inserts and trigger-specific UPDATE/DELETE rejections,
+  plus denied TRUNCATE, trigger disabling, replication bypass, maintenance-role
+  switching and maintenance-function execution.
+- Readiness returning 503 when either restored append-only trigger is disabled
+  by the disposable administrator, while liveness stays healthy, and readiness
+  recovering after re-enabling each trigger.
+
+The API child receives an allowlisted operating-system environment plus generated
+test settings only, not configured database URLs, provider credentials or inherited
+startup bypass flags. Unrelated background schedulers are disabled. The API
+process is stopped before the disposable clusters are removed, including on
+failure. Missing PostgreSQL tools or API startup failures fail the drill rather
+than falling back to a configured database. This synthetic regression does not
+replace the operator review of an actual backup, provider setup or cutover.
