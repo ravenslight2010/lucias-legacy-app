@@ -915,16 +915,8 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   const stockBeforeRefill = beforeRefill.app1StockLbs;
   const batchWeightLbs = beforeRefill.effectiveBatchWeightLbs;
   const batchesBeforeRefill = await readApp1BatchesOnLine();
-  // The stock ledger is in pounds, while the station control moves one
-  // configured recipe batch at a time.
-  await page.getByRole("button", { name: "Increase app1 batches on line" }).click();
-  const stockAfterRefill = stockBeforeRefill + batchWeightLbs;
-  await expect.poll(readCanonicalStock, { timeout: 8_000 }).toBeCloseTo(stockAfterRefill, 2);
-  await expect.poll(readApp1BatchesOnLine, { timeout: 8_000 })
-    .toBeCloseTo(batchesBeforeRefill + 1, 2);
-  const batchesBeforeTick = await readCanonicalApp1BatchesMade();
-  // Keep the client tracker from advancing independently while the server tick
-  // uses current server time. Freeze Date without replacing timers or SSE callbacks.
+  // Keep the browser's local tracker fixed while the server-side projection
+  // is checked. Explicit test ticks below remain the only clock advancement.
   await page.evaluate(() => {
     const fixedNow = Date.now();
     const OriginalDate = window.Date;
@@ -946,6 +938,14 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
       },
     });
   });
+  // The stock ledger is in pounds, while the station control moves one
+  // configured recipe batch at a time.
+  await page.getByRole("button", { name: "Increase app1 batches on line" }).click();
+  const stockAfterRefill = stockBeforeRefill + batchWeightLbs;
+  await expect.poll(readCanonicalStock, { timeout: 8_000 }).toBeCloseTo(stockAfterRefill, 2);
+  await expect.poll(readApp1BatchesOnLine, { timeout: 8_000 })
+    .toBeCloseTo(batchesBeforeRefill + 1, 2);
+  const batchesBeforeTick = await readCanonicalApp1BatchesMade();
 
   // Automatic stock depletion is server-owned: App 1 updates while another
   // station is mounted, then the canonical value is visible on return.

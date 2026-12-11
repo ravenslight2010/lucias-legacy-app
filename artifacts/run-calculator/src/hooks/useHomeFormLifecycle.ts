@@ -67,9 +67,7 @@ export function prepareHomeFormWrite(
   const comparable = JSON.parse(JSON.stringify(submitted)) as FormValues;
   let addedId = false;
   for (const field of RECIPE_ROW_FIELDS) {
-    if (!Array.isArray(before[field]) || !Array.isArray(comparable[field])) {
-      return { values: submitted, catalogBackfillOnly: false };
-    }
+    if (!Array.isArray(before[field]) || !Array.isArray(comparable[field])) continue;
     if (before[field].length !== comparable[field].length) continue;
     comparable[field].forEach((row, index) => {
       if (before[field][index].ingredientId === undefined && row.ingredientId?.trim()) {
@@ -78,17 +76,40 @@ export function prepareHomeFormWrite(
       }
     });
   }
-  if (!addedId || !deepEqual(before, comparable)) {
-    return { values: submitted, catalogBackfillOnly: false };
+
+  const beforeRecord = before as unknown as Record<string, unknown>;
+  const comparableRecord = comparable as unknown as Record<string, unknown>;
+  const latestRecord = JSON.parse(JSON.stringify(latest)) as Record<string, unknown>;
+  const submittedRecord = submitted as unknown as Record<string, unknown>;
+  const changedKeys = [...new Set([
+    ...Object.keys(beforeRecord),
+    ...Object.keys(comparableRecord),
+  ])].filter((key) => !deepEqual(beforeRecord[key], comparableRecord[key]));
+  const values = structuredClone(latest);
+  const valuesRecord = values as unknown as Record<string, unknown>;
+
+  // A debounced form callback can outlive a canonical update. Merge its
+  // genuine edits only where the latest durable value still matches the
+  // callback's baseline; newer canonical fields win same-field conflicts.
+  for (const key of changedKeys) {
+    if (!deepEqual(beforeRecord[key], latestRecord[key])) continue;
+    if (Object.prototype.hasOwnProperty.call(comparableRecord, key)) {
+      valuesRecord[key] = structuredClone(submittedRecord[key]);
+    } else {
+      delete valuesRecord[key];
+    }
   }
 
-  // A canonical recipe edit can land during the debounce. Add IDs only to
-  // rows that still match the captured baseline; never restore its quantities,
-  // names, order or run counters over a newer snapshot.
-  const values = structuredClone(latest);
+  // Catalog ID enrichment is metadata, not an operator recipe edit. Add IDs
+  // only to rows that still match the captured baseline.
   for (const field of RECIPE_ROW_FIELDS) {
-    if (!Array.isArray(values[field])) continue;
-    if (before[field].length !== values[field].length) continue;
+    if (
+      !Array.isArray(before[field])
+      || !Array.isArray(submitted[field])
+      || !Array.isArray(values[field])
+      || before[field].length !== submitted[field].length
+      || before[field].length !== values[field].length
+    ) continue;
     submitted[field].forEach((row, index) => {
       const current = values[field][index];
       if (
@@ -100,7 +121,7 @@ export function prepareHomeFormWrite(
       }
     });
   }
-  return { values, catalogBackfillOnly: true };
+  return { values, catalogBackfillOnly: addedId && changedKeys.length === 0 };
 }
 
 export function clearSeededFlagForAutosave(

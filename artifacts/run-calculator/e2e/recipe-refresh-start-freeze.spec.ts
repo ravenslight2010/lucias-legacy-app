@@ -1684,7 +1684,7 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       const propagationEvidence: Array<Record<string, unknown>> = [];
       const recordPropagationEvidence = (entry: Record<string, unknown>) => {
         propagationEvidence.push(entry);
-        if (propagationEvidence.length > 30) propagationEvidence.shift();
+        if (propagationEvidence.length > 80) propagationEvidence.shift();
       };
       const recipeRows = (value: unknown) => Array.isArray(value)
         ? value.map((row) => {
@@ -1706,11 +1706,17 @@ for (const scenario of sharedRecipeFreezeScenarios) {
             const body = request.postDataJSON() as {
               payload?: {
                 runValues?: Record<string, Record<string, unknown>>;
+                runValuesUpdatedAt?: Record<string, number>;
+                baseSnapshotId?: string;
+                completeness?: string;
               };
             };
             recordPropagationEvidence({
               context: contextName,
               kind: "sync-write-request",
+              baseSnapshotId: body.payload?.baseSnapshotId ?? null,
+              completeness: body.payload?.completeness ?? null,
+              runValuesUpdatedAt: body.payload?.runValuesUpdatedAt?.[upcomingRunId] ?? null,
               rows: recipeRows(
                 body.payload?.runValues?.[upcomingRunId]?.app1CheeseRecipe,
               ),
@@ -1741,13 +1747,22 @@ for (const scenario of sharedRecipeFreezeScenarios) {
               }>;
               data?: {
                 runValues?: Record<string, Record<string, unknown>>;
+                runValuesUpdatedAt?: Record<string, number>;
               };
               runValues?: Record<string, Record<string, unknown>>;
+              runValuesUpdatedAt?: Record<string, number>;
+              snapshotId?: string;
+              partialFallback?: boolean;
             };
             recordPropagationEvidence({
               context: contextName,
               kind: isRecipeSave ? "recipe-save-response" : "sync-write-response",
               status: response.status(),
+              snapshotId: payload.snapshotId ?? null,
+              partialFallback: payload.partialFallback ?? null,
+              runValuesUpdatedAt:
+                (payload.data?.runValuesUpdatedAt ?? payload.runValuesUpdatedAt)
+                  ?.[upcomingRunId] ?? null,
               recipeRows: isRecipeSave
                 ? recipeRows(
                     payload.items?.find((item) => item.name === recipeName)
@@ -1825,12 +1840,21 @@ for (const scenario of sharedRecipeFreezeScenarios) {
             readBrowserRecipeRows(page, upcomingRunId, "app1CheeseRecipe"),
             readBrowserRecipeRows(peer, upcomingRunId, "app1CheeseRecipe"),
           ]);
+          const [sourceWrites, peerWrites] = await Promise.all([page, peer].map(
+            (targetPage) => targetPage.evaluate(() =>
+              (window as typeof window & {
+                __e2eRecipeRowWrites?: Array<{ at: number; rows: number[] | null }>;
+              }).__e2eRecipeRowWrites ?? [],
+            ),
+          ));
           const cause = error instanceof Error ? error.message : String(error);
           throw new Error(
             `${cause}\nSanitized cheese refresh evidence: ${JSON.stringify({
               serverRows,
               sourceRows,
               peerRows,
+              sourceWrites,
+              peerWrites,
               propagationEvidence,
             })}`,
             { cause: error },
