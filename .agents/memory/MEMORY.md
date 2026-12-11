@@ -12,3 +12,4 @@
 - [TypeScript 7 API transition](typescript-7-api-transition.md) — its root package no longer exports the legacy compiler API; retain the v6 shim while consumers remain.
 - [Browser CI cache and artifacts](browser-ci-cache-measurements.md) — compare cold/warm on one branch and never upload raw traces containing session cookies.
 - [Live calculation test snapshots](live-calculation-test-snapshots.md) — compare displayed values to their exact adopted server frame, not a later independent projection.
+- [Delayed form-write rebasing](delayed-form-write-rebase.md) — same-field delayed writes yield to newer canonical state while preserving unrelated local edits.
