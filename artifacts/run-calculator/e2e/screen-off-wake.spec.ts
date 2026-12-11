@@ -3833,38 +3833,55 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       try {
         await expect.poll(
           async () => {
-            const pauseCount = await page.getByTestId("pause-run").count();
-            const resume = page.getByTestId("resume-run");
-            const resumeCount = await resume.count();
-            if (pauseCount > 0) {
+            let run: Awaited<ReturnType<typeof readLiveRunMeta>> | null = null;
+            try {
+              run = await readLiveRunMeta(page);
+            } catch {
+              // The canonical local frame can be unavailable during the
+              // foreground adoption render; keep polling without treating a
+              // transient DOM teardown as an assertion failure.
+            }
+            const controls = await page.evaluate(() => {
+              const pause = document.querySelector<HTMLElement>('[data-testid="pause-run"]');
+              const resume = document.querySelector<HTMLButtonElement>('[data-testid="resume-run"]');
+              return {
+                pauseVisible: Boolean(pause?.getClientRects().length),
+                resumeVisible: Boolean(resume?.getClientRects().length),
+                resumeDisabled: resume?.disabled ?? false,
+                resumeText: resume?.innerText.replace(/\s+/g, " ").trim().slice(0, 80) ?? null,
+              };
+            }).catch(() => ({
+              pauseVisible: false,
+              resumeVisible: false,
+              resumeDisabled: false,
+              resumeText: null,
+            }));
+            if (run && (run.pausedAt == null || Number(run.pausedAt) === 0)) {
               resumeTapObservations.push({
-                at: Date.now(),
-                pauseCount,
-                resumeCount,
+                at: performance.now(),
+                canonicalPausedAt: null,
+                ...controls,
                 state: "applied",
               });
               return "applied";
             }
-            if (!resumeCount) {
+            if (!controls.resumeVisible) {
               resumeTapObservations.push({
-                at: Date.now(),
-                pauseCount,
-                resumeCount,
+                at: performance.now(),
+                canonicalPausedAt: run?.pausedAt ?? null,
+                ...controls,
                 state: "transitioning",
               });
               return "transitioning";
             }
-            const text = await resume.innerText();
-            const disabled = await resume.isDisabled();
-            const state = disabled && /RESUME REQUESTED/i.test(text)
+            const state = controls.resumeDisabled
+              && /RESUME REQUESTED/i.test(controls.resumeText ?? "")
               ? "queued"
               : "unacknowledged";
             resumeTapObservations.push({
-              at: Date.now(),
-              pauseCount,
-              resumeCount,
-              disabled,
-              text: text.replace(/\s+/g, " ").slice(0, 80),
+              at: performance.now(),
+              canonicalPausedAt: run?.pausedAt ?? null,
+              ...controls,
               state,
             });
             return state;
