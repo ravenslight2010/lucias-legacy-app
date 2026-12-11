@@ -22,7 +22,7 @@ export function useRunLifecycleManager(deps: {
   getOperationalNowMs?: () => number;
   dayStateRef: MutableRefObject<DayState>;
   setDayState: Dispatch<SetStateAction<DayState>>;
-  saveDayState: (state: DayState) => void;
+  saveDayState: (state: DayState, options?: { stampMeta?: boolean }) => void;
   form: UseFormReturn<FormValues>;
   lastFormRunIdRef: MutableRefObject<string>;
   currentRun: RunMeta | undefined;
@@ -399,7 +399,10 @@ export function useRunLifecycleManager(deps: {
         runs[index] = activeRun;
         base = { ...base, runs };
         deps.dayStateRef.current = base;
-        deps.saveDayState(base);
+        // `seeded` is a local-only marker. Keep the canonical generation
+        // acknowledged by the baseline instead of stamping a new generation
+        // that the server has never seen.
+        deps.saveDayState(base, { stampMeta: false });
         base = { ...base, runs: deps.overlayRunMetaStamps(base.runs) };
         deps.dayStateRef.current = base;
         deps.setDayState(base);

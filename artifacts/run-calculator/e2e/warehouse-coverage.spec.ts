@@ -910,6 +910,8 @@ test("keeps capped offsite transfer guidance readable on a phone", async ({
     { path: "/api/incidents", readPath: "/api/incidents" },
     { path: "/api/field-checks/observations", readPath: "/api/field-checks" },
     { path: "/api/factory-data", readPath: "/api/factory-data" },
+    { path: "/api/die-types", readPath: "/api/die-types" },
+    { path: "/api/supervisor-pin", readPath: "/api/supervisor-pin" },
     {
       path: "/api/applicator-batch-evidence",
       readPath: "/api/applicator-batch-evidence?limit=500",

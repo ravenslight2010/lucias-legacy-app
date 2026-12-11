@@ -329,7 +329,10 @@ async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<
       const host = window as typeof window & { __visualStartClickCount?: number };
       let day: {
         currentIndex?: number;
-        runs?: Array<{ id?: string; startedAt?: number; pausedAt?: number; endedAt?: number }>;
+        runs?: Array<{
+          id?: string; startedAt?: number; pausedAt?: number; endedAt?: number;
+          metaUpdatedAt?: number; seeded?: boolean;
+        }>;
       } = {};
       try {
         day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as typeof day;
@@ -355,6 +358,10 @@ async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<
               state: item.state ?? null,
               attempts: item.attempts ?? null,
               failure: item.failure ?? null,
+              guidance: item.guidance ?? null,
+              observedGeneration: item.observedGeneration ?? null,
+              baseRevision: item.baseRevision ?? null,
+              canonicalRevision: item.canonicalRevision ?? null,
               nextRetryAt: item.nextRetryAt ?? null,
               resetEpoch: item.resetEpoch ?? null,
             });
@@ -667,10 +674,15 @@ test.describe("intentional visual regression baselines", () => {
       await dialog.dismiss();
     });
     const runSyncEvidence: Array<Record<string, unknown>> = [];
+    const operationalIntentEvidence: Array<Record<string, unknown>> = [];
     const responseEvidence: Promise<void>[] = [];
     const recordRunSyncEvidence = (entry: Record<string, unknown>) => {
       runSyncEvidence.push(entry);
       if (runSyncEvidence.length > 180) runSyncEvidence.shift();
+      if (entry.path === "/api/sync/operational-intents") {
+        operationalIntentEvidence.push(entry);
+        if (operationalIntentEvidence.length > 24) operationalIntentEvidence.shift();
+      }
     };
     const summarizeStockValues = (value: unknown): Record<string, unknown> => {
       if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -705,6 +717,7 @@ test.describe("intentional visual regression baselines", () => {
           at: performance.now(),
           path: url.pathname,
           method: request.method(),
+          baseRevision: body.baseRevision ?? null,
           action: body.action ?? body.lifecycle ?? null,
           intent: body.intent && typeof body.intent === "object"
             ? {
@@ -794,7 +807,10 @@ test.describe("intentional visual regression baselines", () => {
           __e2eUnhandledRejectionEvidence?: Array<Record<string, unknown>>;
           __e2eStartClickCount?: number;
         };
-        let day: { currentIndex?: number; runs?: Array<{ id?: string; startedAt?: number }> } = {};
+        let day: {
+          currentIndex?: number;
+          runs?: Array<{ id?: string; startedAt?: number; metaUpdatedAt?: number; seeded?: boolean }>;
+        } = {};
         try {
           day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as typeof day;
         } catch {}
@@ -806,6 +822,8 @@ test.describe("intentional visual regression baselines", () => {
         const button = document.querySelector<HTMLButtonElement>('[data-testid="button-start-run"]');
         return {
           runStatus: run?.startedAt ? "started" : "pending",
+          metaUpdatedAt: run?.metaUpdatedAt ?? null,
+          seeded: run?.seeded ?? null,
           casesNeeded: Number(values.casesNeeded) || 0,
           pizzasPerCase: Number(values.pizzasPerCase) || 0,
           cycleSpeed: Number(values.cycleSpeed) || 0,
@@ -832,6 +850,7 @@ test.describe("intentional visual regression baselines", () => {
           ...startState,
           dialogs: startDialogs,
           syncEvidence: runSyncEvidence.slice(-80),
+          operationalIntentEvidence,
         }, null, 2),
         contentType: "application/json",
       });

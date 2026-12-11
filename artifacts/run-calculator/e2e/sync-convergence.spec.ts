@@ -927,14 +927,36 @@ test("frontline supply recovers across runs and converges with a second tab", as
     const beforeNeeded = Number.parseFloat(
       (await page.getByTestId("output-app1-batches").textContent()) ?? "",
     );
+    const app1CorrectionRequests: Array<{ method: string; section: string | null }> = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname !== "/api/sync/manual-section" || request.method() !== "POST") return;
+      let section: string | null = null;
+      try {
+        const body = request.postDataJSON() as { section?: unknown } | null;
+        if (typeof body?.section === "string") section = body.section;
+      } catch {}
+      app1CorrectionRequests.push({ method: request.method(), section });
+    });
     const app1CorrectionResponse = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/sync/manual-section"
-      && response.request().method() === "POST"
-      && response.request().postDataJSON()?.section === "app1",
-    { timeout: 10_000 },
-    );
+      && response.request().method() === "POST",
+    { timeout: 10_000 });
     await supply(page).getByRole("button", { name: "Increase app1 batches on line" }).click();
-    const correction = await app1CorrectionResponse;
+    let correction: Awaited<typeof app1CorrectionResponse>;
+    try {
+      correction = await app1CorrectionResponse;
+    } catch (error) {
+      await testInfo.attach("frontline-app1-manual-section-requests.json", {
+        body: JSON.stringify(app1CorrectionRequests, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
+    const correctionPayload = JSON.parse(correction.request().postData() ?? "{}") as {
+      section?: unknown;
+    };
+    expect(correctionPayload.section).toBe("app1");
     const correctionBody = await correction.json() as { outcome?: string; code?: string };
     expect(
       correction.status(),

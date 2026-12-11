@@ -154,6 +154,7 @@ describe("useRunLifecycleManager", () => {
         runs: deps.dayStateRef.current.runs.map((candidate) => ({
           ...candidate,
           seeded: true,
+          metaUpdatedAt: 42,
         })),
       };
     });
@@ -170,7 +171,16 @@ describe("useRunLifecycleManager", () => {
       runId: "a",
       action: "lifecycle",
       lifecycle: "start",
+      observedGeneration: "a:42",
     }));
+    expect(deps.saveDayState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runs: expect.arrayContaining([
+          expect.objectContaining({ id: "a", seeded: false, metaUpdatedAt: 42 }),
+        ]),
+      }),
+      { stampMeta: false },
+    );
   });
 
   it("uses the adopted run generation when a baseline push settles immediately", () => {
