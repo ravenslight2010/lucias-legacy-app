@@ -921,11 +921,49 @@ async function setMachineTimes(
     "input-hopperSec": "2",
   },
 ): Promise<void> {
+  const observations: Array<Record<string, unknown>> = [];
   for (const [testId, value] of Object.entries(values)) {
     const input = page.getByTestId(testId).filter({ visible: true }).first();
+    const observe = async (stage: string) => {
+      observations.push({
+        stage,
+        testId,
+        inputValue: await input.inputValue().catch(() => null),
+        storedRunValues: await page.evaluate(() => {
+          try {
+            const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
+              currentIndex?: number;
+              runs?: Array<{ id?: string }>;
+            };
+            const runId = day.runs?.[day.currentIndex ?? 0]?.id;
+            if (!runId) return null;
+            const values = JSON.parse(
+              localStorage.getItem(`run-calc-run-${runId}`) ?? "{}",
+            ) as Record<string, unknown>;
+            return {
+              mixerLowSec: values.mixerLowSec ?? null,
+              mixerHighSec: values.mixerHighSec ?? null,
+              hopperSec: values.hopperSec ?? null,
+            };
+          } catch {
+            return null;
+          }
+        }).catch(() => null),
+      });
+    };
     await input.fill(value);
+    await observe("after-fill");
     await input.blur();
-    await expect(input, `${testId} should accept the requested timing`).toHaveValue(value);
+    await observe("after-blur");
+    try {
+      await expect(input, `${testId} should accept the requested timing`).toHaveValue(value);
+    } catch (error) {
+      await observe("after-timeout");
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\n`
+        + `Machine-time edit evidence: ${JSON.stringify(observations)}`,
+      );
+    }
   }
 }
 

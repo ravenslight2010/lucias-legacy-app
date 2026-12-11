@@ -584,6 +584,7 @@ test.describe("intentional visual regression baselines", () => {
         timeout: 10_000,
       });
     } catch (error) {
+      await Promise.all(responseEvidence);
       const startState = await page.evaluate(() => {
         const target = window as typeof window & {
           __e2eApiFailureEvidence?: Array<Record<string, unknown>>;
@@ -625,7 +626,11 @@ test.describe("intentional visual regression baselines", () => {
         };
       });
       await testInfo.attach("visual-run-start-diagnostics.json", {
-        body: JSON.stringify({ ...startState, dialogs: startDialogs }, null, 2),
+        body: JSON.stringify({
+          ...startState,
+          dialogs: startDialogs,
+          syncEvidence: runSyncEvidence.slice(-80),
+        }, null, 2),
         contentType: "application/json",
       });
       throw error;
