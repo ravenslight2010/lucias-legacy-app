@@ -4,13 +4,13 @@ import { pathToFileURL } from "node:url";
 // scopes never change the inventory of any selected full-browser shard.
 export const BROWSER_CI_LANES = [
   { lane: "chromium-1", config: "ci", shard: "1/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-1", config: "webkit-ci", shard: "1/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
+  { lane: "webkit-full-1", config: "webkit-ci", shard: "1/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
   { lane: "chromium-2", config: "ci", shard: "2/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-2", config: "webkit-ci", shard: "2/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
+  { lane: "webkit-full-2", config: "webkit-ci", shard: "2/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
   { lane: "chromium-3", config: "ci", shard: "3/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-3", config: "webkit-ci", shard: "3/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
+  { lane: "webkit-full-3", config: "webkit-ci", shard: "3/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
   { lane: "chromium-4", config: "ci", shard: "4/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-4", config: "webkit-ci", shard: "4/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14" },
+  { lane: "webkit-full-4", config: "webkit-ci", shard: "4/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
   { lane: "android-phone-emulation", config: "phone", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
   { lane: "accessibility", config: "a11y", browsers: "chromium", browser_cache: "chromium" },
   { lane: "sync-recovery", config: "sync-convergence", browsers: "chromium", browser_cache: "chromium" },
@@ -76,6 +76,7 @@ export function browserCiMatrix(scope = "all") {
           "e2e/manager-action-queue-stale.spec.ts",
           "e2e/visual-regression.spec.ts",
           "e2e/phone-layout.spec.ts",
+          "e2e/qc-brix-authenticated.spec.ts",
           "e2e/dough-correction-resume.spec.ts",
           "e2e/home-deferred-panels.spec.ts",
           "e2e/live-sauce-dough-phone.spec.ts",
@@ -109,6 +110,11 @@ export function browserCiMatrix(scope = "all") {
           + "|dough recipe refresh stays with its original run after a rapid switch"
           + "|sauce recipe refresh stays with its original run after a rapid switch"
           + "|remembered plain ingredient batch weights survive a fresh sign-in"
+          + "|failed sync keeps the retained-change retry action visible on phone"
+          + "|QC manager and operator record, correct, and sign off Brix evidence"
+          + "|server's first daily baseline replaces stale local day state before recovery push"
+          + "|server's first daily baseline is adopted after a stream interruption"
+          + "|stale-base recovery keeps the server conflict, reapplies independent edits and settles after reload"
           + "|shows amount advisories and recipe unit provenance without rescaling or blocking Apply"
           + "|Run controls work before delayed optional station panels finish loading"
           + "|D. pause, background sleep, and resume keep all live countdowns aligned"
@@ -137,6 +143,7 @@ export function browserCiMatrix(scope = "all") {
           "e2e/manager-action-queue-stale.spec.ts",
           "e2e/phone-layout.spec.ts",
           "e2e/recipe-refresh-start-freeze.spec.ts",
+          "e2e/qc-brix-authenticated.spec.ts",
           "e2e/spec-import-unit-provenance.spec.ts",
           "e2e/sync-convergence.spec.ts",
           "e2e/screen-off-wake.spec.ts",
@@ -144,6 +151,12 @@ export function browserCiMatrix(scope = "all") {
         ],
         grep: "manager weight edits acknowledge, propagate, clear, and remain retryable across devices"
           + "|schedule calendar is labeled, keyboard operable, and free of obvious violations"
+          + "|failed sync keeps the retained-change retry action visible on phone"
+          + "|QC manager and operator record, correct, and sign off Brix evidence"
+          + "|server's first daily baseline replaces stale local day state before recovery push"
+          + "|server's first daily baseline is adopted after a stream interruption"
+          + "|stale-base recovery keeps the server conflict, reapplies independent edits and settles after reload"
+          + "|remembered plain ingredient batch weights survive a fresh sign-in"
           + "|loads the active view without hiding large queue history"
           + "|opens a scoped sync queue item in the sync diagnostics workflow"
           + "|shows amount advisories and recipe unit provenance without rescaling or blocking Apply"

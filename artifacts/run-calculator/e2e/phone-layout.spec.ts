@@ -730,6 +730,9 @@ function workbookFixture(sheetName: string, rows: unknown[][]): Buffer {
 
 test.describe("phone layout smoke", () => {
   test.describe.configure({ mode: "serial" });
+  // This suite controls API responses with page.route. Keep the service worker
+  // from bypassing those fixtures; worker lifecycle behavior has its own tests.
+  test.use({ serviceWorkers: "block" });
 
   for (const viewport of PHONE_VIEWPORTS) {
     test(`sign-in is usable without overflow at ${viewport.width}x${viewport.height}`, async ({

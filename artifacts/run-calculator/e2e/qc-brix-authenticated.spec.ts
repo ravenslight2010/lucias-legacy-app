@@ -343,7 +343,11 @@ test("QC manager and operator record, correct, and sign off Brix evidence", asyn
     signoffStatuses.push(firstSignoffResponse.status());
     await expect(managerPage.page.getByText("Signed off", { exact: true })).toBeVisible();
 
-    await managerPage.page.getByTestId("tab-qc-brix").click();
+    const intervalBrixTab = managerPage.page.getByTestId("tab-qc-brix");
+    await intervalBrixTab.focus();
+    await expect(intervalBrixTab).toBeFocused();
+    await managerPage.page.keyboard.press("Enter");
+    await expect(managerPage.page.getByTestId("select-brix-ingredient")).toBeVisible();
     await managerPage.page.getByTestId("select-brix-ingredient").selectOption({ label: ingredientName });
     await managerPage.page.getByLabel("Brix timing").selectOption("interval");
     await managerPage.page.getByLabel("Brix station").selectOption("sauce");

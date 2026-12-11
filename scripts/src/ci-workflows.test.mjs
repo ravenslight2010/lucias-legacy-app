@@ -28,7 +28,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     });
     assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === `webkit-full-${n}`), {
       lane: `webkit-full-${n}`, config: "webkit-ci", shard: `${n}/4`, browsers: "webkit",
-      browser_cache: "webkit", shard_weights: "19:3:14:14",
+      browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured",
     });
   }
   assert.match(source, /fail-fast: false/);
@@ -217,11 +217,15 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
     projects: ["phone-chromium", "tablet-landscape-chromium"],
   }]);
   const calibration = browserCiMatrix("webkit-calibration").include;
+  const routineWebkit = BROWSER_CI_LANES.filter((lane) => lane.config === "webkit-ci");
   assert.equal(calibration.length, 4);
   assert.ok(calibration.every((lane) =>
     lane.config === "webkit-ci" && lane.shard_strategy === "builtin"));
-  assert.deepEqual(calibration.map(({ shard_strategy: _strategy, ...lane }) => lane),
-    BROWSER_CI_LANES.filter((lane) => lane.config === "webkit-ci"));
+  assert.ok(routineWebkit.every((lane) => lane.shard_strategy === "measured"));
+  assert.deepEqual(
+    calibration.map(({ shard_strategy: _strategy, ...lane }) => lane),
+    routineWebkit.map(({ shard_strategy: _strategy, ...lane }) => lane),
+  );
   const captures = browserCiMatrix("visual-baselines").include;
   assert.equal(captures.length, 2);
   assert.deepEqual(captures.map((lane) => lane.config), ["ci", "webkit-ci"]);

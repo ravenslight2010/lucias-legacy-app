@@ -2696,8 +2696,14 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
     page.getByTestId("input-app1BatchLbs"),
     "active profile batch weight did not hydrate",
   ).toHaveValue("5", { timeout: 25_000 });
-  await page.getByTestId("tab-run").click();
-  await page.getByTestId("button-start-run").click();
+  const runTab = page.getByTestId("tab-run");
+  await runTab.click();
+  await expect(runTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("run-identity")).toHaveAttribute("data-run-id", activeRunId);
+  const startRun = page.getByTestId("button-start-run");
+  await expect(startRun, "the active canonical run should remain startable after switching back from Setup")
+    .toBeVisible({ timeout: 25_000 });
+  await startRun.click();
   await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible();
 
   await page.getByRole("button", { name: "Select run 2" }).click();

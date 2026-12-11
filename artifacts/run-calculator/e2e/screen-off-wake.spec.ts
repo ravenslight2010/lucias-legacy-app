@@ -2823,6 +2823,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         batchDueNow: batchEntry?.dueNow ?? null,
         batches: batches ?? null,
         accepted: cadenceBeat.accepted ?? 0,
+        builtClaims: cadenceBeat.builtClaims ?? 0,
+        outcomes: cadenceBeat.outcomes ?? {},
       });
       if (typeof batches === "number" && batches < beforeVisibleBatchStock) break;
       if (attempt === 4) break;

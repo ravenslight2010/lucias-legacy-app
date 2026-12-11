@@ -224,6 +224,9 @@ function observeScheduleMoveEvidence(
         path: "/api/field-checks/observations",
         readPath: "/api/field-checks",
       },
+      { path: "/api/spec-import-aliases", readPath: "/api/spec-import-aliases" },
+      { path: "/api/photo-aliases", readPath: "/api/photo-aliases" },
+      { path: "/api/merged-away", readPath: "/api/merged-away" },
     ]);
   } else {
     captureNavigationPageErrors(page, webkit, pageErrors);
@@ -458,6 +461,8 @@ async function startStaleBaselineClient(
   page: Page,
   options: {
     staleRunId: string;
+    canonicalRunId?: string;
+    localCasesNeeded?: number;
     interruptFirstStream?: boolean;
   },
 ): Promise<{
@@ -469,7 +474,7 @@ async function startStaleBaselineClient(
   const context = page.context();
   await page.close();
   const peer = await context.newPage();
-  await peer.addInitScript(({ staleRunId, date }) => {
+  await peer.addInitScript(({ staleRunId, date, canonicalRunId, localCasesNeeded }) => {
     localStorage.setItem("run-calc-day", JSON.stringify({
       date,
       resetAt: 0,
@@ -479,7 +484,24 @@ async function startStaleBaselineClient(
       substitutionLog: [],
       stagedItems: {},
     }));
-  }, { staleRunId: options.staleRunId, date: today() });
+    if (canonicalRunId && typeof localCasesNeeded === "number") {
+      const valuesKey = `run-calc-run-${canonicalRunId}`;
+      if (localStorage.getItem(valuesKey) === null) {
+        localStorage.setItem(valuesKey, JSON.stringify({ casesNeeded: localCasesNeeded }));
+      }
+      const updatedKey = "run-calc-runvalues-updated";
+      const updated = JSON.parse(localStorage.getItem(updatedKey) ?? "{}") as Record<string, number>;
+      if (typeof updated[canonicalRunId] !== "number") {
+        updated[canonicalRunId] = Date.now();
+        localStorage.setItem(updatedKey, JSON.stringify(updated));
+      }
+    }
+  }, {
+    staleRunId: options.staleRunId,
+    date: today(),
+    canonicalRunId: options.canonicalRunId,
+    localCasesNeeded: options.localCasesNeeded,
+  });
 
   const pushes: BaselinePushObservation[] = [];
   let streamAttempts = 0;
@@ -617,11 +639,14 @@ test.describe("first daily baseline adoption", () => {
 
     const canonicalRunId = `baseline-populated-${Date.now()}`;
     const staleRunId = `baseline-stale-${Date.now()}`;
+    const localCasesNeeded = 31;
     const seeded = seededPayload(canonicalRunId);
     expect((await putToday(page, seeded)).responseStatus).toBe(200);
     const authContext = page.context();
     const client = await startStaleBaselineClient(page, {
       staleRunId,
+      canonicalRunId,
+      localCasesNeeded,
     });
 
     try {
@@ -652,6 +677,8 @@ test.describe("first daily baseline adoption", () => {
         expect(push.outgoingRunIds).toContain(canonicalRunId);
         expect(push.outgoingRunIds).not.toContain(staleRunId);
         expect(push.baselineAcknowledged).toBe(true);
+        expect((push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)
+          ?.casesNeeded).toBe(localCasesNeeded);
       }
       const canonical = await getToday(client.peer);
       expect((canonical.dayState as SyncPayload["dayState"]).runs)
@@ -662,6 +689,9 @@ test.describe("first daily baseline adoption", () => {
         }));
       expect((canonical.dayState as SyncPayload["dayState"]).runs.some((run) => run.id === staleRunId))
         .toBe(false);
+      await expect.poll(async () => (
+        (await getToday(client.peer)).runValues[canonicalRunId]?.casesNeeded
+      )).toBe(localCasesNeeded);
       await attachFirstBaselineEvidence(
         testInfo,
         client.peer,
@@ -776,11 +806,14 @@ test.describe("first daily baseline adoption", () => {
 
     const canonicalRunId = `baseline-reconnect-${Date.now()}`;
     const staleRunId = `baseline-reconnect-stale-${Date.now()}`;
+    const localCasesNeeded = 31;
     const seeded = seededPayload(canonicalRunId);
     expect((await putToday(page, seeded)).responseStatus).toBe(200);
     const authContext = page.context();
     const client = await startStaleBaselineClient(page, {
       staleRunId,
+      canonicalRunId,
+      localCasesNeeded,
       interruptFirstStream: true,
     });
 
@@ -805,12 +838,17 @@ test.describe("first daily baseline adoption", () => {
         expect(push.localRunIds).not.toContain(staleRunId);
         expect(push.outgoingRunIds).toContain(canonicalRunId);
         expect(push.outgoingRunIds).not.toContain(staleRunId);
+        expect((push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)
+          ?.casesNeeded).toBe(localCasesNeeded);
       }
       const canonical = await getToday(client.peer);
       expect((canonical.dayState as SyncPayload["dayState"]).runs.map((run) => run.id))
         .toContain(canonicalRunId);
       expect((canonical.dayState as SyncPayload["dayState"]).runs.map((run) => run.id))
         .not.toContain(staleRunId);
+      await expect.poll(async () => (
+        (await getToday(client.peer)).runValues[canonicalRunId]?.casesNeeded
+      )).toBe(localCasesNeeded);
       await attachFirstBaselineEvidence(
         testInfo,
         client.peer,
@@ -1780,7 +1818,7 @@ test(
 
 test(
   "stale-base recovery keeps the server conflict, reapplies independent edits and settles after reload",
-  async ({ page }: { page: Page }) => {
+  async ({ page }: { page: Page }, testInfo) => {
     const injectRecoveryCopyStorageFailure =
       process.env.SYNC_RECOVERY_COPY_STORAGE_FAILURE !== "0";
     await page.addInitScript(() => {
@@ -1980,6 +2018,7 @@ test(
     let recoveryCopyFaultInjected = false;
     let staleBaseObserved = false;
     let queuedIntentBaseCasesNeeded: number | null = null;
+    let queuedIntentEvidence: Record<string, unknown> | null = null;
     await page.route("**/api/sync/today**", async (route) => {
       const request = route.request();
       if (request.method() === "GET") {
@@ -2004,7 +2043,7 @@ test(
         return;
       }
       const requestBody = request.postDataJSON() as {
-        payload?: Record<string, unknown>;
+        payload?: SyncPayload;
       };
       if (!requestBody.payload || typeof serverUpdateSnapshotId !== "string") {
         throw new Error("Stale-base fixture could not identify the original canonical snapshot");
@@ -2016,27 +2055,70 @@ test(
         await route.continue();
         return;
       }
-      queuedIntentBaseCasesNeeded = await page.evaluate((targetRunId) => {
+      queuedIntentEvidence = await page.evaluate((targetRunId) => {
         const prefix = "run-calculator:sync-pending-v1:";
         for (let index = 0; index < localStorage.length; index++) {
           const key = localStorage.key(index);
           if (!key?.startsWith(prefix)) continue;
           try {
             const intent = JSON.parse(localStorage.getItem(key) ?? "null") as {
-              baseline?: { runValues?: Record<string, { casesNeeded?: number }> };
-              payload?: { runValues?: Record<string, { casesNeeded?: number }> };
+              baseline?: {
+                dayState?: { runs?: Array<Record<string, unknown>> };
+                runValues?: Record<string, Record<string, unknown>>;
+                runValuesUpdatedAt?: Record<string, unknown>;
+              };
+              payload?: {
+                dayState?: { runs?: Array<Record<string, unknown>> };
+                runValues?: Record<string, Record<string, unknown>>;
+                runValuesUpdatedAt?: Record<string, unknown>;
+              };
             } | null;
             if (intent?.payload?.runValues?.[targetRunId]?.casesNeeded !== 777) continue;
-            const value = intent.baseline?.runValues?.[targetRunId]?.casesNeeded;
-            return typeof value === "number" ? value : null;
+            const baselineRun = intent.baseline?.dayState?.runs?.find((run) => run.id === targetRunId);
+            const queuedRun = intent.payload?.dayState?.runs?.find((run) => run.id === targetRunId);
+            return {
+              casesNeeded: intent.baseline?.runValues?.[targetRunId]?.casesNeeded,
+              baselineRun,
+              queuedRun,
+              baselineRunValues: intent.baseline?.runValues?.[targetRunId],
+              queuedRunValues: intent.payload?.runValues?.[targetRunId],
+              baselineRunValuesUpdatedAt: intent.baseline?.runValuesUpdatedAt?.[targetRunId],
+              queuedRunValuesUpdatedAt: intent.payload?.runValuesUpdatedAt?.[targetRunId],
+            };
           } catch {
             // Ignore unrelated or malformed browser records.
           }
         }
         return null;
       }, runId);
+      queuedIntentBaseCasesNeeded = typeof queuedIntentEvidence?.casesNeeded === "number"
+        ? queuedIntentEvidence.casesNeeded : null;
       staleBaseRouteIntercepted = true;
       const response = await route.fetch();
+      const responseBody = await response.body();
+      let fallback: { data?: SyncPayload } | null = null;
+      try {
+        fallback = JSON.parse(responseBody.toString("utf8")) as { data?: SyncPayload };
+      } catch {
+        // Preserve the original response and let the normal assertion report a malformed fallback.
+      }
+      const canonicalRun = fallback?.data?.dayState?.runs
+        ?.find((run) => run.id === runId);
+      await testInfo.attach("stale-base-conflict-diagnostics.json", {
+        contentType: "application/json",
+        body: Buffer.from(JSON.stringify({
+          queuedIntent: queuedIntentEvidence,
+          outgoingRun: requestBody.payload?.dayState?.runs
+            ?.find((run: { id?: string }) => run.id === runId),
+          outgoingRunValues: requestBody.payload?.runValues
+            && (requestBody.payload.runValues as Record<string, unknown>)[runId],
+          outgoingRunValuesUpdatedAt: requestBody.payload?.runValuesUpdatedAt
+            && (requestBody.payload.runValuesUpdatedAt as Record<string, unknown>)[runId],
+          canonicalRun,
+          canonicalRunValues: fallback?.data?.runValues?.[runId],
+          canonicalRunValuesUpdatedAt: fallback?.data?.runValuesUpdatedAt?.[runId],
+        }, null, 2)),
+      });
       if (injectRecoveryCopyStorageFailure) {
         await page.evaluate(() => {
           (window as unknown as { armRecoveryCopyStorageFailure: () => void })
@@ -2044,7 +2126,7 @@ test(
         });
         recoveryCopyFaultInjected = true;
       }
-      await route.fulfill({ response });
+      await route.fulfill({ response, body: responseBody });
     });
     const staleWriteResponse = page.waitForResponse((response) => {
       if (response.request().method() !== "PUT" || !response.url().includes("/api/sync/today")) {

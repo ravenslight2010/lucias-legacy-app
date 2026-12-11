@@ -79,8 +79,8 @@ jobs:
       INITIAL_MANAGER_ACCESS_CODE: ci-disposable-manager-code
       SESSION_SECRET: ci-only-disposable-session-key-not-for-production
       RAYON_NUM_THREADS: "1"
-      # Chromium measured the 35-case Mix Plan hotspot at about 18 minutes.
-      # WebKit starts with the same partition and reports its own shard timings.
+      # Chromium retains its measured Mix Plan partition. Routine WebKit shards
+      # use their checked-in measured selection; calibration overrides it.
       PWTEST_SHARD_WEIGHTS: ${{ matrix.shard_weights || '19:3:14:14' }}
       CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'builtin' }}
     steps:
