@@ -403,11 +403,12 @@ export function useRunLifecycleManager(deps: {
         base = { ...base, runs: deps.overlayRunMetaStamps(base.runs) };
         deps.dayStateRef.current = base;
         deps.setDayState(base);
-        baselineAlreadyEstablished = false;
       }
       // A deferred Start resumes only after its pending baseline is
       // acknowledged. Re-pushing that same baseline here would create another
       // pending write, defer Start again, and repeat indefinitely.
+      // Keep that acknowledgement even if adoption retained the local-only
+      // seeded marker; the baseline request already materialized this run ID.
       if (!baselineAlreadyEstablished) {
         deps.schedulePush(base, 0);
         baselineAlreadyEstablished = true;

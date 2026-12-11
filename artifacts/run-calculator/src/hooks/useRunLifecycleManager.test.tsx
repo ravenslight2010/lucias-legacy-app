@@ -143,6 +143,36 @@ describe("useRunLifecycleManager", () => {
     expect(deps.schedulePush).toHaveBeenCalledTimes(2);
   });
 
+  it("does not re-push an acknowledged seed when canonical adoption retains its local marker", async () => {
+    const { deps, spies, syncPending } = setup(day([
+      run("a", { brand: "", flavor: "", seeded: true }),
+    ]));
+    deps.schedulePush.mockImplementation(() => {
+      syncPending.current = true;
+      deps.dayStateRef.current = {
+        ...deps.dayStateRef.current,
+        runs: deps.dayStateRef.current.runs.map((candidate) => ({
+          ...candidate,
+          seeded: true,
+        })),
+      };
+    });
+    const { result } = renderHook(() => useRunLifecycleManager(deps));
+
+    act(() => result.current.startRun());
+    expect(spies.queue).not.toHaveBeenCalled();
+    expect(deps.dayStateRef.current.runs[0].seeded).toBe(true);
+
+    syncPending.current = false;
+    await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 35)));
+
+    expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+      runId: "a",
+      action: "lifecycle",
+      lifecycle: "start",
+    }));
+  });
+
   it("uses the adopted run generation when a baseline push settles immediately", () => {
     const { deps, spies } = setup(day([
       run("a", { brand: "", flavor: "", seeded: true, metaUpdatedAt: 10 }),
