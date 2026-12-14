@@ -27,6 +27,11 @@ const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const users = new Set<string>();
 const MANAGER_CAPABILITIES = DEFAULT_MANAGER_CAPABILITIES;
 
+// This suite injects network failures with Playwright routes; keep those
+// controlled API responses visible to the test runner. PWA worker behavior is
+// covered by the dedicated PWA specs in the full browser inventory.
+test.use({ serviceWorkers: "block" });
+
 function uid(): string {
   return `e2e_sync_${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -581,8 +586,6 @@ async function attachFirstBaselineEvidence(
 }
 
 test.describe("first daily baseline adoption", () => {
-  test.use({ serviceWorkers: "block" });
-
   test("server's first daily baseline replaces stale local day state before the first real edit", async ({
     page,
   }, testInfo) => {

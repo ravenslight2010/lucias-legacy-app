@@ -5303,7 +5303,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await page.locator('button[title^="Transport connected · "]').click();
       await expect(
         page.getByText(
-          "Your local change is retained on this device. It is not shared until the server acknowledges it.",
+          "The server has not acknowledged the latest edit. The local recovery copy is retained for retry.",
           { exact: true },
         ),
       ).toBeVisible();

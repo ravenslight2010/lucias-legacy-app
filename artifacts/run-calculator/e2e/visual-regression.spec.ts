@@ -294,7 +294,10 @@ test.describe("intentional visual regression baselines", () => {
       timeout: 15_000,
     });
     await expect(page.getByTestId("text-qc-import-badge-pending")).toBeVisible();
-    await expect(page.getByTestId("text-qc-import-badge-rejected")).toBeVisible();
+    await expect(page.getByRole("button", {
+      name: "Open Import QC review: 1 pending, 0 rejected",
+      exact: true,
+    })).toBeVisible();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await waitForSavedFlashToSettle(page);
     await resetScreenshotScroll(page);

@@ -1097,18 +1097,18 @@ test.describe("phone layout smoke", () => {
         .toMatch(/^\d{4}-\d{2}-\d{2}$/u);
       const localDate = clientDay.date;
       if (!localDate) throw new Error("The client snapshot has no local calendar date.");
-      const canonicalRun = async () => page.evaluate(async ({ id, date }) => {
-        const response = await fetch(
-          `/api/sync/today?today=${encodeURIComponent(date)}`,
-          { cache: "no-store" },
+      // Read canonical server state outside the page's service-worker fetch path.
+      const canonicalRun = async () => {
+        const response = await page.request.get(
+          `/api/sync/today?today=${encodeURIComponent(localDate)}`,
         );
-        if (!response.ok) return null;
+        if (!response.ok()) return null;
         const body = await response.json() as {
           dayState?: { runs?: Array<{ id: string; startedAt?: number; pausedAt?: number }> };
         };
-        const run = body.dayState?.runs?.find((candidate) => candidate.id === id);
+        const run = body.dayState?.runs?.find((candidate) => candidate.id === runId);
         return run ? { startedAt: run.startedAt ?? null, pausedAt: run.pausedAt ?? null } : null;
-      }, { id: runId, date: localDate });
+      };
       await expect.poll(async () => (await canonicalRun())?.startedAt ?? null, {
         timeout: 25_000,
         message: "Pause should wait until the server confirms the run start",

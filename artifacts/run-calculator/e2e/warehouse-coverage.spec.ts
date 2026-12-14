@@ -845,13 +845,13 @@ test("explains restricted inventory actions to non-managers", async ({
 
     await expect(
       page.getByText(
-        "Inventory Manager required to change stock records through manual adjustments. You can still review current inventory and record received stock.",
+        "Stock adjustment permission is required to change quantities. You can still record received stock.",
         { exact: true },
       ),
     ).toBeVisible();
     await expect(
       page.getByText(
-        "Inventory Manager required to change stock records through transfers. You can still review current inventory and record received stock.",
+        "Inventory Manager required to change stock records through transfers. You can still review current inventory.",
         { exact: true },
       ),
     ).toBeVisible();
