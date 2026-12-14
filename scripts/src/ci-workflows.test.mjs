@@ -155,7 +155,11 @@ test("browser shards retain independent database services and failure artifacts"
   assert.match(source, /--trace=retain-on-failure/);
   assert.match(source, /name: playwright-\$\{\{ matrix\.lane \}\}-evidence/);
   assert.match(source, /Restore versioned Playwright browser cache/);
+  assert.match(source, /Use Ubuntu feeds for browser dependency setup/);
+  assert.match(source, /packages\.microsoft\.com/);
   assert.match(source, /hashFiles\('pnpm-lock\.yaml'\)/);
+  assert.match(source, /Build publish assets required by full-browser startup coverage/);
+  assert.match(source, /if: matrix\.config == 'ci' \|\| matrix\.config == 'webkit-ci'/);
   assert.match(source, /Install lane browser engines and verify cached revisions/);
   assert.match(source, /matrix\.browsers/);
   assert.match(source, /matrix: \$\{\{ fromJSON\(needs\.browser-matrix\.outputs\.matrix\) \}\}/);

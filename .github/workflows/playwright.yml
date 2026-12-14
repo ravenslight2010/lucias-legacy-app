@@ -124,6 +124,17 @@ jobs:
           key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-v1
           restore-keys: |
             playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-
+      - name: Use Ubuntu feeds for browser dependency setup
+        run: |
+          # This optional feed can return 403 on hosted runners. Keep apt's
+          # signature checks enabled and install Playwright dependencies from Ubuntu.
+          shopt -s nullglob
+          for source in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            if sudo grep -q "packages.microsoft.com" "$source"; then
+              sudo mv "$source" "$source.disabled"
+            fi
+          done
+        shell: bash
       - name: Install lane browser engines and verify cached revisions
         run: pnpm --filter @workspace/run-calculator exec playwright install --with-deps ${{ matrix.browsers }}
         shell: bash
@@ -139,6 +150,12 @@ jobs:
         working-directory: artifacts/run-calculator
         run: |
           echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(node --input-type=module -e 'import { chromium } from "@playwright/test"; console.log(chromium.executablePath())')" >> "$GITHUB_ENV"
+        shell: bash
+      - name: Build publish assets required by full-browser startup coverage
+        if: matrix.config == 'ci' || matrix.config == 'webkit-ci'
+        env:
+          NODE_ENV: production
+        run: pnpm run build
         shell: bash
       - name: Validate browser test syntax
         run: pnpm --filter @workspace/run-calculator run check:e2e:syntax
