@@ -1558,7 +1558,10 @@ test(
 
     const syncButton = page.locator('button[title^="Transport connected · "]');
     await syncButton.click();
-    await expect(page.getByText("Your local change is retained on this device.")).toBeVisible();
+    await expect(page.getByText(
+      "The server has not acknowledged the retained edit yet. The same work will be retried safely.",
+      { exact: true },
+    )).toBeVisible();
     await expect(page.getByText("Pending writes")).toBeVisible();
     await expect(page.getByText("Retry latest retained change")).toBeVisible();
 
@@ -2057,9 +2060,9 @@ test(
     const conflictActivity = page.locator('[data-testid^="sync-activity-"]')
       .filter({ hasText: "Recovered stale-base write" });
     await expect(conflictActivity).toHaveCount(1, { timeout: 10_000 });
-    // This fixture reports the stale run-value leaf and the same-run day-state
-    // metadata conflict separately; independent setup edits still survive.
-    await expect(conflictActivity).toContainText("kept server values for 2 conflicts");
+    // This fixture changes one canonical run-value leaf; independent setup
+    // edits still survive the server-wins rebase.
+    await expect(conflictActivity).toContainText("kept the server value for 1 conflict");
     await expect(conflictActivity).toContainText(/reapplied \d+ changes/);
     if (injectRecoveryCopyStorageFailure) {
       await expect(conflictActivity).toContainText("browser storage did not save this rebase for reload");
@@ -2117,7 +2120,7 @@ test(
 
       await page.getByTestId("sync-status-button").click();
       await expect(conflictActivity).toBeVisible({ timeout: 10_000 });
-      await expect(conflictActivity).toContainText("kept server values for 2 conflicts");
+      await expect(conflictActivity).toContainText("kept the server value for 1 conflict");
       await expect(conflictActivity).toContainText(/reapplied \d+ changes/);
       await expect(conflictActivity).toContainText("browser storage did not save this rebase for reload");
       await expect(pendingWrites).toBeVisible();
@@ -2694,6 +2697,14 @@ test(
         timeout: 20_000,
       });
       await peerContext.setOffline(false);
+      // WebKit may restore network reachability without delivering the
+      // foreground event that the app uses to reconcile its reset epoch.
+      // Model the real wake signal explicitly while keeping reload adoption
+      // and the post-reset canonical-read assertions intact.
+      await peer.evaluate(() => {
+        window.dispatchEvent(new Event("online"));
+        window.dispatchEvent(new Event("focus"));
+      });
       await resetNavigation;
       await peer.waitForLoadState("domcontentloaded");
       await peer.getByTestId("tab-run").waitFor({

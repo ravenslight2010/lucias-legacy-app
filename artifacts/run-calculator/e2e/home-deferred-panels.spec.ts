@@ -847,17 +847,18 @@ test("manager removes saved copies repeatedly without touching pending or active
     if (!run?.id) throw new Error("Synthetic active run has no stable identity");
     return { date: state.date as string, runId: run.id as string };
   });
-  await expect.poll(async () => page.evaluate(async ({ date, runId }) => {
-    const response = await fetch(
-      `/api/sync/today?today=${encodeURIComponent(date)}`,
-      { cache: "no-store" },
+  await expect.poll(async () => {
+    const response = await page.request.get(
+      `/api/sync/today?today=${encodeURIComponent(activeRunBeforeRemoval.date)}`,
     );
-    if (!response.ok) return null;
+    if (!response.ok()) return null;
     const body = await response.json() as {
       dayState?: { runs?: Array<{ id: string; startedAt?: number }> };
     };
-    return body.dayState?.runs?.find((run) => run.id === runId)?.startedAt ?? null;
-  }, activeRunBeforeRemoval), {
+    return body.dayState?.runs?.find((run) =>
+      run.id === activeRunBeforeRemoval.runId
+    )?.startedAt ?? null;
+  }, {
     timeout: 20_000,
     message: "The active run must be canonical before saved-copy cleanup and reload.",
   }).toBeGreaterThan(0);

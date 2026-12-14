@@ -1076,6 +1076,40 @@ test.describe("phone layout smoke", () => {
         `Start Run at ${viewport.width}x${viewport.height}`,
       );
       await expect(startRun).toBeEnabled();
+      const syncWriteDiagnostics: Array<{
+        url: string;
+        runs: Array<{ id: string; startedAt?: number; pausedAt?: number }>;
+        status: number | null;
+      }> = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (request.method() !== "PUT" || url.pathname !== "/api/sync/today") return;
+        try {
+          const body = request.postDataJSON() as {
+            payload?: { dayState?: { runs?: Array<{ id?: string; startedAt?: number; pausedAt?: number }> } };
+          };
+          syncWriteDiagnostics.push({
+            url: `${url.pathname}${url.search}`,
+            runs: (body.payload?.dayState?.runs ?? []).flatMap((run) =>
+              typeof run.id === "string"
+                ? [{ id: run.id, startedAt: run.startedAt, pausedAt: run.pausedAt }]
+                : [],
+            ),
+            status: null,
+          });
+        } catch {
+          // Keep diagnostics bounded and ignore unrelated malformed requests.
+        }
+      });
+      page.on("response", (response) => {
+        const request = response.request();
+        const url = new URL(response.url());
+        if (request.method() !== "PUT" || url.pathname !== "/api/sync/today") return;
+        const entry = [...syncWriteDiagnostics].reverse().find((item) =>
+          item.url === `${url.pathname}${url.search}` && item.status === null,
+        );
+        if (entry) entry.status = response.status();
+      });
       await startRun.click();
       await expect(startRun).toBeHidden({ timeout: 20_000 });
       const regularPause = page.getByRole("button", { name: /pause.?run/i });
@@ -1098,21 +1132,36 @@ test.describe("phone layout smoke", () => {
       const localDate = clientDay.date;
       if (!localDate) throw new Error("The client snapshot has no local calendar date.");
       // Read canonical server state outside the page's service-worker fetch path.
+      let lastCanonicalRead: Record<string, unknown> | null = null;
       const canonicalRun = async () => {
         const response = await page.request.get(
           `/api/sync/today?today=${encodeURIComponent(localDate)}`,
         );
-        if (!response.ok()) return null;
-        const body = await response.json() as {
+        const body = response.ok() ? await response.json() as {
+          date?: string;
           dayState?: { runs?: Array<{ id: string; startedAt?: number; pausedAt?: number }> };
+        } : null;
+        const run = body?.dayState?.runs?.find((candidate) => candidate.id === runId);
+        lastCanonicalRead = {
+          status: response.status(),
+          date: body?.date ?? null,
+          runIds: body?.dayState?.runs?.map((candidate) => candidate.id) ?? [],
+          run: run ?? null,
         };
-        const run = body.dayState?.runs?.find((candidate) => candidate.id === runId);
         return run ? { startedAt: run.startedAt ?? null, pausedAt: run.pausedAt ?? null } : null;
       };
-      await expect.poll(async () => (await canonicalRun())?.startedAt ?? null, {
-        timeout: 25_000,
-        message: "Pause should wait until the server confirms the run start",
-      }).toBeGreaterThan(0);
+      try {
+        await expect.poll(async () => (await canonicalRun())?.startedAt ?? null, {
+          timeout: 25_000,
+          message: "Pause should wait until the server confirms the run start",
+        }).toBeGreaterThan(0);
+      } catch (error) {
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)}\n`
+          + `Last canonical server read: ${JSON.stringify(lastCanonicalRead)}\n`
+          + `Recent sync writes: ${JSON.stringify(syncWriteDiagnostics.slice(-8))}`,
+        );
+      }
       await expect.poll(async () => (await canonicalRun())?.pausedAt ?? null, {
         timeout: 25_000,
         message: "the server should still consider the run active before Pause",
@@ -1351,7 +1400,7 @@ test.describe("phone layout smoke", () => {
     });
     await expect(
       popover.getByText(
-        "Your local change is retained on this device. It is not shared until the server acknowledges it.",
+        "The server has not acknowledged the retained edit yet. The same work will be retried safely.",
         { exact: true },
       ),
     ).toBeVisible();

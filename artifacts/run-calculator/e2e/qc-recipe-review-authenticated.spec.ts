@@ -274,10 +274,32 @@ test("editor-applied recipe revisions have scoped QC review, stale conflict prot
     }
 
     await openSettings(editorPage, origin);
-    const createResponsePromise = editorPage.waitForResponse((response) =>
-      new URL(response.url()).pathname.endsWith("/api/dough-recipes") &&
-      response.request().method() === "POST",
+    const existingRecipesResponse = await editorPage.request.get(
+      new URL("/api/dough-recipes", origin).toString(),
     );
+    expect(existingRecipesResponse.status()).toBe(200);
+    const existingRecipeIds = new Set(
+      ((await existingRecipesResponse.json()) as {
+        items?: Array<{ id?: string }>;
+      }).items?.flatMap((item) => typeof item.id === "string" ? [item.id] : []) ?? [],
+    );
+    const createResponsePromise = editorPage.waitForResponse((response) => {
+      const request = response.request();
+      if (
+        new URL(response.url()).pathname.endsWith("/api/dough-recipes") === false ||
+        request.method() !== "POST"
+      ) return false;
+      try {
+        const body = request.postDataJSON() as {
+          items?: Array<{ id?: unknown }>;
+        };
+        return body.items?.some((item) =>
+          typeof item.id === "string" && !existingRecipeIds.has(item.id),
+        ) ?? false;
+      } catch {
+        return false;
+      }
+    });
     await editorPage.getByTestId("dough-recipe-editor")
       .getByRole("button", { name: "Add Dough Recipe", exact: true }).click();
     const createResponse = await createResponsePromise;
@@ -294,7 +316,9 @@ test("editor-applied recipe revisions have scoped QC review, stale conflict prot
     const submitted = createResponse.request().postDataJSON() as {
       items?: Array<{ id?: string }>;
     };
-    recipeId = submitted.items?.[0]?.id ?? null;
+    recipeId = submitted.items?.find((item) =>
+      typeof item.id === "string" && !existingRecipeIds.has(item.id),
+    )?.id ?? null;
     expect(recipeId).toBeTruthy();
     expect(created.items?.some((item) => item.id === recipeId)).toBe(true);
     await expect(editorPage.getByText("Applied — awaiting QC review", { exact: true })).toBeVisible();

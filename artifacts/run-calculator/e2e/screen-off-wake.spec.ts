@@ -5273,7 +5273,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         .poll(() => blockedWrites, { timeout: 15_000 })
         .toBeGreaterThanOrEqual(1);
 
-      const localPair = await page.evaluate((id) => {
+      const readLocalPair = () => page.evaluate((id) => {
         const values = JSON.parse(
           localStorage.getItem(`run-calc-run-${id}`) ?? "{}",
         ) as { skidsCompleted?: number; casesOnCurrentSkid?: number };
@@ -5285,6 +5285,14 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         >;
         return { values, progress: progress[id] };
       }, runId);
+      // React can render the final counter before the corresponding durable
+      // localStorage write finishes. Wait for both retained copies before
+      // asserting the offline recovery contract.
+      await expect.poll(readLocalPair, { timeout: 10_000 }).toMatchObject({
+        values: { skidsCompleted: 0, casesOnCurrentSkid: 45 },
+        progress: { skidsCompleted: 0, casesOnCurrentSkid: 45 },
+      });
+      const localPair = await readLocalPair();
       expect(localPair.values).toMatchObject({
         skidsCompleted: 0,
         casesOnCurrentSkid: 45,
