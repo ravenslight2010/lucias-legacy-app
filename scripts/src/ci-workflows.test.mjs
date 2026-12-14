@@ -220,8 +220,8 @@ test("full Playwright WebKit uses the reviewed Chromium inventory and measured s
   assert.match(workflow, /ubuntu24\.04-node26-\$\{\{ hashFiles\('pnpm-lock\.yaml'\) \}\}-\$\{\{ matrix\.browser_cache \}\}-v1/);
   assert.match(workflow, /ubuntu24\.04-node26-\$\{\{ hashFiles\('pnpm-lock\.yaml'\) \}\}-\$\{\{ matrix\.browser_cache \}\}-/);
   assert.match(workflow, /if: \$\{\{ !inputs\.cold_browser_cache \}\}/);
-  assert.match(workflow, /actions\/cache\/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4\.2\.4/);
-  assert.match(workflow, /actions\/cache\/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4\.2\.4/);
+  assert.match(workflow, /actions\/cache\/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6\.1\.0/);
+  assert.match(workflow, /actions\/cache\/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6\.1\.0/);
   const webkitConfig = readFileSync(new URL(
     "../../artifacts/run-calculator/playwright.webkit-ci.config.ts", import.meta.url,
   ), "utf8");
