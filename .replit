@@ -23,4 +23,5 @@ localPort = 18084
 externalPort = 3001
 
 [deployment]
-deploymentTarget = "cloudrun"
+deploymentTarget = "gce"
+ignorePorts = false
