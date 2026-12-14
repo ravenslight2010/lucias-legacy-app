@@ -107,7 +107,7 @@ console.log("  [webkit] › example.spec.ts:1:1 › example");
     })), expected);
     writeFileSync(resolve(cwd, "scripts/webkit-shards.json"), JSON.stringify({
       schemaVersion: 1, engine: "webkit", playwrightVersion: "1.65.2",
-      runner: { image: "ubuntu-24.04", architecture: "x64", nodeMajor: 24, workers: 1 },
+      runner: { image: "ubuntu-24.04", architecture: "x64", nodeMajor: 26, workers: 1 },
       sourceRun: "https://github.com/example/example/actions/runs/123",
       sourceRevision: "a".repeat(40), strategy: WEBKIT_CALIBRATION_STRATEGY, shards,
     }));
