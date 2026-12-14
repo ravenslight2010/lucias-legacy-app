@@ -118,7 +118,7 @@ jobs:
       - name: Restore versioned Playwright browser cache
         id: browser-cache
         if: ${{ !inputs.cold_browser_cache }}
-        uses: actions/cache/restore@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.4
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-v1
@@ -130,7 +130,7 @@ jobs:
       # Save only verified browser downloads; each runner keeps database and report state private.
       - name: Save verified Playwright browser cache
         if: steps.browser-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.4
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-v1
