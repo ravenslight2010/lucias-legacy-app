@@ -242,6 +242,9 @@ test("browser matrix scopes preserve all routine lanes and isolate calibration",
   assert.equal(full.length, 8);
   assert.equal(full.filter((lane) => lane.config === "ci").length, 4);
   assert.equal(full.filter((lane) => lane.config === "webkit-ci").length, 4);
+  assert.deepEqual(full.map((lane) => lane.config), [
+    "ci", "webkit-ci", "ci", "webkit-ci", "ci", "webkit-ci", "ci", "webkit-ci",
+  ]);
   assert.ok(full.every((lane) => lane.shard));
 
   const calibration = browserCiMatrix("webkit-calibration").include;
