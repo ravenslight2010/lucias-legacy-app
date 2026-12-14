@@ -1080,24 +1080,35 @@ test.describe("phone layout smoke", () => {
       await expect(startRun).toBeHidden({ timeout: 20_000 });
       const regularPause = page.getByRole("button", { name: /pause.?run/i });
       await expect(regularPause).toBeVisible({ timeout: 20_000 });
-      const runId = await page.evaluate(() => {
+      const clientDay = await page.evaluate(() => {
         const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
+          date?: string;
           runs?: Array<{ id?: string }>;
           currentIndex?: number;
         };
-        return day.runs?.[day.currentIndex ?? 0]?.id ?? null;
+        return {
+          date: day.date ?? null,
+          runId: day.runs?.[day.currentIndex ?? 0]?.id ?? null,
+        };
       });
+      const runId = clientDay.runId;
       expect(runId, "the started run should have a stable identity").toBeTruthy();
-      const canonicalRun = async () => page.evaluate(async (id) => {
-        const today = new Date().toISOString().slice(0, 10);
-        const response = await fetch(`/api/sync/today?today=${today}`, { cache: "no-store" });
+      expect(clientDay.date, "the client snapshot should expose its local calendar date")
+        .toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+      const localDate = clientDay.date;
+      if (!localDate) throw new Error("The client snapshot has no local calendar date.");
+      const canonicalRun = async () => page.evaluate(async ({ id, date }) => {
+        const response = await fetch(
+          `/api/sync/today?today=${encodeURIComponent(date)}`,
+          { cache: "no-store" },
+        );
         if (!response.ok) return null;
         const body = await response.json() as {
           dayState?: { runs?: Array<{ id: string; startedAt?: number; pausedAt?: number }> };
         };
         const run = body.dayState?.runs?.find((candidate) => candidate.id === id);
         return run ? { startedAt: run.startedAt ?? null, pausedAt: run.pausedAt ?? null } : null;
-      }, runId);
+      }, { id: runId, date: localDate });
       await expect.poll(async () => (await canonicalRun())?.startedAt ?? null, {
         timeout: 25_000,
         message: "Pause should wait until the server confirms the run start",
