@@ -93,9 +93,10 @@ async function createStaff(
     [username],
   );
   expect(user.rows).toHaveLength(1);
+  // QC Operators may receive stock but cannot manage inventory or adjust/transfer it.
   await db.query(
-    `INSERT INTO user_roles (user_id, role) VALUES ($1, 'operator')
-     ON CONFLICT (user_id) DO UPDATE SET role = 'operator'`,
+    `INSERT INTO user_roles (user_id, role) VALUES ($1, 'qc-operator')
+     ON CONFLICT (user_id) DO UPDATE SET role = 'qc-operator'`,
     [user.rows[0].id],
   );
   await db.query("UPDATE users SET onboarding_seen = true WHERE id = $1", [

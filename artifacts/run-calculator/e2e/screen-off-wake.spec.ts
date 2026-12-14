@@ -3265,6 +3265,15 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await expect(activeStatus).toContainText("Latest production snapshot received.", {
       timeout: 20_000,
     });
+    const expectActiveRecoverySettled = async () => {
+      // The success notice is dismissible and may be unmounted after adoption.
+      // Accept that cleared state, but never treat a visible failure/recovery
+      // notice as settled.
+      await expect.poll(async () => {
+        if (!(await activeStatus.count())) return "cleared";
+        return activeStatus.getAttribute("data-foreground-recovery-state");
+      }).toMatch(/^(?:outcome|cleared)$/u);
+    };
 
     const peer = await browser.newContext({
       storageState: await page.context().storageState(),
@@ -3336,7 +3345,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await expect
         .poll(() => heldOnlineWakePulls, { timeout: 8_000 })
         .toBe(1);
-      await expect(activeStatus).not.toContainText("Still recovering");
+      await expectActiveRecoverySettled();
       await expect(page.getByTestId("pause-run")).toBeEnabled();
       await page.getByTestId("pause-run").click();
       await chooseRunningTunnelIfPrompted(page);
@@ -3353,7 +3362,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         .toContainText("Latest production snapshot received.", { timeout: 15_000 });
       await expect(sleepingPage.getByTestId("resume-run"))
         .toBeVisible({ timeout: 15_000 });
-      await expect(activeStatus).not.toContainText("Still recovering");
+      await expectActiveRecoverySettled();
       await page.getByTestId("resume-run").click();
       let resumeTapError: unknown;
       try {

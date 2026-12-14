@@ -2519,8 +2519,8 @@ test.describe("PWA update handoff", () => {
       await page.locator("#password").fill("disposable-fixture");
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page.getByTestId("auth-screen")).toHaveCount(0);
-      await expect(page.locator('button[title^="Sync"]')).toBeVisible();
-      await page.locator('button[title^="Sync"]').click();
+      await expect(page.getByTestId("sync-status-button")).toBeVisible();
+      await page.getByTestId("sync-status-button").click();
       await expect(page.getByText("pause · Blocked")).toBeVisible();
       await expect(page.getByText("Sign in again, then choose Retry.")).toBeVisible();
       await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
@@ -2671,8 +2671,8 @@ test.describe("PWA update handoff", () => {
       await page.locator("#password").fill("disposable-fixture");
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page.getByTestId("auth-screen")).toHaveCount(0);
-      await expect(page.locator('button[title^="Sync"]')).toBeVisible();
-      await page.locator('button[title^="Sync"]').click();
+      await expect(page.getByTestId("sync-status-button")).toBeVisible();
+      await page.getByTestId("sync-status-button").click();
       await expect(page.getByText("Offline action queue")).toHaveCount(0);
       await page.waitForTimeout(500);
       expect(server.sessionRecoveryRequests()).toMatchObject({
@@ -2697,8 +2697,8 @@ test.describe("PWA update handoff", () => {
       await page.locator("#password").fill("disposable-fixture");
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page.getByTestId("auth-screen")).toHaveCount(0);
-      await expect(page.locator('button[title^="Sync"]')).toBeVisible();
-      await page.locator('button[title^="Sync"]').click();
+      await expect(page.getByTestId("sync-status-button")).toBeVisible();
+      await page.getByTestId("sync-status-button").click();
       await expect(page.getByText("pause · Blocked")).toBeVisible();
       await expect(page.getByText("Sign in again, then choose Retry.")).toBeVisible();
       await expect(page.getByText(`#${blockedIntentId.slice(-6)}`)).toBeVisible();
@@ -3111,7 +3111,7 @@ test.describe("PWA update handoff", () => {
         );
         return raw ? JSON.parse(raw) : null;
       }, blockedIntentId)).toEqual(blockedIntentBeforeReload);
-      await page.locator('button[title^="Sync"]').click();
+      await page.getByTestId("sync-status-button").click();
       await expect(page.getByText("pause · Blocked")).toBeVisible();
       await expect(page.getByText(
         "You do not have permission. Ask a manager, then Retry if access changes.",
@@ -3136,7 +3136,7 @@ test.describe("PWA update handoff", () => {
       await page.locator("#password").fill("disposable-fixture");
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page.getByTestId("auth-screen")).toHaveCount(0);
-      await expect(page.locator('button[title^="Sync"]')).toBeVisible();
+      await expect(page.getByTestId("sync-status-button")).toBeVisible();
       await page.waitForTimeout(500);
       expect(await page.evaluate((id) => {
         const raw = localStorage.getItem(
@@ -3153,7 +3153,7 @@ test.describe("PWA update handoff", () => {
         appliedIntentIds: [],
       });
 
-      await page.locator('button[title^="Sync"]').click();
+      await page.getByTestId("sync-status-button").click();
       await expect(page.getByText("pause · Blocked")).toBeVisible();
       await page.getByRole("button", { name: "Retry", exact: true }).click();
       await expect.poll(() => server.sessionRecoveryRequests().intentApplications).toBe(1);

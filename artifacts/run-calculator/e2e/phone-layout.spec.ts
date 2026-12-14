@@ -1272,7 +1272,7 @@ test.describe("phone layout smoke", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signInToSandbox(page);
 
-    const syncStatus = page.locator('button[title^="Sync"]');
+    const syncStatus = page.getByTestId("sync-status-button");
     await expect(syncStatus).toBeVisible();
     for (const viewport of [
       { width: 390, height: 844 },
@@ -1339,7 +1339,7 @@ test.describe("phone layout smoke", () => {
     const editableNumber = page.locator('input[type="number"]').filter({ visible: true }).first();
     await expect(editableNumber).toBeVisible();
     await editableNumber.fill("1");
-    const syncStatus = page.locator('button[title^="Sync"]');
+    const syncStatus = page.getByTestId("sync-status-button");
     await expect(syncStatus).toBeVisible();
     await syncStatus.click();
     const popover = syncStatus.locator("xpath=..").locator("div.absolute.top-9");

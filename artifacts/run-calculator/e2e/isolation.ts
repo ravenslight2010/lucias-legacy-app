@@ -43,6 +43,7 @@ export const DEFAULT_MANAGER_CAPABILITIES = [
   "manage-allergens",
   "record-qc",
   "manage-qc",
+  "receive-inventory",
 ] as const;
 export type E2ECapability =
   | (typeof DEFAULT_MANAGER_CAPABILITIES)[number]
