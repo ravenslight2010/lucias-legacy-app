@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 import { testForRoutedTransport } from "./routed-transport-fixture";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
+import { observeWebKitResizeEvidence } from "./webkit-resize-observer-evidence";
 import {
   AuthorizedBrowserFixtures,
   DEFAULT_MANAGER_CAPABILITIES,
@@ -20,6 +21,7 @@ test.beforeAll(async ({ playwright }) => {
 test.afterAll(async () => { await fixtures?.cleanup(); });
 
 test("manager sees safe sync categories and performance sources from isolated API evidence", async ({ page, request, browserName }, testInfo) => {
+  const resizeEvidence = browserName === "webkit" ? await observeWebKitResizeEvidence(page) : [];
   let browserPhase = "setup";
   // Relative-age labels are not the observation-retention invariant. Keep Date
   // fixed while real timers and the export/recovery requests continue normally.
@@ -462,6 +464,10 @@ test("manager sees safe sync categories and performance sources from isolated AP
   await expect(downloadButton).toHaveCount(0);
   await page.getByRole("button", { name: /^More/ }).click();
   await expect(page.getByRole("menuitem", { name: "Reported issues" })).toHaveCount(0);
+  await testInfo.attach("native-resize-evidence.json", {
+    body: JSON.stringify({ project: testInfo.project.name, evidence: resizeEvidence }),
+    contentType: "application/json",
+  });
   expect(uncaughtPageErrors).toEqual([]);
   const expectedErrorPhases = new Set([
     "simulated-export-failure",

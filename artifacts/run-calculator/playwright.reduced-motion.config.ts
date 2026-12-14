@@ -69,9 +69,6 @@ export default defineConfig({
     trace: "off",
     screenshot: "off",
     video: "off",
-    launchOptions: {
-      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
-    },
   },
   projects: [
     ...chromiumProjects.map(({ name, viewport, device }) => ({
@@ -81,6 +78,9 @@ export default defineConfig({
         browserName: "chromium" as const,
         viewport,
         reducedMotion: "reduce" as const,
+        launchOptions: {
+          executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
+        },
       },
     })),
     ...webkitProjects.map(({ name, viewport, device }) => ({

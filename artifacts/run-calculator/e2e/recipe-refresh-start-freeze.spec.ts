@@ -1529,6 +1529,7 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     const values = scenario.values(recipeName);
 
     await scenario.seed(fixtures, account, recipeName, recipeId, brand, flavor);
+    await fixtures.seedFactoryDirectoryBrands(account, { [brand]: [flavor] });
     await fixtures.seedBrandProfile(account, {
       brand,
       flavor,
@@ -2125,6 +2126,7 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       originalBrand,
       originalFlavor,
     );
+    await fixtures.seedFactoryDirectoryBrands(account, { [originalBrand]: [originalFlavor] });
     await fixtures.seedBrandProfile(account, {
       brand: originalBrand,
       flavor: originalFlavor,
@@ -2349,6 +2351,10 @@ test("remembered non-default pepperoni batch weights rehydrate in a peer without
     capabilities: DEFAULT_MANAGER_CAPABILITIES,
   });
 
+  await fixtures.seedFactoryDirectoryBrands(account, {
+    [activeBrand]: [activeFlavor],
+    [pendingBrand]: [pendingFlavor],
+  });
   await fixtures.seedBrandProfile(account, {
     brand: activeBrand,
     flavor: activeFlavor,
@@ -2884,6 +2890,7 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
     ingredient,
   );
 
+  await fixtures.seedFactoryDirectoryBrands(account, { [brand]: [flavor] });
   await fixtures.seedBrandProfile(account, {
     brand,
     flavor,
@@ -2895,11 +2902,6 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
     senderId: `weight-sync-${account.username}`,
     date: TODAY,
     payload: {
-      // The peer context has isolated localStorage and runs orphan-profile
-      // cleanup on startup, so keep the synthetic profile's master data in
-      // the canonical sync snapshot it hydrates from.
-      brands: [brand],
-      brandFlavors: { [brand]: [flavor] },
       dayState: {
         date: TODAY,
         runs: [

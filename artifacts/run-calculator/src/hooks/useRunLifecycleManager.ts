@@ -8,7 +8,6 @@ import type { ForegroundRunControlIntent } from "../foregroundLifecycleIntent";
 import { resolveForegroundRunControlIntent } from "../foregroundLifecycleIntent";
 import { useEvent } from "./useEvent";
 import { initializeApplicatorStockOnRunStart, initializeSauceStockOnRunStart } from "@workspace/live-calc";
-import { isPristineSeedRun } from "../domain/runSyncPolicy";
 
 type InventoryLine = { itemKey: string; qty: number };
 
@@ -22,7 +21,7 @@ export function useRunLifecycleManager(deps: {
   getOperationalNowMs?: () => number;
   dayStateRef: MutableRefObject<DayState>;
   setDayState: Dispatch<SetStateAction<DayState>>;
-  saveDayState: (state: DayState, options?: { stampMeta?: boolean }) => void;
+  saveDayState: (state: DayState) => void;
   form: UseFormReturn<FormValues>;
   lastFormRunIdRef: MutableRefObject<string>;
   currentRun: RunMeta | undefined;
@@ -101,11 +100,8 @@ export function useRunLifecycleManager(deps: {
   const deferredLifecycleRef = useRef<{
     runId: string;
     action: "start" | "pause" | "resume" | "end";
-    baselineScheduled?: boolean;
   } | null>(null);
-  const deferredStartBaselineReadyRef = useRef<string | null>(null);
   const deferredLifecycleTimerRef = useRef<number | null>(null);
-  const deferredStartOutcomeMessageRef = useRef<string | null>(null);
   const lifecycleMountedRef = useRef(true);
   const startRunRef = useRef<() => void>(() => {});
   const pauseRunRef = useRef<() => void>(() => {});
@@ -115,11 +111,12 @@ export function useRunLifecycleManager(deps: {
     (waitForAdoption && (deps.operationalAdoptionInFlightRef?.current ?? 0) > 0) ||
     (deps.operationalIntentBlocksLifecycle?.(runId) ?? false) ||
     (deps.syncWritePending?.() ?? false);
-  const lifecycleBlockerLabels = (runId: string) => [
-    (deps.operationalAdoptionInFlightRef?.current ?? 0) > 0 ? "server state adoption" : null,
-    deps.operationalIntentBlocksLifecycle?.(runId) ? "pending operational action" : null,
-    deps.syncWritePending?.() ? "pending sync write" : null,
-  ].filter((label): label is string => Boolean(label));
+  const clearPendingControlForRun = (runId: string) => {
+    if (deps.foregroundRunControlIntentRef.current?.runId !== runId) return;
+    deps.foregroundRunControlIntentRef.current = null;
+    deps.setPendingForegroundRunControl(null);
+    deps.setAutoTrackBlocked(false);
+  };
   const canonicalRevision = () => deps.operationalCanonicalRevisionRef?.current ?? 0;
   const queueForegroundRunControl = (
     action: ForegroundRunControlIntent["action"],
@@ -183,8 +180,25 @@ export function useRunLifecycleManager(deps: {
   ): boolean => {
     if (!lifecycleMountedRef.current) return false;
     if (deferredLifecycleRef.current) {
-      return deferredLifecycleRef.current.runId === runId
-        && deferredLifecycleRef.current.action === action;
+      const deferred = deferredLifecycleRef.current;
+      if (deferred.runId === runId && deferred.action === action) return true;
+      // A later explicit Stop supersedes a Pause/Resume already waiting for
+      // this same run. Never let an older control occupy the one deferred
+      // lifecycle slot and silently discard the operator's terminal action.
+      if (
+        deferred.runId !== runId
+        || action !== "end"
+        || (deferred.action !== "pause" && deferred.action !== "resume")
+      ) return false;
+      if (deferredLifecycleTimerRef.current !== null) {
+        window.clearTimeout(deferredLifecycleTimerRef.current);
+        deferredLifecycleTimerRef.current = null;
+      }
+      if (deps.foregroundRunControlIntentRef.current?.runId === runId) {
+        // Keep the internal control fence until End resolves; clear only its
+        // now-superseded visual request while the terminal action is waiting.
+        deps.setPendingForegroundRunControl(null);
+      }
     }
     deferredLifecycleRef.current = { runId, action };
     const poll = () => {
@@ -199,9 +213,6 @@ export function useRunLifecycleManager(deps: {
       ) {
         scheduleDeferredLifecyclePoll(poll, 25);
         return;
-      }
-      if (action === "start" && deferred.baselineScheduled) {
-        deferredStartBaselineReadyRef.current = runId;
       }
       deferredLifecycleRef.current = null;
       if (action === "pause" || action === "resume") {
@@ -245,7 +256,6 @@ export function useRunLifecycleManager(deps: {
         ];
         if (currentRun?.id === runId) startRunRef.current();
         else {
-          deferredStartOutcomeMessageRef.current = null;
           deps.showForegroundRecoveryNotice(
             "outcome",
             "Start was not applied because the displayed run changed. Review the current run.",
@@ -358,15 +368,12 @@ export function useRunLifecycleManager(deps: {
   });
 
   const startRun = useEvent(() => {
-    let base = deps.dayStateRef.current;
+    const base = deps.dayStateRef.current;
     const index = base.currentIndex;
-    let activeRun = base.runs[index];
+    const activeRun = base.runs[index];
     if (!activeRun) return;
     if (deps.foregroundSyncBarrierRef.current || deps.formHandoffRef.current) {
       const deferred = deferUntilAdoptionSettles(activeRun.id, "start");
-      if (deferred) {
-        deferredStartOutcomeMessageRef.current = "Production state synchronized.";
-      }
       deps.showForegroundRecoveryNotice(
         "recovering",
         deferred
@@ -380,68 +387,11 @@ export function useRunLifecycleManager(deps: {
       return;
     }
     deps.flushFormWrites();
-    let baselineAlreadyEstablished =
-      deferredStartBaselineReadyRef.current === activeRun.id;
-    if (baselineAlreadyEstablished) {
-      deferredStartBaselineReadyRef.current = null;
-    }
-    // The start command references a server-owned run identity. A fresh local
-    // seed may not exist in today's sync row yet, so acknowledge that pending
-    // baseline before sending the lifecycle intent; otherwise the server keeps
-    // a review-required "missing run" receipt that permanently blocks Pause.
-    if (deps.browserIsOnline()) {
-      // A pristine seed placeholder is intentionally omitted from ordinary
-      // sync payloads. Starting it makes it a real run, so materialize that
-      // identity in the pending baseline before sending the lifecycle intent.
-      if (isPristineSeedRun(activeRun)) {
-        const runs = [...base.runs];
-        activeRun = { ...activeRun, seeded: false };
-        runs[index] = activeRun;
-        base = { ...base, runs };
-        deps.dayStateRef.current = base;
-        // `seeded` is a local-only marker. Keep the canonical generation
-        // acknowledged by the baseline instead of stamping a new generation
-        // that the server has never seen.
-        deps.saveDayState(base, { stampMeta: false });
-        base = { ...base, runs: deps.overlayRunMetaStamps(base.runs) };
-        deps.dayStateRef.current = base;
-        deps.setDayState(base);
-      }
-      // A deferred Start resumes only after its pending baseline is
-      // acknowledged. Re-pushing that same baseline here would create another
-      // pending write, defer Start again, and repeat indefinitely.
-      // Keep that acknowledgement even if adoption retained the local-only
-      // seeded marker; the baseline request already materialized this run ID.
-      if (!baselineAlreadyEstablished) {
-        deps.schedulePush(base, 0);
-        baselineAlreadyEstablished = true;
-      }
-      if (deps.syncWritePending?.()) {
-        const deferred = deferUntilAdoptionSettles(activeRun.id, "start");
-        if (deferred) {
-          const pendingStart = deferredLifecycleRef.current;
-          if (pendingStart?.runId === activeRun.id && pendingStart.action === "start") {
-            pendingStart.baselineScheduled = baselineAlreadyEstablished;
-          }
-          deferredStartOutcomeMessageRef.current = "Production state synchronized.";
-        }
-        deps.showForegroundRecoveryNotice(
-          "recovering",
-          deferred
-            ? "Start is waiting for the new run baseline to be confirmed."
-            : "Another run action is already waiting. Review the run before starting.",
-        );
-        return;
-      }
-    }
     const now = deps.getOperationalNowMs?.() ?? Date.now();
     const activeRunId = activeRun.id;
     // Canonical adoption owns lifecycle generations. Durable browser stamps
     // describe local setup/recovery, not an acknowledged server command base.
-    // A baseline push may finish before the deferred Start runs again. Read the
-    // adopted day state here rather than retaining the snapshot captured before
-    // that push; the server may have advanced the run's lifecycle generation.
-    const observedRuns = deps.dayStateRef.current.runs;
+    const observedRuns = base.runs;
     const observedActiveRun = observedRuns[index] ?? activeRun;
     deps.queueOperationalIntent({
       runId: activeRunId,
@@ -452,11 +402,6 @@ export function useRunLifecycleManager(deps: {
       baseRevision: canonicalRevision(),
       preLifecycle: deps.capturePreEndLifecycle(observedActiveRun),
     });
-    const deferredStartOutcomeMessage = deferredStartOutcomeMessageRef.current;
-    if (deferredStartOutcomeMessage) {
-      deferredStartOutcomeMessageRef.current = null;
-      deps.showForegroundRecoveryNotice("outcome", deferredStartOutcomeMessage);
-    }
     void deps.flushOperationalIntentOutbox();
     const opening = deps.form.getValues();
     const isolated = deps.isolatePendingRunPackagingProgress(activeRun, opening);
@@ -549,10 +494,9 @@ export function useRunLifecycleManager(deps: {
           "Pause was not applied because another run action is already waiting. Review the run after recovery.",
         );
       } else {
-        const blockers = lifecycleBlockerLabels(run.id);
         deps.showForegroundRecoveryNotice(
           "recovering",
-          `Pause is waiting for ${blockers.join(", ") || "the current run update"} to finish before it is applied.`,
+          "Pause is waiting for the current run update to finish before it is applied.",
         );
       }
       return;
@@ -590,12 +534,11 @@ export function useRunLifecycleManager(deps: {
         }
       } else if (!fromForegroundRecovery) {
         if (deferred) {
-          const blockers = lifecycleBlockerLabels(run.id);
           deps.setPendingForegroundRunControl({ action: "pause", runId: run.id });
           deps.setAutoTrackBlocked(true);
           deps.showForegroundRecoveryNotice(
             "recovering",
-            `Pause requested. Waiting for ${blockers.join(", ") || "the current run update"} to finish.`,
+            "Pause requested. Waiting for the current run update to finish.",
           );
           deps.recordSyncEvent(
             "local",
@@ -811,7 +754,25 @@ export function useRunLifecycleManager(deps: {
     const base = deps.dayStateRef.current;
     const index = base.currentIndex;
     const activeRun = base.runs[index];
-    if (deps.formHandoffRef.current) return;
+    // Validate the captured owner before any fence can defer this action.
+    // Otherwise a retry against A can accidentally become a queued Stop for B.
+    if (expectedRunId && activeRun?.id !== expectedRunId) {
+      clearPendingControlForRun(expectedRunId);
+      deps.showForegroundRecoveryNotice("outcome", "Stop was not applied because the displayed run changed elsewhere. No other run was stopped.");
+      return;
+    }
+    if (deps.formHandoffRef.current) {
+      if (activeRun?.startedAt && !activeRun.endedAt) {
+        const queued = deferUntilAdoptionSettles(activeRun.id, "end");
+        deps.showForegroundRecoveryNotice(
+          queued ? "recovering" : "outcome",
+          queued
+            ? "Stop requested. Waiting for the selected run to finish loading."
+            : "Stop was not queued because another run action is waiting. Review the run after recovery.",
+        );
+      }
+      return;
+    }
     // The foreground barrier owns tap queueing. Record a Stop against the
     // displayed run before a generic lifecycle/write fence can defer it behind
     // the same recovery barrier and leave the operator without feedback.
@@ -831,12 +792,17 @@ export function useRunLifecycleManager(deps: {
       // snapshot when the operator presses Stop. Do not drop that command;
       // replay it after the adoption so the visible run cannot remain active
       // merely because the first click raced the sync fence.
-      deferUntilAdoptionSettles(activeRun.id, "end");
+      const queued = deferUntilAdoptionSettles(activeRun.id, "end");
+      deps.showForegroundRecoveryNotice(
+        queued ? "recovering" : "outcome",
+        queued
+          ? "Stop requested. Waiting for the current run update to finish before applying it."
+          : "Stop was not queued because another run action is already waiting. Review the current run.",
+      );
       return;
     }
-    if (!activeRun?.startedAt || activeRun.endedAt) return;
-    if (expectedRunId && activeRun.id !== expectedRunId) {
-      deps.showForegroundRecoveryNotice("outcome", "Stop was not applied because the displayed run changed elsewhere. No other run was stopped.");
+    if (!activeRun?.startedAt || activeRun.endedAt) {
+      if (activeRun) clearPendingControlForRun(activeRun.id);
       return;
     }
     deps.flushFormWrites();
@@ -863,6 +829,9 @@ export function useRunLifecycleManager(deps: {
     deps.dayStateRef.current = next;
     deps.setDayState(next);
     deps.saveDayState(next);
+    // End is terminal for this run. Retire a superseded same-run Pause/Resume
+    // only after the deferred Stop has actually passed its safety fences.
+    clearPendingControlForRun(activeRun.id);
     void deps.reportRunInsightsAfterFinalize(runs.filter((run) => run.id === activeRun.id), runs, deps.getRunInsightsSignal());
     if (nextIndex !== index) {
       const nextRun = base.runs[nextIndex];

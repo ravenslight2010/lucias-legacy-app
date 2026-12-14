@@ -13,7 +13,6 @@ export function syntheticReviewWorkbook(): Buffer {
     ["Product options"],
     [...SYNTHETIC_REVIEW_FLAVORS],
     ["Fixture Tomato Blend", 1.25],
-    ["TARGET WEIGHT", 10],
   ]), "OZ");
   return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
 }

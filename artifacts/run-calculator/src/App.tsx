@@ -76,6 +76,18 @@ const LazyHome = lazy(() => {
       throw error;
     });
 });
+const LazySignInPage = lazy(() =>
+  import("@/pages/auth").then((module) => ({ default: module.SignInPage })),
+);
+const LazySignUpPage = lazy(() =>
+  import("@/pages/auth").then((module) => ({ default: module.SignUpPage })),
+);
+const LazyInvitationPage = lazy(() =>
+  import("@/pages/auth").then((module) => ({ default: module.InvitationPage })),
+);
+const LazyForgotPasswordPage = lazy(() =>
+  import("@/pages/auth").then((module) => ({ default: module.ForgotPasswordPage })),
+);
 const LazyAppUpdateFallbackFromContext = lazy(() =>
   import("./components/AppUpdateControl").then((module) => ({
     default: module.AppUpdateFallbackFromContext,
@@ -242,18 +254,38 @@ function HomeGate() {
   ) : <Landing />;
 }
 
+function AuthRouteFallback() {
+  return <AppLoadingSurface message="Loading account page…" />;
+}
+
+function SignInRoute() {
+  return <Suspense fallback={<AuthRouteFallback />}><LazySignInPage /></Suspense>;
+}
+
+function SignUpRoute() {
+  return <Suspense fallback={<AuthRouteFallback />}><LazySignUpPage /></Suspense>;
+}
+
+function InvitationRoute() {
+  return <Suspense fallback={<AuthRouteFallback />}><LazyInvitationPage /></Suspense>;
+}
+
+function ForgotPasswordRoute() {
+  return <Suspense fallback={<AuthRouteFallback />}><LazyForgotPasswordPage /></Suspense>;
+}
+
 function AppRoutes() {
   return (
     <TooltipProvider>
+      <AppUpdateFallbackGate />
       <Switch>
         <Route path="/" component={HomeGate} />
-        <Route path="/sign-in" component={SignInPage} />
-        <Route path="/sign-up" component={SignUpPage} />
-        <Route path="/accept-invitation" component={InvitationPage} />
-        <Route path="/forgot-password" component={ForgotPasswordPage} />
+        <Route path="/sign-in" component={SignInRoute} />
+        <Route path="/sign-up" component={SignUpRoute} />
+        <Route path="/accept-invitation" component={InvitationRoute} />
+        <Route path="/forgot-password" component={ForgotPasswordRoute} />
         <Route component={NotFound} />
       </Switch>
-      <AppUpdateFallbackGate />
       <Toaster />
     </TooltipProvider>
   );
@@ -274,11 +306,18 @@ function AppUpdatePrompt({ children }: { children: ReactNode }) {
   const install = usePwaInstall();
   const stopUpdateWatchRef = useRef<(() => void) | undefined>(undefined);
   const registrationRef = useRef<ServiceWorkerRegistration | undefined>(undefined);
+  const updateServiceWorkerRef = useRef<((reloadPage?: boolean) => Promise<void>) | undefined>(undefined);
   const [updateState, setUpdateState] = useState<UpdateState>({ phase: "unchecked", running: WEB_BUILD_ID });
   const coordinatorRef = useRef<ReturnType<typeof createUpdateCoordinator> | null>(null);
   if (!coordinatorRef.current) {
     coordinatorRef.current = createUpdateCoordinator({
       registration: () => registrationRef.current,
+      requestSkipWaiting: (worker) => {
+        const updateServiceWorker = updateServiceWorkerRef.current;
+        if (updateServiceWorker) return updateServiceWorker(false);
+        worker.postMessage({ type: "SKIP_WAITING" });
+        return undefined;
+      },
       safe: getAutomaticUpdateReloadSafety,
       subscribeSafe: subscribeAutomaticUpdateReloadSafety,
       reload: () => window.location.reload(),
@@ -343,12 +382,13 @@ function AppUpdatePrompt({ children }: { children: ReactNode }) {
     },
     [coordinator],
   );
-  useRegisterSW({
+  const { updateServiceWorker } = useRegisterSW({
     onRegisteredSW,
     // Detection is not permission to reload. The coordinator owns navigation.
     onNeedReload: () => { if (!import.meta.env.DEV) void coordinator.check(); },
     onRegisterError: () => { if (!import.meta.env.DEV) void coordinator.check(); },
   });
+  updateServiceWorkerRef.current = updateServiceWorker;
   const handleUpdateAndReload = useCallback(
     (canReload: () => boolean = getAutomaticUpdateReloadSafety, verifyBeforeReload?: () => Promise<boolean>) =>
       coordinator.update(canReload, verifyBeforeReload),

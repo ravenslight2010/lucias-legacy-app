@@ -43,7 +43,11 @@ export type AutoTrackScheduleInput = {
   pausedAt?: number;
   endedAt?: number;
   stoppages?: CalcStoppage[];
-  v: CalcFormValues;
+  v: CalcFormValues & {
+    mixerLowSec?: number;
+    mixerHighSec?: number;
+    hopperSec?: number;
+  };
   calc: Calc;
   progress?: Record<string, unknown>;
   coordination?: Partial<Record<AutoTrackScheduleChannel, AutoTrackScheduleCoordinationState>>;
@@ -103,7 +107,14 @@ export function computeAutoTrackSchedule(input: AutoTrackScheduleInput): AutoTra
   // These entries are advisory leases; the server persists the exact arm state
   // when it executes them, while clients fall back automatically on expiry.
   if (live && input.nowMs - (input.startedAt ?? input.nowMs) <= 6 * 60 * 60 * 1000) {
-    const machine = input.machine ?? {};
+    // Server read models do not always supply the optional machine override.
+    // Use the same persisted settings as the worker instead of advertising a
+    // line-only cadence that ignores a slower hopper or mixer.
+    const machine = {
+      spinSec: input.machine?.spinSec
+        ?? number(input.v.mixerLowSec) + number(input.v.mixerHighSec),
+      hopperSec: input.machine?.hopperSec ?? number(input.v.hopperSec),
+    };
     const timing = getAutoTrackTiming(
       input.calc.ppm, number(input.v.pizzasPerCase), input.calc.perTray,
       input.calc.perBatch,

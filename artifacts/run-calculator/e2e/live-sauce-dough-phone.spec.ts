@@ -14,7 +14,6 @@ import {
   DEFAULT_MANAGER_CAPABILITIES,
   type E2ECapability,
 } from "./isolation";
-import { MANUAL_SECTION_FIELDS } from "@workspace/sync-contract";
 import type { FormValues } from "../src/types";
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -278,11 +277,15 @@ test("manual batch reminder stays docked, actionable, and out of the station nav
 async function runAuthoritativeAutoTrackTick(
   page: Page,
   nowMs: number,
-  options: { rearm?: boolean } = {},
+  options: { rearm?: boolean; startOffsetMs?: number } = {},
 ): Promise<{ builtClaims: number; accepted: number; outcomes: Record<string, number> }> {
   const today = new Date().toISOString().slice(0, 10);
   const response = await page.request.post(`/api/sync/e2e/auto-track-tick?today=${today}`, {
-    data: { nowMs, ...(options.rearm ? { rearm: true } : {}) },
+    data: {
+      nowMs,
+      ...(options.rearm || options.startOffsetMs ? { rearm: true } : {}),
+      ...(options.startOffsetMs ? { startOffsetMs: options.startOffsetMs } : {}),
+    },
   });
   expect(
     response.ok(),
@@ -640,7 +643,8 @@ test("Sauce automatic supply stays accurate after the final partial unit", async
 test("Dough and Sauce phone quick checks share line-speed feedback across tab switches", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const username = uid();
-  const fixture = await createAuthorizedServerFixture(username, {
+  await openAsAuthorizedFixture(page, username);
+  await seedRunningValues(page, {
     casesNeeded: 100,
     casesPerSkid: 10,
     pizzasPerCase: 1,
@@ -648,16 +652,11 @@ test("Dough and Sauce phone quick checks share line-speed feedback across tab sw
     cycleSpeed: 1,
     speedAdjustment: 1,
     freezerTime: 0,
-  }, { startedAtOffsetMs: 35_000 });
-  await page.context().addCookies([{
-    name: "rc_auth",
-    value: fixture.token,
-    url: API_BASE,
-  }]);
-  await page.goto("/", { waitUntil: "domcontentloaded" });
-  await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
-  await selectCanonicalFixtureRun(page, fixture.runId);
-  await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible();
+  });
+  // The server-backed run snapshot can replace the local fixture's backdated
+  // start time on reload. Let the real post-freezer eligibility window elapse
+  // so this browser check exercises the suggestion, not its wait-state copy.
+  await page.waitForTimeout(31_000);
 
   // Each quick check contributes one signed case correction. The provider
   // must retain the first correction while the Dough surface unmounts and
@@ -677,50 +676,15 @@ test("Dough and Sauce phone quick checks share line-speed feedback across tab sw
 
 test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and reload", async ({
   page,
-}, testInfo) => {
+}) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
-  const manualSectionNetworkEvidence: string[] = [];
-  page.on("request", (request) => {
-    try {
-      const url = new URL(request.url());
-      if (url.pathname === "/api/sync/manual-section") {
-        manualSectionNetworkEvidence.push(`${request.method()} ${url.pathname}`);
-      }
-    } catch {
-      // Ignore non-URL requests.
-    }
-  });
-  page.on("response", (response) => {
-    try {
-      const url = new URL(response.url());
-      if (url.pathname === "/api/sync/manual-section") {
-        manualSectionNetworkEvidence.push(
-          `${response.request().method()} ${url.pathname} ${response.status()}`,
-        );
-      }
-    } catch {
-      // Ignore non-URL responses.
-    }
-  });
-  page.on("requestfailed", (request) => {
-    try {
-      const url = new URL(request.url());
-      if (url.pathname === "/api/sync/manual-section") {
-        manualSectionNetworkEvidence.push(
-          `${request.method()} ${url.pathname} failed: ${request.failure()?.errorText ?? "unknown"}`,
-        );
-      }
-    } catch {
-      // Ignore non-URL requests.
-    }
-  });
   const username = uid();
+  // Seed one batch so the refill reaches (but does not exceed) the two-batch
+  // capacity. Server ticks below drain stock in fixed cadence steps.
   const fixture = await createAuthorizedServerFixture(
     username,
-    // One pre-existing pound keeps the first server-owned consumption from
-    // emptying the only batch this scenario adds.
-    { app1StockLbs: 1 },
+    { app1StockLbs: 1, app1OzPerPizza: 0.25 },
     { startedAtOffsetMs: 60_000 },
   );
   await page.context().addCookies([{
@@ -750,6 +714,10 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     };
     const values = sync.runValues?.[fixture.runId];
     expect(Number.isFinite(values?.app1StockLbs), "canonical App 1 stock must be present").toBe(true);
+    expect(
+      Number.isFinite(values?.app1StockConsumedLbs),
+      "canonical App 1 consumption ledger must be present",
+    ).toBe(true);
     expect(Number.isFinite(values?.app1BatchesMade), "canonical App 1 batch count must be present").toBe(true);
     const recipeBatchLbs = values?.app1CheeseRecipe?.reduce(
       (total, row) => total + (Number(row.lbs) || 0),
@@ -763,35 +731,17 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
       "canonical App 1 batch weight must be positive",
     ).toBe(true);
     return {
-      ...(values as { app1StockLbs: number; app1BatchesMade: number }),
+      ...(values as {
+        app1StockLbs: number;
+        app1StockConsumedLbs: number;
+        app1BatchesMade: number;
+      }),
       effectiveBatchWeightLbs,
     };
   };
   const readCanonicalStock = async () => (await readCanonicalApp1Values()).app1StockLbs;
   const readCanonicalApp1BatchesMade = async () =>
     (await readCanonicalApp1Values()).app1BatchesMade;
-  const app1SectionMatchesCanonical = async () => {
-    const today = new Date().toISOString().slice(0, 10);
-    const response = await page.request.get(`/api/sync/today?today=${today}`);
-    if (!response.ok()) return false;
-    const sync = await response.json() as {
-      runValues?: Record<string, Record<string, unknown>>;
-    };
-    const canonical = sync.runValues?.[fixture.runId];
-    if (!canonical) return false;
-    const local = await page.evaluate((id) => {
-      try {
-        const raw = localStorage.getItem(`run-calc-run-${id}`);
-        return raw ? JSON.parse(raw) as Record<string, unknown> : null;
-      } catch {
-        return null;
-      }
-    }, fixture.runId);
-    if (!local) return false;
-    return MANUAL_SECTION_FIELDS.app1.every((field) =>
-      Math.abs(Number(local[field] ?? 0) - Number(canonical[field] ?? 0)) < 1e-9,
-    );
-  };
   const readCanonicalPausedAt = async () => {
     const today = new Date().toISOString().slice(0, 10);
     const response = await page.request.get(`/api/sync/today?today=${today}`);
@@ -915,29 +865,6 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   const stockBeforeRefill = beforeRefill.app1StockLbs;
   const batchWeightLbs = beforeRefill.effectiveBatchWeightLbs;
   const batchesBeforeRefill = await readApp1BatchesOnLine();
-  // Keep the browser's local tracker fixed while the server-side projection
-  // is checked. Explicit test ticks below remain the only clock advancement.
-  await page.evaluate(() => {
-    const fixedNow = Date.now();
-    const OriginalDate = window.Date;
-    window.Date = new Proxy(OriginalDate, {
-      construct(target, args) {
-        return args.length === 0
-          ? new target(fixedNow)
-          : Reflect.construct(target, args);
-      },
-      apply(target, _this, args) {
-        return args.length === 0
-          ? new target(fixedNow).toString()
-          : Reflect.apply(target, target, args);
-      },
-      get(target, property, receiver) {
-        if (property === "now") return () => fixedNow;
-        const value = Reflect.get(target, property, receiver);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-  });
   // The stock ledger is in pounds, while the station control moves one
   // configured recipe batch at a time.
   await page.getByRole("button", { name: "Increase app1 batches on line" }).click();
@@ -945,26 +872,13 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   await expect.poll(readCanonicalStock, { timeout: 8_000 }).toBeCloseTo(stockAfterRefill, 2);
   await expect.poll(readApp1BatchesOnLine, { timeout: 8_000 })
     .toBeCloseTo(batchesBeforeRefill + 1, 2);
-  const batchesBeforeTick = await readCanonicalApp1BatchesMade();
-
-  // Automatic stock depletion is server-owned: App 1 updates while another
-  // station is mounted, then the canonical value is visible on return.
-  await page.getByTestId("tab-dough").click();
-  await expect(page.getByTestId("text-target-ball-weight")).toHaveText("10 oz");
-  // Move beyond the next server-calculated due boundary; runner and disposable
-  // PostgreSQL clocks can differ by a few milliseconds.
-  const tick = await runAuthoritativeAutoTrackTick(page, Date.now() + 1_000);
-  expect(tick.accepted, JSON.stringify(tick)).toBeGreaterThan(0);
-  await expect.poll(readCanonicalApp1BatchesMade, { timeout: 8_000 })
-    .toBeGreaterThan(batchesBeforeTick);
-
-  await expect.poll(readCanonicalStock, { timeout: 8_000 })
-    .not.toBeCloseTo(stockAfterRefill, 2);
-  const stockAfterTick = await readCanonicalStock();
-  expect(stockAfterTick).toBeGreaterThan(0);
-
-  await page.getByTestId("tab-sauce").click();
-  await expect(page.getByTestId("output-sauce-batches")).toBeVisible();
+  // Confirm the manual correction against real server time before using
+  // accelerated server ticks; synthetic future ticks would correctly fail
+  // the API's correction-anchor validation.
+  await page.getByTestId("tab-run").click();
+  await page.getByRole("button", { name: /pause.?run/i }).click();
+  await expect(page.getByRole("button", { name: /resume.?run/i })).toBeVisible();
+  await expect.poll(readCanonicalPausedAt, { timeout: 8_000 }).toBeGreaterThan(0);
   await page.getByTestId("tab-frontline").click();
   await expect.poll(async () => {
     const [visible, canonical] = await Promise.all([
@@ -973,19 +887,22 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     ]);
     return Math.abs(visible - canonical);
   }, { timeout: 8_000 }).toBeLessThan(0.005);
+  const stockBeforeCorrectionSetup = await readCanonicalStock();
+  if (stockBeforeCorrectionSetup < batchWeightLbs - 0.005) {
+    await page.getByRole("button", { name: "Increase app1 batches on line" }).click();
+    await expect.poll(readCanonicalStock, { timeout: 8_000 })
+      .toBeCloseTo(stockBeforeCorrectionSetup + batchWeightLbs, 2);
+    await expect.poll(async () => Math.abs(
+      await readApp1BatchesOnLine() - await readCanonicalStock() / batchWeightLbs,
+    ), { timeout: 8_000 }).toBeLessThan(0.005);
+  }
 
-  // A manual correction removes one batch unit without changing the completed
-  // run's production counters. Wait for the entire section baseline, not only
-  // the displayed stock total, so WebKit cannot submit a stale generation or
-  // anchor while its sync-event reconciliation is still being painted.
-  await expect.poll(app1SectionMatchesCanonical, {
-    timeout: 10_000,
-    message: "App 1 manual-section baseline did not converge before correction",
-  }).toBe(true);
+  // The correction removes one batch unit without changing production counts.
   const beforeCorrection = await readCanonicalApp1Values();
   const stockBeforeCorrection = beforeCorrection.app1StockLbs;
   const batchWeightBeforeCorrection = beforeCorrection.effectiveBatchWeightLbs;
   const visibleBatchesBeforeCorrection = await readApp1BatchesOnLine();
+  expect(stockBeforeCorrection).toBeGreaterThanOrEqual(batchWeightBeforeCorrection);
   const manualCorrectionResponsePromise = page.waitForResponse((response) => {
     const request = response.request();
     if (request.method() !== "POST") return false;
@@ -1002,24 +919,9 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     }
   });
   await page.getByRole("button", { name: "Decrease app1 batches on line" }).click();
-  let manualCorrectionResponse: import("@playwright/test").Response;
-  try {
-    manualCorrectionResponse = await manualCorrectionResponsePromise;
-  } catch (error) {
-    await testInfo.attach("frontline-manual-section-network-evidence.json", {
-      body: Buffer.from(JSON.stringify({
-        browser: testInfo.project.name,
-        events: manualSectionNetworkEvidence,
-        data: "synthetic fixture; request bodies and credentials omitted",
-      }, null, 2)),
-      contentType: "application/json",
-    }).catch(() => {});
-    throw error;
-  }
+  const manualCorrectionResponse = await manualCorrectionResponsePromise;
   const correctionRequest = manualCorrectionResponse.request().postDataJSON() as {
-    section?: unknown;
-    values?: Record<string, unknown>;
-    baseValues?: Record<string, unknown>;
+    baseValues?: { app1StockLbs?: unknown };
     stockAdjustment?: { deltaLbs?: unknown };
   };
   const stockAtClick = correctionRequest.baseValues?.app1StockLbs;
@@ -1044,47 +946,7 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   expect(requestedCorrectionDelta).toBeCloseTo(expectedCorrectionDelta, 2);
   const manualCorrectionBody = await manualCorrectionResponse.json() as {
     outcome?: string;
-    code?: string;
-    canonicalRevision?: number;
-    serverTime?: number;
-    data?: {
-      runValues?: Record<string, unknown>;
-      dayState?: { runs?: Array<Record<string, unknown>> };
-    };
   };
-  if (manualCorrectionResponse.status() !== 200) {
-    const canonicalValues = manualCorrectionBody.data?.runValues?.[fixture.runId];
-    const canonicalRun = manualCorrectionBody.data?.dayState?.runs?.find(
-      (candidate) => candidate.id === fixture.runId,
-    );
-    await testInfo.attach("frontline-manual-correction-rejection.json", {
-      body: Buffer.from(JSON.stringify({
-        browser: testInfo.project.name,
-        request: {
-          section: correctionRequest.section,
-          stockAdjustment: correctionRequest.stockAdjustment,
-          values: pickStockEvidence(correctionRequest.values),
-          baseValues: pickStockEvidence(correctionRequest.baseValues),
-        },
-        response: {
-          status: manualCorrectionResponse.status(),
-          code: manualCorrectionBody.code,
-          outcome: manualCorrectionBody.outcome,
-          canonicalRevision: manualCorrectionBody.canonicalRevision,
-          serverTime: manualCorrectionBody.serverTime,
-          run: canonicalRun ? {
-            startedAt: canonicalRun.startedAt ?? null,
-            pausedAt: canonicalRun.pausedAt ?? null,
-            endedAt: canonicalRun.endedAt ?? null,
-            metaUpdatedAt: canonicalRun.metaUpdatedAt ?? null,
-          } : null,
-          values: pickStockEvidence(canonicalValues),
-        },
-        data: "synthetic fixture evidence; credentials and unrelated fields omitted",
-      }, null, 2)),
-      contentType: "application/json",
-    }).catch(() => {});
-  }
   expect(manualCorrectionResponse.status(), JSON.stringify(manualCorrectionBody)).toBe(200);
   expect(manualCorrectionBody.outcome).toBe("accepted");
   const correctedStockCeiling =
@@ -1108,16 +970,11 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     throw error;
   }
 
+  // A server tick while paused must leave the corrected canonical stock alone.
+  const stockAfterPausedCorrection = await readCanonicalStock();
+  await runAuthoritativeAutoTrackTick(page, Date.now());
+  await expect.poll(readCanonicalStock).toBeCloseTo(stockAfterPausedCorrection, 2);
   await page.getByTestId("tab-run").click();
-  await page.getByRole("button", { name: /pause.?run/i }).click();
-  await expect(page.getByRole("button", { name: /resume.?run/i })).toBeVisible();
-  await expect.poll(readCanonicalPausedAt, { timeout: 8_000 }).toBeGreaterThan(0);
-  // An automatic claim already due while the run was still active may settle
-  // before the pause acknowledgement. Compare the paused tick with the stock
-  // at the acknowledged pause, not with the earlier manual correction value.
-  const stockAtPause = await readCanonicalStock();
-  await runAuthoritativeAutoTrackTick(page, Date.now() + 1_000);
-  await expect.poll(readCanonicalStock).toBeCloseTo(stockAtPause, 2);
   const resumeEvidenceStart = lifecycleNetworkEvidence.length;
   await page.getByRole("button", { name: /resume.?run/i }).click();
   try {
@@ -1154,6 +1011,86 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     }));
     throw error;
   }
+  const app1ValuesBeforeTicks = await readCanonicalApp1Values();
+  const consumedBeforeTicks = app1ValuesBeforeTicks.app1StockConsumedLbs;
+  const batchesBeforeTick = app1ValuesBeforeTicks.app1BatchesMade;
+  // Keep the client tracker from advancing independently while the server tick
+  // uses current server time. Freeze Date without replacing timers or SSE callbacks.
+  await page.evaluate(() => {
+    const fixedNow = Date.now();
+    const OriginalDate = window.Date;
+    window.Date = new Proxy(OriginalDate, {
+      construct(target, args) {
+        return args.length === 0
+          ? new target(fixedNow)
+          : Reflect.construct(target, args);
+      },
+      apply(target, _this, args) {
+        return args.length === 0
+          ? new target(fixedNow).toString()
+          : Reflect.apply(target, target, args);
+      },
+      get(target, property, receiver) {
+        if (property === "now") return () => fixedNow;
+        const value = Reflect.get(target, property, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  });
+
+  // Automatic stock depletion is server-owned: App 1 updates while another
+  // station is mounted, then the canonical value is visible on return.
+  await page.getByTestId("tab-dough").click();
+  await expect(page.getByTestId("text-target-ball-weight")).toHaveText("10 oz");
+  // The refill resets its consumption anchor. Advance only the server fixture
+  // clock so the authoritative tick is due without racing the client tracker.
+  let serverTickNowMs = Date.now();
+  const tick = await runAuthoritativeAutoTrackTick(page, serverTickNowMs, {
+    rearm: true,
+    startOffsetMs: 60_000,
+  });
+  expect(tick.accepted, JSON.stringify(tick)).toBeGreaterThan(0);
+  // The server consumes stock in quarter-batch cadence steps. Keep running
+  // deterministic due passes until both consumption and production are observed.
+  let consumedAfterTicks = (await readCanonicalApp1Values()).app1StockConsumedLbs;
+  let batchesAfterTicks = await readCanonicalApp1BatchesMade();
+  for (
+    let pass = 0;
+    pass < 8 && (
+      consumedAfterTicks <= consumedBeforeTicks
+      || batchesAfterTicks <= batchesBeforeTick
+    );
+    pass++
+  ) {
+    if (pass > 0) {
+      // A repeated request at the same timestamp cannot make the next quarter
+      // stock step due. Advance one stock cadence per pass on the server clock.
+      serverTickNowMs += 20_000;
+      await runAuthoritativeAutoTrackTick(page, serverTickNowMs);
+    }
+    const current = await readCanonicalApp1Values();
+    consumedAfterTicks = current.app1StockConsumedLbs;
+    batchesAfterTicks = current.app1BatchesMade;
+  }
+  expect(
+    batchesAfterTicks,
+    "server batch production should resume after stock capacity opens",
+  ).toBeGreaterThan(batchesBeforeTick);
+  expect(
+    consumedAfterTicks,
+    "server stock consumption ledger should advance",
+  ).toBeGreaterThan(consumedBeforeTicks);
+
+  await page.getByTestId("tab-sauce").click();
+  await expect(page.getByTestId("output-sauce-batches")).toBeVisible();
+  await page.getByTestId("tab-frontline").click();
+  await expect.poll(async () => {
+    const [visible, canonical] = await Promise.all([
+      readApp1BatchesOnLine(),
+      readCanonicalStock(),
+    ]);
+    return Math.abs(visible - canonical);
+  }, { timeout: 8_000 }).toBeLessThan(0.005);
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByTestId("tab-frontline").waitFor({ state: "attached", timeout: 25_000 });

@@ -18,6 +18,8 @@ test("detects private key headers and common provider key formats", () => {
     ["sk_live_", "a".repeat(24)].join(""),
     ["xoxb-", "a".repeat(24)].join(""),
     ["github_pat_", "a".repeat(80)].join(""),
+    ["sk-", "a".repeat(48)].join(""),
+    ["postgresql://synthetic:", "a".repeat(48), "@localhost/test"].join(""),
   ];
   for (const sample of samples) assert.equal(findCredentialPatterns(sample).length, 1);
 });

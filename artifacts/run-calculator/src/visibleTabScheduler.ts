@@ -56,6 +56,9 @@ export class VisibleTabScheduler {
   private onVisibility = (): void => {
     if (document.hidden) {
       this.clearTimer();
+      // A new hide/show cycle is a new recovery boundary, even inside the
+      // focus/visibility event coalescing window of the preceding wake.
+      this.lastForegroundAt = Number.NEGATIVE_INFINITY;
       return;
     }
     this.queueForeground();

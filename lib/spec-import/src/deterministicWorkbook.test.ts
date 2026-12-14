@@ -239,4 +239,93 @@ describe("parseDeterministicSpecWorkbook", () => {
       reason: "Workbook layout is not one of the supported deterministic layouts.",
     }));
   });
+
+  it("parses Lucia pizza spec sheets including 2-column blocks, allergens, stick rows, and embedded blends", () => {
+    const result = parseDeterministicSpecWorkbook([{
+      name: "OZ",
+      rows: [
+        ["", "03/19/2026 Revision 29", "", "", "SOY ALLERGEN"],
+        ["", "SOY ALLERGEN", "", "Aldo\"s", "PEPPERONI"],
+        ["Aldo's", "CHEESE", "", "Parbake crust (Aldo's recipe - 12\" Dies)", "6.50", "7.70"],
+        ["Parbake crust (Aldo's recipe - 12\" Dies)", "6.50", "7.70", "Aldo's Sauce (made in house)", "4.00"],
+        ["Aldo's Sauce (made in house)", "4.00", "", "Applicator - Aldo's Cheese Mix\n1.75 Pizella, 1.0 Part Skim Mozzarella", "2.75"],
+        ["Applicator - Aldo's Cheese Mix\n2.07 Pizella, 1.19 Part Skim Mozzarella", "3.26", "", "Pepperoni Stick (Cured Sugardale - 01874)", "19 = 1.90"],
+        ["TARGET WEIGHT", "13.76", "", "Applicator - Aldo's Cheese Mix\n1.75 Pizella, 1.0 Part Skim Mozzarella", "2.75"],
+        ["WEIGHT SPEC RANGE", "13.51 - 14.01", "", "TARGET WEIGHT", "17.90"],
+      ],
+    }]);
+
+    expect(result.supported).toBe(true);
+    expect(result.unresolved).toEqual([]);
+    expect(result.parsed.profiles).toHaveLength(2);
+    const cheese = result.parsed.profiles.find((p) => p.flavor === "CHEESE")!;
+    expect(cheese).toMatchObject({
+      brand: "Aldo's",
+      dieType: '12"',
+      doughName: "Aldo's recipe",
+      targetDoughballWeight: 7.7,
+      sauceName: "Aldo's Sauce",
+      sauceOzPerPizza: 4,
+      allergen: "soy",
+    });
+    const pep = result.parsed.profiles.find((p) => p.flavor === "PEPPERONI")!;
+    expect(pep.brand).toBe("Aldo's");
+    expect(pep.pepperonis).toEqual([expect.objectContaining({ sticks: 19, ozPerPizza: 1.9 })]);
+    expect(pep.applicators.map((a) => a.slot)).toEqual([1, 3]);
+    expect(result.parsed.recipes.some((r) => r.kind === "cheese" && /Aldo's Cheese Mix/i.test(r.name))).toBe(true);
+  });
+
+  it("parses Lucia dough and sauce procedure sheets (multi-bag, drum batch, parenthetical & inline units)", () => {
+    const dough = parseDeterministicSpecWorkbook([{
+      name: "Sheet1",
+      rows: [
+        ["MALTED BARLEY DOUGH MIXING PROCEDURE", "", "", "", "7/21/26 Rev. 29"],
+        ["LBS.", "", "2 Bag", "4 Bag", "5 Bag"],
+        ["ADM WHEAT FLOUR", "", "100", "200", "250"],
+        ["WATER", "", "38.7", "77.4", "96.75"],
+        ["TOTAL WEIGHT", "", "138.7", "277.4", "346.75"],
+        ["", "OZ.", "LBS.", "YIELD", "PER TRAY"],
+        ["12\" Barley", "13.8", "0.86", "320", "16"],
+      ],
+    }]);
+    expect(dough.supported).toBe(true);
+    expect(dough.parsed.recipes[0]).toMatchObject({
+      kind: "dough",
+      name: "Malted Barley Dough",
+      doughballOz: 13.8,
+      doughballsPerTray: 16,
+      doughBatchYield: 320,
+    });
+    expect(dough.parsed.recipes[0].rows.map((r) => [r.ingredient, r.lbs])).toEqual([
+      ["ADM WHEAT FLOUR", 200],
+      ["WATER", 77.4],
+    ]);
+
+    const buffalo = parseDeterministicSpecWorkbook([{
+      name: "Sheet1",
+      rows: [
+        ["BOBO'S BUFFALO PIZZA SAUCE"],
+        ["", "LBS"],
+        ["Legacy Buffalo Ranch Sauce", "400 (1 barrel)"],
+        ["Frank's Red Hot Sauce", "16 (2 gallons)"],
+        ["TOTAL WEIGHT", "416.00"],
+      ],
+    }]);
+    expect(buffalo.supported).toBe(true);
+    expect(buffalo.parsed.recipes[0]).toMatchObject({ kind: "sauce", name: "Bobo's Buffalo Pizza Sauce" });
+    expect(buffalo.parsed.recipes[0].rows.map((r) => r.lbs)).toEqual([400, 16]);
+
+    const redHot = parseDeterministicSpecWorkbook([{
+      name: "Sheet1",
+      rows: [
+        ["FOUR HANDS RED HOT PIZZA SAUCE"],
+        ["Red Hot Sauce (Old Vienna)", "5 - 1 gallons"],
+        ["Garlic Sauce (Oasis)", "1 - 40# bucket"],
+        ["PureFlo or UltraSperse", "2 lbs"],
+        ["TOTAL WEIGHT", "~ 82 lbs"],
+      ],
+    }]);
+    expect(redHot.supported).toBe(true);
+    expect(redHot.parsed.recipes[0].rows.map((r) => r.lbs)).toEqual([40, 40, 2]);
+  });
 });

@@ -4,7 +4,8 @@ import type { UseFormReturn } from "react-hook-form";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "@workspace/typescript-api-v6";
+import * as ts from "typescript/unstable/ast";
+import { parseTypeScriptSource } from "../scripts/typescript7-source.mjs";
 import {
   saveFreezerPullItems,
   type FreezerPullItem,
@@ -71,13 +72,7 @@ function readSource(relativePath: string): string {
 }
 
 function findFunctionSource(source: string, functionName: string): string {
-  const sourceFile = ts.createSourceFile(
-    "source.tsx",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+  const { sourceFile } = parseTypeScriptSource(source, "source.tsx");
   let found = "";
   const functionExpressionSource = (node: ts.Expression): string | null => {
     if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
@@ -90,7 +85,7 @@ function findFunctionSource(source: string, functionName: string): string {
         implementation = child.getText(sourceFile);
         return;
       }
-      ts.forEachChild(child, findImplementation);
+      child.forEachChild(findImplementation);
     };
     findImplementation(node);
     return implementation;
@@ -119,7 +114,7 @@ function findFunctionSource(source: string, functionName: string): string {
         return;
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sourceFile);
   if (!found) throw new Error(`Function ${functionName} was not found`);
@@ -127,13 +122,7 @@ function findFunctionSource(source: string, functionName: string): string {
 }
 
 function findEffectSource(source: string, marker: string): string {
-  const sourceFile = ts.createSourceFile(
-    "source.tsx",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+  const { sourceFile } = parseTypeScriptSource(source, "source.tsx");
   let found = "";
   const visit = (node: ts.Node) => {
     if (
@@ -144,7 +133,7 @@ function findEffectSource(source: string, marker: string): string {
       found = node.getText(sourceFile);
       return;
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sourceFile);
   if (!found) throw new Error(`useEffect containing ${marker} was not found`);

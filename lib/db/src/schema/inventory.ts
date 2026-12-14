@@ -9,6 +9,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { usersTable } from "./users";
 
 // Persistent inventory (stock) tracking. Unlike daily_sync (a per-day JSONB
 // blob), inventory is a running total across days, so it lives in its own
@@ -101,6 +102,9 @@ export const inventoryLedgerTable = pgTable("inventory_ledger", {
   qtyDelta: doublePrecision("qty_delta").notNull(),
   runId: text("run_id"), // set for auto-consumption; idempotency key
   note: text("note").notNull().default(""),
+  // Nullable for historical ledger rows written before receipt/adjustment attribution.
+  actorId: text("actor_id").references(() => usersTable.id, { onDelete: "set null" }),
+  actorName: text("actor_name"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

@@ -7,6 +7,7 @@ import {
   queueOperationalIntent,
   setOperationalIntentIdentity,
 } from "../operationalIntentOutbox";
+import { savePendingSyncIntent } from "../syncPendingIntent";
 
 afterEach(() => {
   cleanup();
@@ -30,22 +31,56 @@ const baseProps: ComponentProps<typeof SyncStatusPopover> = {
 };
 
 function openPopover() {
-  fireEvent.click(screen.getByRole("button", { name: "Sync status: Connected" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sync status: Transport live" }));
 }
 
 describe("SyncStatusPopover wake-recovery activity", () => {
   it.each([
-    ["delayed", "Delayed"],
+    ["offline", "Offline"],
     ["failed", "Sync failed"],
   ] as const)("names the %s status independently of the compact numeric badge", (status, label) => {
     render(<SyncStatusPopover {...baseProps} status={status} connected={false}
-      pendingCount={status === "delayed" ? 5 : 0}
+      pendingCount={status === "offline" ? 5 : 0}
       failedCount={status === "failed" ? 5 : 0} />);
     const button = screen.getByRole("button", { name: `Sync status: ${label}` });
     expect(button.textContent).toContain("5");
     expect(button.getAttribute("data-testid")).toBe("sync-status-button");
     fireEvent.click(button);
-    expect(screen.getByText(/It is not shared until the server acknowledges it/)).toBeTruthy();
+    expect(screen.getByText(/Pending edits remain saved here|local recovery copy is retained/)).toBeTruthy();
+  });
+
+  it("distinguishes a live transport from an acknowledged write", () => {
+    render(<SyncStatusPopover {...baseProps} />);
+    openPopover();
+    expect(screen.getByText(/transport is live/i)).toBeTruthy();
+    expect(screen.getByText("Last acknowledgment").parentElement?.textContent).toContain("Not yet");
+  });
+
+  it("shows pending edits separately from connection state and acknowledgment", () => {
+    render(<SyncStatusPopover {...baseProps} status="pending" pendingCount={1} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sync status: Edits pending" }));
+    expect(screen.getByText(/not shared until the server acknowledges them/i)).toBeTruthy();
+    expect(screen.getByText("Connection").parentElement?.textContent).toContain("Transport live");
+  });
+
+  it("shows the age of a durable pending edit without exposing its payload", () => {
+    const createdAt = Date.now() - 2 * 60_000;
+    savePendingSyncIntent({
+      version: 1,
+      id: "pending-age",
+      scope: "live:sync-age-test",
+      date: baseProps.date,
+      epoch: 1,
+      baseSnapshotId: "snapshot-age",
+      baseline: { dayState: { date: baseProps.date, runs: [] }, runValues: {} },
+      payload: { dayState: { date: baseProps.date, runs: [] }, runValues: {} },
+      createdAt,
+    });
+    render(<SyncStatusPopover {...baseProps} status="pending" pendingCount={1}
+      pendingScope="live:sync-age-test" />);
+    fireEvent.click(screen.getByRole("button", { name: "Sync status: Edits pending" }));
+    expect(screen.getByText("Oldest saved edit").parentElement?.textContent).toContain("2 minutes");
+    expect(screen.queryByText(/runValues/)).toBeNull();
   });
 
   it("offers correction guidance, not unchanged retry, for a permanently rejected action", async () => {

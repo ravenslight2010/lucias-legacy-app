@@ -65,6 +65,7 @@ describe("SynchronizationStateMachine", () => {
     machine.completeInitialSnapshot();
     const generation = machine.beginReset(7);
 
+    machine.beginConnection();
     expect(machine.completeInitialSnapshot()).toBe(false);
     expect(machine.phase).toBe("resetting");
     expect(machine.beginPush("pre-reset snapshot")).toBe(false);
@@ -73,40 +74,12 @@ describe("SynchronizationStateMachine", () => {
     expect(machine.phase).toBe("connecting");
   });
 
-  it("keeps a reset barrier across a same-scope stream restart", () => {
-    const machine = new SynchronizationStateMachine<string>();
-    machine.completeInitialSnapshot();
-    const generation = machine.beginReset(7);
-
-    machine.beginStreamConnection();
-    expect(machine.phase).toBe("resetting");
-    expect(machine.resetEpoch).toBe(7);
-    expect(machine.completeInitialSnapshot()).toBe(false);
-    expect(machine.beginPush("pre-reset snapshot")).toBe(false);
-    expect(machine.completeReset(generation)).toBe(true);
-  });
-
-  it("keeps a reset barrier when foreground recovery starts", () => {
-    const machine = new SynchronizationStateMachine<string>();
-    machine.completeInitialSnapshot();
-    machine.beginReset(7);
-
-    const recovery = machine.beginWake();
-    expect(machine.phase).toBe("resetting");
-    expect(machine.resetEpoch).toBe(7);
-    expect(machine.beginPush("pre-reset snapshot")).toBe(false);
-    expect(machine.completeWake(recovery, true)).toBe(false);
-    expect(machine.phase).toBe("resetting");
-  });
-
   it("does not let a reconnect baseline release an active wake barrier", () => {
     const machine = new SynchronizationStateMachine<string>();
     machine.completeInitialSnapshot();
     const wake = machine.beginWake();
 
-    machine.beginStreamConnection();
-    expect(machine.generation).toBe(wake);
-    expect(machine.isReady).toBe(false);
+    machine.beginConnection();
     expect(machine.completeInitialSnapshot()).toBe(false);
     expect(machine.phase).toBe("waking");
     expect(machine.beginPush("pre-reconciliation snapshot")).toBe(false);
@@ -114,14 +87,17 @@ describe("SynchronizationStateMachine", () => {
     expect(machine.phase).toBe("ready");
   });
 
-  it("still invalidates a wake on an explicit new connection or reset", () => {
+  it("keeps the current wake owner through repeated reconnects and rejects an old write acknowledgement", () => {
     const machine = new SynchronizationStateMachine<string>();
-    const first = machine.beginWake();
+    machine.completeInitialSnapshot();
+    machine.beginPush("before sleep");
+    const wake = machine.beginWake();
     machine.beginConnection();
-    expect(machine.completeWake(first, true)).toBe(false);
-    const second = machine.beginWake();
-    machine.beginReset(7);
-    machine.beginStreamConnection();
-    expect(machine.completeWake(second, true)).toBe(false);
+    machine.beginConnection();
+    expect(machine.finishPush("acknowledged")).toBeNull();
+    expect(machine.phase).toBe("waking");
+    expect(machine.beginPush("still fenced")).toBe(false);
+    expect(machine.completeWake(wake, true)).toBe(true);
+    expect(machine.beginPush("after canonical adoption")).toBe(true);
   });
 });

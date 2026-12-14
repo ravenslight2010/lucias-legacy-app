@@ -91,6 +91,37 @@ const SPINACH: SheetGrid = {
 };
 
 describe("parsePremixWorkbook", () => {
+  it("keeps all 51 synthetic worksheets distinct with exact quantities and source cells", () => {
+    const sheets: SheetGrid[] = Array.from({ length: 51 }, (_, index) => ({
+      name: `Synthetic Sheet ${index + 1}`,
+      sourceFile: "synthetic-51-sheets.xlsx",
+      rows: [
+        [`Synthetic ${index + 1} Blend Mix`, "", "", "# OF MIXES"],
+        ["", "Per Pizza", "Per Batch", "1"],
+        ["Synthetic Component", String((index + 1) * 0.125), String((index + 1) * 6.25)],
+        ["TOTAL", String((index + 1) * 0.125), String((index + 1) * 6.25)],
+      ],
+    }));
+    const before = structuredClone(sheets);
+    const mixes = parsePremixWorkbookWithSources(sheets);
+    expect(mixes).toHaveLength(51);
+    expect(new Set(mixes.map((mix) => mix.name)).size).toBe(51);
+    mixes.forEach((mix, index) => {
+      expect(mix.sheetName).toBe(sheets[index].name);
+      expect(mix.components).toEqual([{
+        ingredient: "Synthetic Component",
+        perPizza: (index + 1) * 0.125,
+        perBatch: (index + 1) * 6.25,
+      }]);
+      expect(mix.sourceEvidence?.components[0]).toMatchObject({
+        ingredient: { sheet: sheets[index].name, cell: "A3" },
+        perPizza: { sheet: sheets[index].name, cell: "B3" },
+        perBatch: { sheet: sheets[index].name, cell: "C3" },
+      });
+    });
+    expect(sheets).toEqual(before);
+  });
+
   it("parses a single-block tab with sheet-exact quantities", () => {
     const [mix, ...rest] = parsePremixWorkbook([BOBOS]);
     expect(rest).toHaveLength(0);

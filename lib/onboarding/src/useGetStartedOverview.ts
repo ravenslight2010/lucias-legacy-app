@@ -16,9 +16,9 @@ export interface GetStartedOverview {
   // Reopen the overview on demand (e.g. from the header menu).
   openOverview: () => void;
   // Mark the overview seen once, if it hasn't been already. Idempotent.
-  dismiss: () => void;
+  dismiss: () => Promise<void>;
   // Close the overview and mark it seen in one step.
-  closeOverview: () => void;
+  closeOverview: () => Promise<void>;
 }
 
 /**
@@ -42,6 +42,7 @@ export function useGetStartedOverview(
   const pendingAcknowledgementUserId = useRef<string | null>(null);
   const pendingAcknowledgementWithoutUserId = useRef(false);
   const acknowledgementStarted = useRef(false);
+  const acknowledgementPromise = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     const userId = me?.userId ?? null;
@@ -51,6 +52,7 @@ export function useGetStartedOverview(
       pendingAcknowledgementUserId.current = null;
       pendingAcknowledgementWithoutUserId.current = false;
       acknowledgementStarted.current = false;
+      acknowledgementPromise.current = null;
       setOpen(false);
     }
 
@@ -66,29 +68,66 @@ export function useGetStartedOverview(
     }
   }, [me]);
 
-  const dismiss = useCallback(() => {
+  const dismiss = useCallback((): Promise<void> => {
+    if (acknowledgementStarted.current) {
+      return acknowledgementPromise.current ?? Promise.resolve();
+    }
+
     const pendingForCurrentUser =
       pendingAcknowledgementUserId.current !== null
         ? me?.userId === pendingAcknowledgementUserId.current
         : pendingAcknowledgementWithoutUserId.current &&
           me?.onboardingSeen === false;
 
-    if (pendingForCurrentUser && !acknowledgementStarted.current) {
-      // The dialog's action closes the dialog and also triggers onOpenChange.
-      // Keep the acknowledgement tied to the user whose unseen state opened
-      // it, even if a same-user refresh updates onboardingSeen before dismissal.
-      acknowledgementStarted.current = true;
-      pendingAcknowledgementUserId.current = null;
-      pendingAcknowledgementWithoutUserId.current = false;
-      void markOnboardingSeen();
+    if (!pendingForCurrentUser) return Promise.resolve();
+
+    // Keep the acknowledgement tied to the user whose unseen state opened it,
+    // even if a same-user refresh updates onboardingSeen before dismissal.
+    acknowledgementStarted.current = true;
+    const userIdAtStart = activeUserId.current;
+    const pendingUserId = pendingAcknowledgementUserId.current;
+    const pendingWithoutUserId = pendingAcknowledgementWithoutUserId.current;
+    pendingAcknowledgementUserId.current = null;
+    pendingAcknowledgementWithoutUserId.current = false;
+
+    let result: unknown;
+    try {
+      result = markOnboardingSeen();
+    } catch (error) {
+      if (activeUserId.current === userIdAtStart) {
+        acknowledgementStarted.current = false;
+        pendingAcknowledgementUserId.current = pendingUserId;
+        pendingAcknowledgementWithoutUserId.current = pendingWithoutUserId;
+      }
+      return Promise.reject(error);
     }
+
+    const request = Promise.resolve(result)
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        // A failed acknowledgement can be retried. Do not restore its latch if
+        // the account changed while the request was in flight.
+        if (activeUserId.current === userIdAtStart) {
+          acknowledgementStarted.current = false;
+          pendingAcknowledgementUserId.current = pendingUserId;
+          pendingAcknowledgementWithoutUserId.current = pendingWithoutUserId;
+        }
+        throw error;
+      })
+      .finally(() => {
+        if (acknowledgementPromise.current === request) {
+          acknowledgementPromise.current = null;
+        }
+      });
+    acknowledgementPromise.current = request;
+    return request;
   }, [me, markOnboardingSeen]);
 
   const openOverview = useCallback(() => setOpen(true), []);
 
-  const closeOverview = useCallback(() => {
+  const closeOverview = useCallback(async () => {
+    await dismiss();
     setOpen(false);
-    dismiss();
   }, [dismiss]);
 
   return { open, setOpen, openOverview, dismiss, closeOverview };

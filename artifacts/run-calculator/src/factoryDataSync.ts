@@ -3,7 +3,8 @@
 // are durable. None of those records is used as an offline read cache.
 import { OPERATIONAL_DIRECTORY_KEYS, OPERATIONAL_FACTORY_SETTING_KEYS } from "@workspace/factory-constants";
 import { inventoryClientId } from "./inventoryShared";
-import { fetchWithDiagnostics } from "./performanceDiagnostics";
+import { abortExpectedReadLifecycle, fetchWithDiagnostics } from "./performanceDiagnostics";
+import { createDocumentReadScope } from "./lib/documentReadScope";
 import { masterDataEpochHeaders } from "./masterDataEpoch";
 import {
   MEMORY_DIRECTORY_KEYS, directoryRaw, setDirectoryRaw, factoryDirectoryState,
@@ -40,6 +41,7 @@ let adoptedWriteEpoch = "unbound";
 let memoryQueue: FactoryQueueOp[] | null = null;
 let flushInFlight: Promise<void> | null = null;
 const settings = new Map<string, unknown>();
+const directoryReads = createDocumentReadScope(typeof window === "undefined" ? null : window);
 type FactoryQueueOp = { key: string; value: unknown; updatedAt: number; g: number; undoEpoch?: string };
 export type FactoryDataEntry = { value: unknown; updatedAt: string };
 export type FactoryDataMap = Record<string, FactoryDataEntry>;
@@ -157,9 +159,21 @@ function validateMap(body: unknown): FactoryDataMap {
   return Object.fromEntries(Object.entries(data).filter(([key]) => allKeys.has(key))) as FactoryDataMap;
 }
 export async function fetchFactoryData(): Promise<FactoryDataMap> {
+  // A departing document must not start another directory read. Existing reads
+  // belong to that same document; durable PUTs use their independent path below.
+  const documentSignal = directoryReads.signal();
   const epoch = scopeEpoch;
   const order = ++readOrder;
   const controller = new AbortController();
+  let navigationRequested = false;
+  const leave = () => {
+    navigationRequested = true;
+    abortExpectedReadLifecycle(controller);
+  };
+  documentSignal.addEventListener("abort", leave, { once: true });
+  // Cancel in-flight reads at navigation intent, before WebKit disposes their
+  // transport. Do not close the document scope here: navigation can be cancelled.
+  if (typeof window !== "undefined") window.addEventListener("beforeunload", leave);
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -176,7 +190,7 @@ export async function fetchFactoryData(): Promise<FactoryDataMap> {
     return data;
   } catch (error) {
     // A slower, older request must not undo a newer successful hydration.
-    if (epoch === scopeEpoch && order >= appliedReadOrder) {
+    if (!navigationRequested && !documentSignal.aborted && epoch === scopeEpoch && order >= appliedReadOrder) {
       setFactoryDirectoryStatus(
         "unavailable",
         timedOut
@@ -185,7 +199,11 @@ export async function fetchFactoryData(): Promise<FactoryDataMap> {
       );
     }
     throw error;
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+    documentSignal.removeEventListener("abort", leave);
+    if (typeof window !== "undefined") window.removeEventListener("beforeunload", leave);
+  }
 }
 export function putFactoryKey(key: string, value: unknown): void {
   // No defaults, failed bootstrap, signed-out session or staff code path may

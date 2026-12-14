@@ -14,7 +14,6 @@ export type ManualSectionAutoTrackRebaseFailureReason =
   | "history-too-large"
   | "incomplete-baseline"
   | "baseline-not-found"
-  | "revision-count-mismatch"
   | "revision-gap"
   | "missing-snapshot"
   | "manual-section-edit"
@@ -64,8 +63,10 @@ function allowedChannels(section: ManualSection): ReadonlySet<string> {
 /**
  * Proves that a manual applicator +/- adjustment may be applied to current
  * canonical values. The proof requires an exact matching prior section
- * snapshot, contiguous ledger revisions, and only accepted same-run
- * auto-track mutations to this section since that snapshot.
+ * snapshot and only accepted same-run auto-track mutations to this section
+ * since that snapshot. Unrelated sync writes can advance the day-wide revision
+ * without changing these command-owned fields, so gaps in that global revision
+ * sequence do not invalidate otherwise complete section-mutation evidence.
  */
 export function canRebaseManualApplicatorAdjustment(input: {
   runId: string;
@@ -109,18 +110,15 @@ export function canRebaseManualApplicatorAdjustment(input: {
   const rowsAfterBaseline = sortedRows.filter((row) =>
     row.canonicalRevision > baselineRow.canonicalRevision
     && row.canonicalRevision <= currentRevision);
-  if (rowsAfterBaseline.length !== currentRevision - baselineRow.canonicalRevision) {
-    return reject("revision-count-mismatch");
-  }
 
   let previousValues = { ...baseValues };
-  let expectedRevision = baselineRow.canonicalRevision + 1;
+  let previousRevision = baselineRow.canonicalRevision;
   let observedAutomaticChange = false;
   const channels = allowedChannels(section);
 
   for (const row of rowsAfterBaseline) {
-    if (row.canonicalRevision !== expectedRevision) return reject("revision-gap");
-    expectedRevision += 1;
+    if (row.canonicalRevision <= previousRevision) return reject("revision-gap");
+    previousRevision = row.canonicalRevision;
 
     const nextValues = sectionValuesFromSnapshot(row.snapshot, runId, fields);
     if (!nextValues) return reject("missing-snapshot");

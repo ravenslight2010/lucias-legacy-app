@@ -15,7 +15,7 @@ export function validateWebkitShardManifest(manifest, expected, playwrightVersio
   assert.equal(manifest.playwrightVersion, playwrightVersion,
     "Playwright changed: collect a fresh explicit WebKit calibration");
   assert.deepEqual(manifest.runner, {
-    image: "ubuntu-24.04", architecture: "x64", nodeMajor: 24, workers: 1,
+    image: "ubuntu-24.04", architecture: "x64", nodeMajor: 26, workers: 1,
   }, "Incompatible calibration platform");
   assert.match(manifest.sourceRun ?? "",
     /^https:\/\/github\.com\/[^/]+\/[^/]+\/actions\/runs\/\d+$/u, "Invalid calibration source run");

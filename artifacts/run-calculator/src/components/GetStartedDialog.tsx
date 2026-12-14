@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { useRef, useState } from "react";
 import {
   BarChart2,
   Bell,
@@ -104,21 +105,48 @@ export default function GetStartedDialog({
   onOpenChange: (open: boolean) => void;
   // Called when the user actively dismisses the overview (button or close), so
   // the caller can mark it seen. Fired once per dismissal.
-  onDismiss: () => void;
+  onDismiss: () => Promise<void>;
   // Launch the step-by-step guided tour from within the overview.
   onStartTour: () => void;
   canManageSchedule: boolean;
   canReviewIncidents: boolean;
 }) {
+  const [isAcknowledging, setIsAcknowledging] = useState(false);
+  const [acknowledgementFailed, setAcknowledgementFailed] = useState(false);
+  const acknowledgementInFlight = useRef(false);
+
+  const acknowledgeAndClose = async (afterClose?: () => void) => {
+    if (acknowledgementInFlight.current) return;
+    acknowledgementInFlight.current = true;
+    setIsAcknowledging(true);
+    setAcknowledgementFailed(false);
+    try {
+      await onDismiss();
+      onOpenChange(false);
+      afterClose?.();
+    } catch {
+      setAcknowledgementFailed(true);
+    } finally {
+      acknowledgementInFlight.current = false;
+      setIsAcknowledging(false);
+    }
+  };
+
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) onDismiss();
-        onOpenChange(next);
+        if (next) {
+          onOpenChange(true);
+        } else {
+          void acknowledgeAndClose();
+        }
       }}
     >
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        className="max-h-[85vh] overflow-y-auto sm:max-w-lg"
+        aria-busy={isAcknowledging}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Boxes className="h-5 w-5 text-primary" /> Welcome to Production Run Calculator
@@ -170,24 +198,23 @@ export default function GetStartedDialog({
           </section>
         </div>
 
+        {acknowledgementFailed && (
+          <p role="alert" className="text-sm text-destructive">
+            We couldn’t save that this overview was seen. Check your connection and try again.
+          </p>
+        )}
+
         <DialogFooter className="gap-2 sm:gap-2">
           <Button
             variant="outline"
-            onClick={() => {
-              onDismiss();
-              onOpenChange(false);
-              onStartTour();
-            }}
+            onClick={() => void acknowledgeAndClose(onStartTour)}
+            disabled={isAcknowledging}
           >
-            <Compass className="mr-2 h-4 w-4" /> Take a guided tour
+            <Compass className="mr-2 h-4 w-4" />{" "}
+            {isAcknowledging ? "Saving..." : "Take a guided tour"}
           </Button>
-          <Button
-            onClick={() => {
-              onDismiss();
-              onOpenChange(false);
-            }}
-          >
-            Get started
+          <Button onClick={() => void acknowledgeAndClose()} disabled={isAcknowledging}>
+            {isAcknowledging ? "Saving..." : "Get started"}
           </Button>
         </DialogFooter>
       </DialogContent>

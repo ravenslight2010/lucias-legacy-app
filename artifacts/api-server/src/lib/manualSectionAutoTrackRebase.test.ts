@@ -68,10 +68,25 @@ describe("manual applicator adjustment auto-track rebase proof", () => {
     })).toBe(true);
   });
 
+  it("allows unrelated day revisions between verified section changes", () => {
+    const baselineRow = { ...manualBaselineRow(), canonicalRevision: 4 };
+    const tick = { ...acceptedStockTick(), canonicalRevision: 9 };
+    const after = (tick.snapshot as { runValues: Record<string, Record<string, number>> }).runValues[runId];
+
+    expect(canRebaseManualApplicatorAdjustment({
+      runId,
+      section: "app1",
+      baseValues: baseline,
+      currentValues: after,
+      currentRevision: 9,
+      ledgerRows: [baselineRow, tick],
+    })).toBe(true);
+  });
+
   it("rejects an intervening manual edit even when a later auto-track tick also changed stock", () => {
     const manualAfter = { ...baseline, app1StockLbs: 1 };
     const manual: ManualSectionAutoTrackLedgerRow = {
-      canonicalRevision: 2,
+      canonicalRevision: 3,
       commandType: "manual-section:app1",
       outcome: "accepted",
       snapshot: snapshot(manualAfter),
@@ -79,7 +94,7 @@ describe("manual applicator adjustment auto-track rebase proof", () => {
     };
     const tick: ManualSectionAutoTrackLedgerRow = {
       ...acceptedStockTick(),
-      canonicalRevision: 3,
+      canonicalRevision: 6,
       snapshot: snapshot({ ...manualAfter, app1StockLbs: 0.75, app1StockConsumedLbs: 0.5, app1StockAnchorNetSec: 11 }),
       actionData: {
         runId,
@@ -97,19 +112,15 @@ describe("manual applicator adjustment auto-track rebase proof", () => {
       section: "app1",
       baseValues: baseline,
       currentValues: (tick.snapshot as { runValues: Record<string, Record<string, number>> }).runValues[runId],
-      currentRevision: 3,
-      ledgerRows: [manualBaselineRow(), manual, tick],
+      currentRevision: 6,
+      ledgerRows: [{ ...manualBaselineRow(), canonicalRevision: 1 }, manual, tick],
     })).toBe(false);
   });
 
-  it("fails closed when revisions are missing or a claim cannot account for every changed field", () => {
+  it("fails closed when a claim cannot account for every changed field", () => {
     const tick = acceptedStockTick();
     const after = (tick.snapshot as { runValues: Record<string, Record<string, number>> }).runValues[runId];
 
-    expect(canRebaseManualApplicatorAdjustment({
-      runId, section: "app1", baseValues: baseline, currentValues: after,
-      currentRevision: 3, ledgerRows: [manualBaselineRow(), tick],
-    })).toBe(false);
     expect(canRebaseManualApplicatorAdjustment({
       runId,
       section: "app1",

@@ -109,6 +109,18 @@ describe("bounded format-aware preflight", () => {
     expect(() => assertImportPreflight([{ name: "Dough", rows: [["Brand", "Dough Recipe"], ["Synthetic", "Shared dough"]] }], "dough")).not.toThrow();
     expect(() => assertImportPreflight([{ name: "Schedule", rows: [["Brand", "Flavor", "Cases Planned"], ["Synthetic", "", 10], ["Notes", "", "Call office"]] }], "schedule")).not.toThrow();
   });
+  it("accepts multi-year weekly schedules over 100 tabs up to 250 worksheets", () => {
+    const tabs108 = Array.from({ length: 108 }, (_, i) => ({
+      name: `W${i + 1}`,
+      rows: [["Brand", "Flavor", "Cases Planned"], ["Sample", "Cheese", "10"]],
+    }));
+    expect(() => assertImportPreflight(tabs108, "schedule")).not.toThrow();
+    const tabs251 = Array.from({ length: 251 }, (_, i) => ({
+      name: `W${i + 1}`,
+      rows: [["Brand", "Flavor", "Cases Planned"], ["Sample", "Cheese", "10"]],
+    }));
+    expect(() => assertImportPreflight(tabs251, "schedule")).toThrow(/250 worksheets/);
+  });
 });
 
 describe("bounded applied-value history (not source retention)", () => {

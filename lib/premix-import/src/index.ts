@@ -652,7 +652,10 @@ export function splitPremixName(
       return { brand, flavor: rest };
     }
   }
-  return { brand: "", flavor: stripMixSuffix(name) };
+  const fallbackTab = stripSheetDedupeSuffix(sheetName).trim();
+  const fallbackLabel =
+    fallbackTab && !/^sheet\d*$/i.test(fallbackTab) ? fallbackTab : name;
+  return { brand: "", flavor: stripMixSuffix(fallbackLabel) };
 }
 
 /**

@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "@workspace/typescript-api-v6";
+import * as ts from "typescript/unstable/ast";
+import { parseTypeScriptSource } from "./typescript7-source.mjs";
 import { loadConfigFromFile } from "vite";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -19,9 +20,12 @@ const VITE_CONFIG_FILES = [
 const CONFIG_LOADERS = ["bundle", "runner", "native"];
 
 export function findExtensionlessLocalImports(source) {
-  return ts
-    .preProcessFile(source, true, true)
-    .importedFiles.map(({ fileName }) => fileName)
+  const { sourceFile } = parseTypeScriptSource(source, "vite.config.ts");
+  return sourceFile.imports
+    .filter((specifier) =>
+      ts.isStringLiteral(specifier) || ts.isNoSubstitutionTemplateLiteral(specifier),
+    )
+    .map((specifier) => specifier.text)
     .filter((specifier) => specifier.startsWith("."))
     .filter((specifier) => {
       const withoutQueryOrHash = specifier.split(/[?#]/, 1)[0];

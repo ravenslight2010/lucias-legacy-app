@@ -136,6 +136,34 @@ describe("shared live calculation boundary", () => {
       .entries.find((entry) => entry.channel === "case")).toMatchObject({ canonical: false });
   });
 
+  it("keeps bootstrap machine cadence aligned with persisted run settings", () => {
+    const input = {
+      runId: "run-1", startedAt: 1000, nowMs: 5000,
+      v: {
+        pizzasPerCase: 6, freezerTime: 5,
+        mixerLowSec: 600, mixerHighSec: 600, hopperSec: 600,
+      } as never,
+      calc: { ppm: 30, perTray: 2, perBatch: 4, pressDone: false } as never,
+    };
+    const schedule = computeAutoTrackSchedule(input);
+    const period = (channel: string) => {
+      const entry = schedule.entries.find((item) => item.channel === channel);
+      expect(entry).toBeDefined();
+      return entry!.nextDueAt - entry!.dueAt;
+    };
+    expect(period("batch-consume")).toBe(150_000);
+    expect(period("batch-produce")).toBe(1_200_000);
+    expect(period("hopper")).toBe(600_000);
+
+    // Explicit caller timing remains authoritative, including intentional zero.
+    const explicit = computeAutoTrackSchedule({
+      ...input, machine: { spinSec: 0, hopperSec: 0 },
+    });
+    const batch = explicit.entries.find((entry) => entry.channel === "batch-consume")!;
+    expect(batch.nextDueAt - batch.dueAt).toBe(2_000);
+    expect(explicit.entries.some((entry) => entry.channel === "hopper")).toBe(false);
+  });
+
   it("treats stale-generation coordination as noncanonical fallback", () => {
     const schedule = computeAutoTrackSchedule({
       runId: "run-1", startedAt: 1000, metaUpdatedAt: 2000, nowMs: 5000,

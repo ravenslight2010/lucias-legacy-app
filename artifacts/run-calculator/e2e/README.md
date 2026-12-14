@@ -22,7 +22,7 @@ the current browser-test guidance.
 | `playwright.ios-safari-pwa.config.ts` | physical-device readiness/evidence | connects only when `PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT` is configured; records iOS Safari/PWA runtime evidence in its own report/output directories and does not claim native-app coverage |
 | `playwright.smoke.config.ts` | cross-device release signal | runs the compact sign-in → start/pause/resume → reload → one failed sync pull → online recovery journey at desktop and phone sizes |
 | `playwright.webkit.config.ts` | bounded cross-browser release signal | runs only `release-webkit-smoke.spec.ts` in Desktop Safari/WebKit: authentication/current-run lifecycle, failed sync pull recovery, and manager report preview; retains revision-bound JSON evidence |
-| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 248-case CI inventory as Chromium (247 reviewed release identities plus one CI-only archive test), with independent shards, database services, HTML/JSON reports, and failure artifacts; this is not physical iOS Safari evidence |
+| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 249-case CI inventory as Chromium (248 reviewed release identities plus one CI-only archive test), with independent shards, database services, HTML/JSON reports, and failure artifacts; this is not physical iOS Safari evidence |
 
 The phone and PWA configs intentionally do not extend the main config. This
 prevents destructive live-day setup from being inherited by independent layout
@@ -138,8 +138,8 @@ Playwright config still fails closed unless the database identity is explicitly
 disposable, and the existing advisory lock plus fixture cleanup remain active.
 
 Check browser-spec syntax without starting Playwright or connecting to a
-database. With no path, the command checks every configured `e2e/*.spec.ts`
-file:
+database. With no path, the command checks every Playwright-matched
+`e2e/**/*.spec.ts` file:
 
 ```sh
 pnpm --filter @workspace/run-calculator run check:e2e:syntax
@@ -307,9 +307,10 @@ assigned exactly once across its engine's four shards. CI job summaries report
 per-shard outcomes, wall time, summed test-attempt time, and whether browser
 setup used a cold cache, a compatible restored cache, or an exact warm hit.
 These are Playwright WebKit results, not physical iPhone or iPad Safari
-validation. The initial WebKit split reuses Chromium's measured Mix Plan
-partition; a full WebKit run must provide the first engine-specific timing data
-before those weights can be treated as calibrated.
+validation. Calibration starts with Playwright's built-in four-way split. A
+successful full WebKit run provides the engine-specific durations used to
+generate the separate measured WebKit partition; Chromium timings are never
+substituted for WebKit measurements.
 The measured-selection path validates its manifest against the installed
 Playwright version and the complete reviewed inventory, recomputes its duration
 balancing, and passes exact test lists to execution, inventory checks and
@@ -318,24 +319,11 @@ successful measurements are committed, the matrix remains explicitly provisional
 Manual `suite: webkit-calibration` provides an explicit four-shard bootstrap
 when changing browser versions or the reviewed inventory; measured mode fails
 rather than silently falling back when its manifest is missing or stale.
-Manual `suite: pwa-diagnostic` collects bounded service-worker lifecycle
-evidence for the manual two-build handoff only. Its read-only worker observer
-is absent from routine PWA runs and does not change activation, consume response
-bodies, or record request query data.
-Manual `suite: manager-diagnostic` runs the complete manager reload spec in
-both browser engines to verify its authorized read-only error proofs.
-Manual dispatch supports `suite: full-browsers` (all eight full-engine shards)
-or `suite: webkit` (all four full-WebKit shards), plus `cold_browser_cache: true`
-to bypass browser restoration. Routine CI retains all 29 lanes. Measurement
-results and unresolved parity blockers are recorded in
+Manual dispatch supports `suite: webkit-calibration` (the four bootstrap
+WebKit shards) or `suite: full-browsers` (all eight full-engine shards), plus
+`cold_browser_cache: true` to bypass browser restoration. Routine CI retains all
+34 lanes. Measurement results and unresolved parity blockers are recorded in
 [`docs/full-webkit-ci-evidence.md`](../../../docs/full-webkit-ci-evidence.md).
-Two diagnostic-only scopes help repair a broken baseline without rerunning all
-lanes: `baseline-repairs` selects eight existing focused lanes plus two isolated
-manager-reload diagnostic jobs (one per engine), while
-`visual-baselines` captures candidate reference images in both engines on the
-pinned CI image. Candidate capture explicitly uses `--update-snapshots`, uploads
-the images for visual review, and is never selected by routine CI or reported
-as full-browser coverage. Review candidates before committing references.
 
 To debug one Chromium release spec against the same local API/web server setup,
 provide a disposable `DATABASE_URL` and pass the spec path as an argument:

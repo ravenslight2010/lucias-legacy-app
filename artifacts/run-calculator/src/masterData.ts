@@ -213,14 +213,18 @@ export function MasterDataPolling({ children }: { children: ReactNode }) {
  * Select one normalized list from the canonical bootstrap response. The
  * fallback enabled=true keeps isolated manager/component tests and direct
  * consumers functional; the authenticated app supplies MasterDataPolling,
- * which gates the first request behind its single startup jitter.
+ * which gates passive requests behind its single startup jitter. An explicitly
+ * opened workflow can request data immediately without changing that prefetch.
  */
-export function useMasterDataSlice<K extends MasterDataSlice>(slice: K) {
+export function useMasterDataSlice<K extends MasterDataSlice>(
+  slice: K,
+  options?: { immediate?: boolean },
+) {
   const lifecycle = useContext(MasterDataLifecycleContext);
   return useQuery({
     queryKey: MASTER_DATA_QUERY_KEY,
     queryFn: fetchMasterDataBootstrap,
-    enabled: lifecycle?.pollingReady ?? true,
+    enabled: options?.immediate === true || (lifecycle?.pollingReady ?? true),
     staleTime: MASTER_DATA_STALE_TIME_MS,
     refetchInterval: false,
     refetchOnWindowFocus: false,

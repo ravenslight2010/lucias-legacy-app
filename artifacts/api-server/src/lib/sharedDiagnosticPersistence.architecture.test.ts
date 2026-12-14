@@ -1,7 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import ts from "@workspace/typescript-api-v6";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as ts from "typescript/unstable/ast";
+import { API } from "typescript/unstable/sync";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const databaseMocks = vi.hoisted(() => ({
   transaction: vi.fn(),
@@ -27,6 +29,54 @@ const coordinatorPath = path.join(
   import.meta.dirname,
   "sharedDiagnosticPersistence.ts",
 );
+const analysisFilePrefix = path.join(
+  tmpdir(),
+  "shared-diagnostic-persistence.architecture-check",
+);
+const analysisVirtualFiles = new Map<string, string>();
+let analysisFileSequence = 0;
+let previousAnalysisFilePath: string | undefined;
+let analysisApi: API | undefined;
+
+function withParsedSourceFile<T>(
+  source: string,
+  analyze: (sourceFile: ts.SourceFile) => T,
+): T {
+  const analysisFilePath = `${analysisFilePrefix}-${analysisFileSequence++}.ts`;
+  analysisVirtualFiles.set(analysisFilePath, source);
+  analysisApi ??= new API({
+    fs: {
+      fileExists: (fileName) =>
+        analysisVirtualFiles.has(fileName) ? true : undefined,
+      readFile: (fileName) =>
+        analysisVirtualFiles.get(fileName),
+    },
+  });
+
+  const snapshot = analysisApi.updateSnapshot({
+    openFiles: [analysisFilePath],
+    ...(previousAnalysisFilePath
+      ? { closeFiles: [previousAnalysisFilePath] }
+      : {}),
+  });
+  previousAnalysisFilePath = analysisFilePath;
+  try {
+    const project = snapshot.getDefaultProjectForFile(analysisFilePath);
+    const sourceFile = project?.program.getSourceFile(analysisFilePath);
+    if (!sourceFile) {
+      throw new Error(
+        `TypeScript could not parse architecture-check source at ${analysisFilePath}`,
+      );
+    }
+    return analyze(sourceFile);
+  } finally {
+    snapshot.dispose();
+  }
+}
+
+afterAll(() => {
+  analysisApi?.close();
+});
 
 function listProductionTypeScriptFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -44,18 +94,25 @@ function listProductionTypeScriptFiles(directory: string): string[] {
   });
 }
 
-function importedDatabaseBindings(source: string): string[] {
-  const databaseImport = source.match(
-    /import\s*\{([^}]*)\}\s*from\s*["']@workspace\/db["']/s,
+function importedDatabaseBindings(source: string): {
+  databaseNames: string[];
+  namespaceNames: string[];
+} {
+  const databaseNames = [...source.matchAll(
+    /import\s*\{([^}]*)\}\s*from\s*["']@workspace\/db["']/gs,
+  )].flatMap((databaseImport) =>
+    databaseImport[1]
+      .split(",")
+      .map((binding) => binding.trim().match(/^db(?:\s+as\s+([A-Za-z_$][\w$]*))?$/)?.[1] ?? (
+        binding.trim() === "db" ? "db" : undefined
+      ))
+      .filter((binding): binding is string => binding !== undefined),
   );
-  if (!databaseImport) return [];
+  const namespaceNames = [...source.matchAll(
+    /import\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s*["']@workspace\/db["']/g,
+  )].map((namespaceImport) => namespaceImport[1]);
 
-  return databaseImport[1]
-    .split(",")
-    .map((binding) => binding.trim().match(/^db(?:\s+as\s+([A-Za-z_$][\w$]*))?$/)?.[1] ?? (
-      binding.trim() === "db" ? "db" : undefined
-    ))
-    .filter((binding): binding is string => binding !== undefined);
+  return { databaseNames, namespaceNames };
 }
 
 function isHealthDiagnosticModule(source: string): boolean {
@@ -67,6 +124,21 @@ function isHealthDiagnosticModule(source: string): boolean {
 type NamedFunction = {
   name: string;
   node: ts.FunctionLikeDeclaration;
+};
+
+type AnalyzedModule = {
+  databaseNames: Set<string>;
+  namespaceNames: Set<string>;
+  transactionAliases: Set<string>;
+  functions: NamedFunction[];
+  functionsByName: Map<string, NamedFunction[]>;
+  exportedFunctions: Map<string, NamedFunction[]>;
+  importedFunctions: Map<string, NamedFunction[]>;
+  imports: {
+    localName: string;
+    specifier: string;
+    exportedName: string;
+  }[];
 };
 
 function namedFunctions(sourceFile: ts.SourceFile): NamedFunction[] {
@@ -99,18 +171,70 @@ function namedFunctions(sourceFile: ts.SourceFile): NamedFunction[] {
         functions.push({ name: functionName, node });
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sourceFile);
   return functions;
 }
 
+function exportedFunctionBindings(
+  sourceFile: ts.SourceFile,
+  functions: NamedFunction[],
+): Map<string, NamedFunction[]> {
+  const exportedFunctions = new Map<string, NamedFunction[]>();
+  const addExport = (exportName: string, localName: string): void => {
+    const matchingFunctions = functions.filter((fn) => fn.name === localName);
+    if (matchingFunctions.length > 0) {
+      exportedFunctions.set(exportName, matchingFunctions);
+    }
+  };
+
+  for (const statement of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name) {
+      const isExported = statement.modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+      );
+      if (isExported) addExport(statement.name.text, statement.name.text);
+    } else if (ts.isVariableStatement(statement)) {
+      const isExported = statement.modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+      );
+      if (isExported) {
+        for (const declaration of statement.declarationList.declarations) {
+          if (ts.isIdentifier(declaration.name)) {
+            addExport(declaration.name.text, declaration.name.text);
+          }
+        }
+      }
+    } else if (
+      ts.isExportDeclaration(statement) &&
+      statement.exportClause &&
+      ts.isNamedExports(statement.exportClause) &&
+      !statement.moduleSpecifier
+    ) {
+      for (const element of statement.exportClause.elements) {
+        addExport(element.name.text, element.propertyName?.text ?? element.name.text);
+      }
+    }
+  }
+
+  return exportedFunctions;
+}
+
 function aliasedDatabaseTransactions(
   sourceFile: ts.SourceFile,
   databaseBindings: string[],
+  namespaceBindings: string[],
 ): { databaseNames: Set<string>; transactionNames: Set<string> } {
   const databaseNames = new Set(databaseBindings);
+  const namespaceNames = new Set(namespaceBindings);
   const transactionNames = new Set<string>();
+  const isDatabaseExpression = (expression: ts.Expression): boolean =>
+    (ts.isIdentifier(expression) && databaseNames.has(expression.text)) ||
+    (ts.isPropertyAccessExpression(expression) &&
+      expression.name.text === "db" &&
+      ts.isIdentifier(expression.expression) &&
+      namespaceNames.has(expression.expression.text));
   let changed = true;
 
   while (changed) {
@@ -123,14 +247,13 @@ function aliasedDatabaseTransactions(
       ) {
         const initializer = node.initializer;
         const aliasesDatabase =
-          ts.isIdentifier(initializer) && databaseNames.has(initializer.text);
+          isDatabaseExpression(initializer);
         const aliasesTransaction =
           ts.isIdentifier(initializer) && transactionNames.has(initializer.text);
         const referencesDatabaseTransaction =
           ts.isPropertyAccessExpression(initializer) &&
           initializer.name.text === "transaction" &&
-          ts.isIdentifier(initializer.expression) &&
-          databaseNames.has(initializer.expression.text);
+          isDatabaseExpression(initializer.expression);
 
         if (aliasesDatabase && !databaseNames.has(node.name.text)) {
           databaseNames.add(node.name.text);
@@ -149,13 +272,37 @@ function aliasedDatabaseTransactions(
         ts.isObjectBindingPattern(node.name) &&
         node.initializer &&
         ts.isIdentifier(node.initializer) &&
+        namespaceNames.has(node.initializer.text)
+      ) {
+        for (const element of node.name.elements) {
+          const importedName = element.propertyName ?? element.name;
+          if (
+            importedName &&
+            ts.isIdentifier(importedName) &&
+            importedName.text === "db" &&
+            element.name &&
+            ts.isIdentifier(element.name) &&
+            !databaseNames.has(element.name.text)
+          ) {
+            databaseNames.add(element.name.text);
+            changed = true;
+          }
+        }
+      }
+      if (
+        ts.isVariableDeclaration(node) &&
+        ts.isObjectBindingPattern(node.name) &&
+        node.initializer &&
+        ts.isIdentifier(node.initializer) &&
         databaseNames.has(node.initializer.text)
       ) {
         for (const element of node.name.elements) {
           const importedName = element.propertyName ?? element.name;
           if (
+            importedName &&
             ts.isIdentifier(importedName) &&
             importedName.text === "transaction" &&
+            element.name &&
             ts.isIdentifier(element.name) &&
             !transactionNames.has(element.name.text)
           ) {
@@ -164,7 +311,7 @@ function aliasedDatabaseTransactions(
           }
         }
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(sourceFile);
   }
@@ -177,11 +324,14 @@ function functionCalls(functionNode: ts.FunctionLikeDeclaration): Set<string> {
   if (!functionNode.body) return calls;
 
   const visit = (node: ts.Node): void => {
-    if (node !== functionNode.body && ts.isFunctionLike(node)) return;
+    if (
+      node !== functionNode.body &&
+      ts.isFunctionLikeDeclaration(node)
+    ) return;
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
       calls.add(node.expression.text);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(functionNode.body);
   return calls;
@@ -191,6 +341,7 @@ function functionOpensDatabaseTransaction(
   functionNode: ts.FunctionLikeDeclaration,
   databaseBindings: Set<string>,
   transactionAliases: Set<string>,
+  namespaceBindings: Set<string>,
 ): boolean {
   if (!functionNode.body) return false;
   let opensTransaction = false;
@@ -198,7 +349,7 @@ function functionOpensDatabaseTransaction(
   const visit = (node: ts.Node): void => {
     if (
       opensTransaction ||
-      (node !== functionNode.body && ts.isFunctionLike(node))
+      (node !== functionNode.body && ts.isFunctionLikeDeclaration(node))
     ) return;
     if (ts.isCallExpression(node)) {
       const expression = node.expression;
@@ -212,73 +363,168 @@ function functionOpensDatabaseTransaction(
       if (
         ts.isPropertyAccessExpression(expression) &&
         expression.name.text === "transaction" &&
-        ts.isIdentifier(expression.expression) &&
-        databaseBindings.has(expression.expression.text)
+        ((ts.isIdentifier(expression.expression) &&
+          databaseBindings.has(expression.expression.text)) ||
+          (ts.isPropertyAccessExpression(expression.expression) &&
+            expression.expression.name.text === "db" &&
+            ts.isIdentifier(expression.expression.expression) &&
+            namespaceBindings.has(expression.expression.expression.text)))
       ) {
         opensTransaction = true;
         return;
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(functionNode.body);
   return opensTransaction;
 }
 
-function hasDatabaseTransactionOnPathFromDiagnosticWriter(source: string): boolean {
-  const sourceFile = ts.createSourceFile(
-    "architecture-check.ts",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
-  const { databaseNames, transactionNames: transactionAliases } =
-    aliasedDatabaseTransactions(
-      sourceFile,
-      importedDatabaseBindings(source),
-    );
-  const functions = namedFunctions(sourceFile);
-  const functionsByName = new Map<string, NamedFunction[]>();
-  for (const fn of functions) {
-    const sameName = functionsByName.get(fn.name) ?? [];
-    sameName.push(fn);
-    functionsByName.set(fn.name, sameName);
-  }
+function analyzeModule(source: string): AnalyzedModule {
+  return withParsedSourceFile(source, (sourceFile) => {
+    const { databaseNames: importedNames, namespaceNames } =
+      importedDatabaseBindings(source);
+    const { databaseNames, transactionNames: transactionAliases } =
+      aliasedDatabaseTransactions(
+        sourceFile,
+        importedNames,
+        namespaceNames,
+      );
+    const functions = namedFunctions(sourceFile);
+    const functionsByName = new Map<string, NamedFunction[]>();
+    for (const fn of functions) {
+      const sameName = functionsByName.get(fn.name) ?? [];
+      sameName.push(fn);
+      functionsByName.set(fn.name, sameName);
+    }
 
-  const transactionFunctions = new Set(
-    functions
-      .filter((fn) =>
-        functionOpensDatabaseTransaction(
-          fn.node,
-          databaseNames,
-          transactionAliases,
-        )
-      )
-      .map((fn) => fn.name),
-  );
-  const callsByFunction = new Map(
-    functions.map((fn) => [fn, functionCalls(fn.node)]),
-  );
-  const isTransactionReachable = (
+    const imports: AnalyzedModule["imports"] = [];
+    for (const statement of sourceFile.statements) {
+      if (
+        !ts.isImportDeclaration(statement) ||
+        !ts.isStringLiteral(statement.moduleSpecifier) ||
+        !statement.importClause
+      ) continue;
+      const bindings = statement.importClause.namedBindings;
+      if (!bindings || !ts.isNamedImports(bindings)) continue;
+      for (const element of bindings.elements) {
+        imports.push({
+          localName: element.name.text,
+          specifier: statement.moduleSpecifier.text,
+          exportedName: element.propertyName?.text ?? element.name.text,
+        });
+      }
+    }
+
+    return {
+      databaseNames,
+      namespaceNames: new Set(namespaceNames),
+      transactionAliases,
+      functions,
+      functionsByName,
+      exportedFunctions: exportedFunctionBindings(sourceFile, functions),
+      importedFunctions: new Map(),
+      imports,
+    };
+  });
+}
+
+function hasDatabaseTransactionOnPathFromDiagnosticWriter(
+  source: string,
+  modulePath = path.join(tmpdir(), "shared-diagnostic-persistence-entry.ts"),
+  sourceFiles = new Map<string, string>(),
+): boolean {
+  const analyzedModules = new Map<string, AnalyzedModule>();
+  const getModule = (currentPath: string, currentSource: string): AnalyzedModule => {
+    const existing = analyzedModules.get(currentPath);
+    if (existing) return existing;
+    const analyzed = analyzeModule(currentSource);
+    analyzedModules.set(currentPath, analyzed);
+    return analyzed;
+  };
+  const entryModule = getModule(modulePath, source);
+
+  const resolveLocalModule = (currentPath: string, specifier: string) => {
+    const basePath = path.resolve(path.dirname(currentPath), specifier);
+    const extension = path.extname(basePath);
+    const typedExtensionCandidates = [".js", ".jsx", ".mjs", ".cjs"].includes(extension)
+      ? [
+          `${basePath.slice(0, -extension.length)}.ts`,
+          `${basePath.slice(0, -extension.length)}.tsx`,
+          `${basePath.slice(0, -extension.length)}.mts`,
+          `${basePath.slice(0, -extension.length)}.cts`,
+        ]
+      : [];
+    return [
+      basePath,
+      ...typedExtensionCandidates,
+      `${basePath}.ts`,
+      `${basePath}.tsx`,
+      `${basePath}.mts`,
+      `${basePath}.cts`,
+      `${basePath}.js`,
+      path.join(basePath, "index.ts"),
+      path.join(basePath, "index.tsx"),
+    ].find((candidate) => sourceFiles.has(candidate));
+  };
+
+  const loadedModules = new Set<string>();
+  const loadImports = (currentPath: string, currentSource: string): void => {
+    if (loadedModules.has(currentPath)) return;
+    loadedModules.add(currentPath);
+    const currentModule = getModule(currentPath, currentSource);
+    for (const imported of currentModule.imports) {
+      const importedPath = resolveLocalModule(currentPath, imported.specifier);
+      if (!importedPath) continue;
+      const importedSource = sourceFiles.get(importedPath);
+      if (!importedSource) continue;
+      const importedModule = getModule(importedPath, importedSource);
+      const importedFunctions = importedModule.exportedFunctions.get(
+        imported.exportedName,
+      );
+      if (importedFunctions) {
+        currentModule.importedFunctions.set(imported.localName, importedFunctions);
+      }
+      loadImports(importedPath, importedSource);
+    }
+  };
+  loadImports(modulePath, source);
+
+  const moduleForFunction = new Map<NamedFunction, AnalyzedModule>();
+  for (const module of analyzedModules.values()) {
+    for (const fn of module.functions) moduleForFunction.set(fn, module);
+  }
+  const isReachable = (
     fn: NamedFunction,
+    module: AnalyzedModule,
     visited: Set<NamedFunction>,
   ): boolean => {
-    if (transactionFunctions.has(fn.name)) return true;
+    if (
+      functionOpensDatabaseTransaction(
+        fn.node,
+        module.databaseNames,
+        module.transactionAliases,
+        module.namespaceNames,
+      )
+    ) return true;
     if (visited.has(fn)) return false;
     visited.add(fn);
-    for (const calledName of callsByFunction.get(fn) ?? []) {
-      for (const calledFunction of functionsByName.get(calledName) ?? []) {
-        if (isTransactionReachable(calledFunction, visited)) return true;
+    for (const calledName of functionCalls(fn.node)) {
+      for (const callee of [
+        ...(module.functionsByName.get(calledName) ?? []),
+        ...(module.importedFunctions.get(calledName) ?? []),
+      ]) {
+        const ownerModule = moduleForFunction.get(callee);
+        if (ownerModule && isReachable(callee, ownerModule, visited)) return true;
       }
     }
     return false;
   };
 
-  return functions.some(
+  return entryModule.functions.some(
     (fn) =>
       diagnosticWriterName(fn.name) &&
-      isTransactionReachable(fn, new Set()),
+      isReachable(fn, entryModule, new Set()),
   );
 }
 
@@ -293,9 +539,17 @@ function diagnosticWriterName(name: string): boolean {
     && tokens.some((token) => writerVerbs.has(token));
 }
 
-function diagnosticPersistenceViolation(source: string): boolean {
+function diagnosticPersistenceViolation(
+  source: string,
+  modulePath?: string,
+  sourceFiles?: Map<string, string>,
+): boolean {
   if (!isHealthDiagnosticModule(source)) return false;
-  return hasDatabaseTransactionOnPathFromDiagnosticWriter(source);
+  return hasDatabaseTransactionOnPathFromDiagnosticWriter(
+    source,
+    modulePath,
+    sourceFiles,
+  );
 }
 
 describe("shared health-diagnostic persistence architecture", () => {
@@ -309,6 +563,18 @@ describe("shared health-diagnostic persistence architecture", () => {
     `;
 
     expect(diagnosticPersistenceViolation(bypass)).toBe(true);
+  });
+
+  it("rejects namespace-imported database transactions in diagnostic stores", () => {
+    const namespaceImport = `
+      import * as database from "@workspace/db";
+      export type WorkerDiagnostic = { status: "ok" };
+      export async function persistDiagnostic() {
+        return database.db.transaction(async (tx) => tx);
+      }
+    `;
+
+    expect(diagnosticPersistenceViolation(namespaceImport)).toBe(true);
   });
 
   it("rejects transaction aliases and neutral helpers reachable from diagnostic writers", () => {
@@ -353,6 +619,63 @@ describe("shared health-diagnostic persistence architecture", () => {
     expect(diagnosticPersistenceViolation(helperMediatedTransaction)).toBe(true);
   });
 
+  it("rejects diagnostic writers that reach transactions through imported helpers", () => {
+    const entryPath = path.join(tmpdir(), "diagnostic-writer-import-test.ts");
+    const helperPath = path.join(tmpdir(), "diagnostic-transaction-helper-test.ts");
+    const sourceFiles = new Map([
+      [
+        helperPath,
+        `
+          import { db } from "@workspace/db";
+          export async function openDiagnosticTransaction() {
+            return db.transaction(async (tx) => tx);
+          }
+        `,
+      ],
+    ]);
+    const writer = `
+      import { openDiagnosticTransaction } from "./diagnostic-transaction-helper-test";
+      export type WorkerDiagnostic = { status: "ok" };
+      export async function persistDiagnostic() {
+        return openDiagnosticTransaction();
+      }
+    `;
+
+    expect(diagnosticPersistenceViolation(writer, entryPath, sourceFiles)).toBe(true);
+  });
+
+  it("ignores unrelated imported helpers beside diagnostic writers", () => {
+    const entryPath = path.join(tmpdir(), "diagnostic-writer-unrelated-import-test.ts");
+    const helperPath = path.join(tmpdir(), "ordinary-helper-test.ts");
+    const sourceFiles = new Map([
+      [
+        helperPath,
+        `
+          export function formatDiagnosticStatus() {
+            return "healthy";
+          }
+          export async function updateInventory() {
+            return "updated";
+          }
+        `,
+      ],
+    ]);
+    const writer = `
+      import { formatDiagnosticStatus } from "./ordinary-helper-test";
+      import { db } from "@workspace/db";
+      export type WorkerDiagnostic = { status: "ok" };
+      export async function persistDiagnostic() {
+        const status = formatDiagnosticStatus();
+        return { status };
+      }
+      export async function updateInventory() {
+        return db.transaction(async (tx) => tx);
+      }
+    `;
+
+    expect(diagnosticPersistenceViolation(writer, entryPath, sourceFiles)).toBe(false);
+  });
+
   it("permits coordinator-backed diagnostic stores and ordinary transactions", () => {
     const coordinated = `
       import { db } from "@workspace/db";
@@ -376,10 +699,18 @@ describe("shared health-diagnostic persistence architecture", () => {
         return db.transaction(async (tx) => tx);
       }
     `;
+    const namespaceOrdinaryTransaction = `
+      import * as database from "@workspace/db";
+      export type WorkerDiagnostic = { status: "ok" };
+      export async function updateInventory() {
+        return database.db.transaction(async (tx) => tx);
+      }
+    `;
 
     expect(diagnosticPersistenceViolation(coordinated)).toBe(false);
     expect(diagnosticPersistenceViolation(ordinaryTransaction)).toBe(false);
     expect(diagnosticPersistenceViolation(diagnosticModuleWithOrdinaryTransaction)).toBe(false);
+    expect(diagnosticPersistenceViolation(namespaceOrdinaryTransaction)).toBe(false);
   });
 
   it("ignores ordinary event transactions beside diagnostic getters", () => {
@@ -398,9 +729,19 @@ describe("shared health-diagnostic persistence architecture", () => {
   });
 
   it("keeps production diagnostic stores behind the shared coordinator", () => {
-    const violations = listProductionTypeScriptFiles(sourceRoot)
-      .filter((file) => file !== coordinatorPath)
-      .filter((file) => diagnosticPersistenceViolation(readFileSync(file, "utf8")))
+    const productionFiles = listProductionTypeScriptFiles(sourceRoot)
+      .filter((file) => file !== coordinatorPath);
+    const sourceFiles = new Map(
+      productionFiles.map((file) => [path.resolve(file), readFileSync(file, "utf8")]),
+    );
+    const violations = productionFiles
+      .filter((file) =>
+        diagnosticPersistenceViolation(
+          sourceFiles.get(path.resolve(file))!,
+          path.resolve(file),
+          sourceFiles,
+        ),
+      )
       .map((file) => path.relative(sourceRoot, file));
 
     expect(

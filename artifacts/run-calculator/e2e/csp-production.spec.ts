@@ -202,9 +202,15 @@ test("enforces CSP on production-built Express HTML without blocking required jo
     activeState: "activated",
   });
 
-  const workerResponse = await page.request.get(`${origin}/service-worker.js`);
-  expect(workerResponse.status()).toBe(200);
-  expect(workerResponse.headers()["content-security-policy"]).toBe(CONTENT_SECURITY_POLICY);
+  const workerResponse = await page.evaluate(async () => {
+    const response = await fetch("/service-worker.js", { cache: "no-store" });
+    return {
+      status: response.status,
+      contentSecurityPolicy: response.headers.get("content-security-policy"),
+    };
+  });
+  expect(workerResponse.status).toBe(200);
+  expect(workerResponse.contentSecurityPolicy).toBe(CONTENT_SECURITY_POLICY);
 
   const pushCapabilities = await page.evaluate(() => {
     const notificationAvailable = typeof window.Notification === "function";

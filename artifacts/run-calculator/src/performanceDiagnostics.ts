@@ -1,4 +1,5 @@
 import { prepareMasterDataEpochRequest, masterDataEpochReadReceipt } from "./masterDataEpoch";
+import { EXPECTED_READ_LIFECYCLE_ABORT_REASON } from "./lib/documentReadScope";
 
 const MAX_ENTRIES = 40;
 const SLOW_TRANSITION_MS = 250;
@@ -43,10 +44,13 @@ export type ApiRequestOutcome =
   | "timeout"
   | "cancelled";
 
+export type ApiRequestMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OTHER";
+
 export type ApiFailureEvent = {
   operationCategory: ApiOperationCategory;
   requestRoute: ApiRequestRoute;
   requestOutcome: ApiRequestOutcome;
+  requestMethod?: ApiRequestMethod;
   retryCount?: number;
   cancellationClassification?: "expected_auth_lifecycle" | "expected_read_lifecycle";
   elapsedMs: number;
@@ -102,7 +106,7 @@ const expectedReadLifecycleAbortSignals = new WeakSet<AbortSignal>();
 export function abortExpectedReadLifecycle(controller: AbortController): void {
   if (controller.signal.aborted) return;
   expectedReadLifecycleAbortSignals.add(controller.signal);
-  controller.abort();
+  controller.abort(new DOMException(EXPECTED_READ_LIFECYCLE_ABORT_REASON, "AbortError"));
 }
 
 export function isExpectedLifecycleCancellation(detail: ApiFailureEvent): boolean {
@@ -115,8 +119,11 @@ export function isExpectedLifecycleCancellation(detail: ApiFailureEvent): boolea
 function isLifecycleRead(url: string, method: string): boolean {
   if (method !== "GET") return false;
   return [
+    "/api/sync/today",
     "/api/sync/operational-intents/cursor",
     "/api/reports/operational-view",
+    "/api/factory-data",
+    "/api/factory-data/operational",
   ].includes(safePath(url));
 }
 
@@ -232,6 +239,20 @@ function requestRoute(url: string, method: string): ApiRequestRoute {
   if (path === "/api/sync/scheduled") return "sync_scheduled";
   if (path.startsWith("/api/sync/")) return "sync_other";
   return "other";
+}
+
+function safeRequestMethod(method: string): ApiRequestMethod {
+  switch (method) {
+    case "GET":
+    case "HEAD":
+    case "POST":
+    case "PUT":
+    case "PATCH":
+    case "DELETE":
+      return method;
+    default:
+      return "OTHER";
+  }
 }
 
 async function responseReasonCode(
@@ -539,6 +560,7 @@ async function fetchWithFailurePolicy(
       operationCategory: operation,
       requestRoute: route,
       requestOutcome,
+      requestMethod: safeRequestMethod(method),
       retryCount: fields.retryCount ?? retryCount,
       elapsedMs: duration,
       observedAt: new Date().toISOString(),

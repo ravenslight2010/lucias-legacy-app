@@ -3,9 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "license": "MIT",
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@12.28.0",
   "engines": {
-    "node": ">=24",
+    "node": ">=26",
     "pnpm": ">=12"
   },
   "scripts": {
@@ -17,10 +17,13 @@
     "test:build-identity": "node --test scripts/src/build-source-identity.test.mjs",
     "test:api:unit": "pnpm --filter @workspace/api-server exec vitest run src/lib/auth.test.ts src/lib/aiJsonRetry.test.ts src/lib/dataHealsCatalog.test.ts src/lib/logger.test.ts",
     "test:web:boundaries": "pnpm --filter @workspace/run-calculator run test:deferred-home-boundary",
-    "test": "pnpm run test:build-identity && pnpm run test:api:unit && pnpm run test:web:boundaries"
+    "test:readiness": "node --test scripts/src/automated-readiness.test.mjs scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs scripts/src/legacy-ci-guards.test.mjs scripts/src/postgres-tools.test.mjs scripts/src/typescript-api-boundary.test.mjs",
+    "test:transfer-audit": "node --test scripts/src/earlier-transfer-audit.test.mjs scripts/src/v1-v2-test-inventory.test.mjs scripts/src/v1-missing-test-review.test.mjs scripts/src/recovery-audit.test.mts scripts/src/check-model-version-bump.test.mjs",
+    "audit:recovery": "node scripts/src/recovery-audit.mts",
+    "test": "pnpm run test:readiness && pnpm run test:transfer-audit && pnpm run test:build-identity && pnpm run test:api:unit && pnpm run test:web:boundaries"
   },
   "devDependencies": {
     "prettier": "^3.10.2",
-    "typescript": "~7.0.2"
+    "typescript": "catalog:"
   }
 }

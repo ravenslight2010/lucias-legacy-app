@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Mix } from "@workspace/mixes";
-import { mergeMixUpdates } from "../mixes";
+import { mergeMixUpdates, StaleMixSnapshotError } from "../mixes";
 
 const { toast } = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock("@/hooks/use-toast", () => ({ toast }));
@@ -99,6 +99,76 @@ describe("MixAlreadyMadeInput", () => {
     // one-item update in the mounted input.
     expect(Number(input.value)).toBe(4);
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("waits for acknowledgement and uses its version before a rapid second edit", async () => {
+    const user = userEvent.setup();
+    const original = { ...mix, updatedAt: "2026-12-05T10:00:00.000Z" };
+    const acknowledged = { ...original, amountAlreadyMade: 50, updatedAt: "2026-12-05T10:00:01.000Z" };
+    let resolveSave!: (saved: Mix[]) => void;
+    const saveMixes = vi.fn()
+      .mockImplementationOnce(() => new Promise<Mix[]>((resolve) => { resolveSave = resolve; }))
+      .mockResolvedValueOnce([{ ...acknowledged, amountAlreadyMade: 194 }]);
+    render(<MixAlreadyMadeInput mix={original} saveMixes={saveMixes}
+      onOptimisticSave={vi.fn()} onSaveAcknowledged={vi.fn()} />);
+    const input = screen.getByRole("spinbutton", { name: "Already made" });
+    await user.clear(input);
+    await user.type(input, "50");
+    await user.tab();
+    expect(input.hasAttribute("readonly")).toBe(true);
+    expect(screen.getByRole("spinbutton", { name: "Made today" }).hasAttribute("readonly")).toBe(true);
+    expect(screen.getByRole("status").textContent).toBe("Saving mix amount");
+    await act(async () => resolveSave([acknowledged]));
+    expect(input.hasAttribute("readonly")).toBe(false);
+
+    // The parent deliberately still exposes the pre-save version.
+    await user.clear(input);
+    await user.type(input, "194");
+    await user.tab();
+    expect(saveMixes).toHaveBeenNthCalledWith(2, [{ ...acknowledged, amountAlreadyMade: 194 }]);
+  });
+
+  it("keeps a rejected peer-conflict draft and retries only after another user action", async () => {
+    const user = userEvent.setup();
+    const original = { ...mix, updatedAt: "2026-12-05T10:00:00.000Z" };
+    const foreign = { ...original, amountAlreadyMade: 50, updatedAt: "2026-12-05T10:00:01.000Z" };
+    const saveMixes = vi.fn()
+      .mockRejectedValueOnce(new StaleMixSnapshotError([foreign], [mix.id]))
+      .mockResolvedValueOnce([{ ...foreign, amountAlreadyMade: 194 }]);
+    const props = { saveMixes, onOptimisticSave: vi.fn(), onSaveAcknowledged: vi.fn() };
+    const view = render(<MixAlreadyMadeInput mix={original} {...props} />);
+    const input = screen.getByRole("spinbutton", { name: "Already made" });
+    await user.clear(input);
+    await user.type(input, "194");
+    await user.tab();
+    view.rerender(<MixAlreadyMadeInput mix={foreign} {...props} />);
+    expect(Number(input.value)).toBe(194);
+    expect(saveMixes).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({
+      description: expect.stringContaining("Another device changed this mix"),
+    }));
+    await user.click(input);
+    await user.tab();
+    expect(saveMixes).toHaveBeenNthCalledWith(2, [{ ...foreign, amountAlreadyMade: 194 }]);
+  });
+
+  it("does not replace a newer peer version with an older own acknowledgement", async () => {
+    const user = userEvent.setup();
+    const original = { ...mix, updatedAt: "2026-12-05T10:00:00.000Z" };
+    const acknowledged = { ...original, amountAlreadyMade: 50, updatedAt: "2026-12-05T10:00:01.000Z" };
+    const foreign = { ...original, amountAlreadyMade: 60, notes: "Peer recipe edit", updatedAt: "2026-12-05T10:00:02.000Z" };
+    const saveMixes = vi.fn().mockResolvedValueOnce([acknowledged]).mockResolvedValueOnce([foreign]);
+    const props = { saveMixes, onOptimisticSave: vi.fn(), onSaveAcknowledged: vi.fn() };
+    const view = render(<MixAlreadyMadeInput mix={original} {...props} />);
+    const input = screen.getByRole("spinbutton", { name: "Already made" });
+    await user.clear(input);
+    await user.type(input, "50");
+    await user.tab();
+    view.rerender(<MixAlreadyMadeInput mix={foreign} {...props} />);
+    await user.clear(input);
+    await user.type(input, "194");
+    await user.tab();
+    expect(saveMixes).toHaveBeenNthCalledWith(2, [{ ...foreign, amountAlreadyMade: 194 }]);
   });
 
   it("merges an optimistic one-item update without dropping other mixes", () => {

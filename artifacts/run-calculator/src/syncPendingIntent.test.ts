@@ -26,7 +26,8 @@ describe("durable pending sync intent", () => {
       payload,
     };
     expect(savePendingSyncIntent(intent)).toBe(true);
-    expect(loadPendingSyncIntent("live:user-a", "2030-01-01")).toEqual(intent);
+    expect(loadPendingSyncIntent("live:user-a", "2030-01-01")).toMatchObject(intent);
+    expect(loadPendingSyncIntent("live:user-a", "2030-01-01")?.createdAt).toEqual(expect.any(Number));
     expect(loadPendingSyncIntent("sandbox:user-a", "2030-01-01")).toBeNull();
     expect(loadPendingSyncIntent("live:user-a", "2030-01-02")).toBeNull();
   });
@@ -43,8 +44,15 @@ describe("durable pending sync intent", () => {
       payload,
     };
     expect(savePendingSyncIntent(intent)).toBe(true);
+    const createdAt = loadPendingSyncIntent(intent.scope, intent.date)?.createdAt;
+    expect(createdAt).toEqual(expect.any(Number));
+    expect(savePendingSyncIntent({ ...intent, payload: { ...payload, runValues: { "run-1": { casesNeeded: 25 } } } })).toBe(true);
+    expect(loadPendingSyncIntent(intent.scope, intent.date)?.createdAt).toBe(createdAt);
     expect(clearPendingSyncIntent(intent.scope, intent.date, "older-intent")).toBe(false);
-    expect(loadPendingSyncIntent(intent.scope, intent.date)).toEqual(intent);
+    expect(loadPendingSyncIntent(intent.scope, intent.date)).toMatchObject({
+      ...intent,
+      payload: { ...payload, runValues: { "run-1": { casesNeeded: 25 } } },
+    });
     expect(clearPendingSyncIntent(intent.scope, intent.date, intent.id)).toBe(true);
     expect(loadPendingSyncIntent(intent.scope, intent.date)).toBeNull();
   });

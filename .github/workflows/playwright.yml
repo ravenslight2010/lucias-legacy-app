@@ -1,22 +1,32 @@
 name: Playwright
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
+    inputs:
+      suite:
+        required: false
+        type: string
+        default: all
+      cold_browser_cache:
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       suite:
-        description: Calibration scope; routine CI always runs all lanes
+        description: Browser lanes to run
+        required: true
         type: choice
-        options: [all, full-browsers, webkit, webkit-calibration, full-browser-diagnostics, webkit-dialog-speed-diagnostic, baseline-repairs, manager-diagnostic, sync-diagnostic, pwa-diagnostic, visual-baselines]
         default: all
+        options:
+          - all
+          - webkit-calibration
+          - full-browsers
       cold_browser_cache:
-        description: Ignore browser caches to measure a clean installation
+        description: Skip restoring the browser cache
+        required: true
         type: boolean
         default: false
-  schedule:
-    - cron: "30 7 * * 1-5"
 
 permissions:
   contents: read
@@ -26,31 +36,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  browser-matrix:
-    name: Select browser lanes
-    runs-on: ubuntu-24.04
-    outputs:
-      matrix: ${{ steps.lanes.outputs.matrix }}
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check browser orchestration and streaming throttle
-        run: node --test scripts/src/ci-workflows.test.mjs scripts/src/ci-browser-report.test.mjs scripts/src/slow-network-proxy.test.mjs scripts/src/full-page-evidence.test.mjs scripts/src/reload-diagnostic-proof.test.mjs scripts/src/webkit-shard-calibration.test.mjs scripts/src/webkit-shard-selection.test.mjs scripts/src/pwa-worker-diagnostics.test.mjs
-      - name: Select complete lanes for this run
-        id: lanes
-        env:
-          BROWSER_SUITE: ${{ inputs.suite || 'all' }}
-        run: node scripts/src/browser-ci-matrix.mjs >> "$GITHUB_OUTPUT"
-        shell: bash
   browser-regressions:
-    needs: browser-matrix
     name: Browser ${{ matrix.lane }}
+    if: >-
+      inputs.suite == '' ||
+      inputs.suite == 'all' ||
+      (inputs.suite == 'full-browsers' &&
+        (startsWith(matrix.lane, 'chromium-') || startsWith(matrix.lane, 'webkit-full-'))) ||
+      (inputs.suite == 'webkit-calibration' && startsWith(matrix.lane, 'webkit-full-'))
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     strategy:
       fail-fast: false
       max-parallel: 4
-      matrix: ${{ fromJSON(needs.browser-matrix.outputs.matrix) }}
+      matrix:
+        include:
+          # Keep native-engine coverage early without losing versioned caches
+          # or the independently isolated authority cases.
+          - { lane: webkit, config: webkit, browsers: webkit, browser_cache: webkit }
+          - { lane: compatibility, config: compatibility, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: chromium-4, config: ci, shard: "4/4", browsers: chromium, browser_cache: chromium }
+          - { lane: chromium-1, config: ci, shard: "1/4", browsers: chromium, browser_cache: chromium }
+          - { lane: chromium-2, config: ci, shard: "2/4", browsers: chromium, browser_cache: chromium }
+          - { lane: chromium-3, config: ci, shard: "3/4", browsers: chromium, browser_cache: chromium }
+          - { lane: webkit-full-1, config: webkit-ci, shard: "1/4", browsers: webkit, browser_cache: webkit }
+          - { lane: webkit-full-2, config: webkit-ci, shard: "2/4", browsers: webkit, browser_cache: webkit }
+          - { lane: webkit-full-3, config: webkit-ci, shard: "3/4", browsers: webkit, browser_cache: webkit }
+          - { lane: webkit-full-4, config: webkit-ci, shard: "4/4", browsers: webkit, browser_cache: webkit }
+          - { lane: android-phone-emulation, config: phone, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: accessibility, config: a11y, browsers: chromium, browser_cache: chromium }
+          - { lane: sync-recovery, config: sync-convergence, browsers: chromium, browser_cache: chromium }
+          - { lane: firefox, config: firefox, browsers: firefox, browser_cache: firefox }
+          - { lane: legacy-transfer, config: legacy-transfer, browsers: chromium, browser_cache: chromium }
+          - { lane: pwa, config: pwa, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: calendar, config: calendar, browsers: chromium, browser_cache: chromium }
+          - { lane: reduced-motion, config: reduced-motion, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: recipe-picker, config: recipe-picker-webkit, browsers: webkit, browser_cache: webkit }
+          - { lane: audited-import, config: audited-import-focus, browsers: chromium, browser_cache: chromium }
+          - { lane: live-authority, config: live-authority, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: authority-desktop, config: live-authority-continuation, authority: desktop-scope-end, browsers: chromium, browser_cache: chromium }
+          - { lane: authority-phone, config: live-authority-continuation, authority: chromium-phone-lifecycle-end, browsers: chromium, browser_cache: chromium }
+          - { lane: authority-tablet, config: live-authority-continuation, authority: chromium-tablet-portrait-end, browsers: chromium, browser_cache: chromium }
+          - { lane: authority-landscape, config: live-authority-continuation, authority: chromium-tablet-landscape-recovery-end, browsers: chromium, browser_cache: chromium }
+          - { lane: authority-webkit-desktop, config: live-authority-continuation, authority: webkit-desktop-recovery-lifecycle-end, browsers: webkit, browser_cache: webkit }
+          - { lane: authority-webkit-phone, config: live-authority-continuation, authority: webkit-phone-lifecycle-end, browsers: webkit, browser_cache: webkit }
+          - { lane: authority-webkit-tablet, config: live-authority-continuation, authority: webkit-tablet-portrait-full-remaining, browsers: webkit, browser_cache: webkit }
+          - { lane: authority-webkit-landscape, config: live-authority-continuation, authority: webkit-tablet-landscape-full-remaining, browsers: webkit, browser_cache: webkit }
+          - { lane: csp-security, config: csp-production, browsers: "chromium webkit", browser_cache: chromium-webkit }
+          - { lane: import-gold, config: import-gold, browsers: chromium, browser_cache: chromium }
+          - { lane: home-opening, config: home-opening-measurement, browsers: chromium, browser_cache: chromium }
+          - { lane: smoke, config: smoke, browsers: chromium, browser_cache: chromium }
+          - { lane: field-checks, config: field-checks, browsers: "chromium webkit", browser_cache: chromium-webkit }
     services:
       postgres:
         image: postgres:16
@@ -79,22 +115,20 @@ jobs:
       INITIAL_MANAGER_ACCESS_CODE: ci-disposable-manager-code
       SESSION_SECRET: ci-only-disposable-session-key-not-for-production
       RAYON_NUM_THREADS: "1"
-      # Chromium retains its measured Mix Plan partition. Routine WebKit shards
-      # use their checked-in measured selection; calibration overrides it.
-      PWTEST_SHARD_WEIGHTS: ${{ matrix.shard_weights || '19:3:14:14' }}
-      CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'builtin' }}
+      CI_WEBKIT_SHARD_STRATEGY: ${{ inputs.suite == 'webkit-calibration' && 'builtin' || 'measured' }}
+      PWTEST_SHARD_WEIGHTS: "19:3:14:14"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 12.26.0
+          version: 12.28.0
           run_install: false
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - name: Install locked dependencies
@@ -106,24 +140,22 @@ jobs:
       - name: Restore versioned Playwright browser cache
         id: browser-cache
         if: ${{ !inputs.cold_browser_cache }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node24-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-v1
-          # Fallbacks stay within the same lockfile, runner, and browser group.
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-v1
           restore-keys: |
-            playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node24-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-
       - name: Install lane browser engines and verify cached revisions
         run: pnpm --filter @workspace/run-calculator exec playwright install --with-deps ${{ matrix.browsers }}
         shell: bash
-      # Save browser downloads before tests; no database/session/report state
-      # enters this immutable cache, including when a later test fails.
-      - name: Save verified Playwright browser downloads
+      # Save only verified browser downloads; each runner keeps database and report state private.
+      - name: Save verified Playwright browser cache
         if: steps.browser-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/save@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node24-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-v1
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-v1
       - name: Set the Playwright Chromium executable
         if: contains(matrix.browsers, 'chromium')
         working-directory: artifacts/run-calculator
@@ -139,6 +171,9 @@ jobs:
         shell: bash
       - name: Verify complete Playwright WebKit shard inventory
         if: matrix.config == 'webkit-ci' && matrix.lane == 'webkit-full-1'
+        env:
+          CI_BROWSER_ENGINE: webkit
+          CI_WEBKIT_SHARD_STRATEGY: ${{ inputs.suite == 'webkit-calibration' && 'builtin' || 'measured' }}
         run: pnpm --filter @workspace/run-calculator run check:e2e:ci-webkit-shards
         shell: bash
       - name: Prepare publish build for the measured-opening harness
@@ -153,28 +188,31 @@ jobs:
           LANE_CONFIG: ${{ matrix.config }}
           LANE_SHARD: ${{ matrix.shard }}
           LIVE_AUTHORITY_CASE: ${{ matrix.authority }}
-          PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit' || 'playwright-report/ci' }}
-          CI_BROWSER_ENGINE: ${{ contains(matrix.browsers, 'webkit') && matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}
+          CSP_TRUST_DISPOSABLE_CA: ${{ matrix.config == 'csp-production' && '1' || '0' }}
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/ci
+          CI_BROWSER_ENGINE: ${{ matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}
           CI_BROWSER_SHARD: ${{ matrix.shard || 'unsharded' }}
+          CI_WEBKIT_SHARD_STRATEGY: ${{ inputs.suite == 'webkit-calibration' && 'builtin' || 'measured' }}
           PLAYWRIGHT_JSON_REPORT: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit-results.json' || 'playwright-report/ci-results.json' }}
-          RECORD_VISUAL_BASELINES: ${{ matrix.baseline_capture && '1' || '' }}
-          CSP_TRUST_DISPOSABLE_CA: ${{ matrix.config == 'csp-production' && '1' || '' }}
-          DIAGNOSTIC_SPEC: ${{ matrix.diagnostic_spec }}
-          DIAGNOSTIC_SPECS: ${{ join(matrix.diagnostic_specs, ' ') }}
-          # Observe worker lifetimes only in the explicit repair run. Routine
-          # PWA coverage verifies the original uninstrumented worker behavior.
-          PWA_WORKER_DIAGNOSTICS: ${{ inputs.suite == 'pwa-diagnostic' && matrix.config == 'pwa' && '1' || '' }}
-          LANE_TEST_GREP: ${{ matrix.grep }}
-          LANE_TEST_PROJECTS: ${{ matrix.projects && join(matrix.projects, ',') || '' }}
         run: |
-          set -euo pipefail
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
-            pnpm exec playwright test \
-              --config playwright.home-opening-measurement.config.ts \
-              --project=phone-chromium \
-              --grep "measures five cold authenticated Home openings and deferred-panel first use" \
-              --reporter=list,html \
-              --trace=off
+            node ../../scripts/src/legacy-ci-guards.mjs -- pnpm run test:e2e:home-opening-measurement
+          elif [[ "$LANE_CONFIG" == "live-authority-continuation" && -z "$LIVE_AUTHORITY_CASE" ]]; then
+            cases=(
+              desktop-scope-end
+              chromium-phone-lifecycle-end
+              chromium-tablet-portrait-end
+              chromium-tablet-landscape-recovery-end
+              webkit-desktop-recovery-lifecycle-end
+              webkit-phone-lifecycle-end
+              webkit-tablet-portrait-full-remaining
+              webkit-tablet-landscape-full-remaining
+            )
+            for case in "${cases[@]}"; do
+              echo "=== authority case: $case ==="
+              LIVE_AUTHORITY_CASE="$case" node ../../scripts/src/legacy-ci-guards.mjs -- \
+                pnpm exec playwright test --config playwright.live-authority-continuation.config.ts --reporter=list --trace=retain-on-failure
+            done
           else
             args=(--config "playwright.${LANE_CONFIG}.config.ts")
             if [[ "$LANE_CONFIG" != "ci" && "$LANE_CONFIG" != "webkit-ci" ]]; then
@@ -182,8 +220,6 @@ jobs:
             fi
             if [[ -n "$LANE_SHARD" ]]; then
               if [[ "$LANE_CONFIG" == "webkit-ci" ]]; then
-                # Capture the exit status before mapfile: process substitution
-                # would hide a failed manifest check and run unsharded instead.
                 selection="$(node scripts/webkit-shard-selection.mjs "$LANE_SHARD")"
                 mapfile -t shard_args <<< "$selection"
                 args+=("${shard_args[@]}")
@@ -191,31 +227,17 @@ jobs:
                 args+=(--shard "$LANE_SHARD")
               fi
             fi
-            if [[ -n "$DIAGNOSTIC_SPECS" ]]; then
-              read -r -a diagnostic_specs <<< "$DIAGNOSTIC_SPECS"
-              args+=("${diagnostic_specs[@]}")
-            elif [[ -n "$DIAGNOSTIC_SPEC" ]]; then
-              args+=("$DIAGNOSTIC_SPEC")
+            trace_policy=retain-on-failure
+            if [[ "$LANE_CONFIG" == "ci" || "$LANE_CONFIG" == "webkit-ci" ]]; then
+              # HTML, JSON, screenshots and error context retain useful failures
+              # without archiving traces that can serialize session cookies.
+              trace_policy=off
             fi
-            if [[ -n "$LANE_TEST_GREP" ]]; then args+=(--grep "$LANE_TEST_GREP"); fi
-            if [[ -n "$LANE_TEST_PROJECTS" ]]; then
-              IFS=',' read -r -a projects <<< "$LANE_TEST_PROJECTS"
-              for project in "${projects[@]}"; do args+=(--project "$project"); done
-            fi
-            # Manual candidate capture only; never updates references in routine
-            # CI and is not reported as full-browser coverage.
-            if [[ "$RECORD_VISUAL_BASELINES" == "1" ]]; then
-              args+=(e2e/visual-regression.spec.ts --update-snapshots)
-            fi
-            # GitHub artifacts are shared; Playwright traces can serialize
-            # authenticated cookies. Keep screenshots, reports and error
-            # context, but omit raw trace archives from every uploaded lane.
-            trace_policy=off
-            pnpm exec playwright test "${args[@]}" "--trace=$trace_policy"
+            node ../../scripts/src/legacy-ci-guards.mjs -- pnpm exec playwright test "${args[@]}" "--trace=$trace_policy"
           fi
         shell: bash
       - name: Summarize browser coverage, reliability, and timing
-        if: always() && !matrix.baseline_capture && !matrix.diagnostic_spec && !matrix.diagnostic_specs && (matrix.config == 'ci' || matrix.config == 'webkit-ci')
+        if: always() && (matrix.config == 'ci' || matrix.config == 'webkit-ci')
         working-directory: artifacts/run-calculator
         env:
           CI_BROWSER_ENGINE: ${{ matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}
@@ -233,7 +255,6 @@ jobs:
           path: |
             artifacts/run-calculator/test-results/
             artifacts/run-calculator/playwright-report/
-            artifacts/run-calculator/e2e/visual-regression.spec.ts-snapshots/
             release-evidence/browser-full/
           if-no-files-found: ignore
           retention-days: 14

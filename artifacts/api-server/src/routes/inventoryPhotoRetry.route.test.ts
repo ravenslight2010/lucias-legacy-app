@@ -43,6 +43,14 @@ vi.mock("../middlewares/requireCapability", () => ({
     if (typeof u === "string") req.userId = u;
     next();
   },
+  // Keep the lightweight test identity fixture available to routes that accept
+  // any configured inventory capability.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  requireAnyCapability: () => (req: any, _res: unknown, next: () => void) => {
+    const u = req.headers?.["x-test-user"];
+    if (typeof u === "string") req.userId = u;
+    next();
+  },
 }));
 
 vi.mock("../middlewares/costLimitMiddleware", async () => {

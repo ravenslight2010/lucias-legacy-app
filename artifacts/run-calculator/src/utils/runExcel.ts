@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import { assertImportFileBytes, assertImportPreflight, IMPORT_GRID_MAX_ROWS, IMPORT_GRID_MAX_COLUMNS, IMPORT_GRID_MAX_CELLS } from "@workspace/spec-import/import-preflight";
+import { assertImportFileBytes, assertImportPreflight, IMPORT_GRID_MAX_SHEETS, IMPORT_GRID_MAX_ROWS, IMPORT_GRID_MAX_COLUMNS, IMPORT_GRID_MAX_CELLS } from "@workspace/spec-import/import-preflight";
 import { caseBasedProductionNeedsAvailable } from "@workspace/inventory-math";
 import type { FormValues, RunMeta } from "../types";
 import { fmtClock, fmtTime } from "../utils";
@@ -189,18 +189,33 @@ export function isNumericLikeCell(s: string): boolean {
 export function parseRunWorkbook(data: ArrayBuffer | Uint8Array, sourceFile?: string): ImportParseResult {
   assertImportFileBytes(data.byteLength, sourceFile);
   const wb = XLSX.read(data, { type: "array" });
-  if (wb.SheetNames.length > 100) throw new Error("Schedule exceeds 100 worksheets. Split the workbook.");
+  if (wb.SheetNames.length > IMPORT_GRID_MAX_SHEETS) throw new Error(`Schedule exceeds ${IMPORT_GRID_MAX_SHEETS} worksheets. Split the workbook.`);
   let cells = 0;
   const grids = wb.SheetNames.map((name) => {
     const sheet = wb.Sheets[name];
-    const range = sheet?.["!ref"] ? XLSX.utils.decode_range(sheet["!ref"]) : null;
-    if (range) {
-      cells += (range.e.r + 1) * (range.e.c + 1);
-      if (range.e.r >= IMPORT_GRID_MAX_ROWS || range.e.c >= IMPORT_GRID_MAX_COLUMNS || cells > IMPORT_GRID_MAX_CELLS) {
-        throw new Error(`${sourceFile || "Schedule"} · ${name}: worksheet range exceeds import limits. Remove unused formatted ranges or split the workbook.`);
+    let maxPopR = -1;
+    let maxPopC = -1;
+    if (sheet) {
+      for (const [address, rawCell] of Object.entries(sheet)) {
+        if (address.startsWith("!") || !rawCell || typeof rawCell !== "object") continue;
+        const cell = rawCell as XLSX.CellObject;
+        if ((cell.v !== undefined && cell.v !== null && String(cell.v).trim() !== "") || (typeof cell.f === "string" && cell.f.length > 0)) {
+          const pos = XLSX.utils.decode_cell(address);
+          if (pos.r > maxPopR) maxPopR = pos.r;
+          if (pos.c > maxPopC) maxPopC = pos.c;
+        }
       }
     }
-    return { name, sourceFile, rows: sheet ? XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "" }) : [] };
+    if (maxPopR < 0 || maxPopC < 0) return { name, sourceFile, rows: [] };
+    cells += (maxPopR + 1) * (maxPopC + 1);
+    if (maxPopR >= IMPORT_GRID_MAX_ROWS || maxPopC >= IMPORT_GRID_MAX_COLUMNS || cells > IMPORT_GRID_MAX_CELLS) {
+      throw new Error(`${sourceFile || "Schedule"} · ${name}: worksheet range exceeds import limits. Remove unused formatted ranges or split the workbook.`);
+    }
+    return {
+      name,
+      sourceFile,
+      rows: sheet ? XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", range: { s: { r: 0, c: 0 }, e: { r: maxPopR, c: maxPopC } } }) : [],
+    };
   });
   assertImportPreflight(grids, "schedule");
   return parseWorkbookObject(wb, sourceFile);

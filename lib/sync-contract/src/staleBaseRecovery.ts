@@ -37,7 +37,14 @@ function cloneJson<T>(value: T): T {
 }
 
 function same(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  // PostgreSQL JSON key order is not a user edit. Preserve ordered arrays
+  // and JSON's omitted undefined values while comparing object values.
+  const normalized = (value: unknown) => JSON.stringify(value, (_key, item: unknown) => (
+    isRecord(item)
+      ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, item[key]]))
+      : item
+  ));
+  return normalized(a) === normalized(b);
 }
 
 /** Compare intent against its captured base, not against a peer's newer totals. */

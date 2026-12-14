@@ -2,7 +2,8 @@ import type { Client } from "pg";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import ts from "@workspace/typescript-api-v6";
+import * as ts from "typescript/unstable/ast";
+import { parseTypeScriptSource } from "../scripts/typescript7-source.mjs";
 
 const pgClients = vi.hoisted(() => [] as Array<{
   connect: ReturnType<typeof vi.fn>;
@@ -81,13 +82,7 @@ function directDatabaseQueries(source: string): Array<{
   sql: ts.Expression | undefined;
   line: number;
 }> {
-  const sourceFile = ts.createSourceFile(
-    "e2e/isolation.ts",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
+  const { sourceFile } = parseTypeScriptSource(source, "e2e/isolation.ts");
   const queries: Array<{ sql: ts.Expression | undefined; line: number }> = [];
   const { bindingsByScope, postgresClientBindings } = postgresClientBindingsFor(sourceFile);
 
@@ -106,7 +101,7 @@ function directDatabaseQueries(source: string): Array<{
         line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
       });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
 
   visit(sourceFile);
@@ -176,7 +171,7 @@ function postgresClientBindingsFor(sourceFile: ts.SourceFile): {
         node;
         node = node.parent
       ) {
-        if (ts.isFunctionLike(node) || ts.isSourceFile(node)) {
+        if (ts.isFunctionLikeDeclaration(node) || ts.isSourceFile(node)) {
           return node;
         }
       }
@@ -186,7 +181,7 @@ function postgresClientBindingsFor(sourceFile: ts.SourceFile): {
       if (
         ts.isBlock(node)
         || ts.isSourceFile(node)
-        || ts.isFunctionLike(node)
+        || ts.isFunctionLikeDeclaration(node)
         || ts.isCatchClause(node)
       ) {
         return node;
@@ -204,13 +199,13 @@ function postgresClientBindingsFor(sourceFile: ts.SourceFile): {
 
   function visit(node: ts.Node): void {
     if (
-      (ts.isParameter(node) || ts.isVariableDeclaration(node))
+      (ts.isParameterDeclaration(node) || ts.isVariableDeclaration(node))
       && ts.isIdentifier(node.name)
     ) {
       recordBinding(node, node.name);
     }
     if (
-      ts.isParameter(node)
+      ts.isParameterDeclaration(node)
       && ts.isIdentifier(node.name)
       && isClientType(node.type)
     ) {
@@ -226,7 +221,7 @@ function postgresClientBindingsFor(sourceFile: ts.SourceFile): {
     ) {
       postgresClientBindings.add(node);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(sourceFile);
 
@@ -677,13 +672,7 @@ function directSqlSourceViolations(source: string): {
 }
 
 function allowlistedSqlIdentifiers(source: string): Set<string> {
-  const sourceFile = ts.createSourceFile(
-    "e2e/isolation.ts",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
+  const { sourceFile } = parseTypeScriptSource(source, "e2e/isolation.ts");
   const allowlistNames = new Set<string>();
   const allowedVariables = new Set<string>();
 
@@ -711,7 +700,7 @@ function allowlistedSqlIdentifiers(source: string): Set<string> {
         allowlistNames.add(node.name.text);
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(sourceFile);
 
@@ -726,7 +715,7 @@ function allowlistedSqlIdentifiers(source: string): Set<string> {
     ) {
       allowedVariables.add(node.name.text);
     }
-    ts.forEachChild(node, collectDerivedVariables);
+    node.forEachChild(collectDerivedVariables);
   }
   collectDerivedVariables(sourceFile);
 

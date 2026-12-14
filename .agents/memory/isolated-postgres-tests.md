@@ -1,6 +1,6 @@
 ---
 name: Disposable PostgreSQL tests
-description: Local PostgreSQL cluster setup for isolated tests in this Replit environment.
+description: Portable disposable PostgreSQL setup in Replit and GitHub Actions.
 ---
 
 When a test runner starts a temporary PostgreSQL cluster, configure
@@ -14,12 +14,13 @@ valid.
 and cleanup, and keep the cluster isolated from configured development or
 production database URLs.
 
-Run a temporary server in a tracked foreground background-shell process, not
-as a detached daemon launched by a short-lived command.
+A PostgreSQL service in GitHub Actions does not guarantee that server tools
+are on the host PATH. Discover a complete host installation separately.
 
-**Why:** this environment can terminate detached descendants when their
-launching shell exits, leaving a seemingly successful PostgreSQL startup dead
-before the browser server connects.
+**Why:** The service container supplies a database over the network, not host
+executables. Ubuntu can expose client commands while keeping server binaries
+in a versioned directory reported by pg_config.
 
-**How to apply:** keep the server's shell alive for the test run and stop it
-afterward; a successful daemon-start message alone is not a readiness check.
+**How to apply:** Resolve one complete server-tool directory before starting
+an isolated cluster, and use the same installation for startup and cleanup.
+Do not substitute the project's configured database when local tools are missing.

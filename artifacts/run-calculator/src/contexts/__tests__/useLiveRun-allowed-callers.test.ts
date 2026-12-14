@@ -44,8 +44,9 @@
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve, relative, join } from "node:path";
-import ts from "@workspace/typescript-api-v6";
+import * as ts from "typescript/unstable/ast";
 import { describe, it, expect } from "vitest";
+import { parseTypeScriptSource } from "../../../scripts/typescript7-source.mjs";
 
 // ── Check 1: per-function allowlist for home.tsx ───────────────────────────
 // Only these function names may call useLiveRun() in home.tsx.
@@ -180,13 +181,7 @@ function collectModuleSpecifiers(
   content: string,
   filePath: string,
 ): string[] {
-  const sourceFile = ts.createSourceFile(
-    filePath,
-    content,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+  const { sourceFile } = parseTypeScriptSource(content, filePath);
   const specifiers: string[] = [];
 
   function visit(node: ts.Node): void {
@@ -209,7 +204,7 @@ function collectModuleSpecifiers(
       }
     }
 
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
 
   visit(sourceFile);

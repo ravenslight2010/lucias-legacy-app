@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { confirmUpdateStartup, createUpdateCoordinator, prepareUpdatedWorker, UPDATE_STAGE_TIMEOUT_MS } from "./pwaUpdateCoordinator";
+import { confirmUpdateStartup, createUpdateCoordinator, prepareUpdatedWorker, UPDATE_STAGE_TIMEOUT_MS, WORKER_ACTIVATION_SETTLE_MS } from "./pwaUpdateCoordinator";
 import { updateAndReload } from "./pwaUpdateRecovery";
 
 beforeEach(() => vi.useFakeTimers());
@@ -51,6 +51,56 @@ describe("data-safe update coordinator", () => {
     await c.update();
     expect(c.reload).not.toHaveBeenCalled();
     expect(c.snapshot().phase).toBe("blocked");
+  });
+  it("retains a manual request made while discovery is in flight without bypassing safety", async () => {
+    let release!: (identity: string) => void;
+    const identity = new Promise<string>((resolve) => { release = resolve; });
+    const c = setup({
+      identity: () => identity, safe: () => false,
+      subscribeSafe: () => vi.fn(),
+    });
+    const checking = c.check();
+    const requested = c.requestUpdate();
+    release("new-build");
+    await Promise.all([checking, requested]);
+    expect(c.snapshot()).toMatchObject({ phase: "waiting", stage: "safety" });
+    expect(c.reload).not.toHaveBeenCalled();
+  });
+  it("retains a request during the ready notification before discovery settles", async () => {
+    let requested: Promise<void> | undefined;
+    const c = setup({
+      safe: () => false,
+      subscribeSafe: () => vi.fn(),
+      changed: (state: { phase: string }) => {
+        if (state.phase === "ready") requested = c.requestUpdate();
+      },
+    });
+    await c.check();
+    await requested;
+    expect(c.snapshot()).toMatchObject({ phase: "waiting", stage: "safety" });
+    expect(c.reload).not.toHaveBeenCalled();
+  });
+  it("does not duplicate a handoff already awaiting discovery", async () => {
+    let release!: (identity: string) => void;
+    const identity = new Promise<string>((resolve) => { release = resolve; });
+    const c = setup({ identity: () => identity });
+    const updating = c.update();
+    const requested = c.requestUpdate();
+    release("new-build");
+    await Promise.all([updating, requested]);
+    expect(c.reload).toHaveBeenCalledOnce();
+  });
+  it("honors cancellation while a manual request is awaiting discovery", async () => {
+    let release!: (identity: string) => void;
+    const identity = new Promise<string>((resolve) => { release = resolve; });
+    const c = setup({ identity: () => identity });
+    const checking = c.check();
+    const requested = c.requestUpdate();
+    c.cancelQueuedUpdate();
+    release("new-build");
+    await Promise.all([checking, requested]);
+    expect(c.snapshot().phase).toBe("ready");
+    expect(c.reload).not.toHaveBeenCalled();
   });
   it("queues a manual update until work is safe, then performs the normal verified handoff", async () => {
     let safe = false;
@@ -128,16 +178,51 @@ describe("data-safe update coordinator", () => {
     const pending = prepareUpdatedWorker(registration).then(() => { done = true; });
     await vi.advanceTimersByTimeAsync(100);
     expect(done).toBe(false);
+    expect(worker.postMessage).not.toHaveBeenCalled();
     Object.defineProperty(worker, "state", { configurable: true, value: "activated" });
     worker.dispatchEvent(new Event("statechange"));
     await pending;
     expect(done).toBe(true);
+    await vi.advanceTimersByTimeAsync(WORKER_ACTIVATION_SETTLE_MS);
+    expect(worker.postMessage).not.toHaveBeenCalled();
     expect(registration.update).not.toHaveBeenCalled();
     Object.defineProperty(worker, "state", { configurable: true, value: "installing" });
     const stalled = prepareUpdatedWorker(registration);
     const assertion = expect(stalled).rejects.toThrow("activation");
     await vi.advanceTimersByTimeAsync(UPDATE_STAGE_TIMEOUT_MS);
     await assertion;
+  });
+  it("targets the installed worker even before the registration helper sees it waiting", async () => {
+    const worker = new EventTarget() as ServiceWorker;
+    Object.defineProperty(worker, "state", { configurable: true, value: "installed" });
+    worker.postMessage = vi.fn();
+    const registration = { waiting: null, installing: worker } as unknown as ServiceWorkerRegistration;
+    const requestSkipWaiting = vi.fn(async (target: ServiceWorker) => {
+      expect(target).toBe(worker);
+    });
+
+    const pending = prepareUpdatedWorker(registration, requestSkipWaiting);
+    await vi.advanceTimersByTimeAsync(WORKER_ACTIVATION_SETTLE_MS - 1);
+    expect(requestSkipWaiting).not.toHaveBeenCalled();
+    expect(worker.postMessage).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(requestSkipWaiting).toHaveBeenCalledWith(worker);
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
+    Object.defineProperty(worker, "state", { configurable: true, value: "activated" });
+    worker.dispatchEvent(new Event("statechange"));
+
+    await pending;
+  });
+  it("does not extend the activation deadline for the Chromium settling interval", async () => {
+    const worker = new EventTarget() as ServiceWorker;
+    Object.defineProperty(worker, "state", { value: "installed" });
+    worker.postMessage = vi.fn();
+    const registration = { waiting: worker } as ServiceWorkerRegistration;
+    const pending = expect(prepareUpdatedWorker(registration)).rejects.toThrow("activation");
+    await vi.advanceTimersByTimeAsync(WORKER_ACTIVATION_SETTLE_MS);
+    expect(worker.postMessage).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(UPDATE_STAGE_TIMEOUT_MS - WORKER_ACTIVATION_SETTLE_MS);
+    await pending;
   });
   it("does not navigate if work starts while activation is pending", async () => {
     let safe = true;

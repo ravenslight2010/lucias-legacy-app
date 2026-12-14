@@ -157,9 +157,8 @@ export default defineConfig(async ({ command }) => ({
     workbookBoundaryManifest(),
     publishedBuildIdentity(resolveWebBuildId(command)),
     VitePWA({
-      // The authored worker activates promptly but does not claim existing
-      // pages, so an active run is never interrupted. AppUpdatePrompt still
-      // offers the explicit reload action.
+      // Updated workers wait until the user confirms the prompt. The worker
+      // does not claim existing pages, and AppUpdatePrompt owns safe reloads.
       registerType: "prompt",
       base: basePath,
       includeAssets: [

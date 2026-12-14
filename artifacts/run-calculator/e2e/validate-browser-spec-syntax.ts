@@ -1,41 +1,70 @@
-import { basename, dirname, resolve } from "node:path";
-import { readdirSync } from "node:fs";
+import { basename, dirname, relative, resolve, sep } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import ts from "@workspace/typescript-api-v6";
+import * as ts from "typescript/unstable/ast";
+import { parseTypeScriptSource } from "../scripts/typescript7-source.mjs";
 
 const SYNTAX_ERROR_HEADER =
   "Browser spec syntax validation failed before database setup:";
+
+export const PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES = [
+  "release-webkit-smoke.spec.ts",
+] as const;
 
 export function browserSpecSyntaxErrors(
   source: string,
   fileName: string,
 ): string[] {
-  const sourceFile = ts.createSourceFile(
-    fileName,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
-
-  // createSourceFile supplies parser diagnostics at runtime, but the public
-  // SourceFile declaration omits this compiler-internal property.
-  const parseDiagnostics = (
-    sourceFile as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }
-  ).parseDiagnostics;
-  return parseDiagnostics.map((diagnostic) => {
-    const position = diagnostic.start == null
+  const { sourceFile, diagnostics } = parseTypeScriptSource(source, fileName);
+  return diagnostics.map((diagnostic) => {
+    const position = diagnostic.pos == null
       ? ""
-      : `:${sourceFile.getLineAndCharacterOfPosition(diagnostic.start).line + 1}:${
-        sourceFile.getLineAndCharacterOfPosition(diagnostic.start).character + 1
+      : `:${sourceFile.getLineAndCharacterOfPosition(diagnostic.pos).line + 1}:${
+        sourceFile.getLineAndCharacterOfPosition(diagnostic.pos).character + 1
       }`;
-    const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, " ");
-    return `${fileName}${position}: ${message}`;
+    return `${fileName}${position}: ${diagnostic.text}`;
   });
 }
 
 function browserSpecFileName(fileUrl: URL): string {
   return basename(fileURLToPath(fileUrl)) || "browser spec";
+}
+
+function browserSpecFiles(
+  directoryPath: string,
+  ignoredFileNames: ReadonlySet<string> = new Set(),
+): { filePath: string; fileName: string }[] {
+  const filePaths: string[] = [];
+  function discover(currentDirectoryPath: string): void {
+    for (const entry of readdirSync(currentDirectoryPath, {
+      withFileTypes: true,
+    })) {
+      const entryPath = resolve(currentDirectoryPath, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== "node_modules") {
+          discover(entryPath);
+        }
+      } else if (
+        entry.isFile() &&
+        entry.name.endsWith(".spec.ts")
+      ) {
+        const relativeFileName = relative(directoryPath, entryPath)
+          .split(sep)
+          .join("/");
+        if (!ignoredFileNames.has(relativeFileName)) {
+          filePaths.push(entryPath);
+        }
+      }
+    }
+  }
+  discover(directoryPath);
+
+  return filePaths
+    .map((filePath) => ({
+      filePath,
+      fileName: relative(directoryPath, filePath).split(sep).join("/"),
+    }))
+    .sort((left, right) => left.fileName.localeCompare(right.fileName));
 }
 
 export function browserSpecManagerDefaultsErrors(
@@ -54,9 +83,7 @@ export function browserSpecManagerDefaultsErrors(
     "manage-factory-settings",
     "manage-profiles",
   ];
-  const sourceFile = ts.createSourceFile(
-    fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS,
-  );
+  const { sourceFile } = parseTypeScriptSource(source, fileName);
   const errors: string[] = [];
   function visit(node: ts.Node): void {
     if (
@@ -80,7 +107,7 @@ export function browserSpecManagerDefaultsErrors(
             : undefined;
         const builtinManagerWrite =
           querySql != null &&
-          ts.isStringLiteralLike(querySql) &&
+          (ts.isStringLiteral(querySql) || ts.isNoSubstitutionTemplateLiteral(querySql)) &&
           /UPDATE\s+roles\b[\s\S]*\bname\s*=\s*'manager'/i.test(querySql.text);
         if (defaultDeclaration || builtinManagerWrite) {
           const { line } = sourceFile.getLineAndCharacterOfPosition(
@@ -96,18 +123,25 @@ export function browserSpecManagerDefaultsErrors(
         parent = parent.parent;
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(sourceFile);
   return errors;
 }
 
-function browserSpecErrors(fileUrl: URL): string[] {
+function browserSpecErrors(
+  fileUrl: URL,
+  fileName = browserSpecFileName(fileUrl),
+): string[] {
   const filePath = fileURLToPath(fileUrl);
-  const fileName = browserSpecFileName(fileUrl);
-  const source = ts.sys.readFile(filePath);
-  if (source == null) {
-    return [`unable to read ${fileName}.`];
+  let source: string;
+  try {
+    source = readFileSync(filePath, "utf8");
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+      return [`unable to read ${fileName}.`];
+    }
+    throw error;
   }
 
   return [
@@ -118,18 +152,26 @@ function browserSpecErrors(fileUrl: URL): string[] {
 
 export function configuredBrowserSpecFiles(): URL[] {
   const e2eDirectory = dirname(fileURLToPath(import.meta.url));
-  return readdirSync(e2eDirectory, { withFileTypes: true })
-    .filter(
-      (entry) =>
-        entry.isFile() &&
-        entry.name.endsWith(".spec.ts"),
-    )
-    .sort((left, right) => left.name.localeCompare(right.name))
-    .map((entry) => pathToFileURL(resolve(e2eDirectory, entry.name)));
+  return browserSpecFiles(e2eDirectory).map(({ filePath }) =>
+    pathToFileURL(filePath)
+  );
 }
 
 export function validateBrowserSpecSyntaxSet(fileUrls: readonly URL[]): void {
-  const errors = fileUrls.flatMap((fileUrl) => browserSpecErrors(fileUrl));
+  validateBrowserSpecSyntaxEntries(
+    fileUrls.map((fileUrl) => ({
+      fileUrl,
+      fileName: browserSpecFileName(fileUrl),
+    })),
+  );
+}
+
+function validateBrowserSpecSyntaxEntries(
+  entries: readonly { fileUrl: URL; fileName: string }[],
+): void {
+  const errors = entries.flatMap(({ fileUrl, fileName }) =>
+    browserSpecErrors(fileUrl, fileName)
+  );
   if (errors.length > 0) {
     throw new Error(
       [
@@ -150,18 +192,13 @@ export function validateBrowserSpecSyntaxDirectory(
 ): void {
   const ignored = new Set(ignoredFileNames);
   const directoryPath = fileURLToPath(directoryUrl);
-  const specFileNames = readdirSync(directoryPath, { withFileTypes: true })
-    .filter((entry) =>
-      entry.isFile() &&
-      entry.name.endsWith(".spec.ts") &&
-      !ignored.has(entry.name)
-    )
-    .map((entry) => entry.name)
-    .sort();
+  const entries = browserSpecFiles(directoryPath, ignored)
+    .map(({ filePath, fileName }) => ({
+      fileUrl: pathToFileURL(filePath),
+      fileName,
+    }));
 
-  for (const fileName of specFileNames) {
-    validateBrowserSpecSyntax(new URL(fileName, directoryUrl));
-  }
+  validateBrowserSpecSyntaxEntries(entries);
 }
 
 function runSyntaxValidationCommand(): void {

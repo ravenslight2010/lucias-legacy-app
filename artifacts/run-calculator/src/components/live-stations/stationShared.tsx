@@ -153,14 +153,14 @@ export function SecondsField({
       render={({ field }) => (
         <FormItem className="min-w-0 space-y-0">
           <FormLabel className="text-[10px] text-muted-foreground block truncate font-normal">{label}</FormLabel>
-          <FormControl>
-            <div className="flex items-center gap-1 mt-0.5">
+          <div className="flex items-center gap-1 mt-0.5">
+            <FormControl>
               <input type="number" inputMode="numeric" min={0} {...field} value={field.value ?? 0}
                 onChange={(e) => { const val = e.target.value === "" ? "" : Number(e.target.value); if (val === "" || (Number.isFinite(val) && val >= 0)) field.onChange(val); }}
                 onFocus={(e) => e.target.select()} className="h-7 w-full min-w-0 rounded-md border border-input bg-background/50 text-center font-mono text-xs font-bold focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" data-testid={`input-${name}`} />
-              <span className="text-[10px] text-muted-foreground shrink-0 font-mono">= {fmtMS(Number(field.value) || 0)}</span>
-            </div>
-          </FormControl>
+            </FormControl>
+            <span className="text-[10px] text-muted-foreground shrink-0 font-mono">= {fmtMS(Number(field.value) || 0)}</span>
+          </div>
         </FormItem>
       )}
     />

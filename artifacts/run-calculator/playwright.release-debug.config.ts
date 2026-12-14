@@ -1,6 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 import { resolveChromiumExecutable } from "./e2e/chromium";
-import { validateBrowserSpecSyntaxDirectory } from "./e2e/validate-browser-spec-syntax";
+import {
+  PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES,
+  validateBrowserSpecSyntaxDirectory,
+} from "./e2e/validate-browser-spec-syntax";
 import { BLOCKED_REAL_SOURCE_WORKBOOK_CASE_PATTERN } from "../../scripts/src/full-browser-case-contract.mjs";
 import {
   releaseBrowserBaseUrl,
@@ -16,7 +19,7 @@ const baseURL = releaseBrowserBaseUrl(
 // or replace revision-bound full-suite evidence.
 validateBrowserSpecSyntaxDirectory(
   new URL("./e2e/", import.meta.url),
-  ["release-webkit-smoke.spec.ts"],
+  PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES,
 );
 
 export default defineConfig({

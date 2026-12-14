@@ -2,6 +2,12 @@
 name: Live sync stream reconnect
 description: Why the Run screen can stick on "Offline"/"Reconnecting" and who owns restarting the live sync EventSource.
 ---
+Transport reconnects must preserve an active canonical wake/reset recovery owner.
+
+**Why:** Reopening a stream used to replace the shared synchronization generation while the foreground HTTP pull was in flight. The reply could validate successfully, yet the old owner could no longer release its fence, leaving the UI stuck on “recovering.”
+
+**How to apply:** Test the complete reconnect sequence during wake/reset, not just receipt of an initial stream snapshot. Keep stale-write acknowledgements fenced until the canonical owner finishes.
+
 The Run status badge follows the live sync stream's open state, not whether ordinary API calls succeed. Browser offline shows "Offline — local projection"; online-but-stream-not-open shows "Reconnecting — local projection".
 
 A browser EventSource retries a dropped stream on its own only while it stays in CONNECTING. If a retry gets a non-200 (e.g. a proxy error while a phone resumes), it becomes CLOSED permanently and no further requests reach the server, so the badge stayed Offline until a full page reload — even on an empty app with healthy API reads.

@@ -394,7 +394,8 @@ export default function QcWorkflowTab({
   const [redactionOperationKey, setRedactionOperationKey] = useState(() => operationId());
   const [exportError, setExportError] = useState("");
   const [exportPending, setExportPending] = useState(false);
-  const ingredientsQuery = useMasterDataSlice("ingredients");
+  // Opening QC is an explicit data demand, not passive startup prefetch.
+  const ingredientsQuery = useMasterDataSlice("ingredients", { immediate: true });
   const catalog = ingredientsQuery.data;
   const components = useMemo(
     () => collectRunAllergenComponents(values, substitutions),

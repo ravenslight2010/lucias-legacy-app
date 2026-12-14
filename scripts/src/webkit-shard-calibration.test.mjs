@@ -13,7 +13,7 @@ function report(cases) {
     config: {
       version: "1.65.2", workers: 1, projects: [{ name: "webkit" }],
       metadata: { browserCiCalibration: {
-        githubActions: true, imageOS: "ubuntu24", architecture: "x64", nodeMajor: 24,
+        githubActions: true, imageOS: "ubuntu24", architecture: "x64", nodeMajor: 26,
         sourceRun: "https://github.com/example/example/actions/runs/123",
         sourceRevision: "a".repeat(40),
       } },
@@ -93,6 +93,6 @@ test("test lists preserve complete describe paths without location-number drift"
     "mix-plan.spec.ts › group › case\n");
   assert.throws(() => playwrightTestList([{ identity: `${prefix}file.spec.ts :: bad\ncase` }]));
   const identities = reviewedBrowserIdentities();
-  assert.equal(identities.length, 248);
-  assert.equal(new Set(identities).size, 248);
+  assert.equal(identities.length, 249);
+  assert.equal(new Set(identities).size, 249);
 });

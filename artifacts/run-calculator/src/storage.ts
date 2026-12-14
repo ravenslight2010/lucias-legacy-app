@@ -352,6 +352,9 @@ export function loadDeletedItems(): Record<string, string[]> {
   return {};
 }
 export function saveDeletedItems(map: Record<string, string[]>): void {
+  // Canonical sync can revisit the same metadata on every counter update.
+  // Re-notifying the write-through hook creates an endless cross-peer echo.
+  if (deepEqual(loadDeletedItems(), map)) return;
   try { localStorage.setItem(DELETED_ITEMS_KEY, JSON.stringify(map)); } catch {}
   notifyKv(DELETED_ITEMS_KEY, map);
 }
@@ -376,10 +379,12 @@ function loadStampMap(key: string): StampMap {
 export function loadDeletedStamps(): StampMap { return loadStampMap(DELETED_STAMPS_KEY); }
 export function loadUndeletedStamps(): StampMap { return loadStampMap(UNDELETED_STAMPS_KEY); }
 export function saveDeletedStamps(map: StampMap): void {
+  if (deepEqual(loadDeletedStamps(), map)) return;
   try { localStorage.setItem(DELETED_STAMPS_KEY, JSON.stringify(map)); } catch {}
   notifyKv(DELETED_STAMPS_KEY, map);
 }
 export function saveUndeletedStamps(map: StampMap): void {
+  if (deepEqual(loadUndeletedStamps(), map)) return;
   try { localStorage.setItem(UNDELETED_STAMPS_KEY, JSON.stringify(map)); } catch {}
   notifyKv(UNDELETED_STAMPS_KEY, map);
 }
@@ -390,6 +395,9 @@ function setStamp(key: string, namespace: string, nameLower: string, ts: number)
   ns[nameLower] = ts;
   map[namespace] = ns;
   try { localStorage.setItem(key, JSON.stringify(map)); } catch {}
+  // A genuine local stamp must not depend on a later sync echo to enter the
+  // durable outbox now that identical received snapshots are no-ops.
+  notifyKv(key, map);
 }
 /** Per-name MAX merge of two stamp maps (sync push + receive). */
 export function mergeStampMaps(a: StampMap, b: StampMap | undefined): StampMap {
@@ -1210,6 +1218,32 @@ export function mergeProfileIntoOpenForm(
     if (deepEqual(out[field], prof)) continue;
     if (out === current) out = { ...current };
     (out as Record<string, unknown>)[field] = prof;
+  }
+  return out;
+}
+
+/**
+ * Apply a profile refresh without replacing profile-owned fields that changed
+ * in the open form while the refresh was waiting on async work.
+ */
+export function mergeProfileIntoOpenFormPreservingConcurrentEdits(
+  current: FormValues,
+  profile: FormValues,
+  formAtRefreshStart: FormValues,
+): FormValues {
+  const merged = mergeProfileIntoOpenForm(current, profile);
+  const excluded = new Set<string>([
+    ...PROFILE_EXCLUDED_FIELDS,
+    "brand",
+    "flavor",
+  ]);
+  let out = merged;
+  for (const field of Object.keys(DEFAULT_VALUES) as (keyof FormValues)[]) {
+    if (excluded.has(field)) continue;
+    if (deepEqual(formAtRefreshStart[field], current[field])) continue;
+    if (deepEqual(out[field], current[field])) continue;
+    if (out === current) out = { ...current };
+    (out as Record<string, unknown>)[field] = current[field];
   }
   return out;
 }

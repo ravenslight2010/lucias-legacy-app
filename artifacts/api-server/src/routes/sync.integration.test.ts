@@ -1102,6 +1102,15 @@ describe("POST /sync/manual-section — section ownership contract", () => {
       serverReceivedAt: new Date(),
     });
 
+    // Unrelated sync state can advance the day-wide revision without changing
+    // App1's command-owned fields or adding an operational-intent ledger row.
+    const unrelatedData = {
+      ...baselineData,
+      deletedItems: { brands: ["unrelated-revision"] },
+    };
+    await db.update(dailySyncTable).set({ data: unrelatedData, canonicalRevision: 2 })
+      .where(and(eq(dailySyncTable.scope, "live"), eq(dailySyncTable.date, DATE)));
+
     const tickValues = {
       ...baseValues,
       app1StockLbs: 9.75,
@@ -1109,10 +1118,10 @@ describe("POST /sync/manual-section — section ownership contract", () => {
       app1StockConsumedLbs: 0.25,
     };
     const tickData = {
-      ...baselineData,
-      runValues: { "stock-run": { ...baselineData.runValues["stock-run"], ...tickValues } },
+      ...unrelatedData,
+      runValues: { "stock-run": { ...unrelatedData.runValues["stock-run"], ...tickValues } },
     };
-    await db.update(dailySyncTable).set({ data: tickData, canonicalRevision: 2 })
+    await db.update(dailySyncTable).set({ data: tickData, canonicalRevision: 3 })
       .where(and(eq(dailySyncTable.scope, "live"), eq(dailySyncTable.date, DATE)));
     await db.insert(operationalIntentLedgerTable).values({
       scope: "live",
@@ -1123,8 +1132,8 @@ describe("POST /sync/manual-section — section ownership contract", () => {
       commandType: "auto-track",
       actorId: "server:auto-track",
       deviceId: "server:auto-track",
-      baseRevision: 1,
-      canonicalRevision: 2,
+      baseRevision: 2,
+      canonicalRevision: 3,
       actionData: {
         runId: "stock-run",
         channel: "app1-stock",
@@ -1164,7 +1173,7 @@ describe("POST /sync/manual-section — section ownership contract", () => {
       section: "app1",
       baseValues,
       currentValues: tickValues,
-      currentRevision: 2,
+      currentRevision: 3,
       ledgerRows: priorLedgerRows,
     }), JSON.stringify(priorLedgerRows.map((row) => ({
       canonicalRevision: row.canonicalRevision,

@@ -6,12 +6,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
+import { resolvePostgresTools } from "./postgres-tools.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const databaseName = `api_load_test_${randomBytes(8).toString("hex")}`;
 const password = "api-load-ci";
 let postgresDirectory;
 let postgresStarted = false;
+let postgresTools;
 
 function assertDevelopmentOnly() {
   if (
@@ -75,7 +77,7 @@ async function unusedLoopbackPort() {
 
 async function stopPostgres() {
   if (!postgresStarted || !postgresDirectory) return;
-  spawnSync("pg_ctl", ["-D", path.join(postgresDirectory, "data"), "-m", "immediate", "-w", "stop"], {
+  spawnSync(postgresTools.pg_ctl, ["-D", path.join(postgresDirectory, "data"), "-m", "immediate", "-w", "stop"], {
     cwd: root,
     encoding: "utf8",
     stdio: "ignore",
@@ -85,6 +87,7 @@ async function stopPostgres() {
 
 async function main() {
   assertDevelopmentOnly();
+  postgresTools = resolvePostgresTools({ env: cleanEnvironment() });
   postgresDirectory = await mkdtemp(path.join(tmpdir(), "api-load-postgres-"));
   const dataDirectory = path.join(postgresDirectory, "data");
   const passwordFile = path.join(postgresDirectory, "initdb-password");
@@ -95,7 +98,7 @@ async function main() {
 
   await writeFile(passwordFile, `${password}\n`, { mode: 0o600 });
   await chmod(passwordFile, 0o600);
-  run("initdb", [
+  run(postgresTools.initdb, [
     "-D", dataDirectory,
     "--no-locale",
     "--encoding=UTF8",
@@ -104,7 +107,7 @@ async function main() {
     "--auth-local=trust",
     "--auth-host=scram-sha-256",
   ], { env: cleanEnvironment() });
-  run("pg_ctl", [
+  run(postgresTools.pg_ctl, [
     "-D", dataDirectory,
     "-l", logFile,
     "-o", `-h 127.0.0.1 -p ${port} -c listen_addresses=127.0.0.1 -c unix_socket_directories=${postgresDirectory}`,
@@ -113,7 +116,7 @@ async function main() {
   postgresStarted = true;
 
   const pgEnvironment = cleanEnvironment({ PGPASSWORD: password, PGHOST: "127.0.0.1", PGPORT: String(port), PGUSER: "postgres" });
-  run("createdb", ["--host=127.0.0.1", `--port=${port}`, "--username=postgres", databaseName], {
+  run(postgresTools.createdb, ["--host=127.0.0.1", `--port=${port}`, "--username=postgres", databaseName], {
     env: pgEnvironment,
   });
 

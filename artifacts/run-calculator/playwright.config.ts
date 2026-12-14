@@ -4,7 +4,10 @@ import {
   releaseBrowserBaseUrl,
   releaseBrowserWebServers,
 } from "./playwright.release-servers";
-import { validateBrowserSpecSyntaxDirectory } from "./e2e/validate-browser-spec-syntax";
+import {
+  PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES,
+  validateBrowserSpecSyntaxDirectory,
+} from "./e2e/validate-browser-spec-syntax";
 import { FULL_BROWSER_EXCLUDED_CASE_PATTERN } from "../../scripts/src/full-browser-case-contract.mjs";
 
 const baseURL = releaseBrowserBaseUrl(
@@ -15,7 +18,7 @@ const baseURL = releaseBrowserBaseUrl(
 // TypeScript cannot be masked by that database setup.
 validateBrowserSpecSyntaxDirectory(
   new URL("./e2e/", import.meta.url),
-  ["release-webkit-smoke.spec.ts"],
+  PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES,
 );
 
 export default defineConfig({
@@ -78,7 +81,7 @@ export default defineConfig({
   // exclusions live here so focused suites still run them without relying on
   // an operator CLI grep flag. Three previously reviewed PWA sentinels remain
   // included; the other handoff cases belong to playwright.pwa.config.ts.
-  // The reviewed 247-case release contract includes the
+  // The reviewed 248-case release contract includes the
   // Summary-card live-timer focus regression. Narrow-landscape sign-in checks remain
   // included, while physical Android suspension/restart journeys stay in the
   // real-mobile-chromium lane.

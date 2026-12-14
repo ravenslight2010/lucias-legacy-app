@@ -12,7 +12,10 @@
 // engines surface plain "AbortError". Both are mapped to a plain-language
 // message that tells the user what actually happened and what to do.
 
-import { fetchWithDiagnostics } from "./performanceDiagnostics";
+import { abortExpectedReadLifecycle, fetchWithDiagnostics } from "./performanceDiagnostics";
+import { createDocumentReadScope } from "./lib/documentReadScope";
+
+const documentReads = createDocumentReadScope(typeof window === "undefined" ? null : window);
 
 export const IMPORT_WAKE_HINT =
   "The server didn't respond before the client timeout. If you were saving data, check whether it was saved before trying again. If the app sat idle, it may have been waking up.";
@@ -34,7 +37,34 @@ export async function fetchAndConsumeWithTimeout<T>(
   timeoutMs: number,
   consume: (response: Response, signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
+  return fetchAndConsumeWithDeadline(url, init, timeoutMs, consume, false);
+}
+
+/** Canonical background GETs belong to the current document, including body consumption. */
+export async function fetchAndConsumeDocumentReadWithTimeout<T>(
+  url: string,
+  init: Omit<RequestInit, "method"> & { method?: "GET" },
+  timeoutMs: number,
+  consume: (response: Response, signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  if (init.method !== undefined && init.method !== "GET") throw new Error("Document reads must use GET");
+  return fetchAndConsumeWithDeadline(url, init, timeoutMs, consume, true);
+}
+
+async function fetchAndConsumeWithDeadline<T>(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  consume: (response: Response, signal: AbortSignal) => Promise<T>,
+  documentRead: boolean,
+): Promise<T> {
   const timeoutController = new AbortController();
+  const documentSignal = documentRead ? documentReads.signal() : null;
+  const leave = () => abortExpectedReadLifecycle(timeoutController);
+  documentSignal?.addEventListener("abort", leave, { once: true });
+  // Cancel before WebKit tears down the request. This per-request listener does
+  // not permanently close the document when navigation is cancelled.
+  if (documentRead && typeof window !== "undefined") window.addEventListener("beforeunload", leave);
   const callerSignal = init.signal;
   let timedOut = false;
   const abort = () => timeoutController.abort(callerSignal?.reason);
@@ -73,5 +103,7 @@ export async function fetchAndConsumeWithTimeout<T>(
     clearTimeout(timeout);
     removeAbortListener();
     callerSignal?.removeEventListener("abort", abort);
+    documentSignal?.removeEventListener("abort", leave);
+    if (documentRead && typeof window !== "undefined") window.removeEventListener("beforeunload", leave);
   }
 }

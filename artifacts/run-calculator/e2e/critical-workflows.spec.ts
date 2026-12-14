@@ -522,7 +522,10 @@ test("repairs scoped Data Health findings, preserves started runs, and guards un
   const workspace = page.getByTestId("data-health-workspace");
   await expect(page.getByTestId("source-reconciliation-status")).toBeVisible();
   await expect(page.getByTestId("source-reconciliation-status")).toContainText("Authoritative source reconciliation");
-  await expect(page.getByTestId("source-reconciliation-status")).toContainText("Report ");
+  await expect(page.getByTestId("source-reconciliation-status")).toContainText("Not verified · unavailable");
+  await expect(page.getByTestId("source-reconciliation-status")).toContainText(
+    "Source-library evidence is not included in this legacy archive",
+  );
   await expect(workspace).toContainText(`${fixture.brand} — ${fixture.safeFlavors[0]}`);
   await expect(workspace).toContainText("review only");
   await expect(workspace).toContainText(fixture.protectedFlavor);

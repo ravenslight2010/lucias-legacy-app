@@ -413,32 +413,44 @@ export const LivePackagingTabContent = memo(function LivePackagingTabContent() {
                       <div className="px-4 py-3 flex items-center justify-between bg-primary/5 border-b border-primary/20">
                         <h3 className="text-sm font-bold text-primary uppercase tracking-wider">Active Skid Building</h3>
                         {(runStatus === "running" || runStatus === "paused") && autoTrackSuggestion && (
-                          <div className="flex items-center gap-2">
-                            {coordinationStatus !== "ready" && (
-                              <span
-                                role="status"
-                                aria-live="polite"
-                                className="text-[9px] font-semibold text-muted-foreground"
+                          <>
+                            <div className="flex items-center gap-2">
+                              {coordinationStatus !== "ready" && (
+                                <span
+                                  role="status"
+                                  aria-live="polite"
+                                  className="text-[9px] font-semibold text-muted-foreground"
+                                >
+                                  {coordinationStatus === "waiting" ? "Syncing automatic count…" : "Automatic count paused — waiting for sync"}
+                                </span>
+                              )}
+                              <div className={`w-2 h-2 rounded-full ${autoTrackProgress ? "bg-primary animate-pulse shadow-[0_0_8px_rgba(255,149,0,0.8)]" : "bg-muted-foreground"}`} />
+                              <button
+                                type="button"
+                                aria-pressed={autoTrackProgress}
+                                aria-label={autoTrackProgress ? "Switch to manual progress tracking" : "Resume estimated AutoTrack"}
+                                aria-describedby="auto-track-estimate-help"
+                                title="AutoTrack estimates counts from configured line pace and elapsed time; it does not use production sensors."
+                                onClick={() => {
+                                  const next = !autoTrackProgress;
+                                  setAutoTrackProgress(next);
+                                  if (next) {
+                                    autoSuppressUntilRef.current = 0;
+                                    fireAutoTrackNow("all");
+                                  }
+                                }}
+                                className="flex min-h-11 min-w-11 items-center justify-center gap-1 rounded border border-primary/20 bg-primary/10 px-3 py-2 text-xs font-bold uppercase tracking-wider text-primary transition-colors hover:bg-primary/20"
                               >
-                                {coordinationStatus === "waiting" ? "Syncing automatic count…" : "Automatic count paused — waiting for sync"}
-                              </span>
-                            )}
-                            <div className={`w-2 h-2 rounded-full ${autoTrackProgress ? "bg-primary animate-pulse shadow-[0_0_8px_rgba(255,149,0,0.8)]" : "bg-muted-foreground"}`} />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = !autoTrackProgress;
-                                setAutoTrackProgress(next);
-                                if (next) {
-                                  autoSuppressUntilRef.current = 0;
-                                  fireAutoTrackNow("all");
-                                }
-                              }}
-                              className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-2 py-1 rounded border border-primary/20 bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
+                                <Sparkles className="w-3 h-3" /> {autoTrackProgress ? "Auto" : "Manual"}
+                              </button>
+                            </div>
+                            <p
+                              id="auto-track-estimate-help"
+                              className="px-4 pb-2 text-[10px] leading-4 text-muted-foreground"
                             >
-                              <Sparkles className="w-3 h-3" /> {autoTrackProgress ? "Auto" : "Manual"}
-                            </button>
-                          </div>
+                              AutoTrack and expected counts use configured line pace and elapsed time, not production sensors.
+                            </p>
+                          </>
                         )}
                       </div>
 

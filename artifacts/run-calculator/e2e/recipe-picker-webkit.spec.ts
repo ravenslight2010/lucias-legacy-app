@@ -253,7 +253,13 @@ test("shared recipe pickers select, add, clear, and restore focus in setup and l
 
     await page.getByTestId("tab-warehouse").click();
     await page.getByRole("button", { name: /^More(?: — \d+ manager actions? need attention)?$/ }).click();
-    await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+    const settingsMenuItem = page.getByRole("menuitem", { name: "Settings", exact: true });
+    await expect(settingsMenuItem).toBeVisible();
+    // On touch Safari the pointer can close the moving menu between retries;
+    // keyboard activation follows the menu's accessible navigation contract.
+    await settingsMenuItem.focus();
+    await expect(settingsMenuItem).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { name: "Manage Lists & Settings" })).toBeVisible();
     await page.getByRole("button", { name: "Tools", exact: true }).click();
     await page.getByRole("button", { name: "Setup Profiles", exact: true }).click();

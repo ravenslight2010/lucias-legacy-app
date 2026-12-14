@@ -3,13 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const restock = vi.hoisted(() => vi.fn());
+const adjust = vi.hoisted(() => vi.fn());
 vi.mock("../inventoryShared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../inventoryShared")>();
-  return { ...actual, restockInventory: restock };
+  return { ...actual, restockInventory: restock, adjustInventory: adjust };
 });
 
-import { restockInventory, type InventoryItem } from "../inventoryShared";
-import { RestockForm } from "./InventoryTab";
+import { adjustInventory, restockInventory, type InventoryItem } from "../inventoryShared";
+import { AdjustForm, RestockForm } from "./InventoryTab";
 
 const item = {
   id: 9,
@@ -65,6 +66,52 @@ describe("inventory restock form", () => {
       itemKey: "ingredient:flour",
       qty: 12,
       lotNumber: "LOT-7",
+    }));
+  });
+
+  it("keeps adjustments unavailable without adjustment permission", () => {
+    const run = async () => true;
+    render(<AdjustForm item={item} busy={false} run={run} canAdjustInventory={false} canReceiveInventory />);
+
+    expect((screen.getByLabelText("Adjustment quantity for Flour") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Adjustment reason for Flour") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Apply adjustment" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("note").textContent).toContain("You can still record received stock");
+  });
+
+  it("does not offer receiving to roles that cannot receive stock", () => {
+    const run = async () => true;
+    render(<AdjustForm item={item} busy={false} run={run} canAdjustInventory={false} canReceiveInventory={false} />);
+
+    const note = screen.getByRole("note").textContent ?? "";
+    expect(note).not.toContain("You can still record received stock");
+    expect(note).toContain("Receiving stock is done by Inventory, Warehouse, QC, or a manager");
+  });
+
+  it("treats the Inventory role as able to receive and adjust", () => {
+    const run = async () => true;
+    render(<AdjustForm item={item} busy={false} run={run} canAdjustInventory canReceiveInventory />);
+
+    expect(screen.queryByRole("note")).toBeNull();
+    expect((screen.getByLabelText("Adjustment quantity for Flour") as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it("allows permitted staff to record a stock adjustment", async () => {
+    vi.mocked(adjustInventory).mockResolvedValue({} as InventoryItem);
+    const run = async (action: () => Promise<unknown>) => {
+      await action();
+      return true;
+    };
+    render(<AdjustForm item={item} busy={false} run={run} canAdjustInventory canReceiveInventory />);
+
+    fireEvent.change(screen.getByLabelText("Adjustment quantity for Flour"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Adjustment reason for Flour"), { target: { value: "Count correction" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply adjustment" }));
+
+    await waitFor(() => expect(adjustInventory).toHaveBeenCalledWith({
+      itemId: 9,
+      qtyDelta: 3,
+      note: "Count correction",
     }));
   });
 });

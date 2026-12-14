@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeSauceRunRequirement, computeServerCalc } from "@workspace/live-calc";
 import { buildNetSecondServerClaims, buildWallClockServerClaims } from "./autoTrackServerTicks";
-import {
-  applyAutoTrackClaim,
-  attachClientCaseClaimToServerBookkeeping,
-  parseAutoTrackClaim,
-} from "./autoTrackCoordination";
+import { applyAutoTrackClaim, parseAutoTrackClaim } from "./autoTrackCoordination";
 import { buildServerWallClockPlans, fitServerWallClockPlans } from "./serverWallClockPlans";
 
 const NOW = 1_800_000_000_000;
@@ -924,55 +920,84 @@ describe("server auto-track claim builders", () => {
     expect(continued.claims.find((item) => item.channel === "case")?.sequence).toBe(3);
   });
 
-  it("does not replay client-owned case intervals when the server takes over", () => {
-    const source = payload() as any;
-    source.dayState.runs[0].startedAt = NOW - 13 * 60_000;
-    source.runValues[RUN].casesNeeded = 10_000;
-    source.runValues[RUN].casesOnCurrentSkid = 46;
-    source.runValuesUpdatedAt[RUN] = NOW;
-    source.autoTrackCoordination = {
-      version: 1,
-      runs: {
-        [RUN]: {
-          case: {
-            generation: `${RUN}:1`,
-            sequence: 1,
-            nextDueAt: NOW + 6_000,
-            acceptedEventId: "client-case-1",
-            updatedAt: NOW,
-          },
-        },
-      },
+  it("does not replay a stale private case arm before the accepted client deadline", () => {
+    const source = {
+      ...payload({ freezerTime: 0, casesOnCurrentSkid: 46 }),
+      autoTrackCoordination: { version: 1, runs: { [RUN]: {
+        case: { generation: `${RUN}:1`, sequence: 1, nextDueAt: NOW + 6_000, acceptedEventId: "client:case:1", updatedAt: NOW - 10 },
+      } } },
+      autoTrackServerState: { wallClockBookkeeping: { [RUN]: {
+        lifecycleGeneration: `${RUN}:1`, caseNextDueMs: NOW - 12_000,
+        lastExpectedCases: 46, formResetSkipped: true,
+      } } },
     };
-    source.autoTrackServerState = {
-      version: 1,
-      wallClockBookkeeping: {
-        [RUN]: {
-          lifecycleGeneration: `${RUN}:1`,
-          caseNextDueMs: NOW - 6_000,
-          lastExpectedCases: 45,
-        },
-      },
+    const plan = buildWallClockServerClaims(source, NOW)!;
+    expect(plan.claims.find((claim) => claim.channel === "case")).toBeUndefined();
+    expect(plan.bookkeeping.caseNextDueMs).toBe(NOW + 6_000);
+  });
+
+  it("counts only the new due interval when taking over from a client case claim", () => {
+    const source = {
+      ...payload({ freezerTime: 0, casesOnCurrentSkid: 46 }),
+      autoTrackCoordination: { version: 1, runs: { [RUN]: {
+        case: { generation: `${RUN}:1`, sequence: 1, nextDueAt: NOW, acceptedEventId: "client:case:1", updatedAt: NOW - 10 },
+      } } },
+      autoTrackServerState: { wallClockBookkeeping: { [RUN]: {
+        lifecycleGeneration: `${RUN}:1`, caseNextDueMs: NOW - 12_000,
+        lastExpectedCases: 46, formResetSkipped: true,
+      } } },
     };
+    const claim = buildWallClockServerClaims(source, NOW)!.claims.find((item) => item.channel === "case")!;
+    expect(claim.sequence).toBe(2);
+    expect(claim.mutations.find((mutation) => mutation.field === "casesOnCurrentSkid"))
+      .toMatchObject({ from: 46, to: 47 });
+  });
 
-    const rebased = attachClientCaseClaimToServerBookkeeping(source, {
-      runId: RUN,
-      channel: "case",
-      sequence: 1,
-      nextDueAt: NOW + 6_000,
-    });
-    const takeover = buildWallClockServerClaims(rebased, NOW + 6_001)!;
-    const caseClaim = takeover.claims.find((item) => item.channel === "case");
+  it.each([false, true])("adopts the accepted post-correction deadline despite old worker ownership (held: %s)", (packagingHeld) => {
+    const source = {
+      ...payload({ freezerTime: 0, casesOnCurrentSkid: 46 }),
+      packagingProgress: { [RUN]: {
+        skidsCompleted: 0, casesOnCurrentSkid: 46,
+        correctionGeneration: 2, manualOverrideUntil: NOW - 1_000,
+      } },
+      autoTrackCoordination: { version: 1, runs: { [RUN]: {
+        case: { generation: `${RUN}:1`, sequence: 1, nextDueAt: NOW, acceptedEventId: "client:resumed:1", updatedAt: NOW - 10 },
+      } } },
+      autoTrackServerState: { wallClockBookkeeping: { [RUN]: {
+        lifecycleGeneration: `${RUN}:1`, caseNextDueMs: NOW - 12_000,
+        serverSequences: { case: 5 }, packagingHeld,
+        appliedPackagingCorrectionGeneration: 1, appliedPackagingOverrideUntil: 0,
+        lastExpectedCases: 46, formResetSkipped: true,
+      } } },
+    };
+    const plan = buildWallClockServerClaims(source, NOW)!;
+    const claim = plan.claims.find((item) => item.channel === "case");
+    expect(claim?.sequence).toBe(2);
+    expect(claim?.mutations.find((mutation) => mutation.field === "casesOnCurrentSkid"))
+      .toMatchObject({ from: 46, to: 47 });
+    expect(applyAutoTrackClaim(source, claim!, NOW).outcome).toBe("accepted");
+  });
 
-    expect(caseClaim).toMatchObject({
-      sequence: 2,
-      dueAt: NOW + 6_001,
-      mutations: [
-        { field: "skidsCompleted", from: 0, to: 0 },
-        { field: "casesOnCurrentSkid", from: 46, to: 47 },
-      ],
-    });
-    expect(takeover.bookkeeping.serverSequences.case).toBe(2);
+  it("does not adopt a pre-hold client deadline when a correction expires", () => {
+    const source = {
+      ...payload({ freezerTime: 0, casesOnCurrentSkid: 46 }),
+      packagingProgress: { [RUN]: {
+        skidsCompleted: 0, casesOnCurrentSkid: 46,
+        correctionGeneration: 2, manualOverrideUntil: NOW - 1_000,
+      } },
+      autoTrackCoordination: { version: 1, runs: { [RUN]: {
+        case: { generation: `${RUN}:1`, sequence: 1, nextDueAt: NOW - 12_000, acceptedEventId: "client:before-hold", updatedAt: NOW - 2_000 },
+      } } },
+      autoTrackServerState: { wallClockBookkeeping: { [RUN]: {
+        lifecycleGeneration: `${RUN}:1`, caseNextDueMs: NOW - 12_000,
+        serverSequences: { case: 5 }, packagingHeld: true,
+        appliedPackagingCorrectionGeneration: 1, appliedPackagingOverrideUntil: 0,
+        lastExpectedCases: 46, formResetSkipped: true,
+      } } },
+    };
+    const plan = buildWallClockServerClaims(source, NOW)!;
+    expect(plan.claims.find((item) => item.channel === "case")).toBeUndefined();
+    expect(plan.bookkeeping.caseNextDueMs).toBeGreaterThan(NOW);
   });
 
   it("rearms persisted timers when the lifecycle generation changes", () => {

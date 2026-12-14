@@ -53,7 +53,7 @@ export function measuredWebkitCases(reports, expected) {
     assert.equal(source?.githubActions, true, "Calibration requires GitHub Actions provenance");
     assert.equal(source.imageOS, "ubuntu24", "Calibration requires the pinned Ubuntu 24 image");
     assert.equal(source.architecture, "x64", "Calibration requires x64 measurements");
-    assert.equal(source.nodeMajor, 24, "Calibration requires Node 24 measurements");
+    assert.equal(source.nodeMajor, 26, "Calibration requires Node 26 measurements");
     assert.match(source.sourceRun,
       /^https:\/\/github\.com\/[^/]+\/[^/]+\/actions\/runs\/\d+$/u, "Invalid source run");
     assert.match(source.sourceRevision, /^[a-f0-9]{40}$/u, "Invalid source revision");
@@ -153,7 +153,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     schemaVersion: 1,
     engine: "webkit",
     playwrightVersion: measurements.playwrightVersion,
-    runner: { image: "ubuntu-24.04", architecture: "x64", nodeMajor: 24, workers: 1 },
+    runner: { image: "ubuntu-24.04", architecture: "x64", nodeMajor: 26, workers: 1 },
     sourceRun: values["source-run"],
     sourceRevision: values["source-revision"],
     strategy: WEBKIT_CALIBRATION_STRATEGY,

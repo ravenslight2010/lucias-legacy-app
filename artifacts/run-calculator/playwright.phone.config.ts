@@ -32,15 +32,15 @@ export default defineConfig({
     headless: true,
     trace: "on-first-retry",
     video: "off",
-    launchOptions: {
-      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
-    },
   },
   projects: [
     {
       name: "chromium",
       testMatch: ["live-sauce-dough-phone.spec.ts", "phone-layout.spec.ts"],
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
+      },
     },
     {
       name: "webkit-update-layout",
@@ -64,7 +64,10 @@ export default defineConfig({
       name: "mobile-slow-network",
       testMatch: "management-performance.spec.ts",
       grep: /@mobile-slow-network/,
-      use: { ...devices["Pixel 5"] },
+      use: {
+        ...devices["Pixel 5"],
+        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
+      },
     },
     // A device service supplies a Playwright/CDP endpoint connected to Android
     // Chrome on a physical device. Do not replace this with a Playwright device

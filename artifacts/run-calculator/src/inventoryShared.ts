@@ -108,6 +108,8 @@ export type LedgerEntry = {
   qtyDelta: number;
   runId: string | null;
   note: string | null;
+  actorId: string | null;
+  actorName: string | null;
   createdAt: string;
 };
 
@@ -1036,6 +1038,8 @@ export type Role = string;
 export const CAPABILITIES = [
   "manage-staff",
   "manage-inventory",
+  "receive-inventory",
+  "adjust-inventory",
   "manage-allergens",
   "manage-factory-settings",
   "edit-production-rules",
@@ -1050,6 +1054,8 @@ export type Capability = (typeof CAPABILITIES)[number];
 export const CAPABILITY_LABELS: Record<Capability, string> = {
   "manage-staff": "Manage staff & roles",
   "manage-inventory": "Manage inventory",
+  "receive-inventory": "Receive existing stock",
+  "adjust-inventory": "Adjust stock quantities",
   "manage-allergens": "Manage ingredient allergens",
   "manage-factory-settings": "Manage factory settings",
   "edit-production-rules": "Edit production rules",

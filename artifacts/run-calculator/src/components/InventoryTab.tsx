@@ -103,6 +103,7 @@ import { setPhotoAliasesCache, usePhotoAliases } from "../photoAliasesStore";
 import { decodeImageWithHeicFallback } from "../inventoryImage";
 import { useWarehouseSnapshot, refreshWarehouseSnapshot } from "../warehouseSnapshotClient";
 import { useMe } from "../useRole";
+import { hasRoleSurfaceAccess } from "../roleSurfaceAccess";
 import type { FormValues } from "../types";
 import type { IngredientSubstitution, SubstitutionLogEntry } from "@workspace/inventory-math";
 import SubstitutionsManager from "./SubstitutionsManager";
@@ -174,8 +175,9 @@ export default function InventoryTab({
   // Online: the server pre-computes transfer warnings from today's canonical
   // run plan; fall back to local computation when the snapshot is unavailable.
   const serverSnap = useWarehouseSnapshot();
-  const { hasCapability } = useMe();
+  const { hasCapability, capabilities, role } = useMe();
   const canManageInventory = hasCapability("manage-inventory");
+  const canReceiveInventory = hasRoleSurfaceAccess("inventoryReceipt", capabilities);
   const canUseAiTools = hasCapability("use-ai-tools");
   const refetchRef = useRef<() => void>(() => {});
 
@@ -427,7 +429,14 @@ export default function InventoryTab({
       )}
 
       {/* Photo stock intake (use-ai-tools: paid AI action) */}
-      {canUseAiTools && <PhotoIntakeCard candidates={matchCandidates} locations={locations} onCommitted={load} />}
+      {canUseAiTools && canReceiveInventory && (
+        <PhotoIntakeCard
+          candidates={matchCandidates}
+          locations={locations}
+          onCommitted={load}
+          canCreateNewItem={role === "manager"}
+        />
+      )}
       {canManageInventory && <PhotoCountCard onCommitted={load} />}
 
       {canUseAiTools && <ProductionSheetCard />}
@@ -672,8 +681,10 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
   // Online: the server pre-computes transfer warnings from today's canonical
   // run plan; fall back to local computation when the snapshot is unavailable.
   const serverSnap = useWarehouseSnapshot();
-  const { hasCapability } = useMe();
+  const { hasCapability, capabilities } = useMe();
   const canManageInventory = hasCapability("manage-inventory");
+  const canAdjustInventory = hasRoleSurfaceAccess("inventoryAdjustment", capabilities);
+  const canReceiveInventory = hasRoleSurfaceAccess("inventoryReceipt", capabilities);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [history, setHistory] = useState<LedgerEntry[] | null>(null);
@@ -827,8 +838,16 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
 
       <Separator className="bg-border/40" />
 
-      <RestockForm item={item} locations={locations} busy={busy} run={run} />
-      <AdjustForm item={item} busy={busy} run={run} canManageInventory={canManageInventory} />
+      {canReceiveInventory && (
+        <RestockForm item={item} locations={locations} busy={busy} run={run} />
+      )}
+      <AdjustForm
+        item={item}
+        busy={busy}
+        run={run}
+        canAdjustInventory={canAdjustInventory}
+        canReceiveInventory={canReceiveInventory}
+      />
 
       {/* Transfer stock between locations. Manager-only, with the server
           capability check retained as the source of truth. Hidden until at
@@ -872,21 +891,8 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
         <div className="space-y-1">
           {history == null ? (
             <p className="text-xs text-muted-foreground italic">Loading…</p>
-          ) : history.length === 0 ? (
-            <p className="text-xs text-muted-foreground italic">No history.</p>
           ) : (
-            history.map((h) => (
-              <div key={h.id} className="flex items-center justify-between gap-2 text-xs">
-                <span className="truncate text-muted-foreground">
-                  <span className="uppercase font-semibold">{h.type}</span>
-                  <span className="ml-1.5 text-muted-foreground/70">{fmtDateTime(h.createdAt)}</span>
-                  {h.note ? ` · ${h.note}` : ""}
-                </span>
-                <span className={`font-mono tabular-nums whitespace-nowrap ${h.qtyDelta < 0 ? "text-red-500" : "text-emerald-500"}`}>
-                  {h.qtyDelta > 0 ? "+" : ""}{fmtQty(h.qtyDelta)}
-                </span>
-              </div>
-            ))
+            <InventoryHistory history={history} />
           )}
         </div>
       )}
@@ -1043,7 +1049,7 @@ function TransferForm({
       </p>
       {!canManageInventory && (
         <p className="text-xs text-muted-foreground" role="note">
-          Inventory Manager required to change stock records through transfers. You can still review current inventory and record received stock.
+          Inventory Manager required to change stock records through transfers. You can still review current inventory.
         </p>
       )}
        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1109,37 +1115,46 @@ function TransferForm({
   );
 }
 
-function AdjustForm({
+export function AdjustForm({
   item,
   busy,
   run,
-  canManageInventory,
+  canAdjustInventory,
+  canReceiveInventory,
 }: {
   item: InventoryItem;
   busy: boolean;
   run: (fn: () => Promise<unknown>) => Promise<boolean>;
-  canManageInventory: boolean;
+  canAdjustInventory: boolean;
+  canReceiveInventory: boolean;
 }) {
   const [delta, setDelta] = useState("");
   const [note, setNote] = useState("");
   const n = Number(delta);
+  const accessNote = !canAdjustInventory
+    ? canReceiveInventory
+      ? "Stock adjustment permission is required to change quantities. You can still record received stock."
+      : "Stock adjustment permission is required to change quantities. Receiving stock is done by Inventory, Warehouse, QC, or a manager."
+    : !canReceiveInventory
+      ? "Receiving stock is done by Inventory, Warehouse, QC, or a manager. You can still adjust quantities."
+      : null;
   return (
     <div className="space-y-1.5">
       <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Manual adjustment</p>
-      {!canManageInventory && (
+      {accessNote && (
         <p className="text-xs text-muted-foreground" role="note">
-          Inventory Manager required to change stock records through manual adjustments. You can still review current inventory and record received stock.
+          {accessNote}
         </p>
       )}
        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-         <Input aria-label={`Adjustment quantity for ${item.name}`} inputMode="decimal" type="number" placeholder="Add or subtract quantity" value={delta} onChange={(e) => setDelta(e.target.value)} disabled={!canManageInventory} className="h-11 text-base sm:h-9 sm:text-sm" />
-         <Input aria-label={`Adjustment reason for ${item.name}`} placeholder="Reason" value={note} onChange={(e) => setNote(e.target.value)} disabled={!canManageInventory} className="h-11 text-base sm:h-9 sm:text-sm" />
+         <Input aria-label={`Adjustment quantity for ${item.name}`} inputMode="decimal" type="number" placeholder="Add or subtract quantity" value={delta} onChange={(e) => setDelta(e.target.value)} disabled={!canAdjustInventory} className="h-11 text-base sm:h-9 sm:text-sm" />
+         <Input aria-label={`Adjustment reason for ${item.name}`} placeholder="Reason" value={note} onChange={(e) => setNote(e.target.value)} disabled={!canAdjustInventory} className="h-11 text-base sm:h-9 sm:text-sm" />
       </div>
       <Button
         size="sm"
         variant="outline"
          className="min-h-12 w-full text-base font-semibold sm:min-h-10 sm:text-sm"
-        disabled={!canManageInventory || busy || !(n !== 0) || Number.isNaN(n)}
+        disabled={!canAdjustInventory || busy || !(n !== 0) || Number.isNaN(n)}
         onClick={() =>
           run(async () => {
             await adjustInventory({ itemId: item.id, qtyDelta: n, note: note.trim() || undefined });
@@ -1150,6 +1165,29 @@ function AdjustForm({
       >
         Apply adjustment
       </Button>
+    </div>
+  );
+}
+
+export function InventoryHistory({ history }: { history: LedgerEntry[] }) {
+  if (history.length === 0) {
+    return <p className="text-xs text-muted-foreground italic">No history.</p>;
+  }
+  return (
+    <div className="space-y-1">
+      {history.map((h) => (
+        <div key={h.id} className="flex items-center justify-between gap-2 text-xs">
+          <span className="truncate text-muted-foreground">
+            <span className="uppercase font-semibold">{h.type}</span>
+            <span className="ml-1.5 text-muted-foreground/70">{fmtDateTime(h.createdAt)}</span>
+            {h.note ? ` · ${h.note}` : ""}
+            {h.actorName ? <span data-testid="inventory-history-actor"> · by {h.actorName}</span> : ""}
+          </span>
+          <span className={`font-mono tabular-nums whitespace-nowrap ${h.qtyDelta < 0 ? "text-red-500" : "text-emerald-500"}`}>
+            {h.qtyDelta > 0 ? "+" : ""}{fmtQty(h.qtyDelta)}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -2295,10 +2333,12 @@ function PhotoIntakeCard({
   candidates,
   locations,
   onCommitted,
+  canCreateNewItem,
 }: {
   candidates: CandidateItem[];
   locations: InventoryLocation[];
   onCommitted: () => void;
+  canCreateNewItem: boolean;
 }) {
   // Destination location for all confirmed rows (empty === server default
   // onsite). Only shown when more than one location exists, mirroring the
@@ -2467,6 +2507,10 @@ function PhotoIntakeCard({
   async function confirmRow(row: ReviewRow) {
     const n = Number(row.qty);
     if (!(n > 0)) return;
+    if (!row.matchedKey && !canCreateNewItem) {
+      setError("Select an existing inventory item. Only a manager can add a new catalog item.");
+      return;
+    }
     const name = row.name.trim();
     if (!name) return;
     const unit = row.unit.trim() || "units";
@@ -2606,18 +2650,26 @@ function PhotoIntakeCard({
               <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Review &amp; confirm ({rows.length})
               </p>
+              {!canCreateNewItem && (
+                <p className="text-xs text-muted-foreground" role="note">
+                  Select an existing item for each receipt. Only a manager can add a new catalog item.
+                </p>
+              )}
               {rows.map((row) => {
                 const lowConf = row.confidence < 0.5;
                 const ranked = rankCandidatesByName(row.guessName, candidates);
                 const matchedLocked = !!row.matchedKey;
+                const canEditItemDetails = canCreateNewItem && !matchedLocked;
                 return (
                   <div key={row.id} className="rounded-md border border-border/40 bg-muted/10 p-2.5 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 min-w-0">
                         {row.matchedKey ? (
                           <span className="text-[10px] font-bold uppercase text-emerald-500 border border-emerald-500/50 rounded px-1 shrink-0">Match</span>
-                        ) : (
+                        ) : canCreateNewItem ? (
                           <span className="text-[10px] font-bold uppercase text-sky-500 border border-sky-500/50 rounded px-1 shrink-0">New</span>
+                        ) : (
+                          <span className="text-[10px] font-bold uppercase text-muted-foreground border border-border/60 rounded px-1 shrink-0">Unmatched</span>
                         )}
                         {lowConf && (
                           <span className="text-[10px] font-bold uppercase text-amber-500 border border-amber-500/50 rounded px-1 shrink-0">Low conf</span>
@@ -2640,7 +2692,9 @@ function PhotoIntakeCard({
                           onChange={(e) => setMatch(row.id, e.target.value)}
                           className="mt-0.5 w-full h-8 rounded-md border border-border/60 bg-background px-1.5 text-xs"
                         >
-                          <option value={NEW_ITEM}>+ New item "{row.guessName}"</option>
+                          <option value={NEW_ITEM} disabled={!canCreateNewItem}>
+                            {canCreateNewItem ? `+ New item "${row.guessName}"` : "Select an existing item"}
+                          </option>
                           {ranked.map((c) => (
                             <option key={c.key} value={c.key}>
                               {c.name} ({c.unit})
@@ -2652,7 +2706,7 @@ function PhotoIntakeCard({
                     <Input
                       placeholder="Item name"
                       value={row.name}
-                      disabled={matchedLocked}
+                      disabled={!canEditItemDetails}
                       onChange={(e) => patch(row.id, { name: e.target.value })}
                       className="h-8 text-xs disabled:opacity-60"
                     />
@@ -2667,13 +2721,13 @@ function PhotoIntakeCard({
                       <Input
                         placeholder="Unit"
                         value={row.unit}
-                        disabled={matchedLocked}
+                        disabled={!canEditItemDetails}
                         onChange={(e) => patch(row.id, { unit: e.target.value })}
                         className="h-8 text-xs disabled:opacity-60"
                       />
                       <select
                         value={row.category}
-                        disabled={matchedLocked}
+                        disabled={!canEditItemDetails}
                         onChange={(e) => patch(row.id, { category: e.target.value as InventoryCategory })}
                         className="h-8 rounded-md border border-border/60 bg-background px-1 text-xs disabled:opacity-50"
                       >
@@ -2698,7 +2752,8 @@ function PhotoIntakeCard({
                     <Button
                       size="sm"
                       className="h-8 w-full text-xs"
-                      disabled={committingId === row.id || !(Number(row.qty) > 0) || !row.name.trim()}
+                      disabled={committingId === row.id || !(Number(row.qty) > 0) || !row.name.trim() ||
+                        (!row.matchedKey && !canCreateNewItem)}
                       onClick={() => confirmRow(row)}
                     >
                       {committingId === row.id ? (

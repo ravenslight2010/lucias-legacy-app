@@ -10,6 +10,7 @@ export type ImportPreflightDiagnostic = {
   message: string;
 };
 export const IMPORT_FILE_MAX_BYTES = 25 * 1024 * 1024;
+export const IMPORT_GRID_MAX_SHEETS = 250;
 export const IMPORT_GRID_MAX_ROWS = 20_000;
 export const IMPORT_GRID_MAX_COLUMNS = 300;
 export const IMPORT_GRID_MAX_CELLS = 500_000;
@@ -24,7 +25,7 @@ export function preflightImportGrids(grids: readonly PreflightGrid[], format?: I
   if (!grids.length || !grids.some((sheet) => sheet.rows.some((row) => row.some((value) => String(value ?? "").trim())))) {
     return [{ severity: "error", message: "No populated worksheets were found. Select a workbook containing data." }];
   }
-  if (grids.length > 100) return [{ severity: "error", message: "More than 100 worksheets. Split the workbook before importing." }];
+  if (grids.length > IMPORT_GRID_MAX_SHEETS) return [{ severity: "error", message: `More than ${IMPORT_GRID_MAX_SHEETS} worksheets. Split the workbook before importing.` }];
   for (const sheet of grids) {
     const context = { file: sheet.sourceFile, sheet: sheet.name };
     if (sheet.rows.length > IMPORT_GRID_MAX_ROWS || sheet.rows.some((row) => row.length > IMPORT_GRID_MAX_COLUMNS)) {

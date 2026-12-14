@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   describe,
   it,
@@ -42,6 +42,7 @@ let dailySyncTable: DbModule["dailySyncTable"];
 let mixesTable: DbModule["mixesTable"];
 let mixSurplusLotsTable: DbModule["mixSurplusLotsTable"];
 let ingredientsTable: DbModule["ingredientsTable"];
+let usersTable: DbModule["usersTable"];
 let consumeRun: InvModule["consumeRun"];
 let consumeDayStart: InvModule["consumeDayStart"];
 let drawDown: InvModule["drawDown"];
@@ -49,6 +50,7 @@ let adjustInventory: InvModule["adjustInventory"];
 let mergeInventoryItems: InvModule["mergeInventoryItems"];
 let transferStock: InvModule["transferStock"];
 
+const adjustmentActor = { id: "inventory-test-staff", name: "inventory-staff" };
 let adminPool: pg.Pool;
 let testDbName: string;
 let originalDatabaseUrl: string | undefined;
@@ -98,6 +100,7 @@ beforeAll(async () => {
   mixesTable = dbMod.mixesTable;
   mixSurplusLotsTable = dbMod.mixSurplusLotsTable;
   ingredientsTable = dbMod.ingredientsTable;
+  usersTable = dbMod.usersTable;
   consumeRun = invMod.consumeRun;
   consumeDayStart = invMod.consumeDayStart;
   drawDown = invMod.drawDown;
@@ -121,6 +124,11 @@ beforeAll(async () => {
   });
   const addr = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${addr.port}`;
+  await db.insert(usersTable).values({
+    id: adjustmentActor.id,
+    username: adjustmentActor.name,
+    passwordHash: "test-only",
+  });
 }, 60_000);
 
 afterAll(async () => {
@@ -375,6 +383,56 @@ describe("inventory conversion resolution against a real database", () => {
 });
 
 describe("inventory manual adjust against a real database", () => {
+  it("adds nullable attribution fields without losing legacy ledger rows", async () => {
+    const itemId = await makeItem("ingredient:Legacy Adjustment:lbs");
+    await db.insert(inventoryLedgerTable).values({
+      itemId,
+      type: "adjust",
+      qtyDelta: -2,
+      note: "legacy correction",
+    });
+
+    await db.execute(sql`ALTER TABLE inventory_ledger DROP COLUMN actor_name, DROP COLUMN actor_id`);
+    const push = spawnSync("pnpm", ["--filter", "@workspace/db", "run", "push-force"], {
+      cwd: repoRoot,
+      env: { ...process.env, DATABASE_URL: process.env.DATABASE_URL },
+      encoding: "utf8",
+    });
+    if (push.status !== 0) {
+      throw new Error(`schema upgrade failed:\n${push.stdout}\n${push.stderr}`);
+    }
+
+    await db.insert(inventoryLedgerTable).values({
+      itemId,
+      type: "restock",
+      qtyDelta: 4,
+      note: "Restock",
+      actorId: adjustmentActor.id,
+      actorName: adjustmentActor.name,
+    });
+
+    const [legacyRow] = await db.select().from(inventoryLedgerTable);
+    expect(legacyRow).toMatchObject({
+      itemId,
+      type: "adjust",
+      qtyDelta: -2,
+      note: "legacy correction",
+      actorId: null,
+      actorName: null,
+    });
+    const [attributedReceipt] = await db
+      .select()
+      .from(inventoryLedgerTable)
+      .where(eq(inventoryLedgerTable.type, "restock"));
+    expect(attributedReceipt).toMatchObject({
+      itemId,
+      type: "restock",
+      qtyDelta: 4,
+      actorId: adjustmentActor.id,
+      actorName: adjustmentActor.name,
+    });
+  });
+
   it("caps a downward adjustment at available stock and records the capped delta", async () => {
     const itemId = await makeItem("ingredient:Flour:lbs");
     // Two lots; FEFO should empty the earlier-expiring one first.
@@ -383,7 +441,7 @@ describe("inventory manual adjust against a real database", () => {
     expect(await onHand(itemId)).toBe(5);
 
     // Request to remove more than is on hand (-100); only the 5 available can go.
-    const result = await adjustInventory(itemId, -100, "spilled a bag");
+    const result = await adjustInventory(itemId, -100, "spilled a bag", adjustmentActor);
     expect(result).toEqual({ appliedDelta: -5, lotId: null });
     // Stock never goes negative — it bottoms out at zero.
     expect(await onHand(itemId)).toBe(0);
@@ -401,7 +459,7 @@ describe("inventory manual adjust against a real database", () => {
     const itemId = await makeItem("ingredient:Yeast:lbs");
     await addLot(itemId, 10);
 
-    const result = await adjustInventory(itemId, -4);
+    const result = await adjustInventory(itemId, -4, undefined, adjustmentActor);
     expect(result.appliedDelta).toBe(-4);
     expect(result.lotId).toBeNull();
     expect(await onHand(itemId)).toBe(6);
@@ -412,7 +470,7 @@ describe("inventory manual adjust against a real database", () => {
     const itemId = await makeItem("ingredient:Salt:lbs");
     expect(await onHand(itemId)).toBe(0);
 
-    const result = await adjustInventory(itemId, 12, "found extra stock");
+    const result = await adjustInventory(itemId, 12, "found extra stock", adjustmentActor);
     expect(result.appliedDelta).toBe(12);
     expect(result.lotId).not.toBeNull();
     expect(await onHand(itemId)).toBe(12);
@@ -431,13 +489,17 @@ describe("inventory manual adjust against a real database", () => {
     expect(adjustRows).toHaveLength(1);
     expect(adjustRows[0].qtyDelta).toBe(12);
     expect(adjustRows[0].lotId).toBe(result.lotId);
+    expect(adjustRows[0]).toMatchObject({
+      actorId: adjustmentActor.id,
+      actorName: adjustmentActor.name,
+    });
   });
 
   it("treats an exactly-zero adjustment as a no-op (no lot, no ledger row)", async () => {
     const itemId = await makeItem("ingredient:Sugar:lbs");
     await addLot(itemId, 7);
 
-    const result = await adjustInventory(itemId, 0, "noticed nothing changed");
+    const result = await adjustInventory(itemId, 0, "noticed nothing changed", adjustmentActor);
     expect(result).toEqual({ appliedDelta: 0, lotId: null });
     // Stock is untouched and only the seeded lot exists.
     expect(await onHand(itemId)).toBe(7);
@@ -457,8 +519,8 @@ describe("inventory manual adjust against a real database", () => {
     // FOR UPDATE lock in drawDown both would read 10 and each apply -7, drifting
     // stock to -4; with it they serialize and the second is capped at what's left.
     const [a, b] = await Promise.all([
-      adjustInventory(itemId, -7, "staff A recount"),
-      adjustInventory(itemId, -7, "staff B recount"),
+      adjustInventory(itemId, -7, "staff A recount", adjustmentActor),
+      adjustInventory(itemId, -7, "staff B recount", adjustmentActor),
     ]);
 
     // One applied the full -7, the other only the remaining -3 — total exactly -10.
@@ -486,7 +548,7 @@ describe("inventory manual adjust against a real database", () => {
     // together they can take at most the 10 on hand — never overselling.
     const [run, adjust] = await Promise.all([
       consumeRun("run-mixed-adjust", [{ itemKey: "ingredient:Basil:lbs", qty: 7 }]),
-      adjustInventory(itemId, -7, "staff recount"),
+      adjustInventory(itemId, -7, "staff recount", adjustmentActor),
     ]);
 
     expect(run.applied).toBe(true);
@@ -1005,7 +1067,7 @@ describe("location-aware consumption against a real database", () => {
     await addLotAt(itemId, onsite, 4);
     await addLotAt(itemId, cold, 20);
 
-    const result = await adjustInventory(itemId, -10, "onsite spill");
+    const result = await adjustInventory(itemId, -10, "onsite spill", adjustmentActor);
     // Capped at the 4 onsite; cold storage is not drained.
     expect(result.appliedDelta).toBe(-4);
     expect(await onHand(itemId)).toBe(20);

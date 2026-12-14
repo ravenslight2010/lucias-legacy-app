@@ -1,0 +1,460 @@
+{
+  "schemaVersion": 1,
+  "upstreamBaseline": "5ef8ce1a9bfd181c0e48fa2ae214ee5e863d1e7e",
+  "archiveSnapshot": "587267735cf9f541b1ebd1513d8c68253163128a",
+  "baselineUrl": "https://github.com/ravenslight2010/Production-run-calculator/tree/5ef8ce1a9bfd181c0e48fa2ae214ee5e863d1e7e",
+  "entries": [
+    {
+      "source": "artifacts/api-server/src/routes/ai.route.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/ai.route.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiAsk.route.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiAsk.route.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiAsk.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiAsk.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiCommand.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiCommand.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiCostLimit.route.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiCostLimit.route.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiFillMissing.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiFillMissing.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "d063403b84ce8f6d5efe734b7a006b39d4a929c9",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/d063403b84ce8f6d5efe734b7a006b39d4a929c9",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiForecast.route.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiForecast.route.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiForecast.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiForecast.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiForecastVerify.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiForecastVerify.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiMixAssistant.route.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiMixAssistant.route.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiMixAssistant.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiMixAssistant.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiOptimize.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiOptimize.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiProactive.integration.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiProactive.integration.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiProactive.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiProactive.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiRecipeAssistant.route.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiRecipeAssistant.route.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiRecipeAssistant.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiRecipeAssistant.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiStream.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiStream.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiSuggestMerges.integration.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiSuggestMerges.integration.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "d063403b84ce8f6d5efe734b7a006b39d4a929c9",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/d063403b84ce8f6d5efe734b7a006b39d4a929c9",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/aiSuggestMerges.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/aiSuggestMerges.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "d063403b84ce8f6d5efe734b7a006b39d4a929c9",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/d063403b84ce8f6d5efe734b7a006b39d4a929c9",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/forecastAccuracy.route.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/forecastAccuracy.route.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/forecastAccuracy.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/forecastAccuracy.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/api-server/src/routes/incidentsRecurrence.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/incidentsRecurrence.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "cf3fc5d6ecb4c753d2bd0242fdc40e5e3b45c19c",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/cf3fc5d6ecb4c753d2bd0242fdc40e5e3b45c19c",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/run-calculator/src/aiOptimize.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/aiOptimize.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/run-calculator/src/aiReview.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/aiReview.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "d063403b84ce8f6d5efe734b7a006b39d4a929c9",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/d063403b84ce8f6d5efe734b7a006b39d4a929c9",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/run-calculator/src/components/ProactiveAlertBanner.test.tsx",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/components/ProactiveAlertBanner.test.tsx",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/run-calculator/src/formResolver.test.tsx",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/formResolver.test.tsx",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "status": "different-source-lineage",
+      "evidence": [],
+      "reason": "Neither the resolver nor its tests exists at the archive's pinned upstream baseline or initial snapshot. The supplied reference branch has a separate formResolver implementation. Restoring it would change current form validation, not recover a dropped archive test. This is a lineage difference, not proof the test is invalid."
+    },
+    {
+      "source": "artifacts/run-calculator/src/recipeAssistApply.test.tsx",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/recipeAssistApply.test.tsx",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "artifacts/run-calculator/src/recipeAssistContext.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/recipeAssistContext.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "restored-v1-tests",
+      "evidence": [
+        "artifacts/run-calculator/src/recipeAssistContext.test.ts",
+        "lib/recipe-apply/src/index.ts"
+      ],
+      "reason": "The old assistant UI and tests were retired together, but buildRecipeAssistContext remains. The archived shared implementation is byte-identical to the pinned upstream baseline. Restored all six source cases without reviving the assistant UI."
+    },
+    {
+      "source": "artifacts/run-calculator/src/voiceCommandDispatch.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/voiceCommandDispatch.test.ts",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "removalCommit": "c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "removalUrl": "https://github.com/ravenslight2010/Production-run-calculator/commit/c1a3ccba702b93893aae7e6d2425fedd14a82041",
+      "status": "retired-v1-feature",
+      "evidence": [],
+      "reason": "Upstream explicitly deleted this test before the pinned archive baseline, together with its broad AI/helper feature. The archive did not accidentally drop it. Current retained deterministic Operations Insights, importer AI boundaries and incident-redaction tests remain; reintroducing the retired product feature is outside a test transfer."
+    },
+    {
+      "source": "lib/api-spec/check-generated.test.sh",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/lib/api-spec/check-generated.test.sh",
+      "baselineTestPresent": true,
+      "archiveSnapshotTestPresent": false,
+      "status": "requires-omitted-tooling",
+      "evidence": [],
+      "reason": "Tests isolated Orval regeneration, including concurrent runs and stale-output failure. The archive omitted lib/api-spec, its OpenAPI/toolchain configuration and package, while retaining generated consumers. Restoring generator coverage requires that complete compatible toolchain, not just this shell file."
+    },
+    {
+      "source": "lib/corpus-harness/src/corpus.test.ts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/lib/corpus-harness/src/corpus.test.ts",
+      "baselineTestPresent": true,
+      "archiveSnapshotTestPresent": false,
+      "status": "requires-omitted-tooling",
+      "evidence": [],
+      "reason": "Tests real customer source-library files and snapshots. SOURCE.md and README explicitly exclude customer workbooks and bundled reconciliation evidence. Existing synthetic parser tests remain valid, but they are not a replacement for private-corpus qualification."
+    },
+    {
+      "source": "scripts/src/capability-catalog.test.mjs",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/capability-catalog.test.mjs",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "status": "different-source-lineage",
+      "evidence": [],
+      "reason": "This cross-version feature-catalog generator is in the reference branch, not the pinned V1 baseline or archive. Its catalog inputs and generator are absent; it is not a runtime V1 regression suite."
+    },
+    {
+      "source": "scripts/src/check-model-version-bump.test.sh",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/check-model-version-bump.test.sh",
+      "baselineTestPresent": true,
+      "archiveSnapshotTestPresent": false,
+      "status": "restored-v1-tests",
+      "evidence": [
+        "scripts/src/check-model-version-bump.test.mjs",
+        "scripts/src/check-model-version-bump.mjs"
+      ],
+      "reason": "The archive omitted the script package, not an obsolete importer requirement. Adapted the four original shell acceptance cases to a Node guard that reads the actual shared SPEC_IMPORT_PARSE_VERSION alias. Added primary/backup model, comment, literal-version, unreadable-version and bad-revision cases. Its tests run automatically; invoking the guard on a proposed code diff remains explicit."
+    },
+    {
+      "source": "scripts/src/check-shell-inventory.test.sh",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/check-shell-inventory.test.sh",
+      "baselineTestPresent": true,
+      "archiveSnapshotTestPresent": false,
+      "status": "requires-omitted-tooling",
+      "evidence": [],
+      "reason": "Tests the upstream scripts/package.json shellcheck inventory. That package and guard were omitted from the archive. This is a restorable tooling candidate, not an unsupported V1 runtime feature; it requires defining the archive's own maintained shell inventory."
+    },
+    {
+      "source": "scripts/src/check-workflows.test.sh",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/check-workflows.test.sh",
+      "baselineTestPresent": true,
+      "archiveSnapshotTestPresent": false,
+      "status": "requires-omitted-tooling",
+      "evidence": [],
+      "reason": "Tests upstream actionlint pins, release workflows and .replit workflow topology absent from the standalone archive. The legacy repository has native ci-workflows tests for its actual five-gate topology. Copying upstream configuration expectations would enforce the wrong pipelines."
+    },
+    {
+      "source": "scripts/src/compare-source-audit.test.mts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/compare-source-audit.test.mts",
+      "baselineTestPresent": true,
+      "archiveSnapshotTestPresent": false,
+      "status": "requires-omitted-tooling",
+      "evidence": [],
+      "reason": "Combines synthetic parser assertions with actual source-library workbooks and retained source-comparison report contracts. The comparison/capture tool and evidence are omitted from this public archive. Synthetic importer suites remain; this exact source-audit test needs separately scoped tooling/private inputs."
+    },
+    {
+      "source": "scripts/src/push-main.test.sh",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/push-main.test.sh",
+      "baselineTestPresent": true,
+      "archiveSnapshotTestPresent": false,
+      "status": "requires-omitted-tooling",
+      "evidence": [],
+      "reason": "Tests the upstream direct-to-main commit/signature/push wrapper. The wrapper and its policy configuration are absent from the archive. Installing it would add a new delivery path, not merely archive test coverage; this transfer continues to use a PR."
+    },
+    {
+      "source": "scripts/src/recovery-audit.test.mts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/recovery-audit.test.mts",
+      "baselineTestPresent": true,
+      "archiveSnapshotTestPresent": false,
+      "status": "restored-v1-tests",
+      "evidence": [
+        "scripts/src/recovery-audit.test.mts",
+        "scripts/src/recovery-audit.mts"
+      ],
+      "reason": "A portable omitted V1 tool and its pass/missing/intentional-difference assertions were recovered. Added explicit Node test registration, duplicate-id and repository-path checks. It now audits this exact reviewed candidate manifest, not the upstream app's unrelated feature manifest."
+    },
+    {
+      "source": "scripts/src/release-concurrency-stress.test.mts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/release-concurrency-stress.test.mts",
+      "baselineTestPresent": true,
+      "archiveSnapshotTestPresent": false,
+      "status": "requires-omitted-tooling",
+      "evidence": [],
+      "reason": "Requires the omitted release-check runner, capacity calibration and multi-process stage protocol. The archive's actual disposable workload and CI job tests are retained. Restoring the original test requires the release-runner subsystem."
+    },
+    {
+      "source": "scripts/src/release-evidence.test.mts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/release-evidence.test.mts",
+      "baselineTestPresent": true,
+      "archiveSnapshotTestPresent": false,
+      "status": "requires-omitted-tooling",
+      "evidence": [],
+      "reason": "Requires the omitted release-check stage runner and V2 browser-failure helper. The archive explicitly excludes V2. These source report-format assertions cannot execute by copying the test alone; the legacy readiness evaluator has its own coverage."
+    },
+    {
+      "source": "scripts/src/release-resume.integration.test.mts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/release-resume.integration.test.mts",
+      "baselineTestPresent": true,
+      "archiveSnapshotTestPresent": false,
+      "status": "requires-omitted-tooling",
+      "evidence": [],
+      "reason": "Executes the omitted release-check runner, checkpoints, shard budgets and resume artifacts in child processes. It needs the complete upstream release-stage contract. The legacy five-workflow readiness gate is a different, independently tested implementation."
+    },
+    {
+      "source": "scripts/src/skill-catalog.test.mts",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/skill-catalog.test.mts",
+      "baselineTestPresent": true,
+      "archiveSnapshotTestPresent": false,
+      "status": "requires-omitted-tooling",
+      "evidence": [],
+      "reason": "Requires the omitted upstream skill-catalog scanner and platform skill-root conventions. It checks agent tooling, not V1 app behavior. Restoring it requires defining this standalone repository's own skill roots and policy."
+    },
+    {
+      "source": "scripts/src/v2-artifact-release-check.test.mjs",
+      "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/scripts/src/v2-artifact-release-check.test.mjs",
+      "baselineTestPresent": false,
+      "archiveSnapshotTestPresent": false,
+      "status": "different-source-lineage",
+      "evidence": [],
+      "reason": "Tests the V2 artifact publishing gate. It is absent from the pinned V1 baseline and archive; bringing it back requires V2 manifests/build outputs expressly outside this V1-only repository."
+    }
+  ]
+}

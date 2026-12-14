@@ -4313,6 +4313,8 @@ export type Capability = typeof Capability[keyof typeof Capability];
 export const Capability = {
   'manage-staff': 'manage-staff',
   'manage-inventory': 'manage-inventory',
+  'receive-inventory': 'receive-inventory',
+  'adjust-inventory': 'adjust-inventory',
   'edit-production-rules': 'edit-production-rules',
   'approve-password-resets': 'approve-password-resets',
   'review-incidents': 'review-incidents',

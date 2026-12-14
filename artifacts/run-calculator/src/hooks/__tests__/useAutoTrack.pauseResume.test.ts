@@ -530,6 +530,58 @@ describe("useAutoTrack — pause/resume counter correctness", () => {
     expect(store.batchesReady).toBeGreaterThanOrEqual(0);
   });
 
+  it("keeps an indefinite dough pause when a manual correction changes timer inputs", () => {
+    const { form } = makeFakeForm();
+    type Props = Parameters<typeof useAutoTrack>[0];
+    const props = (nowMs: number, perTray: number): Props => ({
+      runId: "run-correction-while-paused",
+      runStatus: "running",
+      nowTime: ms(nowMs),
+      elapsedBatchSec: ELAPSED_SEC,
+      calc: { ...BASE_CALC, perTray },
+      v: BASE_V,
+      form,
+    });
+
+    const { result, rerender } = renderHook(
+      (p: Props) => useAutoTrack(p),
+      { initialProps: props(T0, BASE_CALC.perTray) },
+    );
+    act(() => result.current.pauseDoughTimers());
+    expect(result.current.isDoughTimerPaused).toBe(true);
+
+    act(() => {
+      vi.setSystemTime(T0 + 1_000);
+      rerender(props(T0 + 1_000, BASE_CALC.perTray + 25));
+    });
+
+    expect(result.current.isDoughTimerPaused).toBe(true);
+  });
+
+  it("does not expire an explicit dough pause after a timed manual correction", () => {
+    const { form } = makeFakeForm();
+    const base: Parameters<typeof useAutoTrack>[0] = {
+      runId: "run-explicit-dough-pause",
+      runStatus: "running",
+      nowTime: ms(T0),
+      elapsedBatchSec: ELAPSED_SEC,
+      calc: BASE_CALC,
+      v: BASE_V,
+      form,
+    };
+    const { result, rerender } = renderHook((props) => useAutoTrack(props), { initialProps: base });
+    act(() => result.current.pauseDoughTimers());
+    act(() => {
+      vi.setSystemTime(T0 + 1_000);
+      result.current.pauseDoughTimers(TRAY_PERIOD_MS);
+    });
+    act(() => {
+      vi.setSystemTime(T0 + TRAY_PERIOD_MS + 2_000);
+      rerender({ ...base, nowTime: ms(T0 + TRAY_PERIOD_MS + 2_000) });
+    });
+    expect(result.current.isDoughTimerPaused).toBe(true);
+  });
+
   it("4a. a timed dough correction pause auto-rearms after one tray cadence", () => {
     const { form, store } = makeFakeForm({ traysOnLine: 5, batchesReady: 2 });
     const doughSuppressRef = { current: 0 };

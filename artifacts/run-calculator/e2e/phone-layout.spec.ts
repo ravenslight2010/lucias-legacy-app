@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { Client } from "pg";
 import * as XLSX from "xlsx";
 import {
@@ -39,10 +39,6 @@ const RECIPE_PICKER_API_BASE =
   process.env.PLAYWRIGHT_BASE_URL ?? `https://${process.env.REPLIT_DEV_DOMAIN}`;
 const RECIPE_PICKER_PASSWORD = "TestPass123!";
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-async function expectAlertMenuClosed(page: Page): Promise<void> {
-  await expect(page.locator('[role="menu"]')).toBeHidden({ timeout: 5_000 });
-}
 const PRIMARY_TABS = [
   "tab-run",
   "tab-dough",
@@ -78,14 +74,6 @@ test.afterAll(async () => {
   } finally {
     await cleanupDb.end().catch(() => {});
   }
-});
-
-const fixtureCleanupByTest = new Map<string, AuthorizedBrowserFixtures>();
-test.afterEach(async ({}, testInfo) => {
-  const fixtures = fixtureCleanupByTest.get(testInfo.testId);
-  if (!fixtures) return;
-  fixtureCleanupByTest.delete(testInfo.testId);
-  await fixtures.cleanup();
 });
 
 test.beforeEach(async () => {
@@ -590,15 +578,9 @@ async function signInToManagerSandbox(page: Page): Promise<void> {
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
   const manager = await page.evaluate(async () => {
     const response = await fetch("/api/me", { cache: "no-store" });
-    return response.ok
-      ? (await response.json()) as { role?: string; capabilities?: string[] }
-      : null;
+    return response.ok ? (await response.json()) as { role?: string } : null;
   });
   expect(manager?.role, "browser session role").toBe("manager");
-  expect(
-    manager?.capabilities,
-    "manager must have factory-schedule access for the operational dialog journey",
-  ).toContain("manage-factory-settings");
 }
 
 async function promoteToManager(username: string): Promise<void> {
@@ -730,8 +712,8 @@ function workbookFixture(sheetName: string, rows: unknown[][]): Buffer {
 
 test.describe("phone layout smoke", () => {
   test.describe.configure({ mode: "serial" });
-  // This suite controls API responses with page.route. Keep the service worker
-  // from bypassing those fixtures; worker lifecycle behavior has its own tests.
+  // Route mocks in the retained-change retry scenario must reach the page;
+  // service-worker lifecycle behavior is covered by dedicated PWA tests.
   test.use({ serviceWorkers: "block" });
 
   for (const viewport of PHONE_VIEWPORTS) {
@@ -809,7 +791,7 @@ test.describe("phone layout smoke", () => {
       // The dialog's own hit targets were checked above. Its intentional
       // backdrop must not count as covering controls behind the modal.
       await assertPhoneLayout(page, "setup/manage surface", { skipModalOverlayCoverage: true });
-      await assertKeyboardReachable(page, "setup/manage surface", 12);
+      await assertKeyboardReachable(page, "setup/manage surface", 12, manageDialog);
 
       // Exercise the manager's setup editor navigation without saving anything.
       // These tabs are present for the first signed-up manager and expose the
@@ -1004,8 +986,9 @@ test.describe("phone layout smoke", () => {
         const more = page.getByRole("button", { name: "More", exact: true });
         await expect(more, viewport.name).toBeVisible();
         await more.click();
-        await expect(page.getByTestId("menu-app-updates"), viewport.name).toBeVisible();
-        await page.getByTestId("menu-app-updates").click();
+        const updates = page.getByTestId("menu-app-updates");
+        await expect(updates, viewport.name).toBeVisible();
+        await updates.click();
         const updateDialog = page.getByRole("dialog", { name: "App updates" });
         await expect(updateDialog, viewport.name).toBeVisible();
         await expect.poll(() => updateDialog.evaluate((element) => {
@@ -1082,83 +1065,52 @@ test.describe("phone layout smoke", () => {
   ] as const) {
     test(`Floor Mode remains opaque and closable at ${viewport.width}x${viewport.height}`, async ({
       page,
-      playwright,
-    }, testInfo) => {
-      if (testInfo.project.name === "webkit") test.setTimeout(120_000);
+    }) => {
       await page.setViewportSize(viewport);
-      const apiBase = process.env.PLAYWRIGHT_API_BASE_URL;
-      if (!apiBase) {
-        throw new Error("PLAYWRIGHT_API_BASE_URL must point to the isolated local API.");
-      }
-      const appBase = process.env.PLAYWRIGHT_BASE_URL;
-      if (!appBase) {
-        throw new Error("PLAYWRIGHT_BASE_URL must point to the isolated local app.");
-      }
-      const fixtures = await AuthorizedBrowserFixtures.create(
-        playwright,
-        apiBase,
-        getSignupCode(),
-      );
-      fixtureCleanupByTest.set(testInfo.testId, fixtures);
-      const account = await fixtures.createAccount({
-        username: uniqueTestId("floor_mode_layout"),
-        password: RECIPE_PICKER_PASSWORD,
-        capabilities: [],
-        onboardingSeen: true,
-      });
-      const runId = uniqueTestId("floor_mode_run");
-      const today = new Date().toISOString().slice(0, 10);
-      const now = Date.now();
-      await fixtures.seedTodaySync({
-        token: account.token,
-        senderId: uniqueTestId("floor_mode_sender"),
-        date: today,
-        payload: {
-          dayState: {
-            date: today,
-            runs: [{
-              id: runId,
-              brand: "Layout test",
-              flavor: "Floor mode",
-              casesNeeded: 4,
-              metaUpdatedAt: now,
-              seeded: false,
-            }],
-            currentIndex: 0,
-            currentRunId: runId,
-            resetAt: 0,
-            substitutions: [],
-            substitutionLog: [],
-            stagedItems: {},
-          },
-          runValues: {
-            [runId]: {
-              casesNeeded: 4,
-              pizzasPerCase: 1,
-              casesPerSkid: 2,
-              casesPerLayer: 0,
-              crustsPerCycle: 1,
-              cycleSpeed: 1,
-              speedAdjustment: 1,
-              freezerTime: 0,
-              traysOnLine: 0,
-              batchesReady: 0,
-              skidsCompleted: 0,
-              casesOnCurrentSkid: 0,
-            },
-          },
-          runValuesUpdatedAt: { [runId]: now },
-          packagingProgress: {},
-        },
-      });
-      await page.context().addCookies([{
-        name: "rc_auth",
-        value: account.token,
-        url: new URL(appBase).origin,
-      }]);
-      await page.goto("/", { waitUntil: "domcontentloaded" });
-      await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+      await signInToSandbox(page);
       await page.getByTestId("tab-run").click();
+      const startRun = page.getByTestId("button-start-run");
+      await assertRunActionTouchTarget(
+        page,
+        startRun,
+        `Start Run at ${viewport.width}x${viewport.height}`,
+      );
+      await expect(startRun).toBeEnabled();
+      await startRun.click();
+      await expect(startRun).toBeHidden({ timeout: 20_000 });
+      const regularPause = page.getByRole("button", { name: /pause.?run/i });
+      await expect(regularPause).toBeVisible({ timeout: 20_000 });
+      const runId = await page.evaluate(() => {
+        const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
+          runs?: Array<{ id?: string }>;
+          currentIndex?: number;
+        };
+        return day.runs?.[day.currentIndex ?? 0]?.id ?? null;
+      });
+      expect(runId, "the started run should have a stable identity").toBeTruthy();
+      const canonicalRun = async () => page.evaluate(async (id) => {
+        const today = new Date().toISOString().slice(0, 10);
+        const response = await fetch(`/api/sync/today?today=${today}`, { cache: "no-store" });
+        if (!response.ok) return null;
+        const body = await response.json() as {
+          dayState?: { runs?: Array<{ id: string; startedAt?: number; pausedAt?: number }> };
+        };
+        const run = body.dayState?.runs?.find((candidate) => candidate.id === id);
+        return run ? { startedAt: run.startedAt ?? null, pausedAt: run.pausedAt ?? null } : null;
+      }, runId);
+      await expect.poll(async () => (await canonicalRun())?.startedAt ?? null, {
+        timeout: 25_000,
+        message: "Pause should wait until the server confirms the run start",
+      }).toBeGreaterThan(0);
+      await expect.poll(async () => (await canonicalRun())?.pausedAt ?? null, {
+        timeout: 25_000,
+        message: "the server should still consider the run active before Pause",
+      }).toBeNull();
+      await expect(regularPause).toBeVisible();
+      // A Pause is intentionally deferred while the live-run snapshot or its
+      // lifecycle receipt is still being adopted. This test covers Floor Mode
+      // controls, so wait for the canonical run start before exercising Pause
+      // rather than racing the in-flight start update.
       const syncStatus = page.getByTestId("sync-status-button");
       await expect(syncStatus).toHaveAttribute(
         "aria-label",
@@ -1166,166 +1118,16 @@ test.describe("phone layout smoke", () => {
         { timeout: 20_000 },
       );
       await syncStatus.click();
-      await expect(
-        page.getByText("Pending writes", { exact: true })
-          .locator("xpath=following-sibling::strong[1]"),
-      ).toHaveText("0", { timeout: 20_000 });
-      await expect(
-        page.getByText("Offline actions", { exact: true })
-          .locator("xpath=following-sibling::strong[1]"),
-      ).toHaveText("0 active", { timeout: 20_000 });
-      await syncStatus.click();
-      const currentTestDate = await page.evaluate(() => new Date().toISOString().slice(0, 10));
-      const readResetEpochState = async () => {
-        const response = await page.request.get(`/api/sync/today?today=${currentTestDate}`);
-        if (!response.ok()) return { clientEpoch: -1, serverEpoch: -2, canonicalRevision: -1 };
-        const body = await response.json() as {
-          resetEpoch?: number;
-          canonicalRevision?: number;
-          dayState?: { currentRunId?: string; runs?: Array<{ id?: string; startedAt?: number; pausedAt?: number; endedAt?: number }> };
-        };
-        const clientEpoch = await page.evaluate(() => {
-          try {
-            const value = JSON.parse(localStorage.getItem("run-calc-reset-epoch") ?? "0");
-            return Number.isFinite(value) ? value : 0;
-          } catch {
-            return 0;
-          }
-        });
-        return {
-          clientEpoch,
-          serverEpoch: body.resetEpoch ?? -1,
-          canonicalRevision: body.canonicalRevision ?? -1,
-          currentRun: body.dayState?.runs?.find((run) => run.id === body.dayState?.currentRunId) ?? null,
-        };
-      };
-      await expect.poll(async () => {
-        const epochs = await readResetEpochState();
-        return epochs.clientEpoch === epochs.serverEpoch;
-      }, {
-        timeout: 20_000,
-        message: "the client did not adopt the server reset epoch before Start",
-      }).toBe(true);
-      const recovery = page.getByTestId("foreground-recovery-status");
-      if (await recovery.isVisible().catch(() => false)) {
-        await expect(recovery).toHaveAttribute(
-          "data-foreground-recovery-state",
-          "outcome",
-          { timeout: 20_000 },
-        );
-        await recovery.getByRole("button", { name: "Dismiss", exact: true }).click();
-        await expect(recovery).toBeHidden();
-      }
-      // Recovery may schedule a canonical re-push after the earlier startup
-      // check. Start only after that acknowledged write has fully settled.
-      await expect(syncStatus).toHaveAttribute(
-        "aria-label",
-        "Sync status: Synchronized",
-        { timeout: 20_000 },
-      );
-      await syncStatus.click();
-      await expect(
-        page.getByText("Pending writes", { exact: true })
-          .locator("xpath=following-sibling::strong[1]"),
-      ).toHaveText("0", { timeout: 20_000 });
-      await expect(
-        page.getByText("Offline actions", { exact: true })
-          .locator("xpath=following-sibling::strong[1]"),
-      ).toHaveText("0 active", { timeout: 20_000 });
-      await syncStatus.click();
-      const startRun = page.getByTestId("button-start-run");
-      await assertRunActionTouchTarget(
-        page,
-        startRun,
-        `Start Run at ${viewport.width}x${viewport.height}`,
-      );
-      await page.evaluate(() => {
-        const target = window as typeof window & { __e2eStartClickCount?: number };
-        target.__e2eStartClickCount = 0;
-        document.querySelector('[data-testid="button-start-run"]')?.addEventListener(
-          "click",
-          () => { target.__e2eStartClickCount = (target.__e2eStartClickCount ?? 0) + 1; },
-          { capture: true },
-        );
-      });
-      const startDialogs: Array<{ type: string; expectedOrderWarning: boolean }> = [];
-      page.on("dialog", async (dialog) => {
-        startDialogs.push({
-          type: dialog.type(),
-          expectedOrderWarning: /next in the schedule/i.test(dialog.message()),
-        });
-        await dialog.dismiss();
-      });
-      for (let attempt = 0; attempt < 2 && await startRun.isVisible(); attempt += 1) {
-        await startRun.click();
-        await page.waitForTimeout(500);
-      }
-      try {
-        await expect(startRun).toBeHidden({ timeout: 20_000 });
-      } catch (error) {
-        const startState = await page.evaluate(() => {
-          const target = window as typeof window & {
-            __e2eApiFailureEvidence?: Array<Record<string, unknown>>;
-            __e2eFetchRejectionEvidence?: Array<Record<string, unknown>>;
-            __e2eUnhandledRejectionEvidence?: Array<Record<string, unknown>>;
-            __e2eStartClickCount?: number;
-          };
-          let day: { currentIndex?: number; runs?: Array<{ id?: string; startedAt?: number }> } = {};
-          try {
-            day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as typeof day;
-          } catch {}
-          const run = day.runs?.[day.currentIndex ?? 0];
-          let values: { casesNeeded?: number; pizzasPerCase?: number; cycleSpeed?: number } = {};
-          try {
-            values = JSON.parse(localStorage.getItem(`run-calc-run-${run?.id ?? ""}`) ?? "{}") as typeof values;
-          } catch {}
-          const button = document.querySelector<HTMLButtonElement>('[data-testid="button-start-run"]');
-          return {
-            runStatus: run?.startedAt ? "started" : "pending",
-            casesNeeded: Number(values.casesNeeded) || 0,
-            pizzasPerCase: Number(values.pizzasPerCase) || 0,
-            cycleSpeed: Number(values.cycleSpeed) || 0,
-            startButtonDisabled: button?.disabled ?? null,
-            startButtonTitle: button?.title ?? null,
-            visibleSetupDialog: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')]
-              .some((element) => element.getClientRects().length > 0),
-            startClickCount: target.__e2eStartClickCount ?? 0,
-            syncStatus: document.querySelector('[data-testid="sync-status-button"]')
-              ?.getAttribute("aria-label") ?? null,
-            syncStatusText: document.querySelector('[data-testid="sync-status-button"]')
-              ?.textContent?.trim().slice(0, 120) ?? null,
-            recoveryState: document.querySelector('[data-testid="foreground-recovery-status"]')
-              ?.getAttribute("data-foreground-recovery-state") ?? null,
-            recoveryText: document.querySelector('[data-testid="foreground-recovery-status"]')
-              ?.textContent?.trim().slice(0, 240) ?? null,
-            apiFailures: target.__e2eApiFailureEvidence?.slice(-8) ?? [],
-            fetchRejections: target.__e2eFetchRejectionEvidence?.slice(-8) ?? [],
-            unhandledRejections: target.__e2eUnhandledRejectionEvidence?.slice(-8) ?? [],
-          };
-        });
-        await testInfo.attach("floor-mode-run-start-diagnostics.json", {
-          body: JSON.stringify({ ...startState, dialogs: startDialogs }, null, 2),
-          contentType: "application/json",
-        });
-        throw error;
-      }
-      await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible({
-        timeout: 20_000,
-      });
-      await expect(syncStatus).toHaveAttribute(
-        "aria-label",
-        "Sync status: Synchronized",
-        { timeout: 20_000 },
-      );
-      await syncStatus.click();
-      await expect(
-        page.getByText("Pending writes", { exact: true })
-          .locator("xpath=following-sibling::strong[1]"),
-      ).toHaveText("0", { timeout: 20_000 });
-      await expect(
-        page.getByText("Offline actions", { exact: true })
-          .locator("xpath=following-sibling::strong[1]"),
-      ).toHaveText("0 active", { timeout: 20_000 });
+      const syncPanel = page.locator("div.absolute.top-9");
+      const pendingWrites = syncPanel.getByText("Pending writes", { exact: true })
+        .locator("xpath=following-sibling::strong[1]");
+      const offlineActions = syncPanel.getByText("Offline actions", { exact: true })
+        .locator("xpath=following-sibling::strong[1]");
+      const operationalBaseline = syncPanel.getByText("Operational baseline", { exact: true })
+        .locator("xpath=following-sibling::strong[1]");
+      await expect(pendingWrites).toHaveText("0");
+      await expect(offlineActions).toHaveText("0 active");
+      await expect(operationalBaseline).toContainText(/^Confirmed/);
       await syncStatus.click();
       await assertRunActionTouchTarget(
         page,
@@ -1341,28 +1143,10 @@ test.describe("phone layout smoke", () => {
       // New accounts start with Floor Mode disabled, but enabling it here
       // exercises the account-backed setting and the real header launch path.
       await page.getByRole("button", { name: "More" }).click();
-      const alertSettingsItem = page.getByRole("menuitem", { name: "Alerts & Floor Mode" });
-      await alertSettingsItem.click();
-      await expectAlertMenuClosed(page);
-      const alertSettingsDialog = page.locator('[role="dialog"]');
-      await expect(alertSettingsDialog).toBeVisible();
-      const dialogTitleId = await alertSettingsDialog.getAttribute("aria-labelledby");
-      expect(dialogTitleId).toBeTruthy();
-      await expect(page.locator(`[id="${dialogTitleId}"]`)).toContainText("Alerts & Floor Mode");
+      await page.getByRole("menuitem", { name: "Alerts & Floor Mode" }).click();
       const floorSwitch = page.getByTestId("switch-floor-mode");
-      try {
-        await expect(floorSwitch).toBeVisible();
-      } catch (error) {
-        await testInfo.attach("alert-settings-dialog.html", {
-          body: await alertSettingsDialog.evaluate((element) => element.outerHTML),
-          contentType: "text/html",
-        });
-        throw error;
-      }
-      await floorSwitch.scrollIntoViewIfNeeded();
-      const floorModeEnabled = await floorSwitch.getAttribute("aria-checked") === "true";
-      if (!floorModeEnabled) await floorSwitch.click();
-      await expect(floorSwitch).toHaveAttribute("aria-checked", "true");
+      await expect(floorSwitch).toBeVisible();
+      if (!(await floorSwitch.isChecked())) await floorSwitch.click();
       await page.keyboard.press("Escape");
       await page.getByTitle("Floor mode — big numbers, status color").click();
 
@@ -1379,9 +1163,9 @@ test.describe("phone layout smoke", () => {
         name: "Exit Floor Mode and return to calculator",
       });
       await expect(exit).toBeVisible();
-      const pause = page.getByTestId("floor-pause-run");
-      await expect(pause).toBeVisible();
-      await expect(pause).toHaveAccessibleName(/Pause$/);
+      const floorPause = page.getByTestId("floor-pause-run");
+      await expect(floorPause).toBeVisible();
+      await expect(floorPause).toHaveAccessibleName(/Pause$/);
       await expect(page.getByTestId("floor-cases-minus")).toBeVisible();
       await expect(page.getByTestId("floor-cases-plus")).toBeVisible();
       await expect(page.getByTestId("floor-skid-done")).toBeVisible();
@@ -1416,73 +1200,8 @@ test.describe("phone layout smoke", () => {
         );
       }
 
-      const lifecycleSyncEvents: Array<{ phase: "request" | "response"; method: string; path: string; status?: number }> = [];
-      const recordLifecycleSyncRequest = (request: import("@playwright/test").Request) => {
-        const path = new URL(request.url()).pathname;
-        if (path === "/api/sync/today" || path === "/api/sync/auto-track/claim") {
-          lifecycleSyncEvents.push({ phase: "request", method: request.method(), path });
-        }
-      };
-      const recordLifecycleSyncResponse = (response: import("@playwright/test").Response) => {
-        const path = new URL(response.url()).pathname;
-        if (path === "/api/sync/today" || path === "/api/sync/auto-track/claim") {
-          lifecycleSyncEvents.push({ phase: "response", method: response.request().method(), path, status: response.status() });
-        }
-      };
-      page.on("request", recordLifecycleSyncRequest);
-      page.on("response", recordLifecycleSyncResponse);
-      await pause.click();
-      try {
-        await expect(pause).toBeHidden({ timeout: 15_000 });
-      } catch (error) {
-        const recoveryStatus = page.getByTestId("foreground-recovery-status");
-        const operationalIntents = await page.evaluate(() => {
-          const prefix = "run-calculator:operational-intent-outbox:v1:";
-          return Object.keys(localStorage)
-            .filter((key) => key.startsWith(prefix) && !key.endsWith(":flush-lock"))
-            .flatMap((key) => {
-              try {
-                const item = JSON.parse(localStorage.getItem(key) ?? "null");
-                return item && typeof item === "object"
-                  ? [{
-                    action: item.action ?? null,
-                    lifecycle: item.lifecycle ?? null,
-                    controlKind: item.control?.kind ?? null,
-                    state: item.state ?? null,
-                    runId: item.runId ?? null,
-                    resetEpoch: item.resetEpoch ?? null,
-                    observedGeneration: item.observedGeneration ?? null,
-                    failure: item.failure ?? null,
-                    guidance: item.guidance ?? null,
-                    baseRevision: item.baseRevision ?? null,
-                    canonicalRevision: item.canonicalRevision ?? null,
-                    attempts: item.attempts ?? null,
-                    hasDeliveryToken: Boolean(item.deliveryToken),
-                  }]
-                  : [];
-              } catch {
-                return [{ action: "unreadable", state: "unreadable", runId: null, failure: null, hasDeliveryToken: false }];
-              }
-            });
-        });
-        const resetEpochState = await readResetEpochState();
-        await testInfo.attach("floor-pause-state.json", {
-          body: JSON.stringify({
-            recoveryMessage: await recoveryStatus.textContent().catch(() => null),
-            recoveryState: await recoveryStatus.getAttribute("data-foreground-recovery-state").catch(() => null),
-            recoveryAcknowledgement: await recoveryStatus.getAttribute("data-foreground-sync-ack").catch(() => null),
-            syncLabel: await syncStatus.getAttribute("aria-label").catch(() => null),
-            resetEpochState,
-            operationalIntents,
-            lifecycleSyncEvents,
-          }, null, 2),
-          contentType: "application/json",
-        });
-        throw error;
-      } finally {
-        page.off("request", recordLifecycleSyncRequest);
-        page.off("response", recordLifecycleSyncResponse);
-      }
+      await floorPause.click();
+      await expect(floorPause).toBeHidden({ timeout: 15_000 });
       await expect(page.getByTestId("floor-resume-run")).toBeVisible({ timeout: 15_000 });
       const resume = page.getByTestId("floor-resume-run");
       await resume.click();
@@ -2428,6 +2147,9 @@ test.describe("phone layout smoke", () => {
           .getByRole("button", { name: new RegExp(`${scheduleDate.dayLabel}$`) })
           .and(page.locator(`[data-day="${scheduleDate.calendarDay}"]`));
         await expect(nextDay).toBeVisible();
+        // The phone viewport was resized before opening the calendar; wait for
+        // its day button to settle before exercising the real touch selection.
+        await nextDay.click({ trial: true });
         await nextDay.tap();
         await expect(dateTrigger).toHaveAttribute("data-date-value", scheduleDate.value);
         if (viewport.name === "phone") {

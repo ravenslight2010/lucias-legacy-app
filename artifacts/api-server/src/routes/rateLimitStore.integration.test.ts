@@ -39,6 +39,14 @@ vi.mock("../middlewares/requireCapability", () => ({
     if (typeof userId === "string") req.userId = userId;
     next();
   },
+  // Keep the lightweight test identity fixture available to routes that accept
+  // any configured inventory capability.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  requireAnyCapability: () => (req: any, _res: unknown, next: () => void) => {
+    const userId = req.headers?.["x-test-user"];
+    if (typeof userId === "string") req.userId = userId;
+    next();
+  },
 }));
 
 type DbModule = typeof import("@workspace/db");

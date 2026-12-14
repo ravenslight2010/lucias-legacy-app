@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "@workspace/typescript-api-v6";
+import * as ts from "typescript/unstable/ast";
+import { parseTypeScriptSource } from "./typescript7-source.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const packageRoot = path.resolve(scriptDir, "..");
@@ -60,29 +61,14 @@ export function collectMaintainedSourceFiles(root) {
 }
 
 export function scanAsAnyCasts(source, fileName = "source.ts") {
-  const scriptKind = fileName.endsWith(".tsx")
-    ? ts.ScriptKind.TSX
-    : ts.ScriptKind.TS;
-  const sourceFile = ts.createSourceFile(
-    fileName,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    scriptKind,
-  );
-  if (sourceFile.parseDiagnostics.length > 0) {
-    const diagnostic = sourceFile.parseDiagnostics[0];
-    const location =
-      diagnostic.start === undefined
-        ? ""
-        : ` at ${sourceFile.getLineAndCharacterOfPosition(diagnostic.start).line + 1}:${
-            sourceFile.getLineAndCharacterOfPosition(diagnostic.start).character + 1
-          }`;
+  const { sourceFile, diagnostics } = parseTypeScriptSource(source, fileName);
+  if (diagnostics.length > 0) {
+    const diagnostic = diagnostics[0];
+    const location = ` at ${sourceFile.getLineAndCharacterOfPosition(diagnostic.pos).line + 1}:${
+      sourceFile.getLineAndCharacterOfPosition(diagnostic.pos).character + 1
+    }`;
     throw new Error(
-      `Unable to parse maintained source "${fileName}"${location}: ${ts.flattenDiagnosticMessageText(
-        diagnostic.messageText,
-        "\n",
-      )}`,
+      `Unable to parse maintained source "${fileName}"${location}: ${diagnostic.text}`,
     );
   }
 
@@ -100,7 +86,7 @@ export function scanAsAnyCasts(source, fileName = "source.ts") {
         column: position.character + 1,
       });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sourceFile);
   return locations;

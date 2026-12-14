@@ -8,8 +8,39 @@ import {
   shouldHealFormFromStored,
   shouldResetFormOnRunSwitch,
 } from "../domain/runSyncPolicy";
-import { loadRunValues, markRunValuesUpdated, normalizeRunValuesSnapshot, saveRunValues } from "../adapters/browserRunPersistence";
+import {
+  loadRunValues,
+  markRunValuesUpdated,
+  normalizeRunValuesSnapshot,
+  saveRunValues,
+} from "../adapters/browserRunPersistence";
 import { KeyedDurableWriter } from "../keyedDurableWriter";
+import { COMMAND_OWNED_VALUE_FIELDS } from "@workspace/sync-contract";
+
+// These noneditable protocol fields belong to acknowledged commands/claims,
+// never to the ordinary form autosave. A partial canonical counter refresh can
+// leave an older anchor in RHF; treating that lag as an edit creates repeated
+// timestamp-only writes and prevents the ordinary live-form reset from settling.
+const COMMAND_OWNED_FORM_METADATA = new Set(COMMAND_OWNED_VALUE_FIELDS.filter(
+  (field) => /(?:AnchorNetSec|CorrectionGeneration|Initialized)$/.test(field),
+));
+
+function ordinaryFormValues(values: FormValues): unknown {
+  const normalized = normalizeRunValuesSnapshot(values);
+  return JSON.parse(JSON.stringify(Object.fromEntries(
+    Object.entries(normalized).filter(([field]) => !COMMAND_OWNED_FORM_METADATA.has(field)),
+  )));
+}
+
+interface ObservedHomeForm {
+  owner: string;
+  values: FormValues;
+  edits: Map<keyof FormValues, { before: unknown; after: unknown }>;
+}
+
+function persistedField(value: unknown): unknown {
+  return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+}
 
 const AUTOSAVE_DURABLE_DELAY_MS = 120;
 const homeFormDurableWriter = new KeyedDurableWriter(AUTOSAVE_DURABLE_DELAY_MS);
@@ -34,20 +65,24 @@ export function shouldAutosaveHomeForm(
   currentRunId: string,
   handoffInProgress: boolean,
   readOnly = false,
+  currentFormValues: FormValues = incoming,
 ): boolean {
   return !readOnly
     && formRunId === currentRunId
     && !handoffInProgress
+    // A canonical reset can advance RHF before React commits its previous
+    // watch emission. That stale emission is not a new operator edit.
+    && deepEqual(
+      JSON.parse(JSON.stringify(incoming)),
+      JSON.parse(JSON.stringify(currentFormValues)),
+    )
     // Registered optional controls can add own properties with value undefined.
     // Browser persistence omits those properties. Comparing the raw watch
     // object with its JSON round-trip would otherwise invent another edit on
     // every render, restamp the run and keep lifecycle commands waiting on sync.
-    // Compare the read-normalized representation too: a legacy alias or zero
-    // machine duration is already normalized by loadRunValues/buildPayload.
-    // Rewriting its equivalent raw form cannot change the canonical values.
     && !deepEqual(
-      normalizeRunValuesSnapshot(stored),
-      normalizeRunValuesSnapshot(incoming),
+      ordinaryFormValues(stored),
+      ordinaryFormValues(incoming),
     )
     && !isEmptyOverPopulated(incoming, stored);
 }
@@ -67,7 +102,9 @@ export function prepareHomeFormWrite(
   const comparable = JSON.parse(JSON.stringify(submitted)) as FormValues;
   let addedId = false;
   for (const field of RECIPE_ROW_FIELDS) {
-    if (!Array.isArray(before[field]) || !Array.isArray(comparable[field])) continue;
+    if (!Array.isArray(before[field]) || !Array.isArray(comparable[field])) {
+      continue;
+    }
     if (before[field].length !== comparable[field].length) continue;
     comparable[field].forEach((row, index) => {
       if (before[field][index].ingredientId === undefined && row.ingredientId?.trim()) {
@@ -76,40 +113,28 @@ export function prepareHomeFormWrite(
       }
     });
   }
-
-  const beforeRecord = before as unknown as Record<string, unknown>;
-  const comparableRecord = comparable as unknown as Record<string, unknown>;
-  const latestRecord = JSON.parse(JSON.stringify(latest)) as Record<string, unknown>;
-  const submittedRecord = submitted as unknown as Record<string, unknown>;
-  const changedKeys = [...new Set([
-    ...Object.keys(beforeRecord),
-    ...Object.keys(comparableRecord),
-  ])].filter((key) => !deepEqual(beforeRecord[key], comparableRecord[key]));
-  const values = structuredClone(latest);
-  const valuesRecord = values as unknown as Record<string, unknown>;
-
-  // A debounced form callback can outlive a canonical update. Merge its
-  // genuine edits only where the latest durable value still matches the
-  // callback's baseline; newer canonical fields win same-field conflicts.
-  for (const key of changedKeys) {
-    if (!deepEqual(beforeRecord[key], latestRecord[key])) continue;
-    if (Object.prototype.hasOwnProperty.call(comparableRecord, key)) {
-      valuesRecord[key] = structuredClone(submittedRecord[key]);
-    } else {
-      delete valuesRecord[key];
+  const catalogBackfillOnly = addedId && deepEqual(ordinaryFormValues(before), ordinaryFormValues(comparable));
+  // A delayed form save owns its actual field edits, not the entire old
+  // render. Preserve canonical recipe rows/counters that changed while this
+  // write waited, including when an operator edit accompanies ID enrichment.
+  let values = structuredClone(latest);
+  for (const field of new Set([...Object.keys(before), ...Object.keys(comparable)])) {
+    const key = field as keyof FormValues;
+    if (
+      !COMMAND_OWNED_FORM_METADATA.has(field)
+      && !deepEqual(before[key], comparable[key])
+      && deepEqual(before[key], latest[key])
+    ) {
+      values = { ...values, [key]: structuredClone(submitted[key]) };
     }
   }
 
-  // Catalog ID enrichment is metadata, not an operator recipe edit. Add IDs
-  // only to rows that still match the captured baseline.
+  // A canonical recipe edit can land during the debounce. Add IDs only to
+  // rows that still match the captured baseline; never restore its quantities,
+  // names, order or run counters over a newer snapshot.
   for (const field of RECIPE_ROW_FIELDS) {
-    if (
-      !Array.isArray(before[field])
-      || !Array.isArray(submitted[field])
-      || !Array.isArray(values[field])
-      || before[field].length !== submitted[field].length
-      || before[field].length !== values[field].length
-    ) continue;
+    if (!Array.isArray(before[field]) || !Array.isArray(submitted[field]) || !Array.isArray(values[field])) continue;
+    if (before[field].length !== values[field].length) continue;
     submitted[field].forEach((row, index) => {
       const current = values[field][index];
       if (
@@ -121,7 +146,7 @@ export function prepareHomeFormWrite(
       }
     });
   }
-  return { values, catalogBackfillOnly: addedId && changedKeys.length === 0 };
+  return { values, catalogBackfillOnly };
 }
 
 export function clearSeededFlagForAutosave(
@@ -200,6 +225,7 @@ export function useHomeFormLifecycle({
   schedulePush,
   flashSaved,
 }: HomeFormLifecycleOptions) {
+  const observedFormRef = useRef<ObservedHomeForm | null>(null);
   useEffect(() => {
     // The previous run/scope's delayed callback captured its immutable identity.
     // Persist it before settling the visible form for a different identity.
@@ -270,26 +296,72 @@ export function useHomeFormLifecycle({
     const runId = run?.id;
     if (!runId) return;
     const stored = loadRunValues(runId);
-    if (!shouldAutosaveHomeForm(
-      stored,
-      values,
-      fences.lastFormRunIdRef.current,
-      runId,
-      fences.formHandoffRef.current,
-      readOnly,
-    )) return;
-
-    const capturedRun = { ...run };
-    const capturedValues = structuredClone(values);
+    // Validate the actual RHF snapshot before attributing any field changes.
+    // Durable canonical adoption can precede the async profile-to-form refresh:
+    // an unchanged old form in that interval is not a new operator edit.
+    if (
+      fences.lastFormRunIdRef.current !== runId
+      || fences.formHandoffRef.current
+      || !deepEqual(persistedField(values), persistedField(form.getValues()))
+      || isEmptyOverPopulated(values, stored)
+    ) return;
     const writeKey = `${persistenceScope}:${runId}`;
+    const observed: ObservedHomeForm = observedFormRef.current?.owner === writeKey
+      ? observedFormRef.current
+      : { owner: writeKey, values: structuredClone(stored), edits: new Map() };
+    const edits = new Map(observed.edits);
+    let changed = false;
+    for (const field of new Set([...Object.keys(observed.values), ...Object.keys(values)])) {
+      const key = field as keyof FormValues;
+      if (COMMAND_OWNED_FORM_METADATA.has(field)
+        || deepEqual(persistedField(observed.values[key]), persistedField(values[key]))) continue;
+      if (deepEqual(persistedField(stored[key]), persistedField(values[key]))) {
+        // A canonical adoption (or an operator undo) also retires an already
+        // queued edit of this field. It must not replay an intermediate value.
+        changed = edits.delete(key) || changed;
+      } else {
+        const previous = edits.get(key);
+        if (!previous || !deepEqual(persistedField(previous.after), persistedField(values[key]))) {
+          edits.set(key, {
+            before: previous ? previous.before : structuredClone(observed.values[key]),
+            after: structuredClone(values[key]),
+          });
+          changed = true;
+        }
+      }
+    }
+    observed.values = structuredClone(values);
+    observedFormRef.current = observed;
+    if (!changed) return;
+    observed.edits = edits;
+    if (edits.size === 0) {
+      homeFormDurableWriter.cancel(writeKey);
+      return;
+    }
+    let capturedBaseline = structuredClone(stored);
+    let capturedValues = structuredClone(stored);
+    for (const [field, edit] of edits) {
+      capturedBaseline = { ...capturedBaseline, [field]: edit.before };
+      capturedValues = { ...capturedValues, [field]: edit.after };
+    }
+
+    // Protect the live form as soon as a local edit is recognized. Waiting for
+    // the durable debounce leaves a window in which an older acknowledgement
+    // can reset the selection and then be mistaken for another operator edit.
+    // This is only the UI quiet-window fence, not a canonical version stamp.
+    lastLocalEditRef.current = Date.now();
+    const capturedRun = { ...run };
     homeFormDurableWriter.schedule(writeKey, () => {
       const latestValues = loadRunValues(runId);
-      const write = prepareHomeFormWrite(stored, capturedValues, latestValues);
+      const write = prepareHomeFormWrite(capturedBaseline, capturedValues, latestValues);
       // Canonical sync recovery can commit the edits this debounce captured
       // while it is waiting. Re-run the persistence-facing guard after
       // rebasing so optional undefined form properties do not look like edits,
       // and an already-adopted value is not stamped or enqueued again.
-      if (!shouldAutosaveHomeForm(latestValues, write.values, runId, runId, false)) return;
+      if (!shouldAutosaveHomeForm(latestValues, write.values, runId, runId, false)) {
+        if (observed.edits === edits) observed.edits = new Map();
+        return;
+      }
       const now = Date.now();
       const seededPatch = clearSeededFlagForAutosave(
         dayStateRef.current,
@@ -303,6 +375,7 @@ export function useHomeFormLifecycle({
       }
       saveRunValues(runId, write.values);
       markRunValuesUpdated(runId, now);
+      if (observed.edits === edits) observed.edits = new Map();
       // A started/paused/ended run owns an immutable recipe snapshot. Its
       // debounced form write must not rewrite the shared profile after a
       // manager edits a recipe for future pending work. Read the latest

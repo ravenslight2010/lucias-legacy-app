@@ -51,7 +51,24 @@ describe("warehouse bought-as-is sauce needs", () => {
       hasRecipeRows: false,
       usageConfigured: false,
       sauceLbs: 30,
-      sauceBatches: 0.3,
+      sauceBatches: 0,
     })).toBeNull();
+  });
+
+  it("shows batch counts for a bought-as-is sauce when ounces per pizza are not set", () => {
+    expect(getWarehouseSauceNeed({
+      name: "House Red",
+      hasRecipeRows: false,
+      usageConfigured: false,
+      sauceLbs: 0,
+      sauceBatches: 2,
+    })).toEqual({ label: "House Red", quantity: 2, unit: "batches" });
+    expect(getWarehouseSauceNeed({
+      name: "House Red",
+      hasRecipeRows: false,
+      usageConfigured: false,
+      sauceLbs: 30,
+      sauceBatches: 0.3,
+    })).toEqual({ label: "House Red", quantity: 0.3, unit: "batches" });
   });
 });

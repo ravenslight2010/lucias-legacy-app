@@ -1,12 +1,8 @@
 name: Security and dependencies
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
-  schedule:
-    - cron: "15 8 * * 1"
 
 permissions:
   contents: read
@@ -22,11 +18,15 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
       - name: Test credential detection without exposing sample values
         run: node --test scripts/src/check-tracked-secrets.test.mjs
       - name: Scan tracked text files
         run: node scripts/src/check-tracked-secrets.mjs
+      - name: Test artifact and CI log guards
+        run: node --test scripts/src/legacy-ci-guards.test.mjs
+      - name: Reject retained private test inputs and sessions
+        run: node scripts/src/legacy-ci-guards.mjs
 
   dependency-audit:
     name: Dependency vulnerability audit
@@ -38,12 +38,12 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 12.26.0
+          version: 12.28.0
           run_install: false
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - name: Install locked dependencies
@@ -79,9 +79,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: javascript-typescript
           queries: security-extended,security-and-quality
       - name: Analyze source
-        uses: github/codeql-action/analyze@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

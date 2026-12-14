@@ -603,6 +603,7 @@ export const LiveRunTabContent = memo(function LiveRunTabContent() {
                   <button
                     type="button"
                     onClick={() => setShowLineMap(prev => !prev)}
+                    aria-label="Line Map"
                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors border ${
                       showLineMap
                         ? "bg-primary text-primary-foreground border-primary"
@@ -693,6 +694,7 @@ export const LiveRunTabContent = memo(function LiveRunTabContent() {
                 <button
                   type="button"
                   onClick={addRun}
+                  aria-label="New Run"
                   disabled={dayState.runs.length >= MAX_RUNS}
                   className="h-6 flex items-center gap-1 text-xs font-bold text-amber-500 bg-amber-500/10 px-2 rounded border border-amber-500/20 hover:bg-amber-500/20 transition-colors disabled:opacity-50 disabled:pointer-events-none"
                 >
@@ -936,7 +938,7 @@ export const LiveRunTabContent = memo(function LiveRunTabContent() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => endRun()}
+                        onClick={() => endRun(currentRun?.id)}
                         disabled={pendingForegroundStopRunId === currentRun?.id}
                         className="bg-red-700 hover:bg-red-600 text-white font-black text-base sm:text-lg py-5 rounded-xl flex items-center justify-center gap-2.5 shadow-lg transition-colors active:translate-y-0.5"
                       >

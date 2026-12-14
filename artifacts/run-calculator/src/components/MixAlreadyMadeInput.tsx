@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import type { Mix } from "@workspace/mixes";
 import { toast } from "@/hooks/use-toast";
+import { StaleMixSnapshotError } from "@/mixes";
 
 interface Props {
   mix: Mix;
@@ -28,37 +29,67 @@ export function MixAlreadyMadeInput({
   const [actualVal, setActualVal] = useState(mix.amountActualMade ?? 0);
   const alreadyFailedRef = useRef<number | null>(null);
   const actualFailedRef = useRef<number | null>(null);
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const lastAcknowledgedRef = useRef<Mix | null>(null);
 
   useEffect(() => {
-    setAlreadyVal(mix.amountAlreadyMade);
+    if (alreadyFailedRef.current === null) {
+      setAlreadyVal(mix.amountAlreadyMade);
+    }
   }, [mix.amountAlreadyMade]);
 
   useEffect(() => {
-    setActualVal(mix.amountActualMade ?? 0);
+    if (actualFailedRef.current === null) {
+      setActualVal(mix.amountActualMade ?? 0);
+    }
   }, [mix.amountActualMade]);
 
   async function saveField(field: "already" | "actual", value: number) {
+    if (savingRef.current) return;
+    // A successful response can precede the parent's next render. Only use
+    // our own newer acknowledgement here; never rebase a rejected peer edit.
+    const acknowledged = lastAcknowledgedRef.current;
+    const currentStamp = Date.parse(mix.updatedAt ?? "");
+    const acknowledgedStamp = Date.parse(acknowledged?.updatedAt ?? "");
+    const base = acknowledged?.id === mix.id && Number.isFinite(acknowledgedStamp)
+      && (!Number.isFinite(currentStamp) || acknowledgedStamp > currentStamp)
+      ? acknowledged : mix;
     const nextMix = {
-      ...mix,
+      ...base,
       ...(field === "already" ? { amountAlreadyMade: value } : { amountActualMade: value }),
     };
+    savingRef.current = true;
+    setSaving(true);
     onOptimisticSave(nextMix);
     try {
       const saved = await saveMixes([nextMix]);
+      lastAcknowledgedRef.current = saved.find((item) => item.id === nextMix.id) ?? null;
       onSaveAcknowledged(nextMix, saved);
-    } catch {
-      if (field === "already") alreadyFailedRef.current = value;
-      else actualFailedRef.current = value;
+    } catch (error) {
+      if (field === "already") {
+        alreadyFailedRef.current = value;
+        setAlreadyVal(value);
+      } else {
+        actualFailedRef.current = value;
+        setActualVal(value);
+      }
       toast({
         variant: "destructive",
         title: field === "already" ? "Couldn't save already made amount" : "Couldn't save made today amount",
-        description: "Please check your connection and try again.",
+        description: error instanceof StaleMixSnapshotError
+          ? "Another device changed this mix. Your amount is still shown; review the current plan before retrying."
+          : "Please check your connection and try again.",
       });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
   return (
     <div className="space-y-1 mb-1.5">
+      <span className="sr-only" role="status">{saving ? "Saving mix amount" : ""}</span>
       <div className="flex items-center gap-2 text-xs">
         <span className="text-emerald-400/70 whitespace-nowrap">Already made:</span>
         <input
@@ -67,6 +98,8 @@ export function MixAlreadyMadeInput({
           step={0.1}
           value={alreadyVal}
           aria-label="Already made"
+          readOnly={saving}
+          aria-busy={saving}
           onChange={(e) => setAlreadyVal(Math.max(0, Number(e.target.value) || 0))}
           onBlur={async () => {
             const isRetry = alreadyFailedRef.current === alreadyVal;
@@ -86,6 +119,8 @@ export function MixAlreadyMadeInput({
           step={0.1}
           value={actualVal || ""}
           aria-label="Made today"
+          readOnly={saving}
+          aria-busy={saving}
           placeholder="plan"
           onChange={(e) => setActualVal(Math.max(0, Number(e.target.value) || 0))}
           onBlur={async () => {
