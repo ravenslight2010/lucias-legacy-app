@@ -160,6 +160,7 @@ test("browser shards retain independent database services and failure artifacts"
   assert.match(source, /hashFiles\('pnpm-lock\.yaml'\)/);
   assert.match(source, /Build publish assets required by full-browser startup coverage/);
   assert.match(source, /if: matrix\.config == 'ci' \|\| matrix\.config == 'webkit-ci'/);
+  assert.match(source, /PLAYWRIGHT_HTML_OUTPUT_DIR: \$\{\{ matrix\.config == 'webkit-ci' && 'playwright-report\/ci-webkit'/);
   assert.match(source, /Install lane browser engines and verify cached revisions/);
   assert.match(source, /matrix\.browsers/);
   assert.match(source, /matrix: \$\{\{ fromJSON\(needs\.browser-matrix\.outputs\.matrix\) \}\}/);

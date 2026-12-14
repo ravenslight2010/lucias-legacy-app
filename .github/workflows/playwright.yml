@@ -184,7 +184,7 @@ jobs:
           LANE_SHARD: ${{ matrix.shard }}
           LIVE_AUTHORITY_CASE: ${{ matrix.authority }}
           CSP_TRUST_DISPOSABLE_CA: ${{ matrix.config == 'csp-production' && '1' || '0' }}
-          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/ci
+          PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit' || 'playwright-report/ci' }}
           CI_BROWSER_ENGINE: ${{ matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}
           CI_BROWSER_SHARD: ${{ matrix.shard || 'unsharded' }}
           CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'measured' }}
