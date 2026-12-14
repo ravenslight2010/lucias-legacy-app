@@ -822,7 +822,12 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
       await expect(page.getByTestId("text-casesOnCurrentSkid")).toBeVisible({
         timeout: 30_000,
       });
-      await expect(page.getByRole("button", { name: "Auto", exact: true })).toBeVisible();
+      const autoTrack = page.getByRole("button", {
+        name: "Switch to manual progress tracking",
+        exact: true,
+      });
+      await expect(autoTrack).toBeVisible();
+      await expect(autoTrack).toHaveAttribute("aria-pressed", "true");
       let tracked: Awaited<ReturnType<typeof readCanonicalRun>> | undefined;
       try {
         await expect.poll(

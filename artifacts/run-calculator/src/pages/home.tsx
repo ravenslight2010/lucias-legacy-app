@@ -13910,6 +13910,10 @@ export default function Home() {
       <AlertSettingsDialog
         open={showAlertSettings}
         onOpenChange={setShowAlertSettings}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          managerAttentionTriggerRef.current?.focus();
+        }}
         prefs={me?.notificationPrefs}
         onTogglePref={(kind, enabled) => {
           // Optimistic cache merge happens inside persistNotificationPrefs; a

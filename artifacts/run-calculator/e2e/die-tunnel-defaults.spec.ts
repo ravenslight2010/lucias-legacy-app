@@ -75,14 +75,14 @@ async function signUpAndDismissOnboarding(
 async function openRunForm(page: Page): Promise<void> {
   // Line settings are supervisor-gated. Fresh test users can unlock the
   // local supervisor mode with the documented default PIN.
-  const mode = page.getByRole("button", { name: /^(Operator|Supervisor)$/ });
+  const mode = page.getByRole("button", { name: "Enter supervisor mode", exact: true });
   await expect(mode).toBeVisible();
-  if ((await mode.innerText()).trim() === "Operator") {
-    await mode.click();
-    await page.getByRole("heading", { name: "Supervisor Access" }).waitFor({ state: "visible" });
-    await page.locator('input[type="password"]').fill("1234");
-    await page.getByRole("button", { name: "Unlock", exact: true }).click();
-  }
+  await mode.click();
+  await page.getByRole("heading", { name: "Supervisor Access" }).waitFor({ state: "visible" });
+  await page.locator('input[type="password"]').fill("1234");
+  await page.getByRole("button", { name: "Unlock", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Exit supervisor mode", exact: true }))
+    .toBeVisible();
 
   // Die selection and the line-setting inputs are part of the Run tab's
   // collapsed Line Setup section.
