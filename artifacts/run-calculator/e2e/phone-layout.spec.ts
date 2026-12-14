@@ -1114,7 +1114,7 @@ test.describe("phone layout smoke", () => {
       const syncStatus = page.getByTestId("sync-status-button");
       await expect(syncStatus).toHaveAttribute(
         "aria-label",
-        "Sync status: Synchronized",
+        "Sync status: Confirmed",
         { timeout: 20_000 },
       );
       await syncStatus.click();

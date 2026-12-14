@@ -440,7 +440,7 @@ async function waitForSyncWritesToSettle(page: Page): Promise<void> {
   const syncStatus = page.getByTestId("sync-status-button");
   await expect(syncStatus).toHaveAttribute(
     "aria-label",
-    "Sync status: Synchronized",
+    "Sync status: Confirmed",
     { timeout: 25_000 },
   );
   await syncStatus.click();
@@ -1658,7 +1658,7 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       await Promise.all([page, peer].map((targetPage) =>
         expect(targetPage.getByTestId("sync-status-button")).toHaveAttribute(
           "title",
-          "Sync connected",
+          "Transport connected · Confirmed",
           { timeout: 25_000 },
         ),
       ));
@@ -2189,7 +2189,7 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     await initialBrandProfilesLoad;
     await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
       "title",
-      "Sync connected",
+      "Transport connected · Confirmed",
       { timeout: 25_000 },
     );
 

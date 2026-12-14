@@ -614,7 +614,7 @@ test.describe("multi-device convergence", () => {
         // before requesting another navigation against the recovered page.
         await recoveredPeer.getByTestId("tab-run").waitFor({ state: "attached" });
         await expect(recoveredPeer.getByTestId("sync-status-button"))
-          .toHaveAttribute("title", "Sync connected", { timeout: 15_000 });
+          .toHaveAttribute("title", /^Transport connected · /, { timeout: 15_000 });
         const documentBeforeReload = await recoveredPeer.evaluate(() => performance.timeOrigin);
         await recoveredPeer.goto(recoveredPeer.url(), { waitUntil: "domcontentloaded" });
         await recoveredPeer.getByTestId("tab-run").waitFor({ state: "attached" });

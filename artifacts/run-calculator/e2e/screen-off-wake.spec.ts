@@ -1063,7 +1063,7 @@ async function waitForSyncWritesToDrain(page: Page): Promise<void> {
   try {
     await page.waitForTimeout(750);
     const syncStatusButton = page.locator(
-      'button[title="Sync connected"], button[title^="Sync:"]',
+      'button[title^="Transport connected · "], button[title^="Sync:"]',
     ).first();
     await expect(syncStatusButton).toBeVisible({ timeout: 10_000 });
 
@@ -5291,7 +5291,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         page.getByText(notAcknowledged, { exact: true }),
       ).toBeVisible({ timeout: 20_000 });
 
-      await page.locator('button[title="Sync connected"]').click();
+      await page.locator('button[title^="Transport connected · "]').click();
       await expect(
         page.getByText(
           "Your local change is retained on this device. It is not shared until the server acknowledges it.",

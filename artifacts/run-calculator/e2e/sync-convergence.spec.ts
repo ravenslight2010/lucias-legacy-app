@@ -604,7 +604,7 @@ test.describe("first daily baseline adoption", () => {
       await expectFirstBaselineAdopted(client.peer, staleRunId, canonicalRunId);
       await expect(client.peer.getByTestId("sync-status-button")).toHaveAttribute(
         "title",
-        "Sync connected",
+        /^Transport connected · /,
         { timeout: 20_000 },
       );
       const localRuns = await client.peer.evaluate(() => {
@@ -715,7 +715,7 @@ test.describe("first daily baseline adoption", () => {
       await expectFirstBaselineAdopted(peer, staleRunId);
       await expect(peer.getByTestId("sync-status-button")).toHaveAttribute(
         "title",
-        "Sync connected",
+        /^Transport connected · /,
         { timeout: 20_000 },
       );
       for (const push of pushes) {
@@ -771,7 +771,7 @@ test.describe("first daily baseline adoption", () => {
       await expectFirstBaselineAdopted(client.peer, staleRunId, canonicalRunId);
       await expect(client.peer.getByTestId("sync-status-button")).toHaveAttribute(
         "title",
-        "Sync connected",
+        /^Transport connected · /,
         { timeout: 20_000 },
       );
       await writeAfterBaselineAdoption(client.peer, canonicalRunId);
@@ -1553,7 +1553,7 @@ test(
       }), { timeout: 10_000 })
       .toBe(17);
 
-    const syncButton = page.locator('button[title="Sync connected"]');
+    const syncButton = page.locator('button[title^="Transport connected · "]');
     await syncButton.click();
     await expect(page.getByText("Your local change is retained on this device.")).toBeVisible();
     await expect(page.getByText("Pending writes")).toBeVisible();
@@ -1792,7 +1792,7 @@ test(
     expect((await localRuns(page)).some((run) => run.id === runId)).toBe(true);
     await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
       "title",
-      "Sync connected",
+      /^Transport connected · /,
       { timeout: 20_000 },
     );
 
@@ -2108,7 +2108,7 @@ test(
       });
       await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
         "title",
-        "Sync connected",
+        /^Transport connected · /,
         { timeout: 20_000 },
       );
 
@@ -2647,7 +2647,7 @@ test(
       await peer.getByTestId("tab-run").waitFor({ state: "attached", timeout: 20_000 });
       await expect(peer.getByTestId("sync-status-button")).toHaveAttribute(
         "title",
-        "Sync connected",
+        /^Transport connected · /,
         { timeout: 20_000 },
       );
       await expect.poll(

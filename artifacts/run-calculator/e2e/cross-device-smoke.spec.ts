@@ -295,7 +295,7 @@ test("staff lifecycle recovers across desktop and phone layouts", async ({
       (stop) => stop.type === "pause",
     ).length)
     .toBe(1);
-  await expect(page.locator('[title="Sync connected"]')).toBeVisible();
+  await expect(page.locator('[title^="Transport connected · "]')).toBeVisible();
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: /pause run/i })).toBeVisible({ timeout: 25_000 });
   await expect.poll(async () => (await selectedRunId(page))).toBe(runId);

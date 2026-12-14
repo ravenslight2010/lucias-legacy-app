@@ -292,7 +292,7 @@ async function seedPendingRun(page: Page): Promise<string> {
     }
   }
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
-  await page.locator('[title="Sync connected"]').waitFor({
+  await page.locator('[title^="Transport connected · "]').waitFor({
     state: "visible",
     timeout: 20_000,
   });
@@ -421,7 +421,7 @@ test("recovers a failed sync pull after the browser reconnects", async ({ page }
   );
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await recoveredPull;
-  await expect(page.locator('[title="Sync connected"]')).toBeVisible();
+  await expect(page.locator('[title^="Transport connected · "]')).toBeVisible();
   expect(failedPull).toBe(true);
 });
 
@@ -587,7 +587,7 @@ test("earlier transfer: reconnect adopts peer values without stale autosave over
   }
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(page.getByTestId("input-casesNeeded")).toHaveValue("47", { timeout: 25_000 });
-  await expect(page.locator('[title="Sync connected"]')).toBeVisible();
+  await expect(page.locator('[title^="Transport connected · "]')).toBeVisible();
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("input-casesNeeded")).toHaveValue("47");
   await expect.poll(async () => (await selectedRun(page)).id).toBe(runId);

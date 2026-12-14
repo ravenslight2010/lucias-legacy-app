@@ -727,9 +727,11 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       // settle before stopping; otherwise endRun can correctly defer behind
       // the foreground sync barrier and the test may navigate away while the
       // stop is still only queued.
-      await expect(page.getByText("Synchronized", { exact: true })).toBeVisible({
-        timeout: 15_000,
-      });
+      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+        "aria-label",
+        "Sync status: Confirmed",
+        { timeout: 15_000 },
+      );
       await stopBtn.click();
 
       // endRun() advances to run 2, so the start control is the visible
@@ -3320,9 +3322,11 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       const stopBtn1 = page.getByRole("button", { name: /stop run/i });
       await stopBtn1.waitFor({ state: "visible", timeout: 10_000 });
-      await expect(page.getByText("Synchronized", { exact: true })).toBeVisible({
-        timeout: 15_000,
-      });
+      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+        "aria-label",
+        "Sync status: Confirmed",
+        { timeout: 15_000 },
+      );
       await stopBtn1.click();
       await page.waitForTimeout(800);
 
@@ -3353,15 +3357,19 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       const stopBtn2 = page.getByRole("button", { name: /stop run/i });
       await stopBtn2.waitFor({ state: "visible", timeout: 10_000 });
-      await expect(page.getByText("Synchronized", { exact: true })).toBeVisible({
-        timeout: 15_000,
-      });
+      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+        "aria-label",
+        "Sync status: Confirmed",
+        { timeout: 15_000 },
+      );
       await stopBtn2.click();
       await waitForLocalRunEnded(page, run2Id);
       await waitForCanonicalRunField(run2Id, "endedAt");
-      await expect(page.getByText("Synchronized", { exact: true })).toBeVisible({
-        timeout: 15_000,
-      });
+      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+        "aria-label",
+        "Sync status: Confirmed",
+        { timeout: 15_000 },
+      );
 
       // Both runs ended → plan must be empty
       await goToMixes(page);
@@ -4343,9 +4351,11 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await startBtn1.click();
       await waitForLocalRunStarted(page, runId1);
       await waitForCanonicalRunField(runId1, "startedAt");
-      await expect(page.getByText("Synchronized", { exact: true })).toBeVisible({
-        timeout: 15_000,
-      });
+      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+        "aria-label",
+        "Sync status: Confirmed",
+        { timeout: 15_000 },
+      );
 
       const nextBtn = page.getByRole("button", { name: /next/i });
       await nextBtn.waitFor({ state: "visible", timeout: 8_000 });

@@ -116,7 +116,7 @@ async function settleStartupBeforeEditing(page: Page): Promise<void> {
   }
 
   const syncStatus = page.getByTestId("sync-status-button");
-  await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Synchronized", {
+  await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Confirmed", {
     timeout: 20_000,
   });
   await syncStatus.click();

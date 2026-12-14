@@ -121,7 +121,7 @@ async function resetTodayRunFixture(page: Page): Promise<void> {
   }
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 20_000 });
-  await page.locator('[title="Sync connected"]').waitFor({
+  await page.locator('[title^="Transport connected · "]').waitFor({
     state: "visible",
     timeout: 20_000,
   });

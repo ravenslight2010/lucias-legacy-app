@@ -271,7 +271,7 @@ async function settleCompetingEditor(page: Page): Promise<void> {
   // A peer case must begin from a ready foreground editor, not a transient
   // bootstrap screen whose directory/recovery banners move the tap target.
   await page.bringToFront();
-  await expect(page.locator('[title="Sync connected"]')).toBeVisible();
+  await expect(page.locator('[title^="Transport connected · "]')).toBeVisible();
   const status = page.getByTestId("sync-status-button");
   await status.click({ timeout: ACTION_TIMEOUT });
   await expect(page.getByText("Pending writes", { exact: true })

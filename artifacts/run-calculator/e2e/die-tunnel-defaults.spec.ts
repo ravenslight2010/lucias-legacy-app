@@ -296,7 +296,7 @@ test.describe("run-form die defaults and split timer", () => {
     const secondTab = await peerContext.newPage();
     try {
       await secondTab.goto("/", { waitUntil: "domcontentloaded" });
-      await secondTab.locator('[title="Sync connected"]').waitFor({ state: "visible", timeout: 20_000 });
+      await secondTab.locator('[title^="Transport connected · "]').waitFor({ state: "visible", timeout: 20_000 });
       // Selection is device-local: a cold browser may initially select its
       // pending blank run. Select the same canonical run through normal UI.
       const peerResponse = await secondTab.request.get(`/api/sync/today?today=${today}`);

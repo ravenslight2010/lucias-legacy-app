@@ -272,10 +272,11 @@ test.describe("intentional visual regression baselines", () => {
     await expect(page.getByTestId("operational-state-badge")).toHaveText(
       "Confirmed server baseline",
     );
-    await expect(page.locator('button[title="Sync connected"]')).toHaveText(
-      "Synchronized",
-      { timeout: 15_000 },
-    );
+    const syncStatus = page.getByTestId("sync-status-button");
+    await expect(syncStatus).toHaveAttribute("title", "Transport connected · Confirmed", {
+      timeout: 15_000,
+    });
+    await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Confirmed");
     // Foreground reconciliation can display an outcome notice after Start.
     // Dismiss that transient state rather than recording it in the baseline.
     const syncOutcome = page.getByTestId("foreground-recovery-status");
@@ -374,10 +375,11 @@ test.describe("intentional visual regression baselines", () => {
       "Confirmed server baseline",
       { timeout: 15_000 },
     );
-    await expect(page.locator('button[title="Sync connected"]')).toHaveText(
-      "Synchronized",
-      { timeout: 15_000 },
-    );
+    const syncStatus = page.getByTestId("sync-status-button");
+    await expect(syncStatus).toHaveAttribute("title", "Transport connected · Confirmed", {
+      timeout: 15_000,
+    });
+    await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Confirmed");
     await expect(page.getByTestId("operational-state-badge")).toBeVisible();
     // Running controls can render before the canonical run's start timestamp
     // reaches the compact timer. Wait for the complete running state so this
@@ -422,10 +424,11 @@ test.describe("intentional visual regression baselines", () => {
       "Confirmed server baseline",
       { timeout: 15_000 },
     );
-    await expect(page.locator('button[title="Sync connected"]')).toHaveText(
-      "Synchronized",
-      { timeout: 15_000 },
-    );
+    const syncStatus = page.getByTestId("sync-status-button");
+    await expect(syncStatus).toHaveAttribute("title", "Transport connected · Confirmed", {
+      timeout: 15_000,
+    });
+    await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Confirmed");
     // Foreground reconciliation can display an outcome notice after Start.
     // Dismiss that transient state rather than recording it in the baseline.
     const syncOutcome = page.getByTestId("foreground-recovery-status");

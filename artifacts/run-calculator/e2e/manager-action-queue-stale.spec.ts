@@ -881,13 +881,13 @@ test("opens a scoped sync queue item in the sync diagnostics workflow", async ({
   // workflow, rather than only updating the URL hash or invoking a callback.
   await expect(page).toHaveURL(/#sync-diagnostics$/);
   await expect(
-    page.locator('button[title="Sync connected"], button[title^="Sync:"]'),
+    page.locator('button[title^="Transport connected · "], button[title^="Sync:"]'),
   ).toBeVisible();
   // The source link selects the diagnostics workflow; the download action is
   // inside the status popover, so open that user-facing control before checking
   // its action rather than relying on hidden DOM content.
   await page
-    .locator('button[title="Sync connected"], button[title^="Sync:"]')
+    .locator('button[title^="Transport connected · "], button[title^="Sync:"]')
     .click();
   await expect(
     page.getByRole("button", { name: "Download sync diagnostics" }),
@@ -1190,11 +1190,11 @@ test("keeps a direct sync diagnostics link focused after reload", async ({
     await expect(directPage.getByTestId("summary-tools-header")).toBeVisible();
     await expect(
       directPage.locator(
-        'button[title="Sync connected"], button[title^="Sync:"]',
+        'button[title^="Transport connected · "], button[title^="Sync:"]',
       ),
     ).toBeVisible();
     await directPage
-      .locator('button[title="Sync connected"], button[title^="Sync:"]')
+      .locator('button[title^="Transport connected · "], button[title^="Sync:"]')
       .click();
     await expect(
       directPage.getByRole("button", { name: "Download sync diagnostics" }),
@@ -1205,11 +1205,11 @@ test("keeps a direct sync diagnostics link focused after reload", async ({
     await expect(directPage.getByTestId("summary-tools-header")).toBeVisible();
     await expect(
       directPage.locator(
-        'button[title="Sync connected"], button[title^="Sync:"]',
+        'button[title^="Transport connected · "], button[title^="Sync:"]',
       ),
     ).toBeVisible();
     await directPage
-      .locator('button[title="Sync connected"], button[title^="Sync:"]')
+      .locator('button[title^="Transport connected · "], button[title^="Sync:"]')
       .click();
     await expect(
       directPage.getByRole("button", { name: "Download sync diagnostics" }),

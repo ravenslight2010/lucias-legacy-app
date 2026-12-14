@@ -112,7 +112,7 @@ async function settleStartupSyncBeforeRunStart(page: Page): Promise<void> {
   const syncStatus = page.getByTestId("sync-status-button");
   await expect(syncStatus).toHaveAttribute(
     "aria-label",
-    "Sync status: Synchronized",
+    "Sync status: Confirmed",
     { timeout: 20_000 },
   );
   const recovery = page.getByTestId("foreground-recovery-status");
@@ -132,7 +132,7 @@ async function settleStartupSyncBeforeRunStart(page: Page): Promise<void> {
   }
   await expect(syncStatus).toHaveAttribute(
     "aria-label",
-    "Sync status: Synchronized",
+    "Sync status: Confirmed",
     { timeout: 20_000 },
   );
   await syncStatus.click();
