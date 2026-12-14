@@ -318,11 +318,52 @@ approved rollback window and prevent split-brain writes. Reconnecting stale
 offline devices requires an explicit synchronization/reconciliation plan.
 This CLI never changes deployment settings or performs production cutover.
 
+### Stale-device reconciliation boundary after point-in-time recovery
+
+When a database is restored to an earlier snapshot (`T0`) after devices have
+already synced a later snapshot (`T1`) and queued offline edits (`L2`), the
+synchronization protocol enforces the following boundaries:
+
+- **Versioned sync writes (`syncVersion: 1`, `completeness: "complete" | "partial"`, `baseSnapshotId`)**:
+  `PUT /api/sync/today` requires `baseSnapshotId` to match the restored server's
+  current snapshot ID. A reconnecting device anchored to post-backup `T1` is
+  rejected without mutating the restored row and receives `partialFallback: true`
+  (`X-Sync-Response: partial-fallback`, `X-Sync-Convergence: fallback`) carrying
+  the restored `T0` snapshot.
+- **Queued operational intents (`POST /api/sync/operational-intents`)**:
+  Lifecycle or control commands referencing a post-backup run generation are
+  fenced as `conflicted`, and commands targeting a post-backup run absent from
+  `T0` are fenced as `review-required`. Neither mutates the restored run.
+- **Why old or offline clients are still not automatically safe to reconnect**:
+  1. **Automatic three-way rebase (`rebaseStaleSyncIntent`)**: If a device
+     responds to `partial-fallback` by rebasing its queued post-backup intent
+     onto restored `T0` and retrying with the restored `baseSnapshotId`,
+     conflicting scalar fields stay server-owned and command-owned operational
+     fields are fenced for review, **but** non-conflicting setup edits and
+     post-backup runs absent from `T0` will be reapplied onto the restored
+     database. For a strict rollback to `T0`, clear or discard browser-local
+     offline queues before reconnecting devices; otherwise explicitly review
+     queued offline edits before resuming sync.
+  2. **Legacy unversioned complete writes**: While the compatibility window is
+     open (`SYNC_LEGACY_COMPLETE_WRITES` unset), an unversioned client payload
+     without `completeness`/`baseSnapshotId` bypasses the snapshot fence and can
+     overwrite restored values when its `runValuesUpdatedAt` stamp is newer than
+     `T0` (and within current server time). Set
+     `SYNC_LEGACY_COMPLETE_WRITES=reject` before cutover so unversioned clients
+     receive HTTP `409` (`SYNC_CLIENT_UPGRADE_REQUIRED`) instead of overwriting
+     restored state.
+  3. **`resetEpoch` directionality**: On `PUT /api/sync/today`, the `resetEpoch`
+     fence rejects clients behind the server epoch (`clientEpoch < serverEpoch`),
+     not devices whose cached epoch is ahead of an older restored snapshot.
+     Causal snapshot fencing (`baseSnapshotId`) — not `resetEpoch` alone — is
+     what blocks stale versioned writes after point-in-time recovery.
+
 ## Automated regression coverage
 
 ```sh
 node --test scripts/src/postgres-tools.test.mjs scripts/src/postgres-backup.test.mjs scripts/src/postgres-backup-offsite.test.mjs
 node --test lib/db/migrations/postgres-backup-restore.integration.test.mjs
+pnpm --filter @workspace/api-server exec vitest run src/routes/sync.integration.test.ts -t "point-in-time recovery"
 ```
 
 Portable checks run in the existing readiness suite. Linux CI runs the round
@@ -353,6 +394,15 @@ The drill verifies:
 - Readiness returning 503 when either restored append-only trigger is disabled
   by the disposable administrator, while liveness stays healthy, and readiness
   recovering after re-enabling each trigger.
+- Point-in-time recovery with a synthetic device holding post-backup state (`T1`)
+  and newer unsynchronized edits (`L2`): versioned complete and partial writes
+  anchored to `T1` return `partial-fallback` without mutating the restored `T0`
+  row, post-backup operational intents are fenced as `conflicted` or
+  `review-required`, and explicit post-recovery writes succeed only after
+  adopting the restored snapshot ID. The companion `sync.integration.test.ts`
+  suite additionally asserts the `rebaseStaleSyncIntent` three-way merge
+  boundary, legacy unversioned write hardening (`SYNC_LEGACY_COMPLETE_WRITES=reject`),
+  and `resetEpoch` directionality.
 
 The API child receives an allowlisted operating-system environment plus generated
 test settings only, not configured database URLs, provider credentials or inherited
