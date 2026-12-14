@@ -6,9 +6,9 @@ schema. No production data or credentials were imported.
 
 ## Runtime and commands
 
-- Node.js 26 (configured in `.replit`), pnpm 12.28.0.
+- Node.js 26 (configured in `.replit`), pnpm 10.26.1.
 - Run workspace commands through `bash scripts/src/run-project-pnpm.sh`.
-  The helper uses the pinned pnpm release.
+  The helper disables pnpm auto-version-management and runs the workspace-aligned pnpm release.
 - Install: `bash scripts/src/run-project-pnpm.sh install --frozen-lockfile`.
 - Test: `bash scripts/src/run-project-pnpm.sh test`.
 - Startup guard tests:
