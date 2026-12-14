@@ -1,7 +1,7 @@
 import { test as base } from "@playwright/test";
 import { createSlowNetworkProxy } from "./slow-network-proxy.mjs";
 
-type SlowNetworkProxy = Awaited<ReturnType<typeof createSlowNetworkProxy>>;
+export type SlowNetworkProxy = Awaited<ReturnType<typeof createSlowNetworkProxy>>;
 
 export const test = base.extend<{ slowNetworkProxy: SlowNetworkProxy | null }>({
   slowNetworkProxy: async ({ browserName }, use, testInfo) => {

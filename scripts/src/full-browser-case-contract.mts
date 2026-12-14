@@ -247,7 +247,7 @@ export const FULL_BROWSER_EXPECTED_CASE_IDENTITIES: readonly string[] = [
   // Reviewed full-release additions, 2026-12-06: keep current browser regressions
   // represented in the durable identity contract, not only in the CI list.
   "artifacts/run-calculator/e2e/app-update-menu.spec.ts :: opens app updates from More and restores keyboard focus",
-  "artifacts/run-calculator/e2e/auth-route-startup.spec.ts :: measures cold signed-out startup and loads sign-in only after intent",
+  "artifacts/run-calculator/e2e/auth-route-startup.spec.ts :: measures cold signed-out startup and loads sign-in only after intent @mobile-slow-network",
   "artifacts/run-calculator/e2e/live-run-clock-profile.spec.ts :: profiles Home commits with the local live clock enabled versus paused",
   "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: manual batch reminder stays docked, actionable, and out of the station navigation",
   "artifacts/run-calculator/e2e/run-live-status-recovery.spec.ts :: Run leaves Offline after a stalled reconnect and keeps one live stream",
