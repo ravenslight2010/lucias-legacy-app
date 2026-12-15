@@ -384,7 +384,7 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "POST /password-reset-requests/:id/approve", "POST /password-reset-requests/:id/decline",
   ]),
   ...writes("capability-gated", "scoped", "allowed", "manage-staff", [
-    "PATCH /manager-action-queue/:id", "POST /sync/reset", "POST /sync/purge-all",
+    "PATCH /manager-action-queue/:id", "POST /sync/reset",
     "POST /profile-data/ai-retention/apply", "POST /profile-data/health-check/apply",
     "POST /profile-data/health-check/batches/:batchId/undo", "POST /ai-memory/health-check/apply",
   ]),

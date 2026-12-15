@@ -776,7 +776,6 @@ const loadCheeseImportDialog = () => import("@/components/CheeseImportDialog");
 const loadImportGoldLabCard = () => import("@/components/ImportGoldLabCard");
 const loadImportGoldRetentionCard = () => import("@/components/ImportGoldRetentionCard");
 const loadImportGoldApprovalsCard = () => import("@/components/ImportGoldApprovalsCard");
-const loadFactoryResetCard = () => import("@/components/FactoryResetCard");
 const loadSyncConflictStatsCard = () => import("@/components/SyncConflictStatsCard");
 const loadAuditLogCard = () => import("@/components/AuditLogCard");
 const loadAiCorrectionsCard = () => import("@/components/AiCorrectionsCard");
@@ -2267,7 +2266,7 @@ export default function Home() {
   }, []);
 
   // Die types are a factory-wide SERVER pool (NOT in the day-state sync blob),
-  // so they survive a factory data reset, a cleared browser, and a fresh device.
+  // so they survive a daily reset, a cleared browser, and a fresh device.
   // On load: fetch the server list, reconcile it with the local cache/profile
   // heal (honoring local deletion tombstones so a removed die never comes back),
   // and push any local-only names up. The first successful push doubles as the
@@ -13547,7 +13546,7 @@ export default function Home() {
     canManageQc, canUseAiTools, checkScheduleSwapEligibility, confirmationDialog,
     directoryReady, doughGuideImportInputRef, enabledImporterTypes, handleSpecPhotoImport,
     importReopenRequest, legacyHistoryProblem, loadAiCorrectionsCard, loadAuditLogCard,
-    loadDataHealthWorkspace, loadFactoryResetCard, loadImportGoldApprovalsCard,
+    loadDataHealthWorkspace, loadImportGoldApprovalsCard,
     loadImportGoldLabCard, loadImportGoldRetentionCard, loadImportHistoryPanel,
     loadMixedImportReviewQueue, loadMixReconcilePanel, loadSyncConflictStatsCard,
     loadWorkbookWorkflow, manageDialogRef, manageDialogReturnFocusRef, mixedImportQueue, noteBreadcrumb,

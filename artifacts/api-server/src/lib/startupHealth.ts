@@ -1,5 +1,6 @@
 export type StartupStage =
   | "database_schema"
+  | "audit_protection"
   | "seed_roles"
   | "data_heals"
   | "listen";

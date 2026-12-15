@@ -1,7 +1,7 @@
 import { pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 // Factory-wide die-type master list. Die types used to live only in browser
-// storage and ride the day-state sync payload, so a factory data reset (or a
+// storage and ride the day-state sync payload, so a daily reset (or a
 // cleared browser) could lose custom dies — the profile self-heal only
 // recovers dies still referenced by a profile. Like the other master-data
 // pools (freezer-pull items, dough/sauce recipes), the list now lives in its

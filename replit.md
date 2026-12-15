@@ -6,9 +6,9 @@ schema. No production data or credentials were imported.
 
 ## Runtime and commands
 
-- Node.js 26 (configured in `.replit`), pnpm 12.28.0.
+- Node.js 26 (configured in `.replit`), pnpm 10.26.1.
 - Run workspace commands through `bash scripts/src/run-project-pnpm.sh`.
-  The helper uses the pinned pnpm release.
+  The helper disables pnpm auto-version-management and runs the workspace-aligned pnpm release.
 - Install: `bash scripts/src/run-project-pnpm.sh install --frozen-lockfile`.
 - Test: `bash scripts/src/run-project-pnpm.sh test`.
 - Startup guard tests:
@@ -38,11 +38,13 @@ bash scripts/src/run-project-pnpm.sh --filter @workspace/db exec drizzle-kit pus
 bash scripts/src/run-project-pnpm.sh --filter @workspace/db run apply-audit-log-protection
 ```
 
-The user approved installing the repository's existing audit-history and QC
-event protections. These include functions, triggers, and the restricted
-`audit_maintenance` role. Replit's automatic production schema publishing does
-not copy those objects; review and apply the existing protections separately
-before publishing. Do not move development schema setup into server startup.
+The user approved the repository's audit-history and QC event protections.
+Readiness requires the append-only audit and QC triggers plus their guard
+functions. The restricted `audit_maintenance` role enables optional guarded
+audit redaction/deletion; if Publish does not create that role, normal app
+traffic still starts while those maintenance actions remain unavailable.
+`db/production-objects.sql` is an optional, manual-only maintenance setup, not a
+prerequisite for publishing. Never add production DDL to build or startup.
 
 `DATABASE_URL` and `SESSION_SECRET` are provided through the environment.
 Never print them or commit credentials.

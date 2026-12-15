@@ -1017,7 +1017,7 @@ export function saveProfile(
       return false;
     }
     // The stale-form guard only applies while a stored profile EXISTS to
-    // protect: if the local copy is gone (deleted, factory reset, fresh
+    // protect: if the local copy is gone (deleted, daily reset, fresh
     // device), an incoming save must persist even when it matches an old
     // in-memory snapshot — otherwise the profile silently never re-saves.
     // A form matching ANY blob loadProfile handed out this page load is an

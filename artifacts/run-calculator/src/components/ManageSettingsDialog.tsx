@@ -248,7 +248,6 @@ export default function ManageSettingsDialog(): ReactElement {
     DeferredCycleCountManager,
     DEFAULT_CYCLE_COUNT_SECTIONS,
     DeferredStaffManagementSurface,
-    loadFactoryResetCard,
     loadDataHealthWorkspace,
     loadSyncConflictStatsCard,
     loadAuditLogCard,
@@ -1584,13 +1583,6 @@ export default function ManageSettingsDialog(): ReactElement {
                 {manageCategory === "staff" && (canManageStaff || canApproveResets) && (
                   <div className="space-y-4">
                     <DeferredStaffManagementSurface />
-                    {canManageStaff && (
-                      <DeferredSurface
-                        label="factory reset controls"
-                        load={loadFactoryResetCard}
-                        componentProps={{}}
-                      />
-                    )}
                   </div>
                 )}
 

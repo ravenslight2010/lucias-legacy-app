@@ -14,7 +14,7 @@ describe("startupGate", () => {
 
   it("returns structured stage and correlation diagnostics for a failed startup", () => {
     beginStartup(1_000);
-    markStartupFailed("seed_roles", "seed_roles_failed", 1_250);
+    markStartupFailed("audit_protection", "audit_protection_failed", 1_250);
     const json = vi.fn();
     const status = vi.fn(() => ({ json }));
     const next = vi.fn();
@@ -29,9 +29,9 @@ describe("startupGate", () => {
     expect(json).toHaveBeenCalledWith({
       error: "Service is not ready",
       status: "failed",
-      stage: "seed_roles",
+      stage: "audit_protection",
       durationMs: 250,
-      errorCode: "seed_roles_failed",
+      errorCode: "audit_protection_failed",
       correlationId: "request-123",
     });
     expect(next).not.toHaveBeenCalled();

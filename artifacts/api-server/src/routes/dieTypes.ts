@@ -9,7 +9,7 @@ import { broadcastMasterDataChanged } from "./sync";
 const router: IRouter = Router();
 
 // Factory-wide die-type master list. Die types are shared master-data (NOT in
-// the per-day sync payload) so they survive factory data resets, cleared
+// the per-day sync payload) so they survive daily resets, cleared
 // browsers, and fresh devices. Reads AND writes are open to any signed-in user
 // (matching the run-templates precedent): dies are added from the run-form
 // picker and the self-heal by ordinary operators, so gating writes would break
