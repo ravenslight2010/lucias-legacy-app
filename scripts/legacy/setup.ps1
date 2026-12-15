@@ -134,15 +134,33 @@ function Ensure-Postgres {
   } else {
     $pw = (Get-Content $pwFile -Raw).Trim()
   }
-  $env:PGPASSWORD = "postgres"
-  & psql -U postgres -h 127.0.0.1 -c "SELECT 1" 2>$null | Out-Null
-  if ($LASTEXITCODE -ne 0) { $env:PGPASSWORD = $pw }
-  & psql -U postgres -h 127.0.0.1 -c "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'legacy') THEN CREATE ROLE legacy LOGIN PASSWORD '$pw'; END IF; END `$`$;" 2>$null
-  & psql -U postgres -h 127.0.0.1 -c "SELECT 1 FROM pg_database WHERE datname = 'legacy'" | Out-Null
-  if ($LASTEXITCODE -ne 0) {
-    & psql -U postgres -h 127.0.0.1 -c "CREATE DATABASE legacy OWNER legacy;"
+  $superFile = Join-Path $InstallRoot "config\postgres-superuser.txt"
+  $candidates = @()
+  if ($env:PGPASSWORD) { $candidates += $env:PGPASSWORD }
+  if (Test-Path $superFile) { $candidates += (Get-Content $superFile -Raw).Trim() }
+  $candidates += @("postgres", $pw)
+  $authed = $false
+  foreach ($candidate in $candidates | Select-Object -Unique) {
+    if (-not $candidate) { continue }
+    $env:PGPASSWORD = $candidate
+    & psql -U postgres -h 127.0.0.1 -d postgres -c "SELECT 1" 1>$null 2>$null
+    if ($LASTEXITCODE -eq 0) { $authed = $true; Info "Authenticated as postgres"; break }
   }
-  Info "Database legacy / role legacy ensured"
+  if (-not $authed) {
+    Fail "Cannot log in as postgres. Put the PostgreSQL superuser password in $superFile and run the installer again."
+  }
+  $roleSql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'legacy') THEN CREATE ROLE legacy LOGIN PASSWORD '$pw'; END IF; END `$`$;"
+  & psql -U postgres -h 127.0.0.1 -d postgres -c $roleSql
+  if ($LASTEXITCODE -ne 0) { Fail "Could not create role legacy" }
+  $exists = & psql -U postgres -h 127.0.0.1 -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'legacy'"
+  if ($exists.Trim() -ne "1") {
+    & psql -U postgres -h 127.0.0.1 -d postgres -c "CREATE DATABASE legacy OWNER legacy;"
+    if ($LASTEXITCODE -ne 0) { Fail "Could not create database legacy" }
+  }
+  $env:PGPASSWORD = $pw
+  & psql -U legacy -h 127.0.0.1 -d legacy -c "SELECT 1"
+  if ($LASTEXITCODE -ne 0) { Fail "Role legacy cannot connect to database legacy" }
+  Info "Database legacy verified"
   @"
 DATABASE_URL=postgres://legacy:${pw}@127.0.0.1:5432/legacy
 PORT=$ApiPort
@@ -272,11 +290,9 @@ function Install-App {
       }
     } finally { Pop-Location }
     if ($pushCode -ne 0) {
-      Info "WARN: schema push failed (exit $pushCode). App will still be installed."
-      Info "See $pushLog"
-    } else {
-      Info "Schema and audit protection applied"
+      Fail "Database schema push failed (exit $pushCode). See $pushLog"
     }
+    Info "Schema and audit protection applied"
   } finally { Pop-Location }
 }
 
