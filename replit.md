@@ -38,13 +38,13 @@ bash scripts/src/run-project-pnpm.sh --filter @workspace/db exec drizzle-kit pus
 bash scripts/src/run-project-pnpm.sh --filter @workspace/db run apply-audit-log-protection
 ```
 
-The user approved the repository's existing audit-history and QC event
-protections. These include functions, triggers, and the restricted
-`audit_maintenance` role. Replit's automatic production schema publishing does
-not copy those objects. On a first publish, the API stays gated until the
-protections are installed: publish creates the production schema, then apply
-`db/production-objects.sql` manually in the production SQL console and republish
-to start the API. Do not add production DDL to build or startup commands.
+The user approved the repository's audit-history and QC event protections.
+Readiness requires the append-only audit and QC triggers plus their guard
+functions. The restricted `audit_maintenance` role enables optional guarded
+audit redaction/deletion; if Publish does not create that role, normal app
+traffic still starts while those maintenance actions remain unavailable.
+`db/production-objects.sql` is an optional, manual-only maintenance setup, not a
+prerequisite for publishing. Never add production DDL to build or startup.
 
 `DATABASE_URL` and `SESSION_SECRET` are provided through the environment.
 Never print them or commit credentials.
