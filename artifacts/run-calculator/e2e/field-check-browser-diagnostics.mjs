@@ -21,9 +21,24 @@ export function reloadNetworkPath(error, {
     const pageError = error.message.match(
       /^Fetch API cannot load (https?):\s*(\/+\S+) due to access control checks\.$/,
     );
-    if (!pageError) return null;
-    protocol = pageError[1];
-    hostAndPath = pageError[2];
+    if (pageError) {
+      protocol = pageError[1];
+      hostAndPath = pageError[2];
+    } else {
+      // WPE can split a port-bearing same-origin URL into a host-only error.
+      const pathOnlyError = error.message.match(
+        /^\/([^/\s]+)(\/api\/[^\s?]+)(?:\?[^\s]*)? due to access control checks\.$/,
+      );
+      if (!pathOnlyError) return null;
+      let pageOrigin;
+      try {
+        pageOrigin = new URL(origin);
+      } catch {
+        return null;
+      }
+      if (pathOnlyError[1] !== pageOrigin.host) return null;
+      return paths.includes(pathOnlyError[2]) ? pathOnlyError[2] : null;
+    }
   } else {
     return null;
   }
