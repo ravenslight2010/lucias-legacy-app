@@ -86,6 +86,10 @@ function Ensure-Pnpm {
   & npm install -g pnpm@12.28.0
   Refresh-Path
   if (-not (Test-Pnpm)) { Fail "pnpm is not usable after install" }
+  $bin = Join-Path $InstallRoot "bin"
+  Ensure-Dir $bin
+  $global = (Get-Command pnpm -ErrorAction SilentlyContinue).Source
+  if ($global) { Copy-Item $global (Join-Path $bin "pnpm.cmd") -Force; Info "Copied pnpm for the SYSTEM task" }
   Info "pnpm ready"
 }
 
