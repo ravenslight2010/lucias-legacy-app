@@ -1,8 +1,8 @@
--- Manual-only production bootstrap for Replit-managed PostgreSQL.
--- Run only after the first Publish creates the public.audit_logs and
--- public.qc_workflow_events tables. Never run this from app startup or builds.
--- These are the same protections installed in development by migrations 0001
--- and 0002; they are not part of Replit's automatic schema diff.
+-- Optional, manual-only production setup for guarded audit maintenance.
+-- Normal app readiness does not require the audit_maintenance role or the
+-- audit redaction/deletion functions. Append-only protections remain required.
+-- Run only after Publish creates the audit_logs and qc_workflow_events tables.
+-- Never run this from app startup or builds.
 
 BEGIN;
 

@@ -59,6 +59,16 @@ describe("audit append-only protection readiness", () => {
     await expect(getAuditLogProtectionCheck()).resolves.toEqual({ status: "ok" });
   });
 
+  it("keeps readiness when only optional audit-maintenance actions are unavailable", async () => {
+    await pool.query("DROP FUNCTION IF EXISTS public.redact_audit_log(integer, jsonb)");
+    await pool.query("DROP FUNCTION IF EXISTS public.delete_audit_log(integer, text)");
+
+    await expect(getAuditLogProtectionCheck()).resolves.toEqual({
+      status: "ok",
+      detail: "audit_maintenance_unavailable: redact_audit_log(integer,jsonb), delete_audit_log(integer,text)",
+    });
+  });
+
   it("blocks readiness when append-only guards are missing", async () => {
     await pool.query("DROP TRIGGER IF EXISTS audit_logs_append_only_guard ON public.audit_logs");
     await pool.query("DROP FUNCTION IF EXISTS public.redact_audit_log(integer, jsonb)");
@@ -70,13 +80,6 @@ describe("audit append-only protection readiness", () => {
     await expect(getAuditLogProtectionCheck()).resolves.toEqual({
       status: "error",
       detail: "audit_append_only_protection_missing: append-only trigger, guard function, QC workflow events append-only trigger, QC workflow events guard function",
-    });
-  });
-
-  it("keeps readiness when only optional audit-maintenance actions are unavailable", async () => {
-    await expect(getAuditLogProtectionCheck()).resolves.toEqual({
-      status: "ok",
-      detail: "audit_maintenance_unavailable: redact_audit_log(integer,jsonb), delete_audit_log(integer,text)",
     });
   });
 });
