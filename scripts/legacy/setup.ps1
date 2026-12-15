@@ -168,21 +168,26 @@ function Ensure-Model([string]$Model) {
 
 function Write-AiEnv([string]$Model) {
   Step "AI configuration"
-  $gemini = $env:GOOGLE_API_KEY
-  if (-not $gemini) {
-    Info "No GOOGLE_API_KEY in the environment."
-    Info "Gemini fallback will be inactive until you add GOOGLE_API_KEY to $EnvFile"
-    $gemini = ""
+  $cloudKey = $env:CLOUD_AI_API_KEY
+  if (-not $cloudKey) { $cloudKey = $env:GROQ_API_KEY }
+  $cloudBase = if ($env:CLOUD_AI_BASE_URL) { $env:CLOUD_AI_BASE_URL } else { "https://api.groq.com/openai/v1" }
+  $cloudModel = if ($env:CLOUD_AI_MODEL) { $env:CLOUD_AI_MODEL } else { "llama-3.3-70b-versatile" }
+  if (-not $cloudKey) {
+    Info "No GROQ_API_KEY / CLOUD_AI_API_KEY in the environment."
+    Info "Cloud fallback stays inactive until you add CLOUD_AI_API_KEY to $EnvFile"
+    $cloudKey = ""
   }
   $ai = @"
 LOCAL_AI_BASE_URL=http://127.0.0.1:11434/v1
 LOCAL_AI_MODEL=$Model
-LOCAL_AI_FALLBACK_TO_GEMINI=true
-GOOGLE_API_KEY=$gemini
+CLOUD_AI_BASE_URL=$cloudBase
+CLOUD_AI_API_KEY=$cloudKey
+CLOUD_AI_MODEL=$cloudModel
+LOCAL_AI_FALLBACK_TO_GEMINI=false
 "@
   Add-Content -LiteralPath $EnvFile -Value $ai -Encoding ASCII
   Info "Local AI: http://127.0.0.1:11434/v1 ($Model)"
-  Info "Gemini fallback: enabled (set GOOGLE_API_KEY if empty)"
+  Info "Cloud fallback: $cloudBase ($cloudModel)"
 }
 
 function Install-App {
