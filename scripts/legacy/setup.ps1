@@ -190,10 +190,33 @@ LOCAL_AI_FALLBACK_TO_GEMINI=false
   Info "Cloud fallback: $cloudBase ($cloudModel)"
 }
 
+function Stop-RunningApp {
+  Step "Stopping running app"
+  Stop-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue
+  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object {
+      $_.Name -match '^(node|pnpm|cmd|ollama)\.exe$' -and
+      $_.CommandLine -like "*runcalc\legacy*"
+    } |
+    ForEach-Object {
+      Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+      Info "Stopped PID $($_.ProcessId)"
+    }
+  Start-Sleep -Seconds 2
+}
+
 function Install-App {
   Step "Application payload"
+  Stop-RunningApp
   $appDest = Join-Path $InstallRoot "app"
-  if (Test-Path $appDest) { Remove-Item $appDest -Recurse -Force }
+  if (Test-Path $appDest) {
+    try { Remove-Item $appDest -Recurse -Force -ErrorAction Stop }
+    catch {
+      Info "Folder locked; retrying after another stop"
+      Stop-RunningApp
+      Remove-Item $appDest -Recurse -Force
+    }
+  }
   Copy-Item -LiteralPath $RepoRoot -Destination $appDest -Recurse -Force
   Info "Payload copied to $appDest"
   Push-Location $appDest
