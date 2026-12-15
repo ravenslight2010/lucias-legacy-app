@@ -758,6 +758,11 @@ test("manager removes saved copies repeatedly without touching pending or active
     "active",
   );
   await expect(page.getByTestId("button-start-run")).toBeEnabled();
+  await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+    "title",
+    "Transport connected · Confirmed",
+    { timeout: 25_000 },
+  );
   markExpectedNavigation(false);
   await page.getByTestId("button-start-run").click();
   await expect(page.getByRole("button", { name: /PAUSE RUN/ })).toBeVisible();

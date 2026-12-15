@@ -1069,6 +1069,11 @@ test.describe("phone layout smoke", () => {
       await page.setViewportSize(viewport);
       await signInToSandbox(page);
       await page.getByTestId("tab-run").click();
+      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+        "title",
+        "Transport connected · Confirmed",
+        { timeout: 25_000 },
+      );
       const startRun = page.getByTestId("button-start-run");
       await assertRunActionTouchTarget(
         page,

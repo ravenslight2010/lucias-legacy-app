@@ -261,6 +261,11 @@ test.describe("intentional visual regression baselines", () => {
     page,
   }) => {
     await signUp(page, phoneUsername);
+    await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+      "title",
+      "Transport connected · Confirmed",
+      { timeout: 25_000 },
+    );
     const startRun = page.getByRole("button", { name: /start run/i });
     if (await startRun.isVisible({ timeout: 2_000 }).catch(() => false)) {
       await startRun.click();

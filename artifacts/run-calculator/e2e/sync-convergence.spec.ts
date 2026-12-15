@@ -2666,6 +2666,10 @@ test(
         { timeout: 5_000 },
       ).toBe(false);
 
+      const resetNavigation = peer.waitForEvent("framenavigated", {
+        predicate: (frame) => frame === peer.mainFrame(),
+        timeout: 20_000,
+      });
       // Use the context request client so the reset broadcast can navigate the
       // page without destroying an in-flight page.evaluate execution context.
       const resetRequestedAt = Date.now();
@@ -2692,10 +2696,6 @@ test(
 
       // The stale device must reconcile the new epoch on wake, not republish
       // its pre-reset run.  Failed/reset-stale responses are safe no-ops.
-      const resetNavigation = peer.waitForEvent("framenavigated", {
-        predicate: (frame) => frame === peer.mainFrame(),
-        timeout: 20_000,
-      });
       await peerContext.setOffline(false);
       // WebKit may restore network reachability without delivering the
       // foreground event that the app uses to reconcile its reset epoch.
