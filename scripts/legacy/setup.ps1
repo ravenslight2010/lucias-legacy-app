@@ -152,6 +152,8 @@ function Ensure-Postgres {
   $roleSql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'legacy') THEN CREATE ROLE legacy LOGIN PASSWORD '$pw'; END IF; END `$`$;"
   & psql -U postgres -h 127.0.0.1 -d postgres -c $roleSql
   if ($LASTEXITCODE -ne 0) { Fail "Could not create role legacy" }
+  & psql -U postgres -h 127.0.0.1 -d postgres -c "ALTER ROLE legacy CREATEROLE;"
+  if ($LASTEXITCODE -ne 0) { Fail "Could not grant CREATEROLE to legacy" }
   $exists = & psql -U postgres -h 127.0.0.1 -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'legacy'"
   if ($exists.Trim() -ne "1") {
     & psql -U postgres -h 127.0.0.1 -d postgres -c "CREATE DATABASE legacy OWNER legacy;"
