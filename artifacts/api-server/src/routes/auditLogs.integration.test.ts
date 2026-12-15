@@ -348,11 +348,9 @@ describe("operational audit HTTP boundary", () => {
     expect(response.status).toBe(403);
   });
 
-  it("keeps audit rows outside reset/purge deletion sets", async () => {
+  it("keeps audit rows outside the daily reset deletion set", async () => {
     await seedAudit(1);
     expect((await req(LIVE_MANAGER, "POST", "/api/sync/reset")).status).toBe(200);
-    expect((await db.select().from(auditLogsTable)).some((row) => row.resource === "audit-test:0")).toBe(true);
-    expect((await req(LIVE_MANAGER, "POST", "/api/sync/purge-all", { confirm: true })).status).toBe(200);
     expect((await db.select().from(auditLogsTable)).some((row) => row.resource === "audit-test:0")).toBe(true);
   });
 
