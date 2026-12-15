@@ -125,6 +125,66 @@ NODE_ENV=production
   Info "Wrote $EnvFile"
 }
 
+
+function Ensure-Ollama {
+  Step "Ollama"
+  Refresh-Path
+  if (HasCmd "ollama") { Info "Ollama already present"; return }
+  Info "Installing Ollama"
+  & winget install --id Ollama.Ollama --exact --source winget --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+  Refresh-Path
+  $ollamaPaths = @(
+    "$env:LOCALAPPDATA\Programs\Ollama",
+    "$env:ProgramFiles\Ollama"
+  )
+  foreach ($dir in $ollamaPaths) {
+    if (Test-Path (Join-Path $dir "ollama.exe")) { $env:Path = "$dir;$env:Path" }
+  }
+  if (-not (HasCmd "ollama")) { Fail "Ollama not available after install" }
+  Info "Ollama installed"
+}
+
+function Get-RecommendedModel {
+  $ramGB = 8
+  try {
+    $bytes = [int64](Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+    $ramGB = [math]::Round($bytes / 1GB, 1)
+  } catch {}
+  $model = "qwen2.5:1.5b"
+  if ($ramGB -ge 16) { $model = "qwen2.5:7b" }
+  elseif ($ramGB -ge 8) { $model = "qwen2.5:3b" }
+  Info "RAM ${ramGB}GB -> recommended model $model"
+  return $model
+}
+
+function Ensure-Model([string]$Model) {
+  Step "Local model $Model"
+  try { Invoke-WebRequest http://127.0.0.1:11434/api/tags -UseBasicParsing -TimeoutSec 3 | Out-Null }
+  catch { Start-Process ollama -ArgumentList "serve" -WindowStyle Hidden; Start-Sleep 3 }
+  & ollama pull $Model
+  if ($LASTEXITCODE -ne 0) { Fail "ollama pull failed for $Model" }
+  Info "Model $Model ready"
+}
+
+function Write-AiEnv([string]$Model) {
+  Step "AI configuration"
+  $gemini = $env:GOOGLE_API_KEY
+  if (-not $gemini) {
+    Info "No GOOGLE_API_KEY in the environment."
+    Info "Gemini fallback will be inactive until you add GOOGLE_API_KEY to $EnvFile"
+    $gemini = ""
+  }
+  $ai = @"
+LOCAL_AI_BASE_URL=http://127.0.0.1:11434/v1
+LOCAL_AI_MODEL=$Model
+LOCAL_AI_FALLBACK_TO_GEMINI=true
+GOOGLE_API_KEY=$gemini
+"@
+  Add-Content -LiteralPath $EnvFile -Value $ai -Encoding ASCII
+  Info "Local AI: http://127.0.0.1:11434/v1 ($Model)"
+  Info "Gemini fallback: enabled (set GOOGLE_API_KEY if empty)"
+}
+
 function Install-App {
   Step "Application payload"
   $appDest = Join-Path $InstallRoot "app"
@@ -232,15 +292,20 @@ Progress "Legacy Setup" 5 "Step 1 of 6" "Node.js"
 Ensure-Node
 Progress "Legacy Setup" 20 "Step 2 of 6" "pnpm"
 Ensure-Pnpm
-Progress "Legacy Setup" 35 "Step 3 of 6" "PostgreSQL"
+Progress "Legacy Setup" 30 "Step 3 of 7" "PostgreSQL"
 Ensure-Postgres
-Progress "Legacy Setup" 55 "Step 4 of 6" "Application"
+Progress "Legacy Setup" 45 "Step 4 of 7" "Ollama"
+Ensure-Ollama
+$model = Get-RecommendedModel
+Ensure-Model $model
+Write-AiEnv $model
+Progress "Legacy Setup" 60 "Step 5 of 7" "Application"
 Install-App
-Progress "Legacy Setup" 80 "Step 5 of 6" "Startup task"
+Progress "Legacy Setup" 80 "Step 6 of 7" "Startup task"
 Install-Launchers
 New-AppShortcuts
 Register-StartupTask
-Progress "Legacy Setup" 95 "Step 6 of 6" "Verification"
+Progress "Legacy Setup" 95 "Step 7 of 7" "Verification"
 Verify
 Open-Firewall
 Show-LanUrl
