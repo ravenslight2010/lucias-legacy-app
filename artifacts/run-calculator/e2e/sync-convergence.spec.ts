@@ -2668,10 +2668,14 @@ test(
 
       // Use the context request client so the reset broadcast can navigate the
       // page without destroying an in-flight page.evaluate execution context.
-      // Register no expiring navigation waiter here: WebKit may adopt the
-      // reset in place, and reset setup itself can take longer than a navigation
-      // event timeout. The canonical epoch and stale-run assertions below test
-      // the required outcome regardless of whether recovery reloads the page.
+      // Chromium retains its navigation assertion. WebKit may adopt the reset
+      // in place, so its canonical epoch and stale-run assertions below verify
+      // the required outcome without requiring a reload.
+      const chromiumResetNavigation = testInfo.project.name === "webkit"
+        ? undefined
+        : peer.waitForEvent("framenavigated", { timeout: 20_000 })
+          .then(() => true)
+          .catch(() => false);
       const resetRequestedAt = Date.now();
       const resetResponse = await page.request.post("/api/sync/reset", {
         data: { reason: "sync convergence test" },
@@ -2705,6 +2709,10 @@ test(
         window.dispatchEvent(new Event("online"));
         window.dispatchEvent(new Event("focus"));
       });
+      if (chromiumResetNavigation) {
+        const didNavigate = await chromiumResetNavigation;
+        expect(didNavigate, "Chromium reset recovery should navigate the stale peer").toBe(true);
+      }
       await peer.waitForLoadState("domcontentloaded");
       await peer.getByTestId("tab-run").waitFor({
         state: "attached",
@@ -3244,7 +3252,8 @@ test(
     const username = uid();
     users.add(username);
     const fixture = scheduleMoveFixture();
-    let evidence: ReturnType<typeof observeScheduleMoveEvidence> | undefined;
+    let evidence: ReturnType<typeof observeScheduleMoveEvidence> | undefined =
+      testInfo.project.name === "webkit" ? undefined : observeScheduleMoveEvidence(page);
     let eligibilityChecks = 0;
     // API integration coverage checks the real started-run/time boundary.
     // This browser fixture isolates the UI branch from wall-clock timing.
@@ -3279,7 +3288,7 @@ test(
     try {
       await signUp(page, username);
       await promoteToManager(page);
-      const scheduleEvidence = observeScheduleMoveEvidence(page);
+      const scheduleEvidence = evidence ?? observeScheduleMoveEvidence(page);
       evidence = scheduleEvidence;
       await seedScheduleMoveFixture(page, fixture);
       await page.route("**/api/sync/schedule-swap-eligibility**", blockTodaySwapRoute);
