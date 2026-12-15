@@ -56,14 +56,26 @@ function Ensure-Node {
   Info "Installed Node $NodeVersion"
 }
 
+function Test-Pnpm {
+  Refresh-Path
+  if (-not (HasCmd "pnpm")) { return $false }
+  & pnpm -v 2>$null | Out-Null
+  return $LASTEXITCODE -eq 0
+}
+
 function Ensure-Pnpm {
-  Step "pnpm"
+  Step "pnpm 12.28.0"
+  if (Test-Pnpm) { Info "pnpm already works"; return }
+  Info "Installing pnpm with npm"
+  & npm install -g pnpm@12.28.0
   Refresh-Path
-  if (HasCmd "pnpm") { Info "pnpm already present"; return }
-  & corepack enable
-  & corepack prepare pnpm@12.21.0 --activate
-  Refresh-Path
-  if (-not (HasCmd "pnpm")) { Fail "pnpm not available after corepack" }
+  if (-not (Test-Pnpm)) {
+    Info "npm install failed; trying corepack"
+    & corepack enable
+    & corepack prepare pnpm@12.28.0 --activate
+    Refresh-Path
+  }
+  if (-not (Test-Pnpm)) { Fail "pnpm is not usable after install" }
   Info "pnpm ready"
 }
 
