@@ -4,7 +4,7 @@ param(
   [string]$InstallRoot = "C:\runcalc\legacy"
 )
 $ErrorActionPreference = "Stop"
-$NodeVersion = "24.22.3"
+$NodeVersion = "26.15.0"
 $LogDir = Join-Path $InstallRoot "logs"
 $EnvFile = Join-Path $InstallRoot "config\.env"
 $ApiPort = 8080
@@ -46,7 +46,7 @@ function Ensure-Node {
   $node = Get-Command node -ErrorAction SilentlyContinue
   if ($node) {
     $ver = (& node -v).TrimStart("v")
-    if ($ver -like "24.*") { Info "Using Node $ver"; return }
+    if ($ver -like "26.*") { Info "Using Node $ver"; return }
   }
   $msi = Join-Path $env:TEMP "node-v$NodeVersion-x64.msi"
   Invoke-WebRequest "https://nodejs.org/dist/v$NodeVersion/node-v$NodeVersion-x64.msi" -OutFile $msi -UseBasicParsing
@@ -234,7 +234,8 @@ function Install-App {
         [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), "Process")
       }
     }
-    & pnpm --filter @workspace/db run push
+    Push-Location (Join-Path $appDest "lib\db")
+    try { & pnpm run push } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { Fail "Database schema push failed" }
     Info "Schema and audit protection applied"
   } finally { Pop-Location }
