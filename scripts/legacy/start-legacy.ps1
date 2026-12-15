@@ -26,12 +26,22 @@ $node = "$env:ProgramFiles\nodejs\node.exe"
 if (-not (Test-Path $node)) { $node = (Get-Command node -ErrorAction SilentlyContinue).Source }
 if (-not $node) { Log "FAIL: node not found"; exit 1 }
 
-# pnpm via corepack so the SYSTEM task can find it
-$corepack = "$env:ProgramFiles\nodejs\corepack.cmd"
-$pnpmCmd = "$env:ProgramFiles\nodejs\pnpm.cmd"
-if (Test-Path $pnpmCmd) { $pnpm = $pnpmCmd; $pnpmPrefix = @() }
-elseif (Test-Path $corepack) { $pnpm = $corepack; $pnpmPrefix = @("pnpm") }
-else { Log "FAIL: pnpm not found"; exit 1 }
+# Find a real pnpm. The SYSTEM task cannot see a per-user npm install,
+# and the Node corepack shim prompts to download and then hangs.
+$env:COREPACK_ENABLE_DOWNLOAD_PROMPT = "0"
+$candidates = @(
+  "C:\runcalc\legacy\bin\pnpm.cmd",
+  "$env:ProgramFiles\nodejs\pnpm.cmd",
+  "$env:APPDATA\npm\pnpm.cmd"
+)
+Get-ChildItem "C:\Users" -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+  $candidates += (Join-Path $_.FullName "AppData\Roaming\npm\pnpm.cmd")
+}
+$pnpm = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $pnpm) { Log "FAIL: pnpm not found"; exit 1 }
+$shim = Get-Content $pnpm -Raw -ErrorAction SilentlyContinue
+if ($shim -match "corepack") { Log "FAIL: only the broken corepack shim was found at $pnpm"; exit 1 }
+$pnpmPrefix = @()
 Log "Using pnpm: $pnpm"
 
 if (Get-Command ollama -ErrorAction SilentlyContinue) {
