@@ -75,21 +75,22 @@ function Test-Pnpm {
   $pnpm = Get-Command pnpm -ErrorAction SilentlyContinue
   if (-not $pnpm) { return $false }
   $out = & cmd.exe /c "pnpm -v" 2>&1
-  return $LASTEXITCODE -eq 0 -and ($out -match "12\.")
+  return $LASTEXITCODE -eq 0 -and ($out -match "10\.")
 }
 
 function Ensure-Pnpm {
-  Step "pnpm 12.28.0"
+  Step "pnpm 10.26.1"
   Remove-BrokenPnpmShim
   if (Test-Pnpm) { Info "pnpm already works"; return }
   Info "Installing pnpm with npm"
-  & npm install -g pnpm@12.28.0
+  & npm install -g pnpm@10.26.1
   Refresh-Path
   if (-not (Test-Pnpm)) { Fail "pnpm is not usable after install" }
   $bin = Join-Path $InstallRoot "bin"
   Ensure-Dir $bin
   $global = (Get-Command pnpm -ErrorAction SilentlyContinue).Source
   if ($global) { Copy-Item $global (Join-Path $bin "pnpm.cmd") -Force; Info "Copied pnpm for the SYSTEM task" }
+  $env:COREPACK_ENABLE_DOWNLOAD_PROMPT = "0"
   Info "pnpm ready"
 }
 
