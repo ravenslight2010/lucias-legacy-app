@@ -192,17 +192,13 @@ LOCAL_AI_FALLBACK_TO_GEMINI=false
 
 function Stop-RunningApp {
   Step "Stopping running app"
+  Disable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue | Out-Null
   Stop-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue
-  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-    Where-Object {
-      $_.Name -match '^(node|pnpm|cmd|ollama)\.exe$' -and
-      $_.CommandLine -like "*runcalc\legacy*"
-    } |
-    ForEach-Object {
-      Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
-      Info "Stopped PID $($_.ProcessId)"
-    }
-  Start-Sleep -Seconds 2
+  Get-Process node, pnpm, ollama -ErrorAction SilentlyContinue | ForEach-Object {
+    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+    Info "Stopped $($_.ProcessName) PID $($_.Id)"
+  }
+  Start-Sleep -Seconds 3
 }
 
 function Install-App {
@@ -210,14 +206,20 @@ function Install-App {
   Stop-RunningApp
   $appDest = Join-Path $InstallRoot "app"
   if (Test-Path $appDest) {
-    try { Remove-Item $appDest -Recurse -Force -ErrorAction Stop }
-    catch {
-      Info "Folder locked; retrying after another stop"
-      Stop-RunningApp
-      Remove-Item $appDest -Recurse -Force
+    $bak = Join-Path $InstallRoot ("app.bak-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+    try {
+      Rename-Item -LiteralPath $appDest -NewName (Split-Path $bak -Leaf) -ErrorAction Stop
+      Info "Moved old app to $bak"
+    } catch {
+      Info "Rename failed; copying over the existing folder"
     }
   }
-  Copy-Item -LiteralPath $RepoRoot -Destination $appDest -Recurse -Force
+  if (-not (Test-Path $appDest)) {
+    Copy-Item -LiteralPath $RepoRoot -Destination $appDest -Recurse -Force
+  } else {
+    & robocopy $RepoRoot $appDest /E /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
+    if ($LASTEXITCODE -ge 8) { Fail "Could not copy payload over locked folder" }
+  }
   Info "Payload copied to $appDest"
   Push-Location $appDest
   try {
@@ -281,6 +283,7 @@ function Register-StartupTask {
   $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
   Register-ScheduledTask -TaskName "LuciaLegacyApp" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+  Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue | Out-Null
   Info "Registered LuciaLegacyApp scheduled task (AtStartup, SYSTEM)"
 }
 
