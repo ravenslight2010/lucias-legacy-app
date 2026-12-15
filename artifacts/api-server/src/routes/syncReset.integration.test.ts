@@ -395,91 +395,14 @@ describe("POST /sync/reset", () => {
   });
 });
 
-describe("POST /sync/purge-all — full factory purge", () => {
-  async function seedMasterData() {
-    const dbMod = await import("@workspace/db");
-    // The shared beforeEach only truncates day-state/auth tables; clear these
-    // master-data tables here so seeds don't collide across tests.
-    await db.execute(
-      sql`TRUNCATE ${dbMod.cheeseRecipesTable}, ${dbMod.mixesTable}, ${dbMod.inventoryItemsTable}, ${dbMod.savedSpecSheetsTable} RESTART IDENTITY CASCADE`,
-    );
-    await db.insert(dbMod.cheeseRecipesTable).values({ id: "cr-1", name: "Test Blend", brand: "Acme", flavors: [], components: [] });
-    await db.insert(dbMod.mixesTable).values({ id: "mix-1", name: "Test Mix", components: [] });
-    await db.insert(dbMod.inventoryItemsTable).values({ key: "flour", category: "dry", name: "Flour", unit: "lbs" });
-    await db.insert(dbMod.savedSpecSheetsTable).values({ label: "sheet.xlsx", data: {} });
-    return dbMod;
-  }
-
-  it("is manager-only (operator is forbidden, nothing deleted)", async () => {
-    const dbMod = await seedMasterData();
-    const res = await fetch(`${baseUrl}/api/sync/purge-all`, {
-      method: "POST",
-      headers: authHeaders(OPERATOR),
-    });
-    expect(res.status).toBe(403);
-    expect(await db.select().from(dbMod.cheeseRecipesTable)).toHaveLength(1);
-    expect(await db.select().from(dailySyncTable)).toHaveLength(3);
-  });
-
-  it("wipes day-state AND master data, bumps epoch, keeps accounts", async () => {
-    const dbMod = await seedMasterData();
-    await db.insert(freezerAlertRunProjectionTable).values({
-      scope: "live",
-      date: "2030-03-10",
-      runId: "purge-projection",
-      startedAt: null,
-      endedAt: 1_900_000_000_000,
-      freezerTime: 30,
-      dueAt: 1_900_001_800_000,
-      isActive: false,
-    });
-    await db.insert(dataResetTable).values({ scope: "live", epoch: 4, resetAt: new Date() });
-    await db.insert(dbMod.operationalIntentLedgerTable).values({
-      scope: "live",
-      date: "2030-03-10",
-      intentId: "offline:before-purge",
-      outcome: "review-required",
-    });
+describe("POST /sync/purge-all", () => {
+  it("returns 404 without changing synced day data", async () => {
     const res = await fetch(`${baseUrl}/api/sync/purge-all`, {
       method: "POST",
       headers: authHeaders(MANAGER),
     });
-    expect(res.status).toBe(200);
-    expect((await res.json()) as { ok: boolean; epoch: number }).toEqual({ ok: true, epoch: 5 });
-
-    expect(await db.select().from(dailySyncTable)).toHaveLength(0);
-    expect(await db.select().from(freezerAlertRunProjectionTable)).toEqual([]);
-    await expect(auditFreezerAlertProjection("live", ["2030-03-10"])).resolves.toMatchObject({
-      counts: { missing: 0, extra: 0, mismatch: 0 },
-      findings: [],
-    });
-    expect(await db.select().from(dbMod.operationalIntentLedgerTable)).toHaveLength(0);
-    expect(await db.select().from(dbMod.cheeseRecipesTable)).toHaveLength(0);
-    expect(await db.select().from(dbMod.mixesTable)).toHaveLength(0);
-    expect(await db.select().from(dbMod.inventoryItemsTable)).toHaveLength(0);
-    expect(await db.select().from(dbMod.savedSpecSheetsTable)).toHaveLength(0);
-
-    // Accounts and roles survive.
-    expect(await db.select().from(usersTable)).toHaveLength(2);
-    const roleRows = await db.select().from(userRolesTable);
-    expect(roleRows).toHaveLength(2);
-
-    // Manager can still hit a protected endpoint afterwards (auth intact).
-    const epochRes = await fetch(`${baseUrl}/api/sync/reset-epoch`, { headers: authHeaders(MANAGER) });
-    expect((await epochRes.json()) as { epoch: number }).toEqual({ epoch: 5, rollover: false });
-  });
-
-  it("stale pre-purge pushes are rejected by the epoch guard", async () => {
-    const purgeRes = await fetch(`${baseUrl}/api/sync/purge-all`, { method: "POST", headers: authHeaders(MANAGER) });
-    expect(purgeRes.status).toBe(200);
-    expect((await purgeRes.json()) as { epoch: number }).toMatchObject({ ok: true, epoch: 1 });
-    const res = await fetch(`${baseUrl}/api/sync/today?today=2030-08-01&epoch=0`, {
-      method: "PUT",
-      headers: { ...authHeaders(OPERATOR), "content-type": "application/json" },
-      body: JSON.stringify({ senderId: "c1", payload: { dayState: { runs: [{ id: "r1" }] }, runValues: {} } }),
-    });
-    expect(res.status).toBe(200);
-    expect((await res.json()) as { stale?: boolean }).toMatchObject({ stale: true, epoch: 1 });
+    expect(res.status).toBe(404);
+    expect(await db.select().from(dailySyncTable)).toHaveLength(3);
   });
 });
 

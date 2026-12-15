@@ -763,7 +763,7 @@ describe("core readiness gates", () => {
 });
 
 describe("audit append-only protection readiness", () => {
-  it("fails readiness with an operator-facing reason when protection is missing", async () => {
+  it("fails readiness with an operator-facing reason when a core guard is missing", async () => {
     mocks.execute
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({
@@ -790,11 +790,11 @@ describe("audit append-only protection readiness", () => {
     expect(body.checks.auditProtection).toBe("error");
     expect(body.diagnostics.auditProtection).toEqual({
       status: "error",
-      detail: "audit_append_only_protection_missing: append-only trigger, redact_audit_log(integer,jsonb)",
+      detail: "audit_append_only_protection_missing: append-only trigger",
     });
   });
 
-  it("fails readiness when the maintenance role or QC append-only guard is missing", async () => {
+  it("fails readiness when a QC append-only guard is missing", async () => {
     mocks.execute
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({
@@ -819,7 +819,36 @@ describe("audit append-only protection readiness", () => {
     expect(body.checks.auditProtection).toBe("error");
     expect(body.diagnostics.auditProtection).toEqual({
       status: "error",
-      detail: "audit_append_only_protection_missing: restricted audit_maintenance role, QC workflow events append-only trigger, QC workflow events guard function",
+      detail: "audit_append_only_protection_missing: QC workflow events append-only trigger, QC workflow events guard function",
+    });
+  });
+
+  it("keeps readiness when only the optional maintenance role is absent", async () => {
+    mocks.execute
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [{
+          has_trigger: true,
+          has_guard_function: true,
+          has_redact_function: true,
+          has_delete_function: true,
+          has_maintenance_role: false,
+          has_qc_trigger: true,
+          has_qc_guard_function: true,
+        }],
+      });
+
+    const response = await diagnosticProbe();
+    const body = await response.json() as {
+      checks: Record<string, string>;
+      diagnostics: { auditProtection: { status: string; detail?: string } };
+    };
+
+    expect(response.status).toBe(200);
+    expect(body.checks.auditProtection).toBe("ok");
+    expect(body.diagnostics.auditProtection).toEqual({
+      status: "ok",
+      detail: "audit_maintenance_unavailable: restricted audit_maintenance role",
     });
   });
 });

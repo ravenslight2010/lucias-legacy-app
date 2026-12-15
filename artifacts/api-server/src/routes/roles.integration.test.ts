@@ -877,14 +877,6 @@ const ROUTES: GatedRoute[] = [
     okStatus: 200,
   },
   {
-    name: "POST /sync/purge-all",
-    capability: "manage-staff",
-    method: "POST",
-    path: () => "/api/sync/purge-all",
-    body: { confirm: true },
-    okStatus: 200,
-  },
-  {
     name: "DELETE /sync/:date",
     capability: "manage-factory-settings",
     method: "DELETE",

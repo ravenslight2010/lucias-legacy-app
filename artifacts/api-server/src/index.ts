@@ -2,6 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { seedRoles } from "./lib/roles";
 import { runDataHeals } from "./lib/dataHeals";
+import { getAuditLogProtectionCheck } from "./lib/health";
 import { sandboxAllowed, seedSandboxUser } from "./lib/sandbox";
 import {
   recordGeminiFallbackResult,
@@ -186,6 +187,29 @@ async function initializeStartup(startedAt: number): Promise<void> {
       "Startup initialization failed",
     );
     recordStartupEvent("database_schema", { durationMs: performance.now() - startedAt, outcome: "degraded", errorCode });
+    return;
+  }
+
+  markStartupStage("audit_protection");
+  try {
+    if (
+      startupTestMode &&
+      process.env.STARTUP_TEST_FAILURE_STAGE === "audit_protection"
+    ) {
+      throw new Error("forced startup test failure");
+    }
+    const protection = await getAuditLogProtectionCheck();
+    if (protection.status !== "ok") {
+      throw new Error("Required audit/QC append-only protections are unavailable.");
+    }
+  } catch {
+    const errorCode = "audit_protection_failed";
+    markStartupFailed("audit_protection", errorCode);
+    logger.error(
+      { stage: "audit_protection", durationMs: performance.now() - startedAt, outcome: "degraded", errorCode },
+      "Startup initialization failed",
+    );
+    recordStartupEvent("audit_protection", { durationMs: performance.now() - startedAt, outcome: "degraded", errorCode });
     return;
   }
 

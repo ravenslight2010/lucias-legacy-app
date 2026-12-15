@@ -21,3 +21,7 @@ externalPort = 3000
 [[ports]]
 localPort = 18084
 externalPort = 3001
+
+[deployment]
+deploymentTarget = "vm"
+ignorePorts = false

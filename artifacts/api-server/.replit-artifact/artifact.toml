@@ -24,13 +24,15 @@ args = ["bash", "scripts/src/run-project-pnpm.sh", "--filter", "@workspace/api-s
 NODE_ENV = "production"
 
 [services.production.run]
-# Production schema and audit/QC protections are explicit pre-publish database
-# steps; never run database migrations as a side effect of starting a replica.
+# Production schema changes use Publish; unsupported audit/QC objects are
+# installed manually after the production tables exist. Never run DDL at startup.
 args = ["node", "--enable-source-maps", "artifacts/api-server/dist/index.mjs"]
 
 [services.production.run.env]
 PORT = "8080"
 NODE_ENV = "production"
 
+# The platform checks process liveness; API routes remain startup-gated until
+# the production database has the required audit/QC protections.
 [services.production.health.startup]
-path = "/api/healthz"
+path = "/api/livez"
