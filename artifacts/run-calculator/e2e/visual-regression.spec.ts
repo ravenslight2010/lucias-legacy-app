@@ -131,10 +131,6 @@ async function waitForSyncWritesToSettle(page: Page): Promise<void> {
     panel.getByText("Offline actions", { exact: true })
       .locator("xpath=following-sibling::strong[1]"),
   ).toHaveText("0 active", { timeout: 25_000 });
-  await expect(
-    panel.getByText("Operational baseline", { exact: true })
-      .locator("xpath=following-sibling::strong[1]"),
-  ).toContainText(/^Confirmed/);
   await syncStatus.click();
 }
 

@@ -21,6 +21,7 @@ import {
   dismissOnboardingIfPresent,
   signUpAndHandleOnboarding,
 } from "./onboarding";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -191,22 +192,23 @@ async function seedScheduleMoveFixture(page: Page, fixture: ScheduleMoveFixture)
   }, fixture);
 }
 
-function observeScheduleMoveEvidence(page: Page) {
+function observeScheduleMoveEvidence(page: Page, webkit: boolean) {
   const consoleMessages: string[] = [];
   const pageErrors: string[] = [];
+  const classifiedNavigationErrors: string[] = [];
   const backendResponses: string[] = [];
+  captureNavigationPageErrors(page, webkit, pageErrors, classifiedNavigationErrors);
   page.on("console", (message) => {
     if (message.type() === "error" || message.type() === "warning") {
       consoleMessages.push(`${message.type()}: ${message.text()}`);
     }
   });
-  page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("response", (response) => {
     if (response.url().includes("/api/sync/")) {
       backendResponses.push(`${response.status()} ${response.request().method()} ${response.url()}`);
     }
   });
-  return { consoleMessages, pageErrors, backendResponses };
+  return { consoleMessages, pageErrors, classifiedNavigationErrors, backendResponses };
 }
 
 async function attachScheduleMoveEvidence(
@@ -2567,6 +2569,7 @@ test(
       const url = new URL(request.url());
       if (!url.pathname.startsWith("/api/sync/")) return;
       const entry: Record<string, string | number | boolean | null> = {
+        at: Date.now(),
         method: request.method(),
         path: url.pathname,
         queryKeys: [...url.searchParams.keys()].sort().join(","),
@@ -2725,34 +2728,23 @@ test(
         message: "peer adopted the reset epoch after wake",
         timeout: 20_000,
       }).toBe(reset.body.epoch);
+      const hasResetBaselineResponse = () => peerSyncRequests.some((entry) =>
+        entry.method === "GET"
+        && entry.path === "/api/sync/today"
+        && typeof entry.at === "number"
+        && entry.at >= resetRequestedAt
+        && typeof entry.queryKeys === "string"
+        && entry.queryKeys.split(",").includes("snapshot")
+        && entry.status === 200
+        && entry.responseEpoch === reset.body.epoch
+        && entry.responseRunCount === 0
+        && entry.responseContainsTestRun === false,
+      );
       try {
-        await expect.poll(
-          async () => peer.evaluate((after) => {
-            const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
-              .filter((key): key is string => key?.startsWith("run-calc-sync-diagnostics:") === true);
-            return keys.some((key) => {
-              try {
-                const events = JSON.parse(localStorage.getItem(key) ?? "[]") as Array<{
-                  kind?: string;
-                  message?: string;
-                  at?: number;
-                }>;
-                return events.some((event) =>
-                  event.kind === "ack"
-                  && event.message === "Server baseline received"
-                  && typeof event.at === "number"
-                  && event.at >= after,
-                );
-              } catch {
-                return false;
-              }
-            });
-          }, resetRequestedAt),
-          {
-            message: "peer accepted a canonical baseline after the reset",
-            timeout: 20_000,
-          },
-        ).toBe(true);
+        await expect.poll(hasResetBaselineResponse, {
+          message: "peer received the empty canonical snapshot after the reset",
+          timeout: 20_000,
+        }).toBe(true);
         await expect.poll(async () => (await localRuns(peer)).some((run) => run.id === runId), {
           timeout: 15_000,
         }).toBe(false);
@@ -2774,27 +2766,7 @@ test(
           "a reset-era epoch must never persist the pre-reset run",
         ).toEqual([]);
       } catch (error) {
-        const postResetBaselineReceived = await peer.evaluate((after) => {
-          const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
-            .filter((key): key is string => key?.startsWith("run-calc-sync-diagnostics:") === true);
-          return keys.some((key) => {
-            try {
-              const events = JSON.parse(localStorage.getItem(key) ?? "[]") as Array<{
-                kind?: string;
-                message?: string;
-                at?: number;
-              }>;
-              return events.some((event) =>
-                event.kind === "ack"
-                && event.message === "Server baseline received"
-                && typeof event.at === "number"
-                && event.at >= after,
-              );
-            } catch {
-              return false;
-            }
-          });
-        }, resetRequestedAt).catch(() => false);
+        const postResetBaselineReceived = hasResetBaselineResponse();
         const localState = await peer.evaluate((targetRunId) => {
           const raw = localStorage.getItem("run-calc-day");
           let runs: Array<{ id?: string }> = [];
@@ -3009,7 +2981,7 @@ test(
     const username = uid();
     users.add(username);
     const fixture = scheduleMoveFixture();
-    const evidence = observeScheduleMoveEvidence(page);
+    const evidence = observeScheduleMoveEvidence(page, testInfo.project.name === "webkit");
     let forcedDestinationFailures = 0;
     const destinationFailureRoute = async (route: Route) => {
       const request = route.request();
@@ -3086,7 +3058,7 @@ test(
     const username = uid();
     users.add(username);
     const fixture = scheduleMoveFixture();
-    const evidence = observeScheduleMoveEvidence(page);
+    const evidence = observeScheduleMoveEvidence(page, testInfo.project.name === "webkit");
     let committedResponsesHidden = 0;
     const lostAcknowledgementRoute = async (route: Route) => {
       const request = route.request();
@@ -3187,7 +3159,7 @@ test(
     })();
     const secondRunId = `${fixture.futureRunId}-second`;
     const appendRunId = `${fixture.futureRunId}-append`;
-    const evidence = observeScheduleMoveEvidence(page);
+    const evidence = observeScheduleMoveEvidence(page, testInfo.project.name === "webkit");
     const readRunIds = (date: string) => page.evaluate(async (targetDate) => {
       const response = await fetch(`/api/sync/${targetDate}`, { cache: "no-store" });
       const data = await response.json() as { dayState?: { runs?: Array<{ id?: string }> } } | null;
@@ -3253,7 +3225,9 @@ test(
     users.add(username);
     const fixture = scheduleMoveFixture();
     let evidence: ReturnType<typeof observeScheduleMoveEvidence> | undefined =
-      testInfo.project.name === "webkit" ? undefined : observeScheduleMoveEvidence(page);
+      testInfo.project.name === "webkit"
+        ? undefined
+        : observeScheduleMoveEvidence(page, false);
     let eligibilityChecks = 0;
     // API integration coverage checks the real started-run/time boundary.
     // This browser fixture isolates the UI branch from wall-clock timing.
@@ -3288,7 +3262,8 @@ test(
     try {
       await signUp(page, username);
       await promoteToManager(page);
-      const scheduleEvidence = evidence ?? observeScheduleMoveEvidence(page);
+      const scheduleEvidence = evidence
+        ?? observeScheduleMoveEvidence(page, testInfo.project.name === "webkit");
       evidence = scheduleEvidence;
       await seedScheduleMoveFixture(page, fixture);
       await page.route("**/api/sync/schedule-swap-eligibility**", blockTodaySwapRoute);
