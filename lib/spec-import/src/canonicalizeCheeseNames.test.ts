@@ -24,6 +24,8 @@ describe("stripApplicatorLabel", () => {
     expect(stripApplicatorLabel("Applicator- Aldo's Cheese Mix")).toBe("Aldo's Cheese Mix");
     expect(stripApplicatorLabel("Applicator: Aldo's Cheese Mix")).toBe("Aldo's Cheese Mix");
     expect(stripApplicatorLabel("Applicator Aldo's Cheese Mix")).toBe("Aldo's Cheese Mix");
+    expect(stripApplicatorLabel("Applcator - Pineapple")).toBe("Pineapple");
+    expect(stripApplicatorLabel("Applicator  - Mozzarella Part Skim")).toBe("Mozzarella Part Skim");
   });
 
   it("leaves names without the label alone", () => {
