@@ -4,6 +4,7 @@ const CANCELLED_DOCUMENT_DIAGNOSTIC_PATHS = [
   "/api/run-templates",
   "/api/merged-away",
   "/api/me",
+  "/api/duplicate-reviews",
   "/api/incidents/actionable-count",
   "/api/incidents",
   "/api/applicator-batch-evidence",

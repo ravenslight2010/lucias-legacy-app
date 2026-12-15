@@ -15,6 +15,7 @@ import {
   requireIsolatedTestDatabase,
   uniqueTestId,
 } from "./isolation";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 import { DEFAULT_VALUES } from "../src/types";
 
 const test = testForRoutedTransport([
@@ -756,8 +757,14 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
   const date = localDate();
   testUsernames.add(fixture.username);
   const browserErrors: string[] = [];
+  const classifiedWebkitReadCancellations: string[] = [];
   const syncFailures: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  captureNavigationPageErrors(
+    page,
+    testInfo.project.name === "webkit",
+    browserErrors,
+    classifiedWebkitReadCancellations,
+  );
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -962,6 +969,15 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
     );
     expect(completedCounts).toHaveLength(5);
     expect(completedCounts.every((count) => count > 3)).toBe(true);
+    await testInfo.attach("sequential-packaging-browser-diagnostics.json", {
+      body: JSON.stringify({
+        browserEngine: testInfo.project.name,
+        browserErrors,
+        classifiedWebkitReadCancellations,
+        syncFailures,
+      }, null, 2),
+      contentType: "application/json",
+    });
     expect(browserErrors).toEqual([]);
     expect(syncFailures).toEqual([]);
     await testInfo.attach(`sequential-packaging-${testInfo.project.name}.json`, {
@@ -974,6 +990,7 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
         canonicalPackagingCasesByRun: completedCounts,
         confirmedNoneReceipts: receipts.rows,
         reloadBoundaryRunId: fixture.secondRunId,
+        classifiedWebkitReadCancellations,
       }, null, 2),
       contentType: "application/json",
     });

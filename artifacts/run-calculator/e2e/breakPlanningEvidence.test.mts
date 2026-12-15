@@ -73,6 +73,25 @@ test("classifies the exact signed-in session probe path", () => {
   }), "/api/me");
 });
 
+test("classifies the duplicate-review read only for the exact observed origin and path", () => {
+  const input = {
+    webkit: true,
+    text: "Fetch API cannot load http://127.0.0.1:5000/api/duplicate-reviews due to access control checks.",
+    successfulOrigins: new Set(["http://127.0.0.1:5000"]),
+    navigationPaths: new Set(["/api/duplicate-reviews"]),
+    duringReload: false,
+  };
+  assert.equal(cancelledDocumentMessage(input), "/api/duplicate-reviews");
+  assert.equal(cancelledDocumentMessage({
+    ...input,
+    successfulOrigins: new Set(["http://127.0.0.2:5000"]),
+  }), undefined);
+  assert.equal(cancelledDocumentMessage({
+    ...input,
+    navigationPaths: new Set(["/api/duplicate-reviews/resolve"]),
+  }), undefined);
+});
+
 test("classifies the merged-away read only during an observed navigation", () => {
   const input = {
     webkit: true,
