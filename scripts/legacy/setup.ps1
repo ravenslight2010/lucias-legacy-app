@@ -170,6 +170,18 @@ PORT=$ApiPort
 NODE_ENV=production
 "@ | Set-Content -LiteralPath $EnvFile -Encoding ASCII
   Info "Wrote $EnvFile"
+  $codeFile = Join-Path $InstallRoot "config\facility-code.txt"
+  if (-not (Test-Path $codeFile)) {
+    $code = -join ((48..57 + 65..90 + 97..122) | Get-Random -Count 8 | ForEach-Object { [char]$_ })
+    Set-Content -LiteralPath $codeFile -Value $code -Encoding ASCII
+    Info "Generated facility code in $codeFile"
+  } else {
+    $code = (Get-Content $codeFile -Raw).Trim()
+  }
+  if (-not (Select-String -Path $EnvFile -Pattern '^STAFF_SIGNUP_CODE=' -Quiet)) {
+    Add-Content -LiteralPath $EnvFile -Value "STAFF_SIGNUP_CODE=$code"
+    Info "Wrote STAFF_SIGNUP_CODE"
+  }
 }
 
 
@@ -409,7 +421,24 @@ Verify
 Open-Firewall
 Show-LanUrl
 try { Start-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop; Info "Started LuciaLegacyApp task" } catch { Info "Could not start task" }
+
+function Test-Listening([int]$Port) {
+  return [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+}
+$deadline = (Get-Date).AddSeconds(25)
+while ((Get-Date) -lt $deadline -and -not ((Test-Listening 5173) -and (Test-Listening 8080))) { Start-Sleep 1 }
+if (-not ((Test-Listening 5173) -and (Test-Listening 8080))) {
+  Info "Scheduled task did not open the ports. Starting the app directly."
+  $startScript = Join-Path $InstallRoot "start-legacy.ps1"
+  Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$startScript`"" -WindowStyle Hidden
+  $deadline = (Get-Date).AddSeconds(25)
+  while ((Get-Date) -lt $deadline -and -not ((Test-Listening 5173) -and (Test-Listening 8080))) { Start-Sleep 1 }
+}
+if (-not (Test-Listening 5173)) { Fail "Web server is not listening on 5173. See $LogDir" }
+if (-not (Test-Listening 8080)) { Fail "API is not listening on 8080. See $LogDir" }
+Info "Web and API are listening"
+
 $run = Join-Path $InstallRoot "run.ps1"
 if (Test-Path $run) { Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$run`""; Info "Launched run.ps1" }
 Progress-Done "Legacy Setup"
-Info "Setup complete. The app is starting and will also start at system boot."
+Info "Setup complete. The app is running and will also start at system boot."
