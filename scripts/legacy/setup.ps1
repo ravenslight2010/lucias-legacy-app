@@ -325,7 +325,7 @@ function New-AppShortcuts {
   $shell = New-Object -ComObject WScript.Shell
   $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
   $run = Join-Path $InstallRoot "run.ps1"
-  $args = "-NoProfile -ExecutionPolicy RemoteSigned -File `"$run`""
+  $args = "-NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File `"$run`""
   $locations = @(
     (Join-Path ([Environment]::GetFolderPath("CommonDesktopDirectory")) "Lucia Legacy.lnk"),
     (Join-Path ([Environment]::GetFolderPath("CommonStartMenu")) "Programs\Lucia Legacy.lnk"),
