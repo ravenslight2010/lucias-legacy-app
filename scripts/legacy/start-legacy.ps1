@@ -22,6 +22,13 @@ $env:Path = "$machine;$user;$env:ProgramFiles\nodejs"
 $node = "$env:ProgramFiles\nodejs\node.exe"
 if (-not (Test-Path $node)) { $node = (Get-Command node -ErrorAction SilentlyContinue).Source }
 if (-not $node) { Log "FAIL: node not found"; exit 1 }
+
+# Ensure Ollama is up for local AI
+$env:Path = "$env:LOCALAPPDATA\Programs\Ollama;$env:ProgramFiles\Ollama;$env:Path"
+if (Get-Command ollama -ErrorAction SilentlyContinue) {
+  try { Invoke-WebRequest http://127.0.0.1:11434/api/tags -UseBasicParsing -TimeoutSec 2 | Out-Null; Log "Ollama already running" }
+  catch { Start-Process ollama -ArgumentList "serve" -WindowStyle Hidden; Log "Started Ollama"; Start-Sleep 3 }
+}
 $app = Join-Path $InstallRoot "app"
 $api = Join-Path $app "artifacts\api-server"
 $web = Join-Path $app "artifacts\run-calculator"

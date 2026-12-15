@@ -911,7 +911,72 @@ async function createLocalStream(
   })();
 }
 
+let _cloud: OpenAI | null = null;
+
+function cloudClient(): OpenAI {
+  if (_cloud) return _cloud;
+  const baseURL = process.env.CLOUD_AI_BASE_URL;
+  if (!baseURL) throw new Error("CLOUD_AI_BASE_URL is not set");
+  _cloud = new OpenAI({
+    baseURL,
+    apiKey: process.env.CLOUD_AI_API_KEY ?? "cloud",
+    timeout: 2 * 60 * 1000,
+  });
+  return _cloud;
+}
+
+function cloudModel(requested: string | undefined): string {
+  return process.env.CLOUD_AI_MODEL || requested || "llama-3.3-70b-versatile";
+}
+
+async function createCloud(
+  params: CreateParamsBase,
+  options?: CreateRequestOptions,
+): Promise<ChatResponse> {
+  const res = await cloudClient().chat.completions.create(
+    {
+      model: cloudModel(params.model),
+      messages: toOpenAIMessages(params.messages),
+      ...(params.response_format
+        ? { response_format: { type: params.response_format.type } }
+        : {}),
+      ...(typeof params.max_completion_tokens === "number"
+        ? { max_tokens: params.max_completion_tokens }
+        : {}),
+    },
+    { signal: options?.signal },
+  );
+  return { choices: [{ message: { content: res.choices[0]?.message.content ?? null } }] };
+}
+
+async function createCloudStream(
+  params: CreateParamsBase,
+  options?: CreateRequestOptions,
+): Promise<AsyncIterable<ChatChunk>> {
+  const stream: Stream<ChatCompletionChunk> =
+    await cloudClient().chat.completions.create(
+      {
+        model: cloudModel(params.model),
+        messages: toOpenAIMessages(params.messages),
+        ...(params.response_format
+          ? { response_format: { type: params.response_format.type } }
+          : {}),
+        ...(typeof params.max_completion_tokens === "number"
+          ? { max_tokens: params.max_completion_tokens }
+          : {}),
+        stream: true,
+      },
+      { signal: options?.signal },
+    );
+  return (async function* () {
+    for await (const chunk of stream) {
+      yield { choices: [{ delta: { content: chunk.choices[0]?.delta?.content ?? null } }] };
+    }
+  })();
+}
+
 const useLocal = () => Boolean(process.env.LOCAL_AI_BASE_URL);
+const fallbackToCloud = () => Boolean(process.env.CLOUD_AI_BASE_URL);
 const fallbackToGemini = () => process.env.LOCAL_AI_FALLBACK_TO_GEMINI === "true";
 
 // Abort/timeout wrapper for the local path. Reuses the typed cancellation and
@@ -1036,9 +1101,18 @@ async function create(
     try {
       return await createLocalWithMetrics(params, options);
     } catch (err) {
-      // Only a transport-level failure, and only when explicitly opted in,
-      // falls through to the Gemini chain. Everything else is rethrown as-is.
-      if (!fallbackToGemini() || !isTransportError(err)) throw err;
+      if (!isTransportError(err)) throw err;
+      if (fallbackToCloud()) {
+        try {
+          return params.stream
+            ? await createCloudStream(params, options)
+            : await createCloud(params, options);
+        } catch (cloudErr) {
+          if (!fallbackToGemini() || !isTransportError(cloudErr)) throw cloudErr;
+        }
+      } else if (!fallbackToGemini()) {
+        throw err;
+      }
     }
   }
   if (params.stream) {
@@ -1050,6 +1124,7 @@ async function create(
 export function resetGeminiResilienceForTests(): void {
   _client = null;
   _local = null;
+  _cloud = null;
   metricsObserver = () => {};
   consecutiveTransientFailures = 0;
   circuitOpenedAt = 0;
