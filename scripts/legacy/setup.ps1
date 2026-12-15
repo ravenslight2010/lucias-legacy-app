@@ -56,25 +56,35 @@ function Ensure-Node {
   Info "Installed Node $NodeVersion"
 }
 
+function Remove-BrokenPnpmShim {
+  $nodeDir = "$env:ProgramFiles\nodejs"
+  foreach ($name in @("pnpm.ps1", "pnpm.cmd", "pnpm")) {
+    $path = Join-Path $nodeDir $name
+    if (Test-Path $path) {
+      $body = Get-Content $path -Raw -ErrorAction SilentlyContinue
+      if ($body -match "corepack") {
+        Remove-Item $path -Force -ErrorAction SilentlyContinue
+        Info "Removed broken corepack shim $path"
+      }
+    }
+  }
+}
+
 function Test-Pnpm {
   Refresh-Path
-  if (-not (HasCmd "pnpm")) { return $false }
-  & pnpm -v 2>$null | Out-Null
-  return $LASTEXITCODE -eq 0
+  $pnpm = Get-Command pnpm -ErrorAction SilentlyContinue
+  if (-not $pnpm) { return $false }
+  $out = & cmd.exe /c "pnpm -v" 2>&1
+  return $LASTEXITCODE -eq 0 -and ($out -match "12\.")
 }
 
 function Ensure-Pnpm {
   Step "pnpm 12.28.0"
+  Remove-BrokenPnpmShim
   if (Test-Pnpm) { Info "pnpm already works"; return }
   Info "Installing pnpm with npm"
   & npm install -g pnpm@12.28.0
   Refresh-Path
-  if (-not (Test-Pnpm)) {
-    Info "npm install failed; trying corepack"
-    & corepack enable
-    & corepack prepare pnpm@12.28.0 --activate
-    Refresh-Path
-  }
   if (-not (Test-Pnpm)) { Fail "pnpm is not usable after install" }
   Info "pnpm ready"
 }
