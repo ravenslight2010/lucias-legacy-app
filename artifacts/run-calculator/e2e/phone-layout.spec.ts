@@ -1546,7 +1546,7 @@ test.describe("phone layout smoke", () => {
     });
     await expect(
       popover.getByText(
-        "The server has not acknowledged the retained edit yet. The same work will be retried safely.",
+        "The server has not acknowledged the latest edit. The local recovery copy is retained for retry.",
         { exact: true },
       ),
     ).toBeVisible();

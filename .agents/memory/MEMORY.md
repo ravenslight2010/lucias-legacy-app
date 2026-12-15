@@ -16,3 +16,4 @@
 - [Browser test commands](browser-test-invocation.md) — put specs before projects and use disjoint output trees for parallel browser runs.
 - [PWA activation and navigation](pwa-activation-navigation.md) — installed workers and registration.waiting can differ briefly; helper completion is not activation or permission to reload.
 - [Delayed form-write rebasing](delayed-form-write-rebase.md) — same-field delayed writes yield to newer canonical state while preserving unrelated local edits.
+- [Run lifecycle baseline ordering](run-lifecycle-baseline.md) — persist a new blank-run baseline before Start; hold auto-tracking until its canonical receipt is adopted.

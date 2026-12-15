@@ -16,6 +16,7 @@ import {
 } from "@playwright/test";
 import { Client } from "pg";
 import { captureFullPageEvidence } from "./full-page-evidence.mjs";
+import { observeWebKitResizeEvidence } from "./webkit-resize-observer-evidence";
 import {
   trackPageErrorsWithReloadProof, verifyReloadDiagnostics,
 } from "./reload-diagnostic-proof.mjs";
@@ -673,6 +674,13 @@ test("shows a stale update error, then refreshes and safely retries", async ({
   const first = await firstContext.newPage();
   const second = await secondContext.newPage();
   const browserErrors: string[] = [];
+  const resizeEvidence: Array<{ page: string; evidence: string[] }> = [];
+  if (testInfo.project.use.browserName === "webkit") {
+    resizeEvidence.push(
+      { page: "first", evidence: await observeWebKitResizeEvidence(first) },
+      { page: "second", evidence: await observeWebKitResizeEvidence(second) },
+    );
+  }
   for (const page of [first, second]) {
     trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
     page.on("response", (response) => {
@@ -823,6 +831,12 @@ test("shows a stale update error, then refreshes and safely retries", async ({
       await db.end().catch(() => {});
     }
     await verifyReloadDiagnostics(browserErrors, testInfo);
+    if (resizeEvidence.some((record) => record.evidence.length > 0)) {
+      await testInfo.attach("webkit-resize-observer-evidence.json", {
+        body: JSON.stringify({ pages: resizeEvidence }, null, 2),
+        contentType: "application/json",
+      });
+    }
     expect(browserErrors).toEqual([]);
   } finally {
     await first.close();
