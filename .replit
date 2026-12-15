@@ -23,5 +23,5 @@ localPort = 18084
 externalPort = 3001
 
 [deployment]
-deploymentTarget = "gce"
+deploymentTarget = "vm"
 ignorePorts = false
