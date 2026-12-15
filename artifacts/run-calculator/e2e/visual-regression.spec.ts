@@ -12,6 +12,10 @@ const tabletUsername = `visual_tablet_${suffix}`;
 const password = "VisualRegression123!";
 let cleanupDb: Client | undefined;
 
+// This suite stubs the QC badge and factory directory for deterministic
+// screenshots. Prevent a service worker from bypassing those Playwright routes.
+test.use({ serviceWorkers: "block" });
+
 const visualMixFixture = {
   id: `visual_mix_${suffix}`,
   name: "Visual Fixture Mix",
@@ -40,12 +44,12 @@ async function signUp(page: Page, account = username): Promise<void> {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ pending: 1, rejected: 1 }),
+      body: JSON.stringify({ pending: 1, rejected: 0 }),
     });
   });
   // Keep the existing-brand mapping branch deterministic across serial runs.
-  // The factory directory contract requires a timestamped entry; preserve the
-  // real response envelope and modify only this in-memory read response.
+  // Use a fresh timestamp so the factory directory accepts the fixture under
+  // its canonical staleness checks; modify only this in-memory read response.
   await page.route("**/api/factory-data**", async (route) => {
     if (route.request().method() !== "GET") {
       await route.continue();
@@ -60,7 +64,7 @@ async function signUp(page: Page, account = username): Promise<void> {
     data["run-calc-brands"] = {
       ...(data["run-calc-brands"] ?? {}),
       value: ["Visual Regression Existing Brand"],
-      updatedAt: "2020-01-01T00:00:00.000Z",
+      updatedAt: new Date().toISOString(),
     };
     await route.fulfill({
       response,

@@ -83,6 +83,7 @@ test("authenticated managers review committed imports with stale conflict, retry
   const taskRouteStatuses: number[] = [];
   const contexts: Array<Awaited<ReturnType<typeof browser.newContext>>> = [];
   let persisted: { reviewEvents: number; rejected: boolean; verified: boolean; reasonsPersisted: boolean } | null = null;
+  let freshBootstrapRead: { status: number; json: boolean } | null = null;
   let fixtureCleanup = "not started";
 
   try {
@@ -411,6 +412,14 @@ test("authenticated managers review committed imports with stale conflict, retry
     expect(persisted.rejected).toBe(true);
     expect(persisted.verified).toBe(true);
     expect(persisted.reasonsPersisted).toBe(true);
+    freshBootstrapRead = await operatorPage.evaluate(async () => {
+      const response = await fetch("/api/master-data/bootstrap", { cache: "no-store" });
+      return {
+        status: response.status,
+        json: response.headers.get("content-type")?.includes("application/json") ?? false,
+      };
+    });
+    expect(freshBootstrapRead).toEqual({ status: 200, json: true });
     expect(unexpectedPageErrors, "unexpected JavaScript/page errors").toEqual([]);
     expect(taskRouteFailures, "unexpected QC import review API failures").toEqual([]);
   } finally {
@@ -431,6 +440,7 @@ test("authenticated managers review committed imports with stale conflict, retry
       unexpectedPageErrors,
       diagnostics: diagnostics.map(safeDiagnostic),
       persisted,
+      freshBootstrapRead,
       fixtureCleanup,
       traces: "off",
       rawCredentialsOrTrace: "not retained",

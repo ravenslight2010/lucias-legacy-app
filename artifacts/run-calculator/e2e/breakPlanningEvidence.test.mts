@@ -39,6 +39,30 @@ test("classifies the observed run-template navigation path", () => {
   }), "/api/run-templates");
 });
 
+test("classifies the exact master-data bootstrap path only during navigation", () => {
+  const input = {
+    webkit: true,
+    text: "Fetch API cannot load http://127.0.0.1:5000/api/master-data/bootstrap due to access control checks.",
+    successfulOrigins: new Set(["http://127.0.0.1:5000"]),
+    navigationPaths: new Set<string>(),
+    duringReload: true,
+  };
+  assert.equal(cancelledDocumentMessage(input), "/api/master-data/bootstrap");
+  assert.equal(cancelledDocumentMessage({ ...input, duringReload: false }), undefined);
+});
+
+test("classifies the exact applicator evidence read only with navigation proof", () => {
+  const input = {
+    webkit: true,
+    text: "Fetch API cannot load http://127.0.0.1:5000/api/applicator-batch-evidence?limit=500 due to access control checks.",
+    successfulOrigins: new Set(["http://127.0.0.1:5000"]),
+    navigationPaths: new Set(["/api/applicator-batch-evidence"]),
+    duringReload: false,
+  };
+  assert.equal(cancelledDocumentMessage(input), "/api/applicator-batch-evidence");
+  assert.equal(cancelledDocumentMessage({ ...input, navigationPaths: new Set() }), undefined);
+});
+
 test("classifies the exact signed-in session probe path", () => {
   assert.equal(cancelledDocumentMessage({
     webkit: true,
