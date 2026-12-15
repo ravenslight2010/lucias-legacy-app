@@ -1108,8 +1108,38 @@ test.describe("phone layout smoke", () => {
         status: number | null;
       }> = [];
       const operationalResponses: Array<{ method: string; path: string; status: number }> = [];
+      const intentRequests: Array<Record<string, unknown>> = [];
+      const intentResponses: Array<Record<string, unknown>> = [];
       page.on("request", (request) => {
         const url = new URL(request.url());
+        if (request.method() === "POST" && url.pathname === "/api/sync/operational-intents") {
+          try {
+            const body = request.postDataJSON() as {
+              baseRevision?: number;
+              intent?: {
+                id?: string;
+                action?: string;
+                lifecycle?: string;
+                runId?: string;
+                observedGeneration?: string;
+                resetEpoch?: number;
+                effectiveAt?: number;
+              };
+            };
+            intentRequests.push({
+              baseRevision: body.baseRevision,
+              id: body.intent?.id,
+              action: body.intent?.action,
+              lifecycle: body.intent?.lifecycle,
+              runId: body.intent?.runId,
+              observedGeneration: body.intent?.observedGeneration,
+              resetEpoch: body.intent?.resetEpoch,
+              effectiveAt: body.intent?.effectiveAt,
+            });
+          } catch {
+            intentRequests.push({ malformedPayload: true });
+          }
+        }
         if (request.method() !== "PUT" || url.pathname !== "/api/sync/today") return;
         try {
           const body = request.postDataJSON() as {
@@ -1135,9 +1165,38 @@ test.describe("phone layout smoke", () => {
           operationalResponses.push({ method, path: url.pathname, status: response.status() });
         }
       });
-      page.on("response", (response) => {
-        const request = response.request();
+      page.on("response", async (response) => {
         const url = new URL(response.url());
+        if (
+          response.request().method() === "POST"
+          && url.pathname === "/api/sync/operational-intents"
+        ) {
+          const body = await response.json().catch(() => null) as {
+            outcome?: string;
+            canonicalRevision?: number;
+            cursor?: number;
+            serverTime?: number;
+            data?: { dayState?: { runs?: Array<{ id?: string; metaUpdatedAt?: number; startedAt?: number }> } };
+          } | null;
+          const requestIntent = intentRequests.at(-1);
+          const requestRunId = requestIntent?.runId;
+          const run = typeof requestRunId === "string"
+            ? body?.data?.dayState?.runs?.find((candidate) => candidate.id === requestRunId)
+            : undefined;
+          intentResponses.push({
+            status: response.status(),
+            outcome: body?.outcome,
+            canonicalRevision: body?.canonicalRevision,
+            cursor: body?.cursor,
+            serverTime: body?.serverTime,
+            run: run ? {
+              id: run.id,
+              metaUpdatedAt: run.metaUpdatedAt,
+              startedAt: run.startedAt,
+            } : null,
+          });
+        }
+        const request = response.request();
         if (request.method() !== "PUT" || url.pathname !== "/api/sync/today") return;
         const entry = [...syncWriteDiagnostics].reverse().find((item) =>
           item.url === `${url.pathname}${url.search}` && item.status === null,
@@ -1173,16 +1232,24 @@ test.describe("phone layout smoke", () => {
         );
         const body = response.ok() ? await response.json() as {
           date?: string;
-          dayState?: { runs?: Array<{ id: string; startedAt?: number; pausedAt?: number }> };
+          resetEpoch?: number;
+          canonicalRevision?: number;
+          dayState?: { runs?: Array<{ id: string; metaUpdatedAt?: number; startedAt?: number; pausedAt?: number }> };
         } : null;
         const run = body?.dayState?.runs?.find((candidate) => candidate.id === runId);
         lastCanonicalRead = {
           status: response.status(),
           date: body?.date ?? null,
+          resetEpoch: body?.resetEpoch ?? null,
+          canonicalRevision: body?.canonicalRevision ?? null,
           runIds: body?.dayState?.runs?.map((candidate) => candidate.id) ?? [],
           run: run ?? null,
         };
-        return run ? { startedAt: run.startedAt ?? null, pausedAt: run.pausedAt ?? null } : null;
+        return run ? {
+          metaUpdatedAt: run.metaUpdatedAt ?? null,
+          startedAt: run.startedAt ?? null,
+          pausedAt: run.pausedAt ?? null,
+        } : null;
       };
       try {
         await expect.poll(async () => (await canonicalRun())?.startedAt ?? null, {
@@ -1205,6 +1272,7 @@ test.describe("phone layout smoke", () => {
                 state?: string;
                 date?: string;
                 runId?: string;
+                observedGeneration?: string;
                 baseRevision?: number;
                 resetEpoch?: number;
                 attempts?: number;
@@ -1217,6 +1285,7 @@ test.describe("phone layout smoke", () => {
                 state: item.state,
                 date: item.date,
                 runId: item.runId,
+                observedGeneration: item.observedGeneration,
                 baseRevision: item.baseRevision,
                 resetEpoch: item.resetEpoch,
                 attempts: item.attempts,
@@ -1234,6 +1303,8 @@ test.describe("phone layout smoke", () => {
           + `Last canonical server read: ${JSON.stringify(lastCanonicalRead)}\n`
           + `Recent sync writes: ${JSON.stringify(syncWriteDiagnostics.slice(-8))}\n`
           + `Operational API responses: ${JSON.stringify(operationalResponses.slice(-20))}\n`
+          + `Lifecycle intent requests: ${JSON.stringify(intentRequests)}\n`
+          + `Lifecycle intent responses: ${JSON.stringify(intentResponses)}\n`
           + `Operational intents: ${JSON.stringify(operationalIntents)}`,
         );
       }

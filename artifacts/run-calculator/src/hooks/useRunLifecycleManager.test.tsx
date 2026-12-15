@@ -143,6 +143,22 @@ describe("useRunLifecycleManager", () => {
     expect(deps.schedulePush).toHaveBeenCalledTimes(2);
   });
 
+  it("blocks automatic tracking until the Start receipt is adopted", () => {
+    const { deps, spies } = setup(day([run("a")]));
+    const { result, unmount } = renderHook(() => useRunLifecycleManager(deps));
+    try {
+      act(() => result.current.startRun());
+      expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+        runId: "a",
+        action: "lifecycle",
+        lifecycle: "start",
+      }));
+      expect(deps.setAutoTrackBlocked).toHaveBeenCalledWith(true);
+    } finally {
+      unmount();
+    }
+  });
+
   it("does not re-push an acknowledged seed when canonical adoption retains its local marker", async () => {
     const { deps, spies, syncPending } = setup(day([
       run("a", { brand: "", flavor: "", seeded: true }),

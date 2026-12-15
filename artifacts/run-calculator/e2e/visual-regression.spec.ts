@@ -287,15 +287,65 @@ test.describe("intentional visual regression baselines", () => {
   }, testInfo: TestInfo) => {
     await signUp(page, phoneUsername);
     await waitForSyncWritesToSettle(page);
-    const syncResponses: Array<{ method: string; path: string; status: number }> = [];
-    page.on("response", (response) => {
+    const syncResponses: Array<{
+      method: string;
+      path: string;
+      status: number;
+      outcome?: string;
+      canonicalRevision?: number;
+    }> = [];
+    const intentRequests: Array<Record<string, unknown>> = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (request.method() !== "POST" || url.pathname !== "/api/sync/operational-intents") return;
+      try {
+        const body = request.postDataJSON() as {
+          baseRevision?: number;
+          intent?: {
+            id?: string;
+            action?: string;
+            lifecycle?: string;
+            runId?: string;
+            observedGeneration?: string;
+            resetEpoch?: number;
+            effectiveAt?: number;
+          };
+        };
+        intentRequests.push({
+          baseRevision: body.baseRevision,
+          id: body.intent?.id,
+          action: body.intent?.action,
+          lifecycle: body.intent?.lifecycle,
+          runId: body.intent?.runId,
+          observedGeneration: body.intent?.observedGeneration,
+          resetEpoch: body.intent?.resetEpoch,
+          effectiveAt: body.intent?.effectiveAt,
+        });
+      } catch {
+        intentRequests.push({ malformedPayload: true });
+      }
+    });
+    page.on("response", async (response) => {
       const url = new URL(response.url());
       if (url.pathname.startsWith("/api/sync/")) {
-        syncResponses.push({
+        const entry: (typeof syncResponses)[number] = {
           method: response.request().method(),
           path: url.pathname,
           status: response.status(),
-        });
+        };
+        if (
+          entry.method === "POST"
+          && entry.path === "/api/sync/operational-intents"
+          && response.ok()
+        ) {
+          const body = await response.json().catch(() => null) as {
+            outcome?: string;
+            canonicalRevision?: number;
+          } | null;
+          entry.outcome = body?.outcome;
+          entry.canonicalRevision = body?.canonicalRevision;
+        }
+        syncResponses.push(entry);
       }
     });
     const startRun = page.getByRole("button", { name: /start run/i });
@@ -328,6 +378,9 @@ test.describe("intentional visual regression baselines", () => {
               control?: { kind?: string };
               date?: string;
               runId?: string;
+              observedGeneration?: string;
+              resetEpoch?: number;
+              baseRevision?: number;
               attempts?: number;
               failure?: string;
               guidance?: string;
@@ -340,6 +393,9 @@ test.describe("intentional visual regression baselines", () => {
                 controlKind: item.control?.kind,
                 date: item.date,
                 runId: item.runId,
+                observedGeneration: item.observedGeneration,
+                resetEpoch: item.resetEpoch,
+                baseRevision: item.baseRevision,
                 attempts: item.attempts,
                 failure: item.failure,
                 guidance: item.guidance,
@@ -351,8 +407,44 @@ test.describe("intentional visual regression baselines", () => {
         }
         return items;
       });
+      const startIntent = outbox.find((item) => item.lifecycle === "start");
+      const serverState = startIntent
+        && typeof startIntent.date === "string"
+        && typeof startIntent.runId === "string"
+        ? await page.evaluate(async ({ date, runId }) => {
+        const response = await fetch(
+          `/api/sync/today?today=${encodeURIComponent(date)}`,
+          { cache: "no-store" },
+        );
+        if (!response.ok) return { status: response.status };
+        const body = await response.json() as {
+          resetEpoch?: number;
+          canonicalRevision?: number;
+          dayState?: {
+            runs?: Array<{
+              id?: string;
+              metaUpdatedAt?: number;
+              startedAt?: number;
+              endedAt?: number;
+            }>;
+          };
+        };
+        const run = body.dayState?.runs?.find((candidate) => candidate.id === runId);
+        return {
+          status: response.status,
+          resetEpoch: body.resetEpoch,
+          canonicalRevision: body.canonicalRevision,
+          run: run ? {
+            id: run.id,
+            metaUpdatedAt: run.metaUpdatedAt,
+            startedAt: run.startedAt,
+            endedAt: run.endedAt,
+          } : null,
+        };
+      }, { date: startIntent.date, runId: startIntent.runId }).catch(() => ({ unavailable: true }))
+        : { unavailable: true };
       await testInfo.attach("visual-start-sync-diagnostics.json", {
-        body: JSON.stringify({ syncTitle, syncResponses, outbox }, null, 2),
+        body: JSON.stringify({ syncTitle, syncResponses, intentRequests, outbox, serverState }, null, 2),
         contentType: "application/json",
       });
     }

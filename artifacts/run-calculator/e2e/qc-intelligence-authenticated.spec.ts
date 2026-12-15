@@ -28,6 +28,12 @@ test("QC manager filters, exports and reloads effective reports while staff are 
   const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date());
   const errors: string[] = [];
   const responses: Array<{ status: number; path: string }> = [];
+  const managerBackgroundResponses: Array<{ status: number; path: string }> = [];
+  const isExpectedWebkitAccessDenial = (message: string) =>
+    testInfo.project.name === "webkit"
+    && managerBackgroundResponses.some((response) =>
+      response.path === "/api/applicator-batch-evidence" && response.status === 403)
+    && message.includes("/api/applicator-batch-evidence?limit=500 due to access control checks.");
   let outcome = "NOT REACHED";
   let failure: string | null = null;
   let managerPage: Page | null = null;
@@ -94,6 +100,9 @@ test("QC manager filters, exports and reloads effective reports while staff are 
     captureNavigationPageErrors(page, testInfo.project.name === "webkit", errors);
     page.on("response", (response) => {
       const path = new URL(response.url()).pathname;
+      if (path === "/api/applicator-batch-evidence") {
+        managerBackgroundResponses.push({ status: response.status(), path });
+      }
       if (path.startsWith("/api/qc/intelligence")) responses.push({ status: response.status(), path });
     });
     await openQc(page, baseURL!);
@@ -166,7 +175,17 @@ test("QC manager filters, exports and reloads effective reports while staff are 
       const denied = await operatorContext.request.get(`${apiOrigin}/api/qc/${suffix}?view=results`, { headers: { Authorization: `Bearer ${operator.token}` } });
       expect(denied.status()).toBe(403);
     }
-    expect(errors).toEqual([]);
+    if (testInfo.project.name === "webkit") {
+      // The QC manager intentionally lacks review-incidents. WebKit surfaces
+      // the home tab's expected 403 for this unrelated background query as a
+      // page error; keep the permission denial explicit and filter only that
+      // exact response-backed error from the browser error assertion.
+      expect(managerBackgroundResponses).toContainEqual({
+        status: 403,
+        path: "/api/applicator-batch-evidence",
+      });
+    }
+    expect(errors.filter((message) => !isExpectedWebkitAccessDenial(message))).toEqual([]);
     outcome = "PASS";
   } catch (error) {
     outcome = "FAIL";
@@ -203,7 +222,9 @@ test("QC manager filters, exports and reloads effective reports while staff are 
       viewport: testInfo.project.use.viewport, browser: testInfo.project.name,
       locale: testInfo.project.use.locale, timezoneId: testInfo.project.use.timezoneId,
       serviceWorkers: "blocked for deterministic API failure injection; PWA lifecycle not tested",
-      responses, pageErrors: errors, managerNavigations,
+      responses, managerBackgroundResponses, pageErrors: errors,
+      expectedDeniedPageErrors: errors.filter(isExpectedWebkitAccessDenial),
+      managerNavigations,
       cleanup: "accounts/roles and daily snapshot removed; append-only synthetic ledger retained until disposable database teardown",
     }, null, 2));
   }

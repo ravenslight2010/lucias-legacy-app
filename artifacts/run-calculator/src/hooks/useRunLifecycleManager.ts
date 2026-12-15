@@ -21,7 +21,7 @@ export function useRunLifecycleManager(deps: {
   getOperationalNowMs?: () => number;
   dayStateRef: MutableRefObject<DayState>;
   setDayState: Dispatch<SetStateAction<DayState>>;
-  saveDayState: (state: DayState) => void;
+  saveDayState: (state: DayState, options?: { stampMeta?: boolean }) => void;
   form: UseFormReturn<FormValues>;
   lastFormRunIdRef: MutableRefObject<string>;
   currentRun: RunMeta | undefined;
@@ -101,6 +101,7 @@ export function useRunLifecycleManager(deps: {
     runId: string;
     action: "start" | "pause" | "resume" | "end";
   } | null>(null);
+  const startBaselineRunRef = useRef<{ runId: string; pending: boolean } | null>(null);
   const deferredLifecycleTimerRef = useRef<number | null>(null);
   const lifecycleMountedRef = useRef(true);
   const startRunRef = useRef<() => void>(() => {});
@@ -368,9 +369,9 @@ export function useRunLifecycleManager(deps: {
   });
 
   const startRun = useEvent(() => {
-    const base = deps.dayStateRef.current;
+    let base = deps.dayStateRef.current;
     const index = base.currentIndex;
-    const activeRun = base.runs[index];
+    let activeRun = base.runs[index];
     if (!activeRun) return;
     if (deps.foregroundSyncBarrierRef.current || deps.formHandoffRef.current) {
       const deferred = deferUntilAdoptionSettles(activeRun.id, "start");
@@ -385,6 +386,64 @@ export function useRunLifecycleManager(deps: {
     if (lifecycleBlocked(activeRun.id)) {
       deferUntilAdoptionSettles(activeRun.id, "start");
       return;
+    }
+    const pendingBaseline = startBaselineRunRef.current;
+    if (pendingBaseline?.runId === activeRun.id && pendingBaseline.pending) {
+      if (deps.syncWritePending?.()) {
+        deferUntilAdoptionSettles(activeRun.id, "start");
+        return;
+      }
+      startBaselineRunRef.current = null;
+      base = deps.dayStateRef.current;
+      activeRun = base.runs[base.currentIndex];
+      if (!activeRun || activeRun.id !== pendingBaseline.runId) return;
+      if (activeRun.seeded) {
+        base = {
+          ...base,
+          runs: base.runs.map((run) =>
+            run.id === pendingBaseline.runId ? { ...run, seeded: false } : run),
+        };
+        deps.dayStateRef.current = base;
+        deps.setDayState(base);
+        deps.saveDayState(base, { stampMeta: false });
+        activeRun = base.runs[base.currentIndex];
+      }
+      deps.showForegroundRecoveryNotice("outcome", "Production state synchronized.");
+    }
+    if (activeRun.seeded) {
+      const runId = activeRun.id;
+      const baseline = {
+        ...base,
+        runs: base.runs.map((run) =>
+          run.id === runId ? { ...run, seeded: false } : run),
+      };
+      startBaselineRunRef.current = { runId, pending: true };
+      deps.dayStateRef.current = baseline;
+      deps.setDayState(baseline);
+      deps.saveDayState(baseline);
+      deps.schedulePush(baseline, 0);
+      if (deps.syncWritePending?.()) {
+        deferUntilAdoptionSettles(runId, "start");
+        deps.showForegroundRecoveryNotice(
+          "recovering",
+          "Start is waiting for the new run baseline to be confirmed.",
+        );
+        return;
+      }
+      startBaselineRunRef.current = null;
+      base = deps.dayStateRef.current;
+      activeRun = base.runs[base.currentIndex];
+      if (!activeRun || activeRun.id !== runId) return;
+      if (activeRun.seeded) {
+        base = {
+          ...base,
+          runs: base.runs.map((run) =>
+            run.id === runId ? { ...run, seeded: false } : run),
+        };
+        deps.dayStateRef.current = base;
+        deps.setDayState(base);
+        deps.saveDayState(base, { stampMeta: false });
+      }
     }
     deps.flushFormWrites();
     const now = deps.getOperationalNowMs?.() ?? Date.now();
@@ -402,6 +461,10 @@ export function useRunLifecycleManager(deps: {
       baseRevision: canonicalRevision(),
       preLifecycle: deps.capturePreEndLifecycle(observedActiveRun),
     });
+    // The optimistic local run becomes visible immediately. Keep automatic
+    // tracking blocked until the Start receipt is adopted, or an auto-track
+    // claim can advance the server generation ahead of this lifecycle intent.
+    deps.setAutoTrackBlocked(true);
     void deps.flushOperationalIntentOutbox();
     const opening = deps.form.getValues();
     const isolated = deps.isolatePendingRunPackagingProgress(activeRun, opening);
