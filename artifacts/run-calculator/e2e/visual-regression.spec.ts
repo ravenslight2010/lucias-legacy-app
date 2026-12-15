@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import * as XLSX from "xlsx";
 import { requireIsolatedTestDatabase } from "./isolation";
@@ -107,6 +107,35 @@ async function signUp(page: Page, account = username): Promise<void> {
       }
     },
   });
+}
+
+async function waitForSyncWritesToSettle(page: Page): Promise<void> {
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute(
+    "title",
+    "Transport connected · Confirmed",
+    { timeout: 25_000 },
+  );
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Confirmed",
+    { timeout: 25_000 },
+  );
+  await syncStatus.click();
+  const panel = page.locator("div.absolute.top-9");
+  await expect(
+    panel.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 25_000 });
+  await expect(
+    panel.getByText("Offline actions", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0 active", { timeout: 25_000 });
+  await expect(
+    panel.getByText("Operational baseline", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toContainText(/^Confirmed/);
+  await syncStatus.click();
 }
 
 async function goToMixPlan(page: Page): Promise<void> {
@@ -259,13 +288,20 @@ test.describe("intentional visual regression baselines", () => {
 
   test("desktop production states: live run, Mix Plan, import review, and alert dialog", async ({
     page,
-  }) => {
+  }, testInfo: TestInfo) => {
     await signUp(page, phoneUsername);
-    await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
-      "title",
-      "Transport connected · Confirmed",
-      { timeout: 25_000 },
-    );
+    await waitForSyncWritesToSettle(page);
+    const syncResponses: Array<{ method: string; path: string; status: number }> = [];
+    page.on("response", (response) => {
+      const url = new URL(response.url());
+      if (url.pathname.startsWith("/api/sync/")) {
+        syncResponses.push({
+          method: response.request().method(),
+          path: url.pathname,
+          status: response.status(),
+        });
+      }
+    });
     const startRun = page.getByRole("button", { name: /start run/i });
     if (await startRun.isVisible({ timeout: 2_000 }).catch(() => false)) {
       await startRun.click();
@@ -278,6 +314,52 @@ test.describe("intentional visual regression baselines", () => {
       "Confirmed server baseline",
     );
     const syncStatus = page.getByTestId("sync-status-button");
+    const syncTitle = await syncStatus.getAttribute("title");
+    if (syncTitle !== "Transport connected · Confirmed") {
+      const outbox = await page.evaluate(() => {
+        const prefix = "run-calculator:operational-intent-outbox:v1:";
+        const items: Array<Record<string, unknown>> = [];
+        for (let index = 0; index < localStorage.length; index += 1) {
+          const key = localStorage.key(index);
+          if (!key?.startsWith(`${prefix}pending:`) && !key?.startsWith(`${prefix}terminal:`)) {
+            continue;
+          }
+          try {
+            const item = JSON.parse(localStorage.getItem(key) ?? "null") as {
+              action?: string;
+              state?: string;
+              lifecycle?: string;
+              control?: { kind?: string };
+              date?: string;
+              runId?: string;
+              attempts?: number;
+              failure?: string;
+              guidance?: string;
+            } | null;
+            if (item) {
+              items.push({
+                action: item.action,
+                state: item.state,
+                lifecycle: item.lifecycle,
+                controlKind: item.control?.kind,
+                date: item.date,
+                runId: item.runId,
+                attempts: item.attempts,
+                failure: item.failure,
+                guidance: item.guidance,
+              });
+            }
+          } catch {
+            items.push({ malformedRecord: true });
+          }
+        }
+        return items;
+      });
+      await testInfo.attach("visual-start-sync-diagnostics.json", {
+        body: JSON.stringify({ syncTitle, syncResponses, outbox }, null, 2),
+        contentType: "application/json",
+      });
+    }
     await expect(syncStatus).toHaveAttribute("title", "Transport connected · Confirmed", {
       timeout: 15_000,
     });

@@ -142,6 +142,12 @@ test("editor-applied recipe revisions have scoped QC review, stale conflict prot
   playwright,
   baseURL,
 }, testInfo) => {
+  if (testInfo.project.name === "webkit") {
+    // This contract opens four isolated sessions and captures four responsive
+    // states. Give WebKit enough time to complete the same assertions; do not
+    // reduce the interaction or accessibility checks.
+    test.setTimeout(120_000);
+  }
   const apiOrigin = requireLocalFixtureApiOrigin("QC recipe-review synthetic verification");
   requireDedicatedTestDatabase("QC recipe-review synthetic verification");
   const runId = uniqueTestId("recipe-review-run");

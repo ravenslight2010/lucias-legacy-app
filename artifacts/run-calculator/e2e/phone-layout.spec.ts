@@ -566,6 +566,35 @@ async function signInToSandbox(page: Page): Promise<boolean> {
   });
 }
 
+async function waitForSyncWritesToSettle(page: Page): Promise<void> {
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute(
+    "title",
+    "Transport connected · Confirmed",
+    { timeout: 25_000 },
+  );
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Confirmed",
+    { timeout: 25_000 },
+  );
+  await syncStatus.click();
+  const panel = page.locator("div.absolute.top-9");
+  await expect(
+    panel.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 25_000 });
+  await expect(
+    panel.getByText("Offline actions", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0 active", { timeout: 25_000 });
+  await expect(
+    panel.getByText("Operational baseline", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toContainText(/^Confirmed/);
+  await syncStatus.click();
+}
+
 async function signInToManagerSandbox(page: Page): Promise<void> {
   const password = "PhoneLayoutTest123!";
   const username = uniqueUsername();
@@ -1069,11 +1098,7 @@ test.describe("phone layout smoke", () => {
       await page.setViewportSize(viewport);
       await signInToSandbox(page);
       await page.getByTestId("tab-run").click();
-      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
-        "title",
-        "Transport connected · Confirmed",
-        { timeout: 25_000 },
-      );
+      await waitForSyncWritesToSettle(page);
       const startRun = page.getByTestId("button-start-run");
       await assertRunActionTouchTarget(
         page,
@@ -1086,6 +1111,7 @@ test.describe("phone layout smoke", () => {
         runs: Array<{ id: string; startedAt?: number; pausedAt?: number }>;
         status: number | null;
       }> = [];
+      const operationalResponses: Array<{ method: string; path: string; status: number }> = [];
       page.on("request", (request) => {
         const url = new URL(request.url());
         if (request.method() !== "PUT" || url.pathname !== "/api/sync/today") return;
@@ -1104,6 +1130,13 @@ test.describe("phone layout smoke", () => {
           });
         } catch {
           // Keep diagnostics bounded and ignore unrelated malformed requests.
+        }
+      });
+      page.on("response", (response) => {
+        const url = new URL(response.url());
+        const method = response.request().method();
+        if (url.pathname.startsWith("/api/") && method !== "GET") {
+          operationalResponses.push({ method, path: url.pathname, status: response.status() });
         }
       });
       page.on("response", (response) => {
@@ -1161,10 +1194,51 @@ test.describe("phone layout smoke", () => {
           message: "Pause should wait until the server confirms the run start",
         }).toBeGreaterThan(0);
       } catch (error) {
+        const operationalIntents = await page.evaluate(() => {
+          const prefix = "run-calculator:operational-intent-outbox:v1:";
+          const items: Array<Record<string, unknown>> = [];
+          for (let index = 0; index < localStorage.length; index += 1) {
+            const key = localStorage.key(index);
+            if (!key?.startsWith(`${prefix}pending:`) && !key?.startsWith(`${prefix}terminal:`)) {
+              continue;
+            }
+            try {
+              const item = JSON.parse(localStorage.getItem(key) ?? "null") as {
+                action?: string;
+                lifecycle?: string;
+                state?: string;
+                date?: string;
+                runId?: string;
+                baseRevision?: number;
+                resetEpoch?: number;
+                attempts?: number;
+                failure?: string;
+                guidance?: string;
+              } | null;
+              if (item) items.push({
+                action: item.action,
+                lifecycle: item.lifecycle,
+                state: item.state,
+                date: item.date,
+                runId: item.runId,
+                baseRevision: item.baseRevision,
+                resetEpoch: item.resetEpoch,
+                attempts: item.attempts,
+                failure: item.failure,
+                guidance: item.guidance,
+              });
+            } catch {
+              items.push({ malformedRecord: true });
+            }
+          }
+          return items;
+        }).catch(() => []);
         throw new Error(
           `${error instanceof Error ? error.message : String(error)}\n`
           + `Last canonical server read: ${JSON.stringify(lastCanonicalRead)}\n`
-          + `Recent sync writes: ${JSON.stringify(syncWriteDiagnostics.slice(-8))}`,
+          + `Recent sync writes: ${JSON.stringify(syncWriteDiagnostics.slice(-8))}\n`
+          + `Operational API responses: ${JSON.stringify(operationalResponses.slice(-20))}\n`
+          + `Operational intents: ${JSON.stringify(operationalIntents)}`,
         );
       }
       await expect.poll(async () => (await canonicalRun())?.pausedAt ?? null, {

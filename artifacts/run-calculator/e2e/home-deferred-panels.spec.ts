@@ -758,11 +758,28 @@ test("manager removes saved copies repeatedly without touching pending or active
     "active",
   );
   await expect(page.getByTestId("button-start-run")).toBeEnabled();
-  await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute(
     "title",
     "Transport connected · Confirmed",
     { timeout: 25_000 },
   );
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Confirmed",
+    { timeout: 25_000 },
+  );
+  await syncStatus.click();
+  const syncPanel = page.locator("div.absolute.top-9");
+  await expect(
+    syncPanel.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 25_000 });
+  await expect(
+    syncPanel.getByText("Offline actions", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0 active", { timeout: 25_000 });
+  await syncStatus.click();
   markExpectedNavigation(false);
   await page.getByTestId("button-start-run").click();
   await expect(page.getByRole("button", { name: /PAUSE RUN/ })).toBeVisible();

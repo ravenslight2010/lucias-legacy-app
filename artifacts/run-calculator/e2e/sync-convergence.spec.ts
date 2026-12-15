@@ -2666,12 +2666,12 @@ test(
         { timeout: 5_000 },
       ).toBe(false);
 
-      const resetNavigation = peer.waitForEvent("framenavigated", {
-        predicate: (frame) => frame === peer.mainFrame(),
-        timeout: 20_000,
-      });
       // Use the context request client so the reset broadcast can navigate the
       // page without destroying an in-flight page.evaluate execution context.
+      // Register no expiring navigation waiter here: WebKit may adopt the
+      // reset in place, and reset setup itself can take longer than a navigation
+      // event timeout. The canonical epoch and stale-run assertions below test
+      // the required outcome regardless of whether recovery reloads the page.
       const resetRequestedAt = Date.now();
       const resetResponse = await page.request.post("/api/sync/reset", {
         data: { reason: "sync convergence test" },
@@ -2699,23 +2699,24 @@ test(
       await peerContext.setOffline(false);
       // WebKit may restore network reachability without delivering the
       // foreground event that the app uses to reconcile its reset epoch.
-      // Model the real wake signal explicitly while keeping reload adoption
-      // and the post-reset canonical-read assertions intact.
+      // Model the real wake signal explicitly; the assertions still require
+      // canonical adoption and prove the stale run cannot be republished.
       await peer.evaluate(() => {
         window.dispatchEvent(new Event("online"));
         window.dispatchEvent(new Event("focus"));
       });
-      await resetNavigation;
       await peer.waitForLoadState("domcontentloaded");
       await peer.getByTestId("tab-run").waitFor({
         state: "attached",
         timeout: 20_000,
       });
-      const adoptedResetEpoch = await peer.evaluate(() => {
+      await expect.poll(async () => peer.evaluate(() => {
         const raw = localStorage.getItem("run-calc-reset-epoch");
         return raw === null ? 0 : JSON.parse(raw) as number;
-      });
-      expect(adoptedResetEpoch).toBe(reset.body.epoch);
+      }), {
+        message: "peer adopted the reset epoch after wake",
+        timeout: 20_000,
+      }).toBe(reset.body.epoch);
       try {
         await expect.poll(
           async () => peer.evaluate((after) => {
@@ -3243,7 +3244,7 @@ test(
     const username = uid();
     users.add(username);
     const fixture = scheduleMoveFixture();
-    const evidence = observeScheduleMoveEvidence(page);
+    let evidence: ReturnType<typeof observeScheduleMoveEvidence> | undefined;
     let eligibilityChecks = 0;
     // API integration coverage checks the real started-run/time boundary.
     // This browser fixture isolates the UI branch from wall-clock timing.
@@ -3278,6 +3279,8 @@ test(
     try {
       await signUp(page, username);
       await promoteToManager(page);
+      const scheduleEvidence = observeScheduleMoveEvidence(page);
+      evidence = scheduleEvidence;
       await seedScheduleMoveFixture(page, fixture);
       await page.route("**/api/sync/schedule-swap-eligibility**", blockTodaySwapRoute);
       await page.reload({ waitUntil: "domcontentloaded" });
@@ -3326,10 +3329,10 @@ test(
         fixture.liveRunId,
         fixture.futureRunId,
       ]);
-      expect(evidence.pageErrors).toEqual([]);
+      expect(scheduleEvidence.pageErrors).toEqual([]);
     } finally {
       await page.unroute("**/api/sync/schedule-swap-eligibility**", blockTodaySwapRoute).catch(() => {});
-      await attachScheduleMoveEvidence(testInfo, evidence);
+      if (evidence) await attachScheduleMoveEvidence(testInfo, evidence);
       await cleanupScheduleMoveFixture(fixture);
     }
   },
