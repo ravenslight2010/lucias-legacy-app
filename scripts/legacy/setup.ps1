@@ -203,6 +203,15 @@ function Install-App {
     & pnpm run build
     if ($LASTEXITCODE -ne 0) { Fail "Build failed" }
     Info "Dependencies installed and build completed"
+    Info "Pushing database schema"
+    Get-Content $EnvFile | ForEach-Object {
+      if ($_ -match '^\s*([^#=]+)=(.*)$') {
+        [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), "Process")
+      }
+    }
+    & pnpm --filter @workspace/db run push
+    if ($LASTEXITCODE -ne 0) { Fail "Database schema push failed" }
+    Info "Schema and audit protection applied"
   } finally { Pop-Location }
 }
 
