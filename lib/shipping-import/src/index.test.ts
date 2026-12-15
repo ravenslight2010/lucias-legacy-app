@@ -175,6 +175,40 @@ describe("matchShippingBrand", () => {
     expect(matchShippingBrand("Brand MR07CH24", brands)).toBeNull();
     expect(matchShippingBrand("", brands)).toBeNull();
   });
+
+  it("ignores plural 'Pizzas' on saved brand names", () => {
+    const pluralBrands = ["Corner Booth Pizzas", "Halal Pizzas", "Aldo's"];
+    expect(matchShippingBrand("Corner Booth", pluralBrands)).toBe("Corner Booth Pizzas");
+    expect(matchShippingBrand("Corner Booth Pizza", pluralBrands)).toBe("Corner Booth Pizzas");
+    expect(matchShippingBrand("Halal", pluralBrands)).toBe("Halal Pizzas");
+  });
+
+  it("uses the guide row's BOX/CIRCLE size to match size-prefixed brands without guessing", () => {
+    const sizedBrands = [
+      '11" Hannaford Pizzas',
+      '11" Lowe\'s Pizzas',
+      '7" Lowe\'s Pizzas',
+      '9" El Primo Pizzas',
+      '7" FSD Pizzas',
+    ];
+    expect(matchShippingBrand("Hannaford", sizedBrands, { box: '11" shipper', circle: '11"' })).toBe(
+      '11" Hannaford Pizzas',
+    );
+    expect(matchShippingBrand("Lowe's", sizedBrands, { box: '11" shipper', circle: '11"' })).toBe(
+      '11" Lowe\'s Pizzas',
+    );
+    expect(matchShippingBrand("Lowes", sizedBrands, { box: '7" shipper', circle: '7"' })).toBe(
+      '7" Lowe\'s Pizzas',
+    );
+    expect(matchShippingBrand("El Primo", sizedBrands, { box: '9" shipper' })).toBe(
+      '9" El Primo Pizzas',
+    );
+    expect(matchShippingBrand("FSD", sizedBrands, { circle: '7"' })).toBe('7" FSD Pizzas');
+    // Without a row size, never guess between size-prefixed brands.
+    expect(matchShippingBrand("Lowe's", sizedBrands)).toBeNull();
+    // Conflicting BOX vs CIRCLE sizes must not guess.
+    expect(matchShippingBrand("Lowe's", sizedBrands, { box: '11" shipper', circle: '7"' })).toBeNull();
+  });
 });
 
 describe("buildShippingCandidates + describeShippingPatch", () => {
@@ -227,5 +261,30 @@ describe("buildShippingCandidates + describeShippingPatch", () => {
       sheet: "Sheet1",
       cell: "E2",
     });
+  });
+
+  it("auto-matches plural Pizzas and size-prefixed brands from parsed guide rows", () => {
+    const rows = parseShippingGuide(
+      grid([
+        HEADER,
+        ["Hannaford", '11" shipper', "", '11"', "12", "48", "X", "Good Ones", "Hannaford", "", ""],
+        ["Lowe's", '11" shipper', "", '11"', "12", "48", "X", "Regular", "Lucia's", "", ""],
+        ["Lowe's", '7" shipper', "", '7"', "24", "60", "N/A", "Regular", "Lucia's", "", ""],
+        ["Corner Booth", '12" shipper', "", '12"', "12", "60", "N/A", "Regular", "Lucia's", "", ""],
+      ]),
+    );
+    const cands = buildShippingCandidates(rows, [
+      '11" Hannaford Pizzas',
+      '11" Lowe\'s Pizzas',
+      '7" Lowe\'s Pizzas',
+      "Corner Booth Pizzas",
+    ]);
+    expect(cands.map((c) => c.brand)).toEqual([
+      '11" Hannaford Pizzas',
+      '11" Lowe\'s Pizzas',
+      '7" Lowe\'s Pizzas',
+      "Corner Booth Pizzas",
+    ]);
+    expect(cands.map((c) => c.patch.pizzasPerCase)).toEqual([12, 12, 24, 12]);
   });
 });
