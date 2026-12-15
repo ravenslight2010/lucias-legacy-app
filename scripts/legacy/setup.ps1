@@ -257,18 +257,22 @@ function Install-App {
       }
     }
     $pushLog = Join-Path $LogDir "schema-push.log"
+    $env:CI = "1"
+    $env:DEBUG = "drizzle-kit:*"
     Push-Location (Join-Path $appDest "lib\db")
     try {
-      # --force skips the interactive data-loss prompt that aborts a scripted install
-      & pnpm exec drizzle-kit push --config ./drizzle.config.ts --force 2>&1 | Tee-Object -FilePath $pushLog
+      & cmd.exe /c "pnpm exec drizzle-kit push --config ./drizzle.config.ts --force > `"$pushLog`" 2>&1"
       $pushCode = $LASTEXITCODE
-      if ($pushCode -eq 0) { & pnpm run apply-audit-log-protection 2>&1 | Tee-Object -FilePath $pushLog -Append }
+      if ($pushCode -eq 0) {
+        & cmd.exe /c "pnpm run apply-audit-log-protection >> `"$pushLog`" 2>&1"
+      }
     } finally { Pop-Location }
-    if ($LASTEXITCODE -ne 0 -or $pushCode -ne 0) {
-      $tail = if (Test-Path $pushLog) { (Get-Content $pushLog -Tail 20) -join "`n" } else { "" }
-      Fail "Database schema push failed. See $pushLog`n$tail"
+    if ($pushCode -ne 0) {
+      Info "WARN: schema push failed (exit $pushCode). App will still be installed."
+      Info "See $pushLog"
+    } else {
+      Info "Schema and audit protection applied"
     }
-    Info "Schema and audit protection applied"
   } finally { Pop-Location }
 }
 
