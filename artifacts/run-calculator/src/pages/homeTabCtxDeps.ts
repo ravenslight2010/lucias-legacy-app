@@ -33,7 +33,7 @@ export const HOME_TAB_CTX_DEP_FIELDS = [
   "customAllergens", "cycleCountQc", "cycleCountSchedules", "dayState",
   "dieLineDefaultOverrides", "dieTypes", "doughFields", "doughIngredients", "doughPoolDrift",
   "doughRecipeNameOptions", "doughRecipeNames", "doughRecipesList", "doughSubTab", "doughVariantPick",
-  "downtimeDays", "editingStop", "enabledCheeseRecipes",
+  "editingStop", "enabledCheeseRecipes",
   "exportSelection", "exporting", "flashSaved", "flexibleViolations", "floorModeEnabled",
   "frontlineFields", "frontlineIngredients", "frontlineRecipeNameOptions", "frontlineRecipeNames",
   "gripSheets", "gripSheetsList", "histBenchmarkPpm", "history",
@@ -52,7 +52,7 @@ export const HOME_TAB_CTX_DEP_FIELDS = [
   "serverTemplates", "setupEditorBrand", "setupEditorFlavor", "setupEditorOpen", "sheetListSignal",
   // ── Dialog/show state IS needed by live production tabs ──
   // (showManageDialog, showImportDialog, merge*, *Import* are intentionally absent)
-  "showAlertSettings", "showFloorMode", "showGetStarted", "showGlance",
+  "showAlertSettings", "showFloorMode",
   "showManualStopDialog", "showReorderDialog", "showReportIssue", "showStopDialog",
   "skidStacking", "skidStackingList",
   "staleCleanupSuggestions", "stopNotes", "stopReason", "stopReasonsList", "strictViolations",

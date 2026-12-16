@@ -14,7 +14,7 @@ export type {
 export { DepartmentBoundary, DepartmentNavLink, DEPARTMENT_TABS } from "./DepartmentBoundary";
 export { ProductionLineDepartment } from "./ProductionLineDepartment";
 export { WarehouseInventoryDepartment } from "./WarehouseInventoryDepartment";
-export { QcDepartment, QcDowntimeSurface, QcIncidentsSurface, QcQualitySurface } from "./QcDepartment";
+export { QcDepartment, QcQualitySurface } from "./QcDepartment";
 export {
   DeferredStaffManagementSurface,
   ManagementDepartment,

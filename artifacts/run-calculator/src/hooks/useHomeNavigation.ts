@@ -14,8 +14,6 @@ export const HOME_TABS = [
   "inventory",
   "mixes",
   "ai",
-  "incidents",
-  "downtime",
   "quality",
   "staff",
   "stoppages",

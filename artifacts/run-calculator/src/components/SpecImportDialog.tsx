@@ -1,5 +1,4 @@
 import { ImportReviewTiming } from "../importReviewTiming";
-import { REAL_SOURCE_CAPTURE_UI_AVAILABLE } from "../importGold";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X, FileSpreadsheet, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
 import {
@@ -78,7 +77,6 @@ type Props = {
   existingRecipeNamesByKind: Record<SpecImportDisplayKind, string[]>;
   /** Current selected run, used only as the explicit demand basis for the read-only stock preview. */
   inventoryImpactRun?: SpecImportImpactRun | null;
-  goldCaptureEnabled?: boolean;
   /**
    * Confirm with the edited, kept-only import the user chose to apply.
    * `learnedRenames` are the step-1 brand/flavor renames turned into learnable
@@ -808,7 +806,6 @@ export default function SpecImportDialog({
   aiRetryAvailable = false,
   existingRecipeNamesByKind,
   inventoryImpactRun = null,
-  goldCaptureEnabled = false,
   onConfirm,
 }: Props) {
   const dialogRef = useAccessibleDialog<HTMLDivElement>(open, onClose);
@@ -2098,22 +2095,6 @@ export default function SpecImportDialog({
             </>
           )}
         </fieldset>
-
-        {REAL_SOURCE_CAPTURE_UI_AVAILABLE && goldCaptureEnabled && prepared && step === 2 && (
-          <label className="mx-4 flex cursor-pointer items-start gap-2 rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={captureGoldCase}
-              onChange={(event) => setCaptureGoldCase(event.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-primary"
-              data-testid="spec-import-gold-opt-in"
-            />
-            <span>
-              Save this reviewed input and the applied result as a private evaluation case.
-              Only opt in when source-use and retention are authorized.
-            </span>
-          </label>
-        )}
 
         <div className="flex items-center justify-end gap-2 border-t border-border p-4">
           {retryBlocked && (
