@@ -1052,10 +1052,16 @@ export async function saveProfileAndWaitForServer(
   brand: string,
   flavor: string,
   values: FormValues,
-  options: Pick<SaveProfileOptions, "subTab"> = {},
+  options: Pick<SaveProfileOptions, "subTab"> & { authoritative?: boolean } = {},
 ): Promise<"saved" | "unchanged"> {
+  if (!profileCacheIsActive() || !profileWritesAllowed) {
+    throw new Error("Profile sync is not ready. Wait for sync confirmation and retry.");
+  }
   const key = canonicalProfileKey(brand, flavor);
-  const changed = saveProfile(brand, flavor, values, { ...options, authoritative: true });
+  const changed = saveProfile(brand, flavor, values, {
+    ...options,
+    authoritative: options.authoritative ?? true,
+  });
   // If a previous attempt failed after writing the same local values, promote
   // its pending plain operation to an authoritative manager write so Retry
   // does not get mistaken for an unchanged form.

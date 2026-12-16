@@ -11933,7 +11933,17 @@ export default function Home() {
       // existing profile with only cycleSpeed changed.
       const profile = loadProfile(s.brand, s.flavor);
       if (profile) {
-        if (canManageProfiles && saveProfile(s.brand, s.flavor, { ...profile, cycleSpeed: s.recommendedValue })) {
+        if (canManageProfiles) {
+          const previousSpeed = Number(profile.cycleSpeed);
+          const saved = await saveProfileAndWaitForServer(
+            s.brand,
+            s.flavor,
+            { ...profile, cycleSpeed: s.recommendedValue },
+            { authoritative: false },
+          );
+          if (saved === "unchanged" && previousSpeed !== s.recommendedValue) {
+            throw new Error("The saved setup did not change. Wait for sync confirmation and retry.");
+          }
           void propagateProfileToPendingRuns(s.brand, s.flavor);
           changed.push(`saved setup for ${[s.brand, s.flavor].filter(Boolean).join(" ")}`);
         }
