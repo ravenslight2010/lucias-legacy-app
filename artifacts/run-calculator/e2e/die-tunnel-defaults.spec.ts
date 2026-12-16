@@ -176,7 +176,8 @@ test.describe("run-form die defaults and split timer", () => {
     await page.getByRole("spinbutton", { name: "Cycle Speed (cyc/min)", exact: true }).fill("10");
     await page.getByRole("spinbutton", { name: "Speed Adjustment", exact: true }).fill("1");
     await page.getByRole("spinbutton", { name: "Freeze tunnel time (min)", exact: true }).fill("10");
-    await page.getByRole("spinbutton", { name: "Pizzas Per Case", exact: true }).fill("12");
+    const pizzasPerCase = page.getByRole("spinbutton", { name: "Pizzas Per Case", exact: true });
+    await pizzasPerCase.fill("12");
     await page.getByRole("spinbutton", { name: "Cases Per Skid", exact: true }).fill("10");
 
     const pressOven = page.getByLabel("Press / Oven transit (min)");
@@ -210,12 +211,14 @@ test.describe("run-form die defaults and split timer", () => {
             casesNeeded: value.casesNeeded,
             crustsPerCycle: value.crustsPerCycle,
             cycleSpeed: value.cycleSpeed,
+            pizzasPerCase: value.pizzasPerCase,
             pressOvenMin: value.pressOvenMin,
             frontlineMin: value.frontlineMin,
           } : null,
         };
         if (!value || value.casesNeeded !== 50 || value.crustsPerCycle !== 2 ||
-          value.cycleSpeed !== 10 || value.pressOvenMin !== 0.1 || value.frontlineMin !== 0.1) return false;
+          value.cycleSpeed !== 10 || value.pizzasPerCase !== 12 ||
+          value.pressOvenMin !== 0.1 || value.frontlineMin !== 0.1) return false;
         return true;
       }, { timeout: 20_000 }).toBe(true);
     } catch (error) {
@@ -236,6 +239,7 @@ test.describe("run-form die defaults and split timer", () => {
           casesNeeded: source.casesNeeded,
           crustsPerCycle: source.crustsPerCycle,
           cycleSpeed: source.cycleSpeed,
+          pizzasPerCase: source.pizzasPerCase,
           pressOvenMin: source.pressOvenMin,
           frontlineMin: source.frontlineMin,
         });
@@ -253,6 +257,7 @@ test.describe("run-form die defaults and split timer", () => {
       });
       throw error;
     }
+    await expect(pizzasPerCase).toHaveValue("12");
     for (const viewport of [
       { width: 390, height: 844 },
       { width: 768, height: 1024 },
