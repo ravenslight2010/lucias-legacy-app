@@ -186,17 +186,73 @@ test.describe("run-form die defaults and split timer", () => {
     await frontline.blur();
     const runId = (await page.getByTestId("run-identity").getAttribute("data-run-id"))!;
     expect(runId).toBeTruthy();
-    await expect.poll(async () => {
-      const response = await page.request.get(`/api/sync/today?today=${localDate()}`);
-      if (!response.ok()) return false;
-      const saved = await response.json();
-      // Bind to the rendered owner, not server currentIndex or another
-      // project run with coincidentally equal settings.
-      const value = saved.runValues?.[runId];
-      if (!value || value.casesNeeded !== 50 || value.crustsPerCycle !== 2 ||
-        value.cycleSpeed !== 10 || value.pressOvenMin !== 0.1 || value.frontlineMin !== 0.1) return false;
-      return true;
-    }, { timeout: 20_000 }).toBe(true);
+    let lastServerEvidence: Record<string, unknown> | null = null;
+    try {
+      await expect.poll(async () => {
+        const response = await page.request.get(`/api/sync/today?today=${localDate()}`);
+        if (!response.ok()) {
+          lastServerEvidence = { status: response.status(), unavailable: true };
+          return false;
+        }
+        const saved = await response.json() as {
+          currentRunId?: string;
+          dayState?: { currentRunId?: string; runs?: Array<{ id?: string }> };
+          runValues?: Record<string, Record<string, unknown>>;
+        };
+        // Bind to the rendered owner, not server currentIndex or another
+        // project run with coincidentally equal settings.
+        const value = saved.runValues?.[runId];
+        lastServerEvidence = {
+          status: response.status(),
+          currentRunId: saved.currentRunId ?? saved.dayState?.currentRunId,
+          runIds: saved.dayState?.runs?.map((run) => run.id).filter(Boolean),
+          values: value ? {
+            casesNeeded: value.casesNeeded,
+            crustsPerCycle: value.crustsPerCycle,
+            cycleSpeed: value.cycleSpeed,
+            pressOvenMin: value.pressOvenMin,
+            frontlineMin: value.frontlineMin,
+          } : null,
+        };
+        if (!value || value.casesNeeded !== 50 || value.crustsPerCycle !== 2 ||
+          value.cycleSpeed !== 10 || value.pressOvenMin !== 0.1 || value.frontlineMin !== 0.1) return false;
+        return true;
+      }, { timeout: 20_000 }).toBe(true);
+    } catch (error) {
+      const localEvidence = await page.evaluate((id) => {
+        const read = (key: string): Record<string, unknown> => {
+          try {
+            return JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;
+          } catch {
+            return {};
+          }
+        };
+        const day = read("run-calc-day");
+        const values = read(`run-calc-run-${id}`);
+        const selected = day.runs && Array.isArray(day.runs)
+          ? day.runs[Number(day.currentIndex)] as { id?: string } | undefined
+          : undefined;
+        const pick = (source: Record<string, unknown>) => ({
+          casesNeeded: source.casesNeeded,
+          crustsPerCycle: source.crustsPerCycle,
+          cycleSpeed: source.cycleSpeed,
+          pressOvenMin: source.pressOvenMin,
+          frontlineMin: source.frontlineMin,
+        });
+        return {
+          requestedRunId: id,
+          selectedRunId: selected?.id,
+          localValues: pick(values),
+          syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+            ?.getAttribute("aria-label"),
+        };
+      }, runId);
+      await test.info().attach("die-tunnel-save-evidence.json", {
+        body: JSON.stringify({ lastServerEvidence, localEvidence }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     for (const viewport of [
       { width: 390, height: 844 },
       { width: 768, height: 1024 },
