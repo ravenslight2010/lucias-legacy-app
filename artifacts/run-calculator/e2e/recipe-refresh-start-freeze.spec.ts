@@ -503,9 +503,24 @@ async function openRunIngredientDetailDialog(page: Page, runId: string) {
     .getByTestId(`run-summary-${runId}`)
     .getByRole("button", { name: "Ingredient Detail" });
   await expect(button).toBeVisible();
-  // Use Playwright's cross-engine scroll helper before a normal pointer click;
-  // the viewport assertion keeps this real journey from relying on hidden UI.
-  await button.scrollIntoViewIfNeeded();
+  // The manager tools can place this control several screens below the fold.
+  // Scroll with real pointer-wheel input so WebKit exercises the same visible
+  // path as an operator instead of relying on DOM-only scrolling.
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("Ingredient Detail needs a fixed browser viewport.");
+  const usableHeight = Math.max(200, viewport.height - 96);
+  await page.mouse.move(Math.floor(viewport.width / 2), Math.floor(usableHeight / 2));
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const bounds = await button.boundingBox();
+    if (!bounds) throw new Error("Ingredient Detail button has no layout bounds.");
+    if (bounds.y >= 0 && bounds.y + bounds.height <= usableHeight) break;
+    const deltaY =
+      bounds.y < 0
+        ? -Math.min(720, -bounds.y + 24)
+        : Math.min(720, bounds.y + bounds.height - usableHeight + 24);
+    await page.mouse.wheel(0, deltaY);
+    await page.waitForTimeout(50);
+  }
   await expect(button).toBeInViewport();
   await button.click();
   const detail = page.getByRole("dialog", { name: /Ingredient Detail/ });
