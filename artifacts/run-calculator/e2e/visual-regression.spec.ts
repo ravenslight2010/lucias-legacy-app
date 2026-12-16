@@ -573,6 +573,10 @@ test.describe("intentional visual regression baselines", () => {
       timeout: 15_000,
     });
     await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Confirmed");
+    await expect(page.getByRole("button", {
+      name: "Open Import QC review: 1 pending, 0 rejected",
+      exact: true,
+    })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("operational-state-badge")).toBeVisible();
     // Running controls can render before the canonical run's start timestamp
     // reaches the compact timer. Wait for the complete running state so this
@@ -622,6 +626,10 @@ test.describe("intentional visual regression baselines", () => {
       timeout: 15_000,
     });
     await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Confirmed");
+    await expect(page.getByRole("button", {
+      name: "Open Import QC review: 1 pending, 0 rejected",
+      exact: true,
+    })).toBeVisible({ timeout: 15_000 });
     // Foreground reconciliation can display an outcome notice after Start.
     // Dismiss that transient state rather than recording it in the baseline.
     const syncOutcome = page.getByTestId("foreground-recovery-status");
