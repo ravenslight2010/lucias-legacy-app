@@ -2552,7 +2552,34 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
 }, testInfo) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 390, height: 844 });
-  const profileApiEvidence: Array<{ method: string; status?: number }> = [];
+  type ProfileApiEvidence = {
+    method: string;
+    status?: number;
+    requestProfiles?: Array<Record<string, unknown>>;
+    responseProfiles?: Array<Record<string, unknown>>;
+  };
+  const profileApiEvidence: ProfileApiEvidence[] = [];
+  let trackedProfileKeys = new Set<string>();
+  const summarizeProfileItems = (rawItems: unknown): Array<Record<string, unknown>> => {
+    if (!Array.isArray(rawItems)) return [];
+    return rawItems.flatMap((raw): Array<Record<string, unknown>> => {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+      const item = raw as Record<string, unknown>;
+      if (typeof item.key !== "string" || !trackedProfileKeys.has(item.key)) return [];
+      const values = item.values && typeof item.values === "object" && !Array.isArray(item.values)
+        ? item.values as Record<string, unknown>
+        : {};
+      return [{
+        key: item.key,
+        brand: item.brand,
+        flavor: item.flavor,
+        updatedAt: item.updatedAt,
+        force: item.force,
+        app1Type: values.app1Type,
+        app1BatchLbs: values.app1BatchLbs,
+      }];
+    });
+  };
   const isBrandProfileRequest = (url: string) => {
     try {
       return new URL(url).pathname === "/api/brand-profiles";
@@ -2562,15 +2589,41 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
   };
   page.on("request", (request) => {
     if (isBrandProfileRequest(request.url())) {
-      profileApiEvidence.push({ method: request.method() });
+      let requestProfiles: Array<Record<string, unknown>> | undefined;
+      if (request.method() === "POST") {
+        try {
+          const payload = request.postDataJSON() as { items?: unknown };
+          requestProfiles = summarizeProfileItems(payload.items);
+        } catch {
+          requestProfiles = [];
+        }
+      }
+      profileApiEvidence.push({
+        method: request.method(),
+        ...(requestProfiles ? { requestProfiles } : {}),
+      });
     }
   });
   page.on("response", (response) => {
     if (isBrandProfileRequest(response.url())) {
-      profileApiEvidence.push({
-        method: response.request().method(),
-        status: response.status(),
-      });
+      const method = response.request().method();
+      if (method === "POST") {
+        void response.json().then((payload: { items?: unknown }) => {
+          profileApiEvidence.push({
+            method,
+            status: response.status(),
+            responseProfiles: summarizeProfileItems(payload.items),
+          });
+        }).catch(() => {
+          profileApiEvidence.push({
+            method,
+            status: response.status(),
+            responseProfiles: [],
+          });
+        });
+      } else {
+        profileApiEvidence.push({ method, status: response.status() });
+      }
     }
   });
 
@@ -2581,6 +2634,10 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
   const pendingBrand = `Batch Weight Pending ${uniqueTestId("brand")}`;
   const activeFlavor = "Active Snapshot";
   const pendingFlavor = "Pending Snapshot";
+  trackedProfileKeys = new Set([
+    `${activeBrand.toLowerCase()}__${activeFlavor.toLowerCase()}`,
+    `${pendingBrand.toLowerCase()}__${pendingFlavor.toLowerCase()}`,
+  ]);
   const activeRunId = uniqueTestId("started-run");
   const pendingRunId = uniqueTestId("pending-run");
   const now = Date.now();

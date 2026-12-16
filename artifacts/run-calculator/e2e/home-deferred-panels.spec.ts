@@ -603,7 +603,12 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
     settingsDialog.getByText("Cycle-Count Schedules", { exact: true }),
   );
   await settingsDialog.getByRole("button", { name: "Staff", exact: true }).click();
-  await expect(settingsDialog.getByTestId("button-factory-reset")).toBeVisible();
+  await expect(
+    settingsDialog.getByRole("button", { name: "Create invite", exact: true }),
+  ).toBeVisible();
+  await expect(
+    settingsDialog.getByRole("button", { name: "New role", exact: true }),
+  ).toBeVisible();
   await settingsDialog.getByRole("button", {
     name: "Data Health & Audit",
     exact: true,
