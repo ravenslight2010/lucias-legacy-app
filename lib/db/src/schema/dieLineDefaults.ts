@@ -7,7 +7,7 @@ import { FACTORY_SPEED_ADJUSTMENT_BASELINE } from "@workspace/factory-constants"
 // hard-coded in the web app; managers can now override them per die type from
 // Manage Lists, so an equipment/timing change doesn't need a code change.
 // Factory-wide master-data (NOT part of the per-day sync payload) so it
-// survives factory data resets and fresh devices. `id` is the case-folded
+// survives daily resets and fresh devices. `id` is the case-folded
 // canonical die name (stable, idempotent upserts); `name` keeps the display
 // spelling. `scope` isolates sandbox from live, enforced by a unique index
 // (id, scope) rather than a composite PRIMARY KEY so the change stays purely

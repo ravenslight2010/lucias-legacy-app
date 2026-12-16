@@ -358,7 +358,6 @@ import {
 import { findMixPresets, type MixPreset } from "../../mixPresets";
 import { MIX_SEED } from "../../mixSeed";
 import { groupWarehouseNeedRows, type WarehouseArea } from "../../warehouseGrouping";
-import FactoryResetCard from "../../components/FactoryResetCard";
 import AuditLogCard from "../../components/AuditLogCard";
 import SyncConflictStatsCard from "../../components/SyncConflictStatsCard";
 import DataHealthWorkspace from "../../components/DataHealthWorkspace";

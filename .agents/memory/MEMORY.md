@@ -17,3 +17,5 @@
 - [PWA activation and navigation](pwa-activation-navigation.md) — installed workers and registration.waiting can differ briefly; helper completion is not activation or permission to reload.
 - [Delayed form-write rebasing](delayed-form-write-rebase.md) — same-field delayed writes yield to newer canonical state while preserving unrelated local edits.
 - [Run lifecycle baseline ordering](run-lifecycle-baseline.md) — persist a new blank-run baseline before Start; hold auto-tracking until its canonical receipt is adopted.
+- [Schedule re-import run snapshots](schedule-reimport-run-snapshots.md) — replace only untouched imported runs; retain manual runs and started or completed imports with their saved values.
+- [Legacy V1 active scope](legacy-v1-active-scope.md) — V1 is the chosen development target; that does not authorize production-data migration, live routing, or deployment.

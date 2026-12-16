@@ -22,7 +22,7 @@ the current browser-test guidance.
 | `playwright.ios-safari-pwa.config.ts` | physical-device readiness/evidence | connects only when `PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT` is configured; records iOS Safari/PWA runtime evidence in its own report/output directories and does not claim native-app coverage |
 | `playwright.smoke.config.ts` | cross-device release signal | runs the compact sign-in → start/pause/resume → reload → one failed sync pull → online recovery journey at desktop and phone sizes |
 | `playwright.webkit.config.ts` | bounded cross-browser release signal | runs only `release-webkit-smoke.spec.ts` in Desktop Safari/WebKit: authentication/current-run lifecycle, failed sync pull recovery, and manager report preview; retains revision-bound JSON evidence |
-| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 249-case CI inventory as Chromium (248 reviewed release identities plus one CI-only archive test), with independent shards, database services, HTML/JSON reports, and failure artifacts; this is not physical iOS Safari evidence |
+| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 251-case CI inventory as Chromium (250 reviewed release identities plus one CI-only archive test), with independent shards, database services, HTML/JSON reports, and failure artifacts; this is not physical iOS Safari evidence |
 
 The phone and PWA configs intentionally do not extend the main config. This
 prevents destructive live-day setup from being inherited by independent layout

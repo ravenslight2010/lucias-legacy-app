@@ -253,6 +253,9 @@ export const FULL_BROWSER_EXPECTED_CASE_IDENTITIES: readonly string[] = [
   "artifacts/run-calculator/e2e/run-live-status-recovery.spec.ts :: Run leaves Offline after a stalled reconnect and keeps one live stream",
   "artifacts/run-calculator/e2e/run-live-status-recovery.spec.ts :: returning to the foreground replaces a stalled reconnect at once",
   "artifacts/run-calculator/e2e/run-live-status-recovery.spec.ts :: an OPEN but silent stream recovers without a tap or duplicate connection",
+  // Reviewed mainline additions, 2026-12-16: preserve current browser journeys.
+  "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: renaming a brand moves its saved setups and preserves other brands",
+  "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: lost daily-sync acknowledgment recovers canonical state after reload",
 ];
 
 export const FULL_BROWSER_EXPECTED_CASES =

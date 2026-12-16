@@ -17,7 +17,6 @@ export const DEFERRED_HOME_MODULE_SUFFIXES = [
   "/src/components/ImportGoldLabCard.tsx",
   "/src/components/ImportGoldRetentionCard.tsx",
   "/src/components/ImportGoldApprovalsCard.tsx",
-  "/src/components/FactoryResetCard.tsx",
   "/src/components/SyncConflictStatsCard.tsx",
   "/src/components/AuditLogCard.tsx",
   "/src/components/AiCorrectionsCard.tsx",

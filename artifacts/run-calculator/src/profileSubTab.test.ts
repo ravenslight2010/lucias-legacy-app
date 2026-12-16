@@ -1,17 +1,25 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-const { markProfileEdited } = vi.hoisted(() => ({
+const { markProfileEdited, markProfileDeleted } = vi.hoisted(() => ({
   markProfileEdited: vi.fn(),
+  markProfileDeleted: vi.fn(),
 }));
 
 vi.mock("./profileServerSync", () => ({
   canonicalProfileKey: (brand: string, flavor: string) =>
     `${brand.trim().toLowerCase()}__${flavor.trim().toLowerCase()}`,
   markProfileEdited,
-  markProfileDeleted: vi.fn(),
+  markProfileDeleted,
 }));
 
-import { loadProfileSubTab, saveProfileSubTab, saveProfile, setProfileWritesAllowed } from "./storage";
+import {
+  loadProfileSubTab,
+  moveProfileEntry,
+  moveProfilesForBrandRename,
+  saveProfileSubTab,
+  saveProfile,
+  setProfileWritesAllowed,
+} from "./storage";
 import { DEFAULT_VALUES } from "./types";
 import { resetProfileCacheForTests, setProfileCacheIdentity, writeCachedProfileBlobs, readCachedProfileBlobs } from "./profileCache";
 
@@ -20,6 +28,7 @@ describe("profile line-type preference", () => {
     localStorage.clear();
     resetProfileCacheForTests();
     markProfileEdited.mockClear();
+    markProfileDeleted.mockClear();
     setProfileWritesAllowed(true);
   });
 
@@ -101,5 +110,87 @@ describe("profile line-type preference", () => {
     });
     setProfileCacheIdentity({ userId: "manager-b", scope: "sandbox" });
     expect(loadProfileSubTab("Acme", "Pepperoni")).toBeNull();
+  });
+
+  it("moves both cached profile blobs and the line-type preference with a flavor rename", () => {
+    setProfileCacheIdentity({ userId: "manager-a", scope: "live" });
+    const dough = JSON.stringify({
+      doughRecipeName: "Standard",
+      frontlineRecipeName: "Tomato",
+      _subTab: "crusts",
+    });
+    const crust = JSON.stringify({ crustsPerCycle: 7 });
+    const sibling = JSON.stringify({ doughRecipeName: "Sibling setup" });
+    writeCachedProfileBlobs("acme__pepperoni", { dough, crust });
+    writeCachedProfileBlobs("acme__sibling", { dough: sibling, crust: "{}" });
+
+    expect(moveProfileEntry("Acme", "Pepperoni", "Pepperoni Plus")).toBe(true);
+
+    expect(readCachedProfileBlobs("acme__pepperoni")).toEqual({
+      dough: null,
+      crust: null,
+    });
+    expect(readCachedProfileBlobs("acme__pepperoni plus")).toEqual({
+      dough,
+      crust,
+    });
+    expect(loadProfileSubTab("Acme", "Pepperoni Plus")).toBe("crusts");
+    expect(readCachedProfileBlobs("acme__sibling")).toEqual({
+      dough: sibling,
+      crust: "{}",
+    });
+    expect(markProfileEdited).toHaveBeenCalledWith("acme__pepperoni plus", {
+      brand: "Acme",
+      flavor: "Pepperoni Plus",
+    });
+    expect(markProfileDeleted).toHaveBeenCalledWith("acme__pepperoni");
+    expect(markProfileEdited.mock.invocationCallOrder[0]).toBeLessThan(
+      markProfileDeleted.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("moves every saved flavor setup on a brand rename without touching other brands", () => {
+    setProfileCacheIdentity({ userId: "manager-a", scope: "live" });
+    const classic = JSON.stringify({ frontlineRecipeName: "Tomato", _subTab: "dough" });
+    const garden = JSON.stringify({ frontlineRecipeName: "Pesto" });
+    const unrelated = JSON.stringify({ frontlineRecipeName: "Other sauce" });
+    writeCachedProfileBlobs("acme__classic", { dough: classic, crust: "{}" });
+    writeCachedProfileBlobs("acme__garden", { dough: garden, crust: "{}" });
+    writeCachedProfileBlobs("other__classic", { dough: unrelated, crust: "{}" });
+
+    expect(
+      moveProfilesForBrandRename("Acme", "New Acme", ["Classic", "Garden"]),
+    ).toBe(2);
+
+    expect(readCachedProfileBlobs("acme__classic")).toEqual({
+      dough: null,
+      crust: null,
+    });
+    expect(readCachedProfileBlobs("acme__garden")).toEqual({
+      dough: null,
+      crust: null,
+    });
+    expect(readCachedProfileBlobs("new acme__classic")).toEqual({
+      dough: classic,
+      crust: "{}",
+    });
+    expect(readCachedProfileBlobs("new acme__garden")).toEqual({
+      dough: garden,
+      crust: "{}",
+    });
+    expect(readCachedProfileBlobs("other__classic")).toEqual({
+      dough: unrelated,
+      crust: "{}",
+    });
+    expect(markProfileEdited).toHaveBeenCalledWith("new acme__classic", {
+      brand: "New Acme",
+      flavor: "Classic",
+    });
+    expect(markProfileDeleted).toHaveBeenCalledWith("acme__classic");
+    expect(markProfileEdited).toHaveBeenCalledWith("new acme__garden", {
+      brand: "New Acme",
+      flavor: "Garden",
+    });
+    expect(markProfileDeleted).toHaveBeenCalledWith("acme__garden");
   });
 });

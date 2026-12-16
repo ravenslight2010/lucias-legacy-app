@@ -93,6 +93,6 @@ test("test lists preserve complete describe paths without location-number drift"
     "mix-plan.spec.ts › group › case\n");
   assert.throws(() => playwrightTestList([{ identity: `${prefix}file.spec.ts :: bad\ncase` }]));
   const identities = reviewedBrowserIdentities();
-  assert.equal(identities.length, 249);
-  assert.equal(new Set(identities).size, 249);
+  assert.equal(identities.length, 251);
+  assert.equal(new Set(identities).size, 251);
 });
