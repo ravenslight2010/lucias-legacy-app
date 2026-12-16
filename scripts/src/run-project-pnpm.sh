@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Disable pnpm's automatic version installer: it recurses in the imported
-# project's Nix environment. dlx uses the pinned release and caches it locally.
+# Disable pnpm's automatic version installer as defense-in-depth and use the
+# workspace-aligned pnpm release directly.
 export npm_config_manage_package_manager_versions=false
-exec pnpm dlx pnpm@12.28.0 "$@"
+exec pnpm "$@"

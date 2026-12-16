@@ -821,7 +821,7 @@ describe("reconcileProfilesFromServer", () => {
     expect(body.items[0].values).toEqual({ doughRecipeName: "offline-created" });
   });
 
-  it("skips the remote-deletion drop while an op for that key is still queued", async () => {
+  it("lets remote deletion supersede a queued stale upsert for a synced profile", async () => {
     setLocalBlobs(KEY, { doughRecipeName: "just-edited" });
     writeMap(STAMPS_KEY, { [KEY]: 400 });
     writeMap(SYNCED_KEY, { [KEY]: 100 });
@@ -830,22 +830,17 @@ describe("reconcileProfilesFromServer", () => {
     }]));
     listItems = []; // our own push simply hasn't landed yet
 
-    // Keep the flush from landing so the pending state is what's under test.
-    networkDown = true;
-    await reconcileProfilesFromServer().catch(() => {});
-    await settle();
-
-    // reconcile bails when the list fails; run again with list OK, POST failing
-    // is not distinguishable here — instead verify with the list succeeding:
-    networkDown = false;
-    let firstCall = true;
     (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(
       async (_url: string, init?: RequestInit) => {
         const method = init?.method ?? "GET";
         calls.push({ method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-        if (method === "GET" && firstCall) {
-          firstCall = false;
-          return { ok: true, status: 200, json: async () => ({ items: [] }) };
+        if (method === "GET") {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "x-master-data-epoch": "0" }),
+            json: async () => ({ items: [] }),
+          };
         }
         throw new Error("push still failing"); // the queued op stays pending
       },
@@ -854,10 +849,13 @@ describe("reconcileProfilesFromServer", () => {
     await reconcileProfilesFromServer();
     await settle();
 
-    // Blobs survive: the pending op means "our push hasn't landed", not
-    // "deleted remotely".
-    expect(readCachedProfileBlobs(KEY).dough).not.toBeNull();
-    expect(getProfileStamp(KEY)).toBe(400);
+    // A synced profile absent from the server was deleted elsewhere. Its
+    // queued stale upsert becomes a delete rather than recreating the row.
+    expect(readCachedProfileBlobs(KEY)).toEqual({ dough: null, crust: null });
+    expect(getProfileStamp(KEY)).toBe(0);
+    expect(readQueue()).toEqual([
+      expect.objectContaining({ t: "del", key: KEY }),
+    ]);
   });
 
   it("still retries queued pushes when the server list fails (offline reconcile)", async () => {

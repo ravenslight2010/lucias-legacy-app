@@ -22,6 +22,11 @@ const TODAY = new Date().toISOString().slice(0, 10);
 const TOMORROW = new Date(Date.parse(`${TODAY}T00:00:00Z`) + 86_400_000)
   .toISOString()
   .slice(0, 10);
+const DAY_AFTER_TOMORROW = new Date(
+  Date.parse(`${TOMORROW}T00:00:00Z`) + 86_400_000,
+)
+  .toISOString()
+  .slice(0, 10);
 
 let fixtures: AuthorizedBrowserFixtures;
 
@@ -34,11 +39,13 @@ test.beforeAll(async ({ playwright }) => {
 });
 
 test.beforeEach(async () => {
-  await fixtures.removeTodaySync([TODAY, TOMORROW]);
+  await fixtures.removeTodaySync([TODAY, TOMORROW, DAY_AFTER_TOMORROW]);
 });
 
 test.afterAll(async () => {
-  await fixtures?.cleanup({ syncDates: [TODAY, TOMORROW] });
+  await fixtures?.cleanup({
+    syncDates: [TODAY, TOMORROW, DAY_AFTER_TOMORROW],
+  });
 });
 
 async function openSettings(page: Page): Promise<Locator> {
@@ -2477,10 +2484,25 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
   const activeRunId = uniqueTestId("started-run");
   const pendingRunId = uniqueTestId("pending-run");
   const futurePendingRunId = uniqueTestId("future-pending-run");
+  const secondFuturePendingRunId = uniqueTestId("second-future-pending-run");
   const futureStartedRunId = uniqueTestId("future-started-run");
 
   const futurePausedRunId = uniqueTestId("future-paused-run");
   const futureEndedRunId = uniqueTestId("future-ended-run");
+  const scheduledPendingRuns = [
+    {
+      date: TOMORROW,
+      runId: futurePendingRunId,
+      casesNeeded: 83,
+      carryOverDone: 4,
+    },
+    {
+      date: DAY_AFTER_TOMORROW,
+      runId: secondFuturePendingRunId,
+      casesNeeded: 137,
+      carryOverDone: 9,
+    },
+  ];
   const now = Date.now();
   const baseValues = {
     casesNeeded: 100,
@@ -2592,7 +2614,11 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
         stagedItems: {},
       },
       runValues: {
-        [futurePendingRunId]: baseValues,
+        [futurePendingRunId]: {
+          ...baseValues,
+          casesNeeded: 83,
+          carryOverDone: 4,
+        },
         [futureStartedRunId]: baseValues,
         [futureEndedRunId]: baseValues,
       },
@@ -2600,6 +2626,41 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
         [futurePendingRunId]: now,
         [futureStartedRunId]: now,
         [futureEndedRunId]: now,
+      },
+      packagingProgress: {},
+    },
+  });
+  await fixtures.seedCanonicalTodaySnapshot({
+    token: account.token,
+    senderId: uniqueTestId("second-future-setup-fixture"),
+    date: DAY_AFTER_TOMORROW,
+    payload: {
+      dayState: {
+        date: DAY_AFTER_TOMORROW,
+        runs: [
+          {
+            id: secondFuturePendingRunId,
+            brand,
+            flavor,
+            metaUpdatedAt: now,
+            seeded: false,
+          },
+        ],
+        currentIndex: 0,
+        resetAt: 0,
+        substitutions: [],
+        substitutionLog: [],
+        stagedItems: {},
+      },
+      runValues: {
+        [secondFuturePendingRunId]: {
+          ...baseValues,
+          casesNeeded: 137,
+          carryOverDone: 9,
+        },
+      },
+      runValuesUpdatedAt: {
+        [secondFuturePendingRunId]: now,
       },
       packagingProgress: {},
     },
@@ -2650,6 +2711,20 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
       await readServerRunValue(page, activeRunId),
     ) as Record<string, unknown>;
     return JSON.stringify({ ...DEFAULT_VALUES, ...runValue });
+  };
+  const expectScheduledSetupAndPlanningValues = async () => {
+    for (const fixture of scheduledPendingRuns) {
+      await expect
+        .poll(
+          () => readScheduledRunValues(page, fixture.date, fixture.runId),
+          { timeout: 25_000 },
+        )
+        .toMatchObject({
+          app1BatchLbs: 16,
+          casesNeeded: fixture.casesNeeded,
+          carryOverDone: fixture.carryOverDone,
+        });
+    }
   };
   const activeBefore = await readEffectiveActiveRunValue();
   const futureStartedBefore = await readScheduledRunValues(
@@ -2736,6 +2811,17 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
       async () =>
         (await readScheduledRunValues(page, TOMORROW, futurePendingRunId))
           ?.app1BatchLbs,
+      { timeout: 25_000 },
+    )
+    .toBe(12);
+  await expect
+    .poll(
+      async () =>
+        (await readScheduledRunValues(
+          page,
+          DAY_AFTER_TOMORROW,
+          secondFuturePendingRunId,
+        ))?.app1BatchLbs,
       { timeout: 25_000 },
     )
     .toBe(12);
@@ -2908,11 +2994,15 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
       timeout: 25_000,
     })
     .toBe(16);
+  await expectScheduledSetupAndPlanningValues();
   await expect
     .poll(() => readEffectiveActiveRunValue(), { timeout: 25_000 })
     .toBe(activeBefore);
 
   await setupDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await reloadAfterMasterBootstrap(page);
+  await expectScheduledSetupAndPlanningValues();
+
   const clearDialog = await openIngredientWeights(page, ingredient);
   const clearInput = ingredientWeightInput(clearDialog, ingredient);
   const clearedWeight = waitForBatchWeightWrite(page, ingredient, 0);
@@ -2952,3 +3042,179 @@ async function ensureSauceWeightsOpen(
     await expect(input).toBeVisible({ timeout: 200 });
   }).toPass({ timeout: 5_000, intervals: [250] });
 }
+
+test("renaming a brand moves its saved setups and preserves other brands", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+
+  const brand = `Rename Brand ${uniqueTestId("brand")}`;
+  const renamedBrand = `Renamed Brand ${uniqueTestId("brand")}`;
+  const unrelatedBrand = `Unrelated Brand ${uniqueTestId("brand")}`;
+  const firstFlavor = `Classic ${uniqueTestId("flavor")}`;
+  const secondFlavor = `Garden ${uniqueTestId("flavor")}`;
+  const unrelatedFlavor = `Other ${uniqueTestId("flavor")}`;
+  const firstKey = `${brand.toLowerCase()}__${firstFlavor.toLowerCase()}`;
+  const secondKey = `${brand.toLowerCase()}__${secondFlavor.toLowerCase()}`;
+  const unrelatedKey = `${unrelatedBrand.toLowerCase()}__${unrelatedFlavor.toLowerCase()}`;
+  const renamedFirstKey = `${renamedBrand.toLowerCase()}__${firstFlavor.toLowerCase()}`;
+  const renamedSecondKey = `${renamedBrand.toLowerCase()}__${secondFlavor.toLowerCase()}`;
+  const now = Date.now();
+  const firstValues = {
+    freezerTime: 31,
+    casesPerSkid: 18,
+    frontlineRecipeName: `${brand} Tomato`,
+    frontlineRecipe: [{ ingredient: `${brand} Tomato`, lbs: 4.25 }],
+  };
+  const secondValues = {
+    freezerTime: 47,
+    casesPerSkid: 26,
+    frontlineRecipeName: `${brand} Pesto`,
+    frontlineRecipe: [{ ingredient: `${brand} Basil`, lbs: 7.5 }],
+  };
+  const unrelatedValues = {
+    freezerTime: 53,
+    casesPerSkid: 32,
+    frontlineRecipeName: `${unrelatedBrand} Sauce`,
+    frontlineRecipe: [{ ingredient: `${unrelatedBrand} Ingredient`, lbs: 9 }],
+  };
+  const account = await fixtures.createAccount({
+    username: uniqueTestId("e2e_brand_rename"),
+    password: PASSWORD,
+    capabilities: DEFAULT_MANAGER_CAPABILITIES,
+  });
+  await fixtures.assignManagerRole(account);
+  await fixtures.seedFactoryDirectoryBrands(account, {
+    [brand]: [firstFlavor, secondFlavor],
+    [unrelatedBrand]: [unrelatedFlavor],
+  });
+  await Promise.all([
+    fixtures.seedBrandProfile(account, {
+      brand,
+      flavor: firstFlavor,
+      values: firstValues,
+      crustValues: { crustsPerCycle: 7 },
+      updatedAt: now,
+    }),
+    fixtures.seedBrandProfile(account, {
+      brand,
+      flavor: secondFlavor,
+      values: secondValues,
+      updatedAt: now,
+    }),
+    fixtures.seedBrandProfile(account, {
+      brand: unrelatedBrand,
+      flavor: unrelatedFlavor,
+      values: unrelatedValues,
+      updatedAt: now,
+    }),
+  ]);
+
+  const pageOrigin = baseURL ? new URL(baseURL).origin : new URL(API_BASE).origin;
+  await page.context().addCookies([
+    { name: "rc_auth", value: account.token, url: pageOrigin },
+  ]);
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.getByTestId("tab-run").waitFor({
+    state: "attached",
+    timeout: 25_000,
+  });
+
+  await page.getByRole("button", { name: /^More/ }).click();
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Manage Lists & Settings" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Lists", exact: true }).click();
+  await dialog.getByRole("button", { name: "Brands", exact: true }).click();
+
+  const brandButton = dialog.getByRole("button", { name: brand, exact: true });
+  await expect(brandButton).toBeVisible({ timeout: 25_000 });
+  await brandButton.click();
+  const brandRow = brandButton.locator("..");
+  await brandRow.getByRole("textbox").fill(renamedBrand);
+  await brandRow.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(
+    dialog.getByRole("button", { name: renamedBrand, exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: brand, exact: true }),
+  ).toHaveCount(0);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByTestId("tab-run").waitFor({
+    state: "attached",
+    timeout: 25_000,
+  });
+  const readRelevantProfiles = async () => {
+    const response = await page.request.get("/api/brand-profiles", {
+      headers: { "Cache-Control": "no-cache" },
+    });
+    if (!response.ok()) {
+      throw new Error(`Read canonical profile pool failed (${response.status()})`);
+    }
+    const body = (await response.json()) as {
+      items?: Array<{
+        key: string;
+        brand: string;
+        flavor: string;
+        values: Record<string, unknown>;
+        crustValues: Record<string, unknown>;
+      }>;
+    };
+    return (body.items ?? [])
+      .filter((item) =>
+        [
+          firstKey,
+          secondKey,
+          unrelatedKey,
+          renamedFirstKey,
+          renamedSecondKey,
+        ].includes(item.key),
+      )
+      .map((item) => ({
+        key: item.key,
+        brand: item.brand,
+        flavor: item.flavor,
+        freezerTime: item.values.freezerTime,
+        casesPerSkid: item.values.casesPerSkid,
+        frontlineRecipeName: item.values.frontlineRecipeName,
+        crustsPerCycle: item.crustValues.crustsPerCycle,
+      }))
+      .sort((a, b) => a.key.localeCompare(b.key));
+  };
+
+  await expect
+    .poll(readRelevantProfiles, { timeout: 30_000 })
+    .toEqual(
+      [
+        {
+          key: renamedFirstKey,
+          brand: renamedBrand,
+          flavor: firstFlavor,
+          freezerTime: firstValues.freezerTime,
+          casesPerSkid: firstValues.casesPerSkid,
+          frontlineRecipeName: firstValues.frontlineRecipeName,
+          crustsPerCycle: 7,
+        },
+        {
+          key: renamedSecondKey,
+          brand: renamedBrand,
+          flavor: secondFlavor,
+          freezerTime: secondValues.freezerTime,
+          casesPerSkid: secondValues.casesPerSkid,
+          frontlineRecipeName: secondValues.frontlineRecipeName,
+          crustsPerCycle: undefined,
+        },
+        {
+          key: unrelatedKey,
+          brand: unrelatedBrand,
+          flavor: unrelatedFlavor,
+          freezerTime: unrelatedValues.freezerTime,
+          casesPerSkid: unrelatedValues.casesPerSkid,
+          frontlineRecipeName: unrelatedValues.frontlineRecipeName,
+          crustsPerCycle: undefined,
+        },
+      ].sort((a, b) => a.key.localeCompare(b.key)),
+    );
+});

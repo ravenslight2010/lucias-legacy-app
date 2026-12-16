@@ -17,7 +17,7 @@ const decisionSchema = z.object({
 }).strict();
 
 // A committed summary is the durable source. The operation row is optional:
-// factory purge/source retirement must not erase or invent QC evidence.
+// daily reset/source retirement must not erase or invent QC evidence.
 function projection(scope: string) {
   return sql`WITH sources AS (
     SELECT c.record_id AS id, c.id AS capture_id,

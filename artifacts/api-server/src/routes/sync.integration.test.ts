@@ -2177,8 +2177,8 @@ describe("POST /sync/station-activity — server-confirmed station evidence", ()
   });
 });
 
-describe("factory purge retains QC history", () => {
-  it.each(["live", "sandbox"] as const)("retains immutable label and import QC evidence through %s reset and purge", async (scope) => {
+describe("daily reset retains QC history", () => {
+  it.each(["live", "sandbox"] as const)("retains immutable label and import QC evidence through %s reset", async (scope) => {
     const originalOperationalEvents = await db.insert(qcWorkflowEventsTable).values(
       (["live", "sandbox"] as const).flatMap((fixtureScope) =>
         (["label-reference", "label-reference-review", "label-check", "import-committed", "import-review"] as const).map((eventType) => ({
@@ -2232,112 +2232,17 @@ describe("factory purge retains QC history", () => {
       })),
     ).returning();
     const original = [...originalOperationalEvents, ...recipeCaptures, ...recipeDecisions];
-    for (const action of ["reset", "purge-all"]) {
-      const response = await fetch(`${baseUrl}/api/sync/${action}`, {
-        method: "POST",
-        headers: {
-          ...(scope === "live" ? managerAuthHeaders() : sandboxAuthHeaders()),
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ confirm: true }),
-      });
-      expect(response.status).toBe(200);
-      const retained = await db.select().from(qcWorkflowEventsTable).orderBy(qcWorkflowEventsTable.id);
-      expect(retained).toEqual([...original].sort((a, b) => a.id - b.id));
-    }
-  });
-
-  it.each(["live", "sandbox"] as const)("preserves both QC scopes while purging only %s master data", async (scope) => {
-    await db.delete(qualityChecksTable);
-    await db.insert(qualityChecksTable).values([
-      { scope: "live", productType: "pizza", status: "pass", summary: "Live retained check", reviewerId: MANAGER },
-      { scope: "sandbox", productType: "pizza", status: "review", summary: "Sandbox retained check", reviewerId: SANDBOX },
-    ]);
-    await db.insert(qcWorkflowEventsTable).values([
-      {
-        scope: "live", operationId: "purge-live-qc", recordId: "purge-live-qc-record",
-        eventType: "lot", runId: "purge-run", actorId: MANAGER, payload: { lotNumber: "Live QC retained" },
+    const response = await fetch(`${baseUrl}/api/sync/reset`, {
+      method: "POST",
+      headers: {
+        ...(scope === "live" ? managerAuthHeaders() : sandboxAuthHeaders()),
+        "content-type": "application/json",
       },
-      {
-        scope: "sandbox", operationId: "purge-sandbox-qc", recordId: "purge-sandbox-qc-record",
-        eventType: "lot", runId: "purge-run", actorId: SANDBOX, payload: { lotNumber: "Sandbox QC retained" },
-      },
-      {
-        scope: "live", operationId: "purge-live-allergen", recordId: "purge-live-allergen-record",
-        eventType: "allergen-review", runId: "purge-run", actorId: MANAGER,
-        payload: { footprintReviewed: true, footprint: { status: "complete", allergens: [], unknownIngredients: [], missingComponents: [] } },
-      },
-      {
-        scope: "sandbox", operationId: "purge-sandbox-allergen", recordId: "purge-sandbox-allergen-record",
-        eventType: "allergen-review", runId: "purge-run", actorId: SANDBOX,
-        payload: { footprintReviewed: true, footprint: { status: "incomplete", allergens: [], unknownIngredients: ["Unknown"], missingComponents: [] } },
-      },
-      {
-        scope: "live", operationId: "purge-live-component-qc", recordId: "purge-live-component-qc-record",
-        eventType: "component-check", runId: "purge-run", actorId: MANAGER, payload: { outcome: "not-evaluated" },
-      },
-      {
-        scope: "sandbox", operationId: "purge-sandbox-component-qc", recordId: "purge-sandbox-component-qc-record",
-        eventType: "component-check", runId: "purge-run", actorId: SANDBOX, payload: { outcome: "not-evaluated" },
-      },
-      {
-        scope: "live", operationId: "purge-live-brix-qc", recordId: "purge-live-brix-qc-record",
-        eventType: "brix-check", runId: "purge-run", actorId: MANAGER,
-        payload: { measurementKind: "brix", actualBrix: 12.5, outcome: "not-evaluated" },
-      },
-      {
-        scope: "sandbox", operationId: "purge-sandbox-brix-qc", recordId: "purge-sandbox-brix-qc-record",
-        eventType: "brix-check", runId: "purge-run", actorId: SANDBOX,
-        payload: { measurementKind: "brix", actualBrix: 8, outcome: "not-evaluated" },
-      },
-      ...(["live", "sandbox"] as const).flatMap((scope) =>
-        (["date-code-check", "date-code-reference", "date-code-reference-review"] as const).map((eventType) => ({
-          scope, eventType, operationId: `purge-${scope}-${eventType}`, recordId: `${scope}-${eventType}`,
-          runId: eventType === "date-code-check" ? "purge-run" : null, actorId: MANAGER,
-          payload: { outcome: "not-evaluated", fixture: true },
-        }))),
-    ]);
-    await db.insert(inventoryItemsTable).values([
-      { scope: "live", key: "purge-live-item", category: "ingredient", name: "Live fixture", unit: "lbs" },
-      { scope: "sandbox", key: "purge-sandbox-item", category: "ingredient", name: "Sandbox fixture", unit: "lbs" },
-    ]);
-    const [resetBefore] = await db.select().from(dataResetTable).where(eq(dataResetTable.scope, scope));
-    const res = await fetch(`${baseUrl}/api/sync/purge-all`, {
-      method: "POST", headers: scope === "live" ? managerAuthHeaders() : sandboxAuthHeaders(),
+      body: JSON.stringify({ confirm: true }),
     });
-    expect(res.status).toBe(200);
-    const body = await res.json() as { epoch: number };
-    expect(body.epoch).toBe((resetBefore?.epoch ?? 0) + 1);
-    const [resetAfter] = await db.select().from(dataResetTable).where(eq(dataResetTable.scope, scope));
-    expect(resetAfter.epoch).toBe(body.epoch);
-    const checks = await db.select().from(qualityChecksTable);
-    expect(checks.map((row) => row.summary).sort()).toEqual(["Live retained check", "Sandbox retained check"]);
-    expect(checks.map((row) => row.reviewerId).sort()).toEqual([MANAGER, SANDBOX].sort());
-    const workflowEvents = await db.select().from(qcWorkflowEventsTable);
-    for (const type of ["date-code-check", "date-code-reference", "date-code-reference-review"]) {
-      expect(workflowEvents.filter((event) => event.eventType === type).map((event) => event.scope).sort())
-        .toEqual(["live", "sandbox"]);
-    }
-    expect(workflowEvents.filter((row) => row.eventType === "lot").map((row) => row.payload.lotNumber).sort())
-      .toEqual(["Live QC retained", "Sandbox QC retained"]);
-    expect(workflowEvents.filter((row) => row.eventType === "allergen-review").map((row) => row.scope).sort())
-      .toEqual(["live", "sandbox"]);
-    expect(workflowEvents.filter((row) => row.eventType === "component-check").map((row) => row.scope).sort())
-      .toEqual(["live", "sandbox"]);
-    expect(workflowEvents.filter((row) => row.eventType === "brix-check").map((row) => row.scope).sort())
-      .toEqual(["live", "sandbox"]);
-    const items = await db.select().from(inventoryItemsTable);
-    expect(items.map((row) => row.scope)).toEqual([scope === "live" ? "sandbox" : "live"]);
-  });
-
-  it("does not permit a staff purge or alter retained history on rejection", async () => {
-    await db.insert(qualityChecksTable).values({
-      scope: "live", productType: "pizza", status: "pass", summary: "Staff rejection check",
-    });
-    const before = await db.select().from(qualityChecksTable);
-    const res = await fetch(`${baseUrl}/api/sync/purge-all`, { method: "POST", headers: authHeaders() });
-    expect(res.status).toBe(403);
-    expect(await db.select().from(qualityChecksTable)).toEqual(before);
+    expect(response.status).toBe(200);
+    const retained = await db.select().from(qcWorkflowEventsTable).orderBy(qcWorkflowEventsTable.id);
+    expect(retained).toEqual([...original].sort((a, b) => a.id - b.id));
   });
 });
 

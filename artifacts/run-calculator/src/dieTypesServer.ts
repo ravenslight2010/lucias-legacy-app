@@ -1,7 +1,7 @@
 // Die types — server master-data glue (web).
 //
 // The die-type master list used to live only in localStorage and ride the
-// day-state sync payload, so a factory data reset or a cleared browser could
+// day-state sync payload, so a daily reset or a cleared browser could
 // lose custom dies. It is now a factory-wide server pool (NOT part of the
 // per-day sync payload), so it survives resets and fresh devices. The local
 // list (DIE_TYPES_KEY) remains an offline cache; local deletion tombstones

@@ -773,7 +773,7 @@ export function migrateLocalProfilesToServerIfNeeded(): void {
  *   local newer   → enqueue an upsert (self-heal for a lost queue)
  *   never-synced local profile absent from server → enqueue an upsert
  *   previously-synced local profile absent from server → deleted remotely;
- *     drop the local copy (skipped while an op for that key is still queued)
+ *     drop the local copy and replace any queued stale upsert with a delete
  */
 export type ProfileReconcileResult = {
   changed: boolean;
@@ -865,9 +865,11 @@ export async function reconcileProfilesFromServerDetailed(): Promise<ProfileReco
 
   for (const key of localProfileKeys()) {
     if (serverByKey.has(key)) continue;
-    if (pending.has(key)) continue; // our own push hasn't landed yet
     if (synced[key] !== undefined) {
-      // Was on the server before and is gone now — deleted remotely.
+      // Was on the server before and is gone now — deleted remotely. This
+      // remote deletion also supersedes any queued upsert from an offline
+      // device; otherwise that stale operation would recreate the old identity
+      // immediately after a rename.
       try {
         const { dough, crust } = readProfileBlobs(key);
         if (dough !== null || crust !== null) {
@@ -881,9 +883,13 @@ export async function reconcileProfilesFromServerDetailed(): Promise<ProfileReco
         nextCache.delete(key);
         delete stamps[key];
         delete synced[key];
+        enqueue({ t: "del", key });
         changed = true;
         deletedKeys.push(key);
       } catch {}
+    } else if (pending.has(key)) {
+      // A never-synced local profile may still be waiting for its first push.
+      continue;
     } else {
       // Local-only profile the server has never seen (offline creation, or a
       // blob written after migration ran) — push it up.

@@ -200,7 +200,7 @@ import {
 import {
   PackagingSpeedNudgeFeedback,
 } from "../components/PackagingSpeedNudgeFeedback";
-import { loadDayState, saveDayState, loadHistory, filterMeaningfulHistory, overlayRunMetaStamps, removeRunByIdFromDayState, dropTombstonedPresetKeys, dropTombstonesForAliveNames, clearRecipeNameSelections, loadProfile, loadRawProfile, profileHasRealData, saveProfile, saveProfileAndWaitForServer, mergeProfileIntoOpenForm, markProfileRemotelyDeleted, recipeRowsEqual, normalizeRecipeRowsForCompare, refreshCheeseOrMixProfileRows, resolvePep1Combined, loadBrandFlavors, saveBrandFlavors, loadList, saveList, loadDoughRecipePresets, saveDoughRecipePresets, loadFrontlineRecipePresets, saveFrontlineRecipePresets, loadCheeseRecipePresets, saveCheeseRecipePresets, applyPepTaxonomyMigrationIfNeeded, applyIngredientDedupeMigrationIfNeeded, applyMachineTimeDefaultsHealIfNeeded, applyStrayMixRecategorizeIfNeeded, applyMixSlotRecategorizeIfNeeded, setProfileWritesAllowed, applyPoolAwareSlotHealIfNeeded, loadPendingServerMixPushes, clearPendingServerMixPushes, applyMixCheeseOverlapDedupeIfNeeded, purgeOrphanedProfilesIfNeeded, applyProfileCleanupIfNeeded, deleteProfilesForBrand, deleteProfileEntry, applyRecipeNameMerge, loadMergedAway, saveMergedAway, dropMergedAway, clearMergedAway, loadDeletedItems, saveDeletedItems, tombstoneDeleted, clearDeleted, unionDeletedItems, dropDeleted, loadDeletedStamps, loadUndeletedStamps, saveDeletedStamps, saveUndeletedStamps, mergeStampMaps, flavorNamespace, setKvMutationHook, captureMasterDataSnapshot, recordMasterDataChange, loadChangeHistory, STALE_BRANDS, SEED_MIX_RECIPE_NAMES, migrateIngredientListsToCatalogIfNeeded, hydrateRecipeRowsWithCatalog, existingRecipeNamesForImport, specImportCheeseRecipeIsMix, healDieTypesFromProfiles, scanProfileDieTypes, normalizePackagingFields, rewriteDieTypeInProfiles, rewritePepTypeInProfiles, rewriteAppTypeInProfiles, rewriteRecipeNameInProfiles, saveProfileSubTab, loadProfileSubTab, type SpecImportDisplayKind } from "../storage";
+import { loadDayState, saveDayState, loadHistory, filterMeaningfulHistory, overlayRunMetaStamps, removeRunByIdFromDayState, dropTombstonedPresetKeys, dropTombstonesForAliveNames, clearRecipeNameSelections, loadProfile, loadRawProfile, profileHasRealData, saveProfile, saveProfileAndWaitForServer, mergeProfileIntoOpenForm, markProfileRemotelyDeleted, recipeRowsEqual, normalizeRecipeRowsForCompare, refreshCheeseOrMixProfileRows, resolvePep1Combined, loadBrandFlavors, saveBrandFlavors, loadList, saveList, loadDoughRecipePresets, saveDoughRecipePresets, loadFrontlineRecipePresets, saveFrontlineRecipePresets, loadCheeseRecipePresets, saveCheeseRecipePresets, applyPepTaxonomyMigrationIfNeeded, applyIngredientDedupeMigrationIfNeeded, applyMachineTimeDefaultsHealIfNeeded, applyStrayMixRecategorizeIfNeeded, applyMixSlotRecategorizeIfNeeded, setProfileWritesAllowed, applyPoolAwareSlotHealIfNeeded, loadPendingServerMixPushes, clearPendingServerMixPushes, applyMixCheeseOverlapDedupeIfNeeded, purgeOrphanedProfilesIfNeeded, applyProfileCleanupIfNeeded, deleteProfilesForBrand, deleteProfileEntry, moveProfileEntry, moveProfilesForBrandRename, applyRecipeNameMerge, loadMergedAway, saveMergedAway, dropMergedAway, clearMergedAway, loadDeletedItems, saveDeletedItems, tombstoneDeleted, clearDeleted, unionDeletedItems, dropDeleted, loadDeletedStamps, loadUndeletedStamps, saveDeletedStamps, saveUndeletedStamps, mergeStampMaps, flavorNamespace, setKvMutationHook, captureMasterDataSnapshot, recordMasterDataChange, loadChangeHistory, STALE_BRANDS, SEED_MIX_RECIPE_NAMES, migrateIngredientListsToCatalogIfNeeded, hydrateRecipeRowsWithCatalog, existingRecipeNamesForImport, specImportCheeseRecipeIsMix, healDieTypesFromProfiles, scanProfileDieTypes, normalizePackagingFields, rewriteDieTypeInProfiles, rewritePepTypeInProfiles, rewriteAppTypeInProfiles, rewriteRecipeNameInProfiles, saveProfileSubTab, loadProfileSubTab, type SpecImportDisplayKind } from "../storage";
 import { COMPLETED_HISTORY_OUTBOX_EVENT, flushCompletedHistoryOutbox, hydrateCompletedHistory, loadCompletedHistoryForActiveScope, pendingCompletedHistoryCount, queueCompletedRun, setCompletedHistoryScope, startRunAndQueueCompetingCompletions } from "../completedHistorySync";
 import { applyResetWipe, applyRolloverEpoch, getStoredResetEpoch } from "../adapters/browserResetPersistence";
 import {
@@ -776,7 +776,6 @@ const loadCheeseImportDialog = () => import("@/components/CheeseImportDialog");
 const loadImportGoldLabCard = () => import("@/components/ImportGoldLabCard");
 const loadImportGoldRetentionCard = () => import("@/components/ImportGoldRetentionCard");
 const loadImportGoldApprovalsCard = () => import("@/components/ImportGoldApprovalsCard");
-const loadFactoryResetCard = () => import("@/components/FactoryResetCard");
 const loadSyncConflictStatsCard = () => import("@/components/SyncConflictStatsCard");
 const loadAuditLogCard = () => import("@/components/AuditLogCard");
 const loadAiCorrectionsCard = () => import("@/components/AiCorrectionsCard");
@@ -2267,7 +2266,7 @@ export default function Home() {
   }, []);
 
   // Die types are a factory-wide SERVER pool (NOT in the day-state sync blob),
-  // so they survive a factory data reset, a cleared browser, and a fresh device.
+  // so they survive a daily reset, a cleared browser, and a fresh device.
   // On load: fetch the server list, reconcile it with the local cache/profile
   // heal (honoring local deletion tombstones so a removed die never comes back),
   // and push any local-only names up. The first successful push doubles as the
@@ -11386,6 +11385,9 @@ export default function Home() {
   function renameBrand(oldName: string, newName: string) {
     const trimmed = newName.trim();
     if (!trimmed || trimmed === oldName || brands.includes(trimmed)) return;
+    if (canManageProfiles) {
+      moveProfilesForBrandRename(oldName, trimmed, brandFlavors[oldName] ?? []);
+    }
     const updated = brands.map(b => b === oldName ? trimmed : b).sort((a, b) => a.localeCompare(b));
     setBrands(updated);
     saveList(BRANDS_KEY, updated);
@@ -11494,6 +11496,7 @@ export default function Home() {
     if (!trimmed || trimmed === oldName || !b) return;
     const current = brandFlavors[b] ?? [];
     if (current.includes(trimmed)) return;
+    if (canManageProfiles) moveProfileEntry(b, oldName, trimmed);
     const next = { ...brandFlavors, [b]: current.map(f => f === oldName ? trimmed : f).sort((a, bv) => a.localeCompare(bv)) };
     setBrandFlavors(next);
     saveBrandFlavors(next);
@@ -13547,7 +13550,7 @@ export default function Home() {
     canManageQc, canUseAiTools, checkScheduleSwapEligibility, confirmationDialog,
     directoryReady, doughGuideImportInputRef, enabledImporterTypes, handleSpecPhotoImport,
     importReopenRequest, legacyHistoryProblem, loadAiCorrectionsCard, loadAuditLogCard,
-    loadDataHealthWorkspace, loadFactoryResetCard, loadImportGoldApprovalsCard,
+    loadDataHealthWorkspace, loadImportGoldApprovalsCard,
     loadImportGoldLabCard, loadImportGoldRetentionCard, loadImportHistoryPanel,
     loadMixedImportReviewQueue, loadMixReconcilePanel, loadSyncConflictStatsCard,
     loadWorkbookWorkflow, manageDialogRef, manageDialogReturnFocusRef, mixedImportQueue, noteBreadcrumb,

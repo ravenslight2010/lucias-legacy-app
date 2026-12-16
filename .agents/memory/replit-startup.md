@@ -13,14 +13,21 @@ legitimate development startup. Replit's documentation confirms the distinction.
 **How to apply:** Keep development-command safety guards tied to actual app
 deployment markers, not the Replit platform's own environment.
 
-The Nix-provided pnpm can recursively invoke its own automatic version installer
-when the imported repository requests a newer package-manager version.
+The Nix-provided pnpm (10.26.1) recursively invokes its own automatic version
+installer when `packageManager` requests a newer major version (such as pnpm 12),
+and Replit Publishing runs bare `pnpm install` using the Nix binary directly
+without calling `scripts/src/run-project-pnpm.sh`. In addition, pnpm 12 writes a
+two-document `pnpm-lock.yaml` (with a leading `packageManagerDependencies`
+document) that pnpm 10.26.1 rejects as a broken lockfile.
 
-**Why:** The auto-installer repeatedly re-entered pnpm and failed with SIGABRT;
-using the pinned pnpm via dlx with automatic version management disabled worked.
+**Why:** Bare `pnpm` hung in an infinite process-spawn loop until Replit
+Publishing failed at package installation, and even with auto-management
+disabled, `engines.pnpm >= 12` and the two-document lockfile broke pnpm 10.26.1.
 
-**How to apply:** Use the project wrapper for pnpm commands rather than invoking
-the Nix pnpm directly inside this workspace.
+**How to apply:** Keep `manage-package-manager-versions=false` in `.npmrc`,
+align `packageManager` and `engines.pnpm` with the Nix-provided pnpm 10.26.1
+major/minor series, and keep `pnpm-lock.yaml` single-document so Replit
+Publishing's bare `pnpm install` succeeds natively.
 
 Successful outer package-manager execution does not establish that nested
 test-fixture subprocesses can run in the same environment.
