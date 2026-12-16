@@ -4,7 +4,7 @@ param(
   [string]$InstallRoot = "C:\runcalc\legacy"
 )
 $ErrorActionPreference = "Stop"
-$NodeVersion = "24.22.3"
+$NodeVersion = "26.15.0"
 $LogDir = Join-Path $InstallRoot "logs"
 $EnvFile = Join-Path $InstallRoot "config\.env"
 $ApiPort = 8080
@@ -46,7 +46,7 @@ function Ensure-Node {
   $node = Get-Command node -ErrorAction SilentlyContinue
   if ($node) {
     $ver = (& node -v).TrimStart("v")
-    if ($ver -like "24.*") { Info "Using Node $ver"; return }
+    if ($ver -like "26.*") { Info "Using Node $ver"; return }
   }
   $msi = Join-Path $env:TEMP "node-v$NodeVersion-x64.msi"
   Invoke-WebRequest "https://nodejs.org/dist/v$NodeVersion/node-v$NodeVersion-x64.msi" -OutFile $msi -UseBasicParsing
@@ -56,14 +56,41 @@ function Ensure-Node {
   Info "Installed Node $NodeVersion"
 }
 
+function Remove-BrokenPnpmShim {
+  $nodeDir = "$env:ProgramFiles\nodejs"
+  foreach ($name in @("pnpm.ps1", "pnpm.cmd", "pnpm")) {
+    $path = Join-Path $nodeDir $name
+    if (Test-Path $path) {
+      $body = Get-Content $path -Raw -ErrorAction SilentlyContinue
+      if ($body -match "corepack") {
+        Remove-Item $path -Force -ErrorAction SilentlyContinue
+        Info "Removed broken corepack shim $path"
+      }
+    }
+  }
+}
+
+function Test-Pnpm {
+  Refresh-Path
+  $pnpm = Get-Command pnpm -ErrorAction SilentlyContinue
+  if (-not $pnpm) { return $false }
+  $out = & cmd.exe /c "pnpm -v" 2>&1
+  return $LASTEXITCODE -eq 0 -and ($out -match "10\.")
+}
+
 function Ensure-Pnpm {
-  Step "pnpm"
+  Step "pnpm 10.26.1"
+  Remove-BrokenPnpmShim
+  if (Test-Pnpm) { Info "pnpm already works"; return }
+  Info "Installing pnpm with npm"
+  & npm install -g pnpm@10.26.1
   Refresh-Path
-  if (HasCmd "pnpm") { Info "pnpm already present"; return }
-  & corepack enable
-  & corepack prepare pnpm@12.21.0 --activate
-  Refresh-Path
-  if (-not (HasCmd "pnpm")) { Fail "pnpm not available after corepack" }
+  if (-not (Test-Pnpm)) { Fail "pnpm is not usable after install" }
+  $bin = Join-Path $InstallRoot "bin"
+  Ensure-Dir $bin
+  $global = (Get-Command pnpm -ErrorAction SilentlyContinue).Source
+  if ($global) { Copy-Item $global (Join-Path $bin "pnpm.cmd") -Force; Info "Copied pnpm for the SYSTEM task" }
+  $env:COREPACK_ENABLE_DOWNLOAD_PROMPT = "0"
   Info "pnpm ready"
 }
 
@@ -108,28 +135,150 @@ function Ensure-Postgres {
   } else {
     $pw = (Get-Content $pwFile -Raw).Trim()
   }
-  $env:PGPASSWORD = "postgres"
-  & psql -U postgres -h 127.0.0.1 -c "SELECT 1" 2>$null | Out-Null
-  if ($LASTEXITCODE -ne 0) { $env:PGPASSWORD = $pw }
-  & psql -U postgres -h 127.0.0.1 -c "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'legacy') THEN CREATE ROLE legacy LOGIN PASSWORD '$pw'; END IF; END `$`$;" 2>$null
-  & psql -U postgres -h 127.0.0.1 -c "SELECT 1 FROM pg_database WHERE datname = 'legacy'" | Out-Null
-  if ($LASTEXITCODE -ne 0) {
-    & psql -U postgres -h 127.0.0.1 -c "CREATE DATABASE legacy OWNER legacy;"
+  $superFile = Join-Path $InstallRoot "config\postgres-superuser.txt"
+  $candidates = @()
+  if ($env:PGPASSWORD) { $candidates += $env:PGPASSWORD }
+  if (Test-Path $superFile) { $candidates += (Get-Content $superFile -Raw).Trim() }
+  $candidates += @("postgres", $pw)
+  $authed = $false
+  foreach ($candidate in $candidates | Select-Object -Unique) {
+    if (-not $candidate) { continue }
+    $env:PGPASSWORD = $candidate
+    & psql -U postgres -h 127.0.0.1 -d postgres -c "SELECT 1" 1>$null 2>$null
+    if ($LASTEXITCODE -eq 0) { $authed = $true; Info "Authenticated as postgres"; break }
   }
-  Info "Database legacy / role legacy ensured"
+  if (-not $authed) {
+    Fail "Cannot log in as postgres. Put the PostgreSQL superuser password in $superFile and run the installer again."
+  }
+  $roleSql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'legacy') THEN CREATE ROLE legacy LOGIN PASSWORD '$pw'; END IF; END `$`$;"
+  & psql -U postgres -h 127.0.0.1 -d postgres -c $roleSql
+  if ($LASTEXITCODE -ne 0) { Fail "Could not create role legacy" }
+  & psql -U postgres -h 127.0.0.1 -d postgres -c "ALTER ROLE legacy CREATEROLE;"
+  if ($LASTEXITCODE -ne 0) { Fail "Could not grant CREATEROLE to legacy" }
+  $exists = & psql -U postgres -h 127.0.0.1 -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'legacy'"
+  if ($exists.Trim() -ne "1") {
+    & psql -U postgres -h 127.0.0.1 -d postgres -c "CREATE DATABASE legacy OWNER legacy;"
+    if ($LASTEXITCODE -ne 0) { Fail "Could not create database legacy" }
+  }
+  $env:PGPASSWORD = $pw
+  & psql -U legacy -h 127.0.0.1 -d legacy -c "SELECT 1"
+  if ($LASTEXITCODE -ne 0) { Fail "Role legacy cannot connect to database legacy" }
+  Info "Database legacy verified"
   @"
 DATABASE_URL=postgres://legacy:${pw}@127.0.0.1:5432/legacy
 PORT=$ApiPort
 NODE_ENV=production
 "@ | Set-Content -LiteralPath $EnvFile -Encoding ASCII
   Info "Wrote $EnvFile"
+  $codeFile = Join-Path $InstallRoot "config\facility-code.txt"
+  if (-not (Test-Path $codeFile)) {
+    $code = -join ((48..57 + 65..90 + 97..122) | Get-Random -Count 8 | ForEach-Object { [char]$_ })
+    Set-Content -LiteralPath $codeFile -Value $code -Encoding ASCII
+    Info "Generated facility code in $codeFile"
+  } else {
+    $code = (Get-Content $codeFile -Raw).Trim()
+  }
+  if (-not (Select-String -Path $EnvFile -Pattern '^STAFF_SIGNUP_CODE=' -Quiet)) {
+    Add-Content -LiteralPath $EnvFile -Value "STAFF_SIGNUP_CODE=$code"
+    Info "Wrote STAFF_SIGNUP_CODE"
+  }
+}
+
+
+function Ensure-Ollama {
+  Step "Ollama"
+  Refresh-Path
+  if (HasCmd "ollama") { Info "Ollama already present"; return }
+  Info "Installing Ollama"
+  & winget install --id Ollama.Ollama --exact --source winget --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+  Refresh-Path
+  $ollamaPaths = @(
+    "$env:LOCALAPPDATA\Programs\Ollama",
+    "$env:ProgramFiles\Ollama"
+  )
+  foreach ($dir in $ollamaPaths) {
+    if (Test-Path (Join-Path $dir "ollama.exe")) { $env:Path = "$dir;$env:Path" }
+  }
+  if (-not (HasCmd "ollama")) { Fail "Ollama not available after install" }
+  Info "Ollama installed"
+}
+
+function Get-RecommendedModel {
+  $ramGB = 8
+  try {
+    $bytes = [int64](Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+    $ramGB = [math]::Round($bytes / 1GB, 1)
+  } catch {}
+  $model = "qwen2.5:1.5b"
+  if ($ramGB -ge 16) { $model = "qwen2.5:7b" }
+  elseif ($ramGB -ge 8) { $model = "qwen2.5:3b" }
+  Info "RAM ${ramGB}GB -> recommended model $model"
+  return $model
+}
+
+function Ensure-Model([string]$Model) {
+  Step "Local model $Model"
+  try { Invoke-WebRequest http://127.0.0.1:11434/api/tags -UseBasicParsing -TimeoutSec 3 | Out-Null }
+  catch { Start-Process ollama -ArgumentList "serve" -WindowStyle Hidden; Start-Sleep 3 }
+  & ollama pull $Model
+  if ($LASTEXITCODE -ne 0) { Fail "ollama pull failed for $Model" }
+  Info "Model $Model ready"
+}
+
+function Write-AiEnv([string]$Model) {
+  Step "AI configuration"
+  $cloudKey = $env:CLOUD_AI_API_KEY
+  if (-not $cloudKey) { $cloudKey = $env:GROQ_API_KEY }
+  $cloudBase = if ($env:CLOUD_AI_BASE_URL) { $env:CLOUD_AI_BASE_URL } else { "https://api.groq.com/openai/v1" }
+  $cloudModel = if ($env:CLOUD_AI_MODEL) { $env:CLOUD_AI_MODEL } else { "llama-3.3-70b-versatile" }
+  if (-not $cloudKey) {
+    Info "No GROQ_API_KEY / CLOUD_AI_API_KEY in the environment."
+    Info "Cloud fallback stays inactive until you add CLOUD_AI_API_KEY to $EnvFile"
+    $cloudKey = ""
+  }
+  $ai = @"
+LOCAL_AI_BASE_URL=http://127.0.0.1:11434/v1
+LOCAL_AI_MODEL=$Model
+CLOUD_AI_BASE_URL=$cloudBase
+CLOUD_AI_API_KEY=$cloudKey
+CLOUD_AI_MODEL=$cloudModel
+LOCAL_AI_FALLBACK_TO_GEMINI=false
+"@
+  Add-Content -LiteralPath $EnvFile -Value $ai -Encoding ASCII
+  Info "Local AI: http://127.0.0.1:11434/v1 ($Model)"
+  Info "Cloud fallback: $cloudBase ($cloudModel)"
+}
+
+function Stop-RunningApp {
+  Step "Stopping running app"
+  Disable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue | Out-Null
+  Stop-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue
+  Get-Process node, pnpm, ollama -ErrorAction SilentlyContinue | ForEach-Object {
+    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+    Info "Stopped $($_.ProcessName) PID $($_.Id)"
+  }
+  Start-Sleep -Seconds 3
 }
 
 function Install-App {
   Step "Application payload"
+  Stop-RunningApp
   $appDest = Join-Path $InstallRoot "app"
-  if (Test-Path $appDest) { Remove-Item $appDest -Recurse -Force }
-  Copy-Item -LiteralPath $RepoRoot -Destination $appDest -Recurse -Force
+  if (Test-Path $appDest) {
+    $bak = Join-Path $InstallRoot ("app.bak-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+    try {
+      Rename-Item -LiteralPath $appDest -NewName (Split-Path $bak -Leaf) -ErrorAction Stop
+      Info "Moved old app to $bak"
+    } catch {
+      Info "Rename failed; copying over the existing folder"
+    }
+  }
+  if (-not (Test-Path $appDest)) {
+    Copy-Item -LiteralPath $RepoRoot -Destination $appDest -Recurse -Force
+  } else {
+    & robocopy $RepoRoot $appDest /E /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
+    if ($LASTEXITCODE -ge 8) { Fail "Could not copy payload over locked folder" }
+  }
   Info "Payload copied to $appDest"
   Push-Location $appDest
   try {
@@ -138,6 +287,27 @@ function Install-App {
     & pnpm run build
     if ($LASTEXITCODE -ne 0) { Fail "Build failed" }
     Info "Dependencies installed and build completed"
+    Info "Pushing database schema"
+    Get-Content $EnvFile | ForEach-Object {
+      if ($_ -match '^\s*([^#=]+)=(.*)$') {
+        [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), "Process")
+      }
+    }
+    $pushLog = Join-Path $LogDir "schema-push.log"
+    $env:CI = "1"
+    $env:DEBUG = "drizzle-kit:*"
+    Push-Location (Join-Path $appDest "lib\db")
+    try {
+      & cmd.exe /c "pnpm exec drizzle-kit push --config ./drizzle.config.ts --force > `"$pushLog`" 2>&1"
+      $pushCode = $LASTEXITCODE
+      if ($pushCode -eq 0) {
+        & cmd.exe /c "pnpm run apply-audit-log-protection >> `"$pushLog`" 2>&1"
+      }
+    } finally { Pop-Location }
+    if ($pushCode -ne 0) {
+      Fail "Database schema push failed (exit $pushCode). See $pushLog"
+    }
+    Info "Schema and audit protection applied"
   } finally { Pop-Location }
 }
 
@@ -155,7 +325,7 @@ function New-AppShortcuts {
   $shell = New-Object -ComObject WScript.Shell
   $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
   $run = Join-Path $InstallRoot "run.ps1"
-  $args = "-NoProfile -ExecutionPolicy RemoteSigned -File `"$run`""
+  $args = "-NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File `"$run`""
   $locations = @(
     (Join-Path ([Environment]::GetFolderPath("CommonDesktopDirectory")) "Lucia Legacy.lnk"),
     (Join-Path ([Environment]::GetFolderPath("CommonStartMenu")) "Programs\Lucia Legacy.lnk"),
@@ -184,7 +354,16 @@ function Register-StartupTask {
   $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
   Register-ScheduledTask -TaskName "LuciaLegacyApp" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+  Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue | Out-Null
   Info "Registered LuciaLegacyApp scheduled task (AtStartup, SYSTEM)"
+  $updater = Join-Path $InstallRoot "update-host.ps1"
+  Copy-Item (Join-Path $PSScriptRoot "update-host.ps1") $updater -Force
+  Copy-Item (Join-Path $RepoRoot "Get-Legacy.cmd") (Join-Path $InstallRoot "Get-Legacy.cmd") -Force
+  $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$updater`""
+  $trigger = New-ScheduledTaskTrigger -Daily -At 3am
+  $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+  Register-ScheduledTask -TaskName "LuciaLegacyHostUpdate" -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
+  Info "Registered daily host update from GitHub (3:00). Clients update from this PC."
 }
 
 function Open-Firewall {
@@ -232,20 +411,42 @@ Progress "Legacy Setup" 5 "Step 1 of 6" "Node.js"
 Ensure-Node
 Progress "Legacy Setup" 20 "Step 2 of 6" "pnpm"
 Ensure-Pnpm
-Progress "Legacy Setup" 35 "Step 3 of 6" "PostgreSQL"
+Progress "Legacy Setup" 30 "Step 3 of 7" "PostgreSQL"
 Ensure-Postgres
-Progress "Legacy Setup" 55 "Step 4 of 6" "Application"
+Progress "Legacy Setup" 45 "Step 4 of 7" "Ollama"
+Ensure-Ollama
+$model = Get-RecommendedModel
+Ensure-Model $model
+Write-AiEnv $model
+Progress "Legacy Setup" 60 "Step 5 of 7" "Application"
 Install-App
-Progress "Legacy Setup" 80 "Step 5 of 6" "Startup task"
+Progress "Legacy Setup" 80 "Step 6 of 7" "Startup task"
 Install-Launchers
 New-AppShortcuts
 Register-StartupTask
-Progress "Legacy Setup" 95 "Step 6 of 6" "Verification"
+Progress "Legacy Setup" 95 "Step 7 of 7" "Verification"
 Verify
 Open-Firewall
 Show-LanUrl
 try { Start-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop; Info "Started LuciaLegacyApp task" } catch { Info "Could not start task" }
+
+function Test-Listening([int]$Port) {
+  return [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+}
+$deadline = (Get-Date).AddSeconds(25)
+while ((Get-Date) -lt $deadline -and -not ((Test-Listening 5173) -and (Test-Listening 8080))) { Start-Sleep 1 }
+if (-not ((Test-Listening 5173) -and (Test-Listening 8080))) {
+  Info "Scheduled task did not open the ports. Starting the app directly."
+  $startScript = Join-Path $InstallRoot "start-legacy.ps1"
+  Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$startScript`"" -WindowStyle Hidden
+  $deadline = (Get-Date).AddSeconds(25)
+  while ((Get-Date) -lt $deadline -and -not ((Test-Listening 5173) -and (Test-Listening 8080))) { Start-Sleep 1 }
+}
+if (-not (Test-Listening 5173)) { Fail "Web server is not listening on 5173. See $LogDir" }
+if (-not (Test-Listening 8080)) { Fail "API is not listening on 8080. See $LogDir" }
+Info "Web and API are listening"
+
 $run = Join-Path $InstallRoot "run.ps1"
 if (Test-Path $run) { Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$run`""; Info "Launched run.ps1" }
 Progress-Done "Legacy Setup"
-Info "Setup complete. The app is starting and will also start at system boot."
+Info "Setup complete. The app is running and will also start at system boot."

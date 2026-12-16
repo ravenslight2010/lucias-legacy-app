@@ -80,3 +80,9 @@ Ordinary form autosave owns actual changes between observed form snapshots, not 
 **Why:** Canonical adoption can precede an awaited profile-to-form refresh. Treating the temporarily unchanged form as an edit both re-published old recipe quantities and repeatedly restamped a server-confirmed batch anchor, keeping the write queue busy.
 
 **How to apply:** Coalesce genuinely changed fields across the durable delay, preserve unrelated newer canonical values, and retire adopted or undone edits. Keep the original form values as the edit baseline so ingredient-ID enrichment cannot restore old quantities over a newer recipe. Preserve explicit correction commands and all lifecycle fences.
+
+Lost-acknowledgment recovery checks must track the original pending intent identity and canonical revision, not only the edited field value.
+
+**Why:** After a committed daily-sync reply is aborted and the page reloads, a subsequent unrelated boot-time push can briefly write a fresh pending record carrying the same already-committed field value. Matching only by field value can mistake that fresh record for an uncleared original intent even when canonical state converged and the server revision did not advance.
+
+**How to apply:** Capture the server's accepted canonical revision on the intercepted write and the original pending intent ID before reload. Verify separately that transport stays live while pending writes remain nonzero before reload, that a peer converges independently, and that after reload the original pending intent ID is cleared while the canonical revision remains unchanged.

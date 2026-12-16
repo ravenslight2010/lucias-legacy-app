@@ -1,13 +1,30 @@
 #Requires -Version 5.1
-param([int]$Port = 5173, [int]$WaitSeconds = 45)
-$url = "http://127.0.0.1:$Port/"
+param([int]$Port = 5173, [int]$ApiPort = 8080, [int]$WaitSeconds = 90)
+$ProgressPreference = "SilentlyContinue"
+$web = "http://127.0.0.1:$Port/"
+$ready = "http://127.0.0.1:$ApiPort/api/readyz"
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
+$up = $false
 do {
-  try { $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -lt 500) { break } } catch {}
-  Start-Sleep -Milliseconds 400
+  $webCode = & curl.exe -sS -m 2 -o NUL -w "%{http_code}" $web 2>$null
+  $apiCode = & curl.exe -sS -m 2 -o NUL -w "%{http_code}" $ready 2>$null
+  if ($webCode -eq "200" -and $apiCode -eq "200") { $up = $true; break }
+  Start-Sleep -Milliseconds 500
 } while ((Get-Date) -lt $deadline)
+
+if (-not $up) {
+  Add-Type -AssemblyName System.Windows.Forms
+  [System.Windows.Forms.MessageBox]::Show(
+    "Lucia Legacy is not ready.`r`n`r`nWeb: $web`r`nAPI: $ready`r`n`r`nCheck C:\runcalc\legacy\logs",
+    "Lucia Legacy",
+    [System.Windows.Forms.MessageBoxButtons]::OK,
+    [System.Windows.Forms.MessageBoxIcon]::Warning
+  ) | Out-Null
+  exit 1
+}
+
 $edge = @(
   "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
   "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-if ($edge) { Start-Process $edge "--app=$url" } else { Start-Process $url }
+if ($edge) { Start-Process $edge "--app=$web" } else { Start-Process $web }

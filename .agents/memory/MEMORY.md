@@ -15,3 +15,5 @@
 - [Sync mutation evidence](sync-mutation-evidence.md) — prove canonical changes; unchanged metadata and temporarily stale forms must not create local edits.
 - [Browser test commands](browser-test-invocation.md) — put specs before projects and use disjoint output trees for parallel browser runs.
 - [PWA activation and navigation](pwa-activation-navigation.md) — installed workers and registration.waiting can differ briefly; helper completion is not activation or permission to reload.
+- [Schedule re-import run snapshots](schedule-reimport-run-snapshots.md) — replace only untouched imported runs; retain manual runs and started or completed imports with their saved values.
+- [Legacy V1 active scope](legacy-v1-active-scope.md) — V1 is the chosen development target; that does not authorize production-data migration, live routing, or deployment.
