@@ -533,6 +533,17 @@ test.describe("intentional visual regression baselines", () => {
       .locator("button").first().click();
 
     await page.locator('[data-testid="tab-run"]').click();
+    const confirmedSyncStatus = page.getByTestId("sync-status-button");
+    await expect(confirmedSyncStatus).toHaveAttribute(
+      "title",
+      "Transport connected · Confirmed",
+      { timeout: 15_000 },
+    );
+    await expect(confirmedSyncStatus).toContainText("Confirmed");
+    await expect(page.getByRole("button", {
+      name: "Open Import QC review: 1 pending, 0 rejected",
+      exact: true,
+    })).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveScreenshot("compact-run-tablet.png", {
       fullPage: false,
       mask: dynamicMask(page),
