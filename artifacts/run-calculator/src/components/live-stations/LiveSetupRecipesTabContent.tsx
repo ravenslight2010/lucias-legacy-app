@@ -981,7 +981,7 @@ export const LiveSetupRecipesTabContent = memo(function LiveSetupRecipesTabConte
                       {v.frontlineRecipeName.trim() && (() => {
                         const hasRecipe = (v.frontlineRecipe ?? []).some((r: any) => Number(r.lbs) > 0);
                         return (
-                          <div className={hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
+                          <div className={hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 gap-3 sm:grid-cols-2"}>
                             <NumField
                               control={form.control}
                               name="sauceOzPerPizza"
@@ -1059,7 +1059,7 @@ export const LiveSetupRecipesTabContent = memo(function LiveSetupRecipesTabConte
                         const isMix = v.app1Type.trim().toLowerCase().includes("mix");
                         const hasRecipe = !isMix && (v.app1CheeseRecipe ?? []).some((r: any) => Number(r.lbs) > 0);
                         return (
-                          <div className={isMix || hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
+                          <div className={isMix || hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 gap-3 sm:grid-cols-2"}>
                             <NumField control={form.control} name="app1OzPerPizza" label="Oz Per Pizza" />
                             {!isMix && !hasRecipe && (
                               <NumField control={form.control} name="app1BatchLbs" label="Batch Weight (lbs)" onCommit={(lbs) => commitBatchWeightField(v.app1Type, lbs)} />
@@ -1140,7 +1140,7 @@ export const LiveSetupRecipesTabContent = memo(function LiveSetupRecipesTabConte
                         const isMix = v.app2Type.trim().toLowerCase().includes("mix");
                         const hasRecipe = !isMix && (v.app2CheeseRecipe ?? []).some((r: any) => Number(r.lbs) > 0);
                         return (
-                          <div className={isMix || hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
+                          <div className={isMix || hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 gap-3 sm:grid-cols-2"}>
                             <NumField control={form.control} name="app2OzPerPizza" label="Oz Per Pizza" />
                             {!isMix && !hasRecipe && (
                               <NumField control={form.control} name="app2BatchLbs" label="Batch Weight (lbs)" onCommit={(lbs) => commitBatchWeightField(v.app2Type, lbs)} />
@@ -1240,7 +1240,7 @@ export const LiveSetupRecipesTabContent = memo(function LiveSetupRecipesTabConte
                               label="Oz Per Pizza"
                             />
                           ) : (
-                            <div className="grid grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                               <NumField
                                 control={form.control}
                                 name="pep1OzPerPizza"
@@ -1284,7 +1284,7 @@ export const LiveSetupRecipesTabContent = memo(function LiveSetupRecipesTabConte
                               {DEFAULT_PEP_TYPES.includes(v.pep1TypeB ?? "") ? (
                                 <NumField control={form.control} name="pep1OzPerPizzaB" label="Oz Per Pizza" />
                               ) : (
-                                <div className="grid grid-cols-2 gap-3">
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                   <NumField control={form.control} name="pep1OzPerPizzaB" label="Oz Per Pizza" />
                                   <NumField control={form.control} name="pep1BatchLbsB" label="Batch Weight (lbs)" onCommit={(lbs) => commitBatchWeightField(v.pep1TypeB ?? "", lbs)} />
                                 </div>
@@ -1326,7 +1326,7 @@ export const LiveSetupRecipesTabContent = memo(function LiveSetupRecipesTabConte
                                   label="Oz Per Pizza"
                                 />
                               ) : (
-                                <div className="grid grid-cols-2 gap-3">
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                   <NumField
                                     control={form.control}
                                     name="pep2OzPerPizza"
@@ -1370,7 +1370,7 @@ export const LiveSetupRecipesTabContent = memo(function LiveSetupRecipesTabConte
                                   {DEFAULT_PEP_TYPES.includes(v.pep2TypeB ?? "") ? (
                                     <NumField control={form.control} name="pep2OzPerPizzaB" label="Oz Per Pizza" />
                                   ) : (
-                                    <div className="grid grid-cols-2 gap-3">
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                       <NumField control={form.control} name="pep2OzPerPizzaB" label="Oz Per Pizza" />
                                       <NumField control={form.control} name="pep2BatchLbsB" label="Batch Weight (lbs)" onCommit={(lbs) => commitBatchWeightField(v.pep2TypeB ?? "", lbs)} />
                                     </div>
@@ -1402,7 +1402,7 @@ export const LiveSetupRecipesTabContent = memo(function LiveSetupRecipesTabConte
                         const isMix = v.app3Type.trim().toLowerCase().includes("mix");
                         const hasRecipe = !isMix && (v.app3CheeseRecipe ?? []).some((r: any) => Number(r.lbs) > 0);
                         return (
-                          <div className={isMix || hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
+                          <div className={isMix || hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 gap-3 sm:grid-cols-2"}>
                             <NumField control={form.control} name="app3OzPerPizza" label="Oz Per Pizza" />
                             {!isMix && !hasRecipe && (
                               <NumField control={form.control} name="app3BatchLbs" label="Batch Weight (lbs)" onCommit={(lbs) => commitBatchWeightField(v.app3Type, lbs)} />
@@ -1483,7 +1483,7 @@ export const LiveSetupRecipesTabContent = memo(function LiveSetupRecipesTabConte
                         const isMix = v.app4Type.trim().toLowerCase().includes("mix");
                         const hasRecipe = !isMix && (v.app4CheeseRecipe ?? []).some((r: any) => Number(r.lbs) > 0);
                         return (
-                          <div className={isMix || hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
+                          <div className={isMix || hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 gap-3 sm:grid-cols-2"}>
                             <NumField control={form.control} name="app4OzPerPizza" label="Oz Per Pizza" />
                             {!isMix && !hasRecipe && (
                               <NumField control={form.control} name="app4BatchLbs" label="Batch Weight (lbs)" onCommit={(lbs) => commitBatchWeightField(v.app4Type, lbs)} />
