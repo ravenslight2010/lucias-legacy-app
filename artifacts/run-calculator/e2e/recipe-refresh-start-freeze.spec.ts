@@ -1701,10 +1701,14 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       };
       const recipeRows = (value: unknown) => Array.isArray(value)
         ? value.map((row) => {
-            const item = row as { ingredient?: unknown; lbs?: unknown };
+            const item = row as {
+              ingredient?: unknown;
+              lbs?: unknown;
+              perPizza?: unknown;
+            };
             return {
               ingredient: String(item.ingredient ?? ""),
-              lbs: Number(item.lbs),
+              lbs: Number(item.lbs ?? item.perPizza),
             };
           })
         : null;
@@ -1756,7 +1760,11 @@ for (const scenario of sharedRecipeFreezeScenarios) {
             const payload = body as {
               items?: Array<{
                 name?: string;
-                components?: Array<{ ingredient?: string; lbs?: number }>;
+                components?: Array<{
+                  ingredient?: string;
+                  lbs?: number;
+                  perPizza?: number;
+                }>;
               }>;
               data?: {
                 runValues?: Record<string, Record<string, unknown>>;
@@ -1921,7 +1929,10 @@ for (const scenario of sharedRecipeFreezeScenarios) {
           ));
           const cause = error instanceof Error ? error.message : String(error);
           throw new Error(
-            `${cause}\nSanitized mix propagation snapshots: ${JSON.stringify(browserSnapshots)}`,
+            `${cause}\nSanitized mix propagation snapshots: ${JSON.stringify({
+              browserSnapshots,
+              propagationEvidence,
+            })}`,
             { cause: error },
           );
         }
