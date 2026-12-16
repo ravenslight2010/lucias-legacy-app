@@ -57,6 +57,20 @@ async function openSettings(page: Page): Promise<Locator> {
   return dialog;
 }
 
+async function closeSettingsDialog(
+  page: Page,
+  dialog: Locator,
+  force = false,
+): Promise<void> {
+  const close = dialog.getByRole("button", { name: "Close settings" });
+  if (await close.isVisible().catch(() => false)) {
+    if (force) await close.click({ force: true });
+    else await close.click();
+  }
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".responsive-dialog-overlay")).toHaveCount(0);
+}
+
 async function openIngredientWeights(
   page: Page,
   ingredientName: string,
@@ -189,13 +203,11 @@ async function setRecipeBatchLbs(
   await input.blur();
   await saved;
   await expect(input).toBeEnabled({ timeout: 45_000 });
-  const closeSettings = dialog.getByRole("button", { name: "Close settings" });
   // Acknowledged recipe saves can trigger the settings surface to close while
   // the profile refresh is being applied. Closing an already-dismissed dialog
-  // is a no-op; otherwise use the normal user-facing close control.
-  if (await closeSettings.isVisible().catch(() => false)) {
-    await closeSettings.click({ force: true });
-  }
+  // is a no-op; otherwise use the normal close control and wait for its overlay
+  // to leave the DOM so the page can scroll again.
+  await closeSettingsDialog(page, dialog, true);
 }
 
 async function holdNextDelayedCompletion(
@@ -400,9 +412,7 @@ async function setNamedRecipeLbs(
     ).toBe(200);
     await expect(input).toBeEnabled({ timeout: 45_000 });
   }
-  await dialog
-    .getByRole("button", { name: "Close settings" })
-    .click({ force: true });
+  await closeSettingsDialog(page, dialog, true);
 }
 
 async function setMixPerPizza(
@@ -437,9 +447,7 @@ async function setMixPerPizza(
   if (waitForSave) {
     await expect(input).toBeEnabled({ timeout: 45_000 });
   }
-  await dialog
-    .getByRole("button", { name: "Close settings" })
-    .click({ force: true });
+  await closeSettingsDialog(page, dialog, true);
 }
 
 async function primeRecipeSettings(
@@ -460,7 +468,7 @@ async function primeRecipeSettings(
   ).toBeVisible({
     timeout: 15_000,
   });
-  await dialog.getByRole("button", { name: "Close settings" }).click();
+  await closeSettingsDialog(page, dialog);
 }
 
 async function waitForSyncWritesToSettle(page: Page): Promise<void> {
