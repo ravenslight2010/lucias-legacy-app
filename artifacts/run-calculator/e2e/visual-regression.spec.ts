@@ -606,7 +606,7 @@ test.describe("intentional visual regression baselines", () => {
     });
   });
 
-  test("tablet portrait and landscape compact presentation", async ({ page }) => {
+  test("tablet portrait and landscape compact presentation", async ({ page }, testInfo) => {
     await signUp(page, tabletUsername);
     await page.locator('[data-testid="tab-run"]').click();
     const startRun = page.getByRole("button", { name: /start run/i });
@@ -652,21 +652,35 @@ test.describe("intentional visual regression baselines", () => {
     await page.setViewportSize({ width: 768, height: 1024 });
     await waitForSavedFlashToSettle(page);
     await resetScreenshotScroll(page);
-    await expect(page).toHaveScreenshot("run-overview-tablet-portrait.png", {
-      fullPage: false,
-      mask: dynamicMask(page),
-      maxDiffPixels: 80,
-      threshold: 0.2,
-    });
+    const screenshotFailures: string[] = [];
+    const compareAndCapture = async (name: string) => {
+      try {
+        await expect(page).toHaveScreenshot(name, {
+          fullPage: false,
+          mask: dynamicMask(page),
+          maxDiffPixels: 80,
+          threshold: 0.2,
+        });
+      } catch (error) {
+        screenshotFailures.push(
+          `${name}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`,
+        );
+        await testInfo.attach(`${name}-current.png`, {
+          body: await page.screenshot({
+            fullPage: false,
+            animations: "disabled",
+            mask: dynamicMask(page),
+          }),
+          contentType: "image/png",
+        });
+      }
+    };
+    await compareAndCapture("run-overview-tablet-portrait.png");
 
     await page.setViewportSize({ width: 1024, height: 768 });
     await waitForSavedFlashToSettle(page);
     await resetScreenshotScroll(page);
-    await expect(page).toHaveScreenshot("run-overview-tablet-landscape.png", {
-      fullPage: false,
-      mask: dynamicMask(page),
-      maxDiffPixels: 80,
-      threshold: 0.2,
-    });
+    await compareAndCapture("run-overview-tablet-landscape.png");
+    expect(screenshotFailures, "Both tablet screenshot baselines should match").toEqual([]);
   });
 });
