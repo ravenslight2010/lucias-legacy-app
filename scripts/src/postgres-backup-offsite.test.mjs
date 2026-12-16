@@ -21,6 +21,7 @@ import {
 } from "./postgres-backup-offsite.mjs";
 
 const TEST_PASSPHRASE = "test-only-encryption-passphrase-32chars";
+const TEST_ACCESS_KEY_ID = "CI-ACCESS-KEY-0001";
 
 async function startMockServer(handler) {
   const server = http.createServer(async (req, res) => {
@@ -146,11 +147,16 @@ test("signAwsV4Request produces standard AWS4-HMAC-SHA256 headers", () => {
     method: "PUT",
     url: "https://account.r2.cloudflarestorage.com/my-bucket/prefix/file.enc",
     region: "auto",
-    accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+    accessKeyId: TEST_ACCESS_KEY_ID,
     secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
     now: new Date("2026-12-11T03:00:00.000Z"),
   });
-  assert.match(headers.authorization, /^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE\/20261211\/auto\/s3\/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[a-f0-9]{64}$/);
+  assert.match(
+    headers.authorization,
+    new RegExp(
+      `^AWS4-HMAC-SHA256 Credential=${TEST_ACCESS_KEY_ID}/20261211/auto/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[a-f0-9]{64}$`,
+    ),
+  );
   assert.equal(headers["x-amz-date"], "20261211T030000Z");
 });
 
@@ -366,7 +372,7 @@ test("runScheduledBackup and checkOffsiteHealth send redacted alerts on failure,
     BACKUP_SOURCE_DATABASE_URL: secretDbUrl,
     BACKUP_ENCRYPTION_PASSPHRASE: TEST_PASSPHRASE,
     BACKUP_STORAGE_BACKEND: "s3",
-    BACKUP_S3_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
+    BACKUP_S3_ACCESS_KEY_ID: TEST_ACCESS_KEY_ID,
     BACKUP_S3_SECRET_ACCESS_KEY: secretS3Key,
     BACKUP_ALERT_WEBHOOK_URL: `${webhookServer.baseUrl}/alert`,
   };
