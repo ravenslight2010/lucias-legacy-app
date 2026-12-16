@@ -198,6 +198,7 @@ async function holdNextDelayedCompletion(
   let completedResolve!: () => void;
   let held = false;
   let released = false;
+  const routePattern = `**${requestPath}**`;
   const observed = new Promise<void>((resolve) => {
     observedResolve = resolve;
   });
@@ -224,7 +225,9 @@ async function holdNextDelayedCompletion(
     await route.fallback();
   };
 
-  await page.route("**/api/**", handler);
+  // Route only the endpoint under test. Intercepting every API request can
+  // perturb unrelated WebKit navigation and settings-panel data loads.
+  await page.route(routePattern, handler);
 
   return {
     observed,
@@ -233,11 +236,11 @@ async function holdNextDelayedCompletion(
       released = true;
       releaseResolve();
       if (!held) {
-        await page.unroute("**/api/**", handler).catch(() => {});
+        await page.unroute(routePattern, handler).catch(() => {});
         return;
       }
       await completed;
-      await page.unroute("**/api/**", handler).catch(() => {});
+      await page.unroute(routePattern, handler).catch(() => {});
     },
   };
 }
