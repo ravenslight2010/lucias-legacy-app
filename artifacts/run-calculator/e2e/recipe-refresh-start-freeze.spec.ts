@@ -628,13 +628,20 @@ function canonicalRunValue(serialized: string): string {
 async function reloadAfterMasterBootstrap(page: Page): Promise<void> {
   const masterReady = page.waitForResponse(
     (response) =>
-      response.url().includes("/api/master-data/bootstrap") && response.ok(),
+      response.url().includes("/api/master-data/bootstrap"),
     { timeout: 25_000 },
   );
-  await Promise.all([
+  const [, bootstrapResponse] = await Promise.all([
     page.reload({ waitUntil: "domcontentloaded" }),
     masterReady,
   ]);
+  // A browser revalidation can return 304 when it already holds the scoped
+  // immutable bootstrap body. Both a fresh 2xx and that valid cached response
+  // establish that the reload's master-data request completed.
+  expect(
+    bootstrapResponse.ok() || bootstrapResponse.status() === 304,
+    `Expected a successful master-data bootstrap or a valid 304 revalidation; received ${bootstrapResponse.status()}`,
+  ).toBe(true);
   await page
     .getByTestId("tab-run")
     .waitFor({ state: "attached", timeout: 25_000 });
