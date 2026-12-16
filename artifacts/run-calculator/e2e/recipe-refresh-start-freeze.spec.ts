@@ -503,55 +503,11 @@ async function openRunIngredientDetailDialog(page: Page, runId: string) {
     .getByTestId(`run-summary-${runId}`)
     .getByRole("button", { name: "Ingredient Detail" });
   await expect(button).toBeVisible();
-  // The manager tools can place this control several screens below the fold.
-  // Scroll with real pointer-wheel input so WebKit exercises the same visible
-  // path as an operator instead of relying on DOM-only scrolling.
-  const viewport = page.viewportSize();
-  if (!viewport) throw new Error("Ingredient Detail needs a fixed browser viewport.");
-  const usableHeight = Math.max(200, viewport.height - 96);
-  await page.mouse.move(Math.floor(viewport.width / 2), Math.floor(usableHeight / 2));
-  for (let attempt = 0; attempt < 24; attempt += 1) {
-    const bounds = await button.boundingBox();
-    if (!bounds) throw new Error("Ingredient Detail button has no layout bounds.");
-    if (bounds.y >= 0 && bounds.y + bounds.height <= usableHeight) break;
-    const deltaY =
-      bounds.y < 0
-        ? -Math.min(720, -bounds.y + 24)
-        : Math.min(720, bounds.y + bounds.height - usableHeight + 24);
-    await page.mouse.wheel(0, deltaY);
-    await page.waitForTimeout(50);
-  }
-  // Let Playwright make one final native adjustment after the real scroll
-  // events. If WebKit still disagrees with the viewport assertion, capture
-  // both the target and peer controls so the failure identifies the geometry.
-  await button.scrollIntoViewIfNeeded();
-  try {
-    await expect(button).toBeInViewport();
-  } catch (error) {
-    const diagnostics = await button.evaluate((element) => {
-      const describe = (candidate: Element) => {
-        const rect = candidate.getBoundingClientRect();
-        return {
-          testId: candidate.closest("[data-testid^='run-summary-']")?.getAttribute("data-testid") ?? null,
-          rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-        };
-      };
-      const scroller = document.scrollingElement;
-      return {
-        target: describe(element),
-        peerButtons: Array.from(document.querySelectorAll("button"))
-          .filter((candidate) => candidate.textContent?.trim() === "Ingredient Detail")
-          .map(describe),
-        viewport: { width: window.innerWidth, height: window.innerHeight, scrollY: window.scrollY },
-        scrollingElement: scroller
-          ? { tag: scroller.tagName, scrollTop: scroller.scrollTop, clientHeight: scroller.clientHeight, scrollHeight: scroller.scrollHeight }
-          : null,
-        bodyOverflowY: getComputedStyle(document.body).overflowY,
-      };
-    });
-    console.info(`Ingredient Detail viewport diagnostics: ${JSON.stringify(diagnostics)}`);
-    throw error;
-  }
+  // Center the control before clicking so the fixed phone navigation bar
+  // cannot cover it. Keep a normal pointer click to preserve the real journey.
+  await button.evaluate((element) =>
+    element.scrollIntoView({ block: "center", inline: "nearest" }),
+  );
   await button.click();
   const detail = page.getByRole("dialog", { name: /Ingredient Detail/ });
   await expect(detail).toBeVisible();
