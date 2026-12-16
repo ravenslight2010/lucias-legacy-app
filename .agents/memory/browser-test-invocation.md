@@ -38,3 +38,15 @@ Assertions about canonical HTTP state should bypass the page's service-worker fe
 **Why:** A page-level `fetch()` can receive a worker-controlled response instead of the current server record, even when the assertion is intended to prove canonical persistence.
 
 **How to apply:** Use the authenticated `page.request` context for authoritative API reads. Keep page-level fetches when service-worker behavior is part of the scenario, and do not disable workers globally.
+
+Shared browser helpers must preserve the Chromium scroll and assertion behavior already covered by the suite.
+
+**Why:** A custom wheel loop and an added viewport assertion changed a shared recipe helper, caused Chromium shard failures, and still did not establish WebKit viewport parity.
+
+**How to apply:** Compare shared test helpers with the current Chromium baseline before changing them. Keep browser-specific workarounds scoped to proven engine differences and preserve the same outcome assertions.
+
+Viewport screenshots are safer than full-page captures for dynamically sized schedule screens in Playwright WebKit.
+
+**Why:** A full-page capture during a schedule-move regression emitted an uncaught WebKit `ResizeObserver` loop error that the test correctly reported.
+
+**How to apply:** Keep viewport captures for state evidence in this flow; do not suppress the browser error or weaken the page-error assertion.

@@ -2329,6 +2329,13 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     // The route holds only the write under test; the editor's initial GET must
     // complete normally so the regression measures the switch/save race.
     const recipeDialog = await openRecipeSettings(page, scenario.kind);
+    if (scenario.kind === "mixes") {
+      // Mixes are grouped under collapsed brand rows until the operator filters.
+      // Search for the fixture recipe before asserting that row is available.
+      await recipeDialog
+        .getByPlaceholder("Search mixes by name, brand, or flavor…")
+        .fill(recipeName);
+    }
     await expect(
       recipeDialog.getByRole("button", { name: new RegExp(recipeName) }),
     ).toBeVisible({ timeout: 25_000 });
