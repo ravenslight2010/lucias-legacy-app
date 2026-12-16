@@ -7,7 +7,15 @@
  * canonical server response after wake.
  */
 
-import { expect, test, type Browser, type Page, type Route, type TestInfo } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Browser,
+  type Page,
+  type Request,
+  type Route,
+  type TestInfo,
+} from "@playwright/test";
 import { Client } from "pg";
 import { DEFAULT_VALUES, type DayBreaks } from "../src/types";
 import { defaultDayBreaks } from "../src/dayTimeline";
@@ -2565,11 +2573,18 @@ test(
     });
     const peer = await peerContext.newPage();
     const peerSyncRequests: Array<Record<string, string | number | boolean | null>> = [];
+    const peerSyncRequestStartedAt = new WeakMap<Request, number>();
+    peer.on("request", (request) => {
+      const url = new URL(request.url());
+      if (!url.pathname.startsWith("/api/sync/")) return;
+      peerSyncRequestStartedAt.set(request, Date.now());
+    });
     peer.on("requestfinished", async (request) => {
       const url = new URL(request.url());
       if (!url.pathname.startsWith("/api/sync/")) return;
       const entry: Record<string, string | number | boolean | null> = {
         at: Date.now(),
+        startedAt: peerSyncRequestStartedAt.get(request) ?? null,
         method: request.method(),
         path: url.pathname,
         queryKeys: [...url.searchParams.keys()].sort().join(","),
@@ -2733,8 +2748,10 @@ test(
         && entry.path === "/api/sync/today"
         && typeof entry.at === "number"
         && entry.at >= resetRequestedAt
+        && typeof entry.startedAt === "number"
+        && entry.startedAt >= resetRequestedAt
         && typeof entry.queryKeys === "string"
-        && entry.queryKeys.split(",").includes("snapshot")
+        && entry.queryKeys.split(",").includes("today")
         && entry.status === 200
         && entry.responseEpoch === reset.body.epoch
         && entry.responseRunCount === 0
