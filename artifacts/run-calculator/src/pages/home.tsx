@@ -718,6 +718,12 @@ import {
   DeferredSurface,
 } from "../departments/DeferredDepartmentSurface";
 
+import {
+  reportRunInsightsAfterFinalize,
+  buildTunnelDieDefaultEntry,
+  type RunSuggestion,
+} from "../runInsights";
+
 const loadExcelImportDialog = () => import("@/components/ExcelImportDialog");
 const loadSpecImportDialog = () => import("@/components/SpecImportDialog");
 const loadSpecReconcilePanel = () => import("../components/SpecReconcilePanel");

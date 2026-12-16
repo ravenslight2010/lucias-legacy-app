@@ -1578,7 +1578,6 @@ export default function ManageSettingsDialog(): ReactElement {
                     />
                   </div>
                 )}
-
                 {/* Manage runs — supervisor-only panel to remove individual or blank runs */}
                 {manageCategory === "runs" && canManageFactorySettings && <ManageRunsPanel />}
 
