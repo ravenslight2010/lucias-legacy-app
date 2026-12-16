@@ -3266,9 +3266,10 @@ test(
 
       await expect(page.getByRole("alert")).toContainText("The move result is uncertain.");
       expect(committedResponsesHidden).toBe(1);
+      // Full-page capture resizes this dynamic schedule and triggers a WebKit
+      // ResizeObserver pageerror; a viewport screenshot still preserves state.
       await page.screenshot({
         path: testInfo.outputPath("05-lost-move-acknowledgement.png"),
-        fullPage: true,
       });
 
       // The response was lost after commit. Reloading reads canonical state;
@@ -3294,7 +3295,6 @@ test(
       expect(evidence.pageErrors).toEqual([]);
       await page.screenshot({
         path: testInfo.outputPath("06-lost-move-after-reload.png"),
-        fullPage: true,
       });
     } finally {
       await page.unroute("**/api/sync/**", lostAcknowledgementRoute).catch(() => {});
