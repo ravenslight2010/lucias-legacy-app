@@ -64,7 +64,7 @@ export default function DowntimeTrendsTab({ days }: { days: DayIn[] }) {
       </p>
 
       {/* Summary cards */}
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <div className="rounded-xl border border-border bg-card p-3 text-center">
           <Clock className="w-4 h-4 mx-auto mb-1 text-amber-400" />
           <p className="text-xl font-black" data-testid="downtime-total-minutes">{fmtMin(trends.totalMinutes)}</p>
