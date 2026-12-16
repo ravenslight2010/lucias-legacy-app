@@ -784,7 +784,7 @@ export default function SetupProfileEditor({
           allowClear
         />
         {type.trim() && (
-          <div className={isMix || hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
+          <div className={isMix || hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 gap-3 sm:grid-cols-2"}>
             <NumField control={form.control} name={ozKey} label="Oz Per Pizza" />
             {!isMix && !hasRecipe && (
               <NumField control={form.control} name={batchKey} label="Batch Weight (lbs)" />
@@ -1108,12 +1108,12 @@ export default function SetupProfileEditor({
                     {lineType === "crusts" ? (
                       <NumField control={form.control} name="approxLineSpeed" label="Approximate Line Speed (pizzas/min)" step="0.1" />
                     ) : (
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <NumField control={form.control} name="crustsPerCycle" label="Crusts Per Cycle" step="1" />
                         <NumField control={form.control} name="cycleSpeed" label="Cycle Speed (cyc/min)" />
                       </div>
                     )}
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <NumField control={form.control} name="speedAdjustment" label="Speed Adjustment" />
                       <NumField control={form.control} name="freezerTime" label="Freeze Tunnel Time (min)" />
                     </div>
@@ -1131,13 +1131,13 @@ export default function SetupProfileEditor({
                         </p>
                       </div>
                     )}
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div id="setup-profile-pizzas-per-case">
                         <NumField control={form.control} name="pizzasPerCase" label="Pizzas Per Case" step="1" />
                       </div>
                       <NumField control={form.control} name="casesPerSkid" label="Cases Per Skid" step="1" />
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <NumField control={form.control} name="casesPerLayer" label="Extra Case Buffer" step="1" />
                       {lineType === "crusts" ? (
                         <NumField control={form.control} name="crustsPerStack" label="Crusts Per Stack" step="1" />
@@ -1201,7 +1201,7 @@ export default function SetupProfileEditor({
                       }
                       if (typeVal === "labeled" && posVal === "both") {
                         return (
-                          <div className="grid grid-cols-2 gap-3">
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <NumField control={form.control} name="topLabelsPerRoll" label="Top Labels Per Roll" step="1" />
                             <NumField control={form.control} name="bottomLabelsPerRoll" label="Bottom Labels Per Roll" step="1" />
                           </div>
@@ -1456,7 +1456,7 @@ export default function SetupProfileEditor({
                       {v.frontlineRecipeName.trim() && (() => {
                         const hasRecipe = (v.frontlineRecipe ?? []).some(r => Number(r.lbs) > 0);
                         return (
-                          <div className={hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
+                          <div className={hasRecipe ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 gap-3 sm:grid-cols-2"}>
                             <NumField control={form.control} name="sauceOzPerPizza" label="Oz Per Pizza" />
                             {!hasRecipe && <NumField control={form.control} name="sauceBarrelLbs" label="Barrel Weight (lbs)" />}
                           </div>
@@ -1513,7 +1513,7 @@ export default function SetupProfileEditor({
                       {(v.pep1Type ?? "").trim() && (
                         <>
                           <NumField control={form.control} name="pep1Sticks" label="Number of Sticks" />
-                          <div className="grid grid-cols-2 gap-3">
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <NumField control={form.control} name="pep1OzPerPizza" label="Oz Per Pizza" />
                             <NumField control={form.control} name="pep1BatchLbs" label="Batch Weight (lbs)" />
                           </div>
@@ -1538,7 +1538,7 @@ export default function SetupProfileEditor({
                           {(v.pep1TypeB ?? "").trim() && (
                             <>
                               <NumField control={form.control} name="pep1SticksB" label="Number of Sticks" />
-                              <div className="grid grid-cols-2 gap-3">
+                              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <NumField control={form.control} name="pep1OzPerPizzaB" label="Oz Per Pizza" />
                                 <NumField control={form.control} name="pep1BatchLbsB" label="Batch Weight (lbs)" />
                               </div>
@@ -1564,7 +1564,7 @@ export default function SetupProfileEditor({
                           {(v.pep2Type ?? "").trim() && (
                             <>
                               <NumField control={form.control} name="pep2Sticks" label="Number of Sticks" />
-                              <div className="grid grid-cols-2 gap-3">
+                              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <NumField control={form.control} name="pep2OzPerPizza" label="Oz Per Pizza" />
                                 <NumField control={form.control} name="pep2BatchLbs" label="Batch Weight (lbs)" />
                               </div>
@@ -1589,7 +1589,7 @@ export default function SetupProfileEditor({
                               {(v.pep2TypeB ?? "").trim() && (
                                 <>
                                   <NumField control={form.control} name="pep2SticksB" label="Number of Sticks" />
-                                  <div className="grid grid-cols-2 gap-3">
+                                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                     <NumField control={form.control} name="pep2OzPerPizzaB" label="Oz Per Pizza" />
                                     <NumField control={form.control} name="pep2BatchLbsB" label="Batch Weight (lbs)" />
                                   </div>
