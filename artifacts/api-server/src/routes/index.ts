@@ -294,7 +294,6 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "POST /run-suggestions/follow-up", "POST /sync/operational-intents", "POST /sync/manual-section",
     "POST /sync/station-activity",
     "POST /sync/auto-track/claim", "POST /sync/e2e/auto-track-tick", "PUT /sync/today",
-    "POST /cycle-count-schedules/:id/mark-counted",
     "POST /operations-insights/spec-reconciliation", "POST /ai/spec-reconcile",
     "POST /operations-insights/mix-reconciliation", "POST /ai/mix-reconcile",
     "POST /operations-insights/recap", "POST /ai/summary",
@@ -316,7 +315,7 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "POST /import-gold/synthetic-apply",
   ]),
   ...writes("capability-gated", "scoped", "allowed", "manage-inventory", [
-    "POST /cheese-recipes", "DELETE /cheese-recipes", "POST /cycle-count-schedules", "DELETE /cycle-count-schedules",
+    "POST /cheese-recipes", "DELETE /cheese-recipes",
     "POST /die-line-defaults", "DELETE /die-line-defaults", "POST /die-types", "POST /die-types/delete",
     "POST /dough-recipes", "DELETE /dough-recipes", "POST /ingredients", "DELETE /ingredients", "POST /ingredients/merge",
     "POST /freezer-pull-items", "DELETE /freezer-pull-items", "POST /freezer-surplus", "PUT /freezer-surplus/allocations/:runId",
@@ -385,7 +384,7 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
   ]),
   ...writes("capability-gated", "scoped", "allowed", "manage-staff", [
     "PATCH /manager-action-queue/:id", "POST /sync/reset",
-    "POST /profile-data/ai-retention/apply", "POST /profile-data/health-check/apply",
+    "POST /profile-data/health-check/apply",
     "POST /profile-data/health-check/batches/:batchId/undo", "POST /ai-memory/health-check/apply",
   ]),
   {
@@ -414,10 +413,6 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
   ...writes("floor-operational", "scoped", "allowed", undefined, ["POST /ai-memory/facility"]),
   ...writes("manager-only", "scoped", "allowed", "manage-staff", ["POST /ai-corrections", "DELETE /ai-corrections/:id"]),
   ...writes("capability-gated", "scoped", "allowed", "review-incidents", ["POST /reports/operational"]),
-  {
-    method: "POST", path: "/field-checks/hardware-confirmations", ownership: "manager-only",
-    scope: "scoped", sandbox: "allowed", capabilities: ["review-incidents"], capabilityMatch: "all", managerRole: true,
-  },
   {
     method: "POST", path: "/applicator-batch-evidence/finalize", ownership: "manager-only",
     scope: "scoped", sandbox: "allowed", capabilities: ["review-incidents"], capabilityMatch: "all", managerRole: true,

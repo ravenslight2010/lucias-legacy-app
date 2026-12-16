@@ -38,7 +38,6 @@
     "@workspace/anomaly": "workspace:*",
     "@workspace/api-zod": "workspace:*",
     "@workspace/cheese-recipes": "workspace:*",
-    "@workspace/cycle-count": "workspace:*",
     "@workspace/day-summary": "workspace:*",
     "@workspace/db": "workspace:*",
     "@workspace/factory-constants": "workspace:*",

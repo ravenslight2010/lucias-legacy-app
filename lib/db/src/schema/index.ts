@@ -47,7 +47,6 @@ export * from "./mixes";
 export * from "./cheeseRecipes";
 export * from "./doughRecipes";
 export * from "./sauceRecipes";
-export * from "./cycleCountSchedules";
 export * from "./proactiveAlertSettings";
 export * from "./qualityChecks";
 export * from "./qcWorkflowEvents";

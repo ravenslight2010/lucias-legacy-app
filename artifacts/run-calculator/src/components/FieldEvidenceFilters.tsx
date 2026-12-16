@@ -7,9 +7,6 @@ const categories = [
   ["desktop-firefox", "Desktop Firefox"], ["mobile-chrome", "Mobile Chrome"],
   ["mobile-safari", "Mobile Safari"], ["tablet-browser", "Tablet browser"],
   ["other-browser", "Other browser"],
-  ["android-phone", "Android phone (guided hardware)"],
-  ["android-tablet", "Android tablet (guided hardware)"],
-  ["ipad", "iPad (guided hardware)"], ["iphone", "iPhone (guided hardware)"],
 ] as const;
 
 export function FieldEvidenceFilters({ filters, onApply }: {

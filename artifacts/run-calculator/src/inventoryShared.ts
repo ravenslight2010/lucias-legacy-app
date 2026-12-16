@@ -1645,21 +1645,6 @@ export const fetchFieldChecks = (filters: GetFieldChecksParams = {}) => {
   if (filters.deviceCategory !== undefined) query.set("deviceCategory", filters.deviceCategory);
   return api<FieldChecksReport>(`/field-checks${query.size ? `?${query}` : ""}`);
 };
-export const confirmHardwareFieldCheck = (body: {
-  checkName: "touch-accuracy" | "keyboard-clearance" | "orientation-layout" |
-    "safe-area-clearance" | "camera-file-selection" | "update-handoff" |
-    "process-kill-recovery";
-  checkVersion: "2026-09";
-  outcome: "success" | "failure" | "incomplete";
-  observedAt: string;
-  deviceCategory: "android-phone" | "android-tablet" | "ipad" | "iphone";
-}) => diagnosticIngestionApi<{ accepted: number; duplicate: number }>(
-  "hardwareConfirmations",
-  {
-    method: "POST",
-    body: JSON.stringify(body),
-  },
-);
 export const fetchUnreviewedIncidentCount = () =>
   api<{ count: number }>("/incidents/unreviewed-count");
 export const fetchActionableIncidentCount = () => api<{ count: number }>("/incidents/actionable-count");

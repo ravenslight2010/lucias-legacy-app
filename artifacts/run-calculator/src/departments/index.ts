@@ -22,7 +22,6 @@ export {
 } from "./ManagementDepartment";
 export {
   DeferredCheeseRecipesManager,
-  DeferredCycleCountManager,
   DeferredDieLineDefaultsManager,
   DeferredFreezerPullItemsManager,
   DeferredInventoryTab,

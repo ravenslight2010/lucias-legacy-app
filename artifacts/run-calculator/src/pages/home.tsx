@@ -292,7 +292,6 @@ import {
 import { resolveDieLineDefaultsOnSwitch, dieDefaultsKey, dieLineDefaultsFor } from "../dieDefaults";
 import { saveDieLineDefaults } from "../dieLineDefaultsServer";
 import { DIE_LINE_DEFAULTS_QUERY_KEY } from "../hooks/useDieLineDefaults";
-import RunInsightsCard from "../components/RunInsightsCard";
 import {
   reportRunInsightsAfterFinalize,
   buildTunnelDieDefaultEntry,
@@ -378,12 +377,6 @@ import { buildMixPlan, OZ_PER_LB, repointMixesForBrandMerge, repointMixesForFlav
 import { specMixDraftToMix } from "@workspace/premix-import";
 import { fetchMixes, saveMixes } from "@/mixes";
 import { createSwipeState, updateSwipeAxis, resolveSwipe, isSwipeExcludedTarget, type SwipeState as SwipeGestureState } from "@/swipeGesture";
-import {
-  buildCycleCountDueList,
-  DEFAULT_CYCLE_COUNT_SECTIONS,
-} from "@workspace/cycle-count";
-import { useCycleCountSchedules } from "../hooks/useCycleCountSchedules";
-import { markCycleCountCounted } from "../cycleCount";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cachedProfileKeys, getProfileCacheGeneration, subscribeProfileCache } from "../profileCache";
 import ChangePasswordCard from "../components/ChangePasswordCard";
@@ -534,7 +527,6 @@ import { HomeStationTabs } from "../components/HomeStationTabs";
 import {
   DepartmentProvider,
   DeferredCheeseRecipesManager,
-  DeferredCycleCountManager,
   DeferredDieLineDefaultsManager,
   DeferredFreezerPullItemsManager,
   DeferredInventoryTab,
@@ -764,7 +756,6 @@ const loadDoughGuideImportDialog = () =>
 const loadCheeseImportDialog = () => import("@/components/CheeseImportDialog");
 const loadSyncConflictStatsCard = () => import("@/components/SyncConflictStatsCard");
 const loadAuditLogCard = () => import("@/components/AuditLogCard");
-const loadAiCorrectionsCard = () => import("@/components/AiCorrectionsCard");
 const loadSetupProfileEditor = () => import("@/components/SetupProfileEditor");
 const loadDataHealthWorkspace = () => import("../components/DataHealthWorkspace");
 const loadMixedImportReviewQueue = () => import("../components/MixedImportReviewQueue");
@@ -3463,12 +3454,6 @@ export default function Home() {
   // The make-day chosen on the Mix Plan tab (defaults to today).
   const [mixMakeDay, setMixMakeDay] = useState<string>(() => todayStr());
   const [prepMixExpanded, setPrepMixExpanded] = useState<Set<string>>(new Set());
-  // Factory-wide cycle-count schedules (open to all signed-in users) — drives the
-  // Warehouse "Time to Count" card. Marking a section counted is open to any
-  // signed-in user (floor staff perform the counts).
-  const { schedules: cycleCountSchedules } = useCycleCountSchedules(
-    activeTab === "warehouse" || new URLSearchParams(window.location.search).get("screen") === "warehouse",
-  );
   const cycleCountQc = useQueryClient();
   const {
     mixPlanItems,
@@ -3493,11 +3478,6 @@ export default function Home() {
       void cycleCountQc.invalidateQueries({ queryKey: RUN_TEMPLATES_QUERY_KEY });
     }
   }
-  const markCountedMutation = useMutation({
-    mutationFn: (id: string) => markCycleCountCounted(id),
-    onSuccess: (saved) =>
-      cycleCountQc.setQueryData(["cycleCountSchedules"], saved),
-  });
   // Learned per-ingredient batch weights (factory-wide server memory, open to
   // all signed-in users like the other learned stores). Mixes and cheese
   // recipes carry their batch weight from their recipe rows; plain ingredients
@@ -13621,17 +13601,17 @@ export default function Home() {
   // never keep a closure from an earlier Home render.
   const warehouseTabCtxValue = useMemo<WarehouseTabContextValue>(() => ({
     activePackagingRows, activeRunNeedDetails, activeRunValues, activeRuns, activeWarehouseRows,
-    cycleCountSchedules, dayState, freezerPullPlan, freezerSurplus, freezerSurplusBusy,
+    dayState, freezerPullPlan, freezerSurplus, freezerSurplusBusy,
     freezerSurplusError, freezerSurplusLoaded, scheduledAttentionState, scheduledLoadError,
-    isSupervisor, markCountedMutation,
+    isSupervisor,
     adjustFinishedCaseStock, confirmRunSurplus, openScheduleManager, refreshFreezerSurplus,
     replaceRunSurplus, runValuesById, scheduledDays, scheduledValues,
     setPinError, setPinInput, setScheduleDeleteConfirm, setScheduledDays, setScheduleView,
     setShowPinDialog, setShowScheduleDialog, todayScheduledValues, toggleStagedItem,
   }), [activePackagingRows, activeRunNeedDetails, activeRunValues, activeRuns, activeWarehouseRows,
-    cycleCountSchedules, dayState, freezerPullPlan, freezerSurplus, freezerSurplusBusy,
+    dayState, freezerPullPlan, freezerSurplus, freezerSurplusBusy,
     freezerSurplusError, freezerSurplusLoaded, scheduledAttentionState, scheduledLoadError,
-    isSupervisor, markCountedMutation,
+    isSupervisor,
     adjustFinishedCaseStock, confirmRunSurplus, openScheduleManager, refreshFreezerSurplus,
     replaceRunSurplus, runValuesById, scheduledDays, scheduledValues,
     todayScheduledValues, toggleStagedItem]);
@@ -13652,10 +13632,10 @@ export default function Home() {
     mixPlanItems, mixes, scheduledDays, saveMixAlreadyMadeOptimistically,
     acknowledgeMixAlreadyMadeSave]);
   const setupTabCtxValue = useMemo<SetupTabContextValue>(() => ({
-    applyRunSuggestion, circles, commitMissingField, currentRun, doughSubTab, form,
-    getRunSuggestionAcceptWarning, gripSheets, isManager, isSupervisor, shipper, skidStacking, v,
-  }), [applyRunSuggestion, circles, commitMissingField, currentRun, doughSubTab, form,
-    getRunSuggestionAcceptWarning, gripSheets, isManager, isSupervisor, shipper, skidStacking, v]);
+    circles, commitMissingField, currentRun, doughSubTab, form,
+    gripSheets, isManager, isSupervisor, shipper, skidStacking, v,
+  }), [circles, commitMissingField, currentRun, doughSubTab, form,
+    gripSheets, isManager, isSupervisor, shipper, skidStacking, v]);
 
   // ── Context value for extracted sub-components ──────────────────────────
   // Wrapped in useMemo so the object reference only changes when reactive
@@ -13668,13 +13648,13 @@ export default function Home() {
   const homeCtxValue = useMemo(() => ({
     ArrowRight, Button, Calendar, CalendarDays, CalendarPlus, CameraFilePicker,
     CheeseReconcilePanel, ChevronDown, ChevronLeft, ConfirmDeleteButton, DeferredCheeseRecipesManager,
-    DeferredCycleCountManager, DeferredDieLineDefaultsManager, DeferredFreezerPullItemsManager,
+    DeferredDieLineDefaultsManager, DeferredFreezerPullItemsManager,
     DeferredMixesManager, DeferredNamedRecipesManager, DeferredProductionRulesManager,
     DeferredStaffManagementSurface, DeferredSurface, DialogLayerProvider, FileSpreadsheet,
     ImportTemplateDownloads, IngredientAllergenMappingManager, IngredientWeightsPanel, ListPanel,
     ManageRunsPanel, Pencil, Plus, Popover, PopoverContent, PopoverTrigger, RunEstimateBasis,
     ScheduledRecipeWarningCard, Settings, TouchSelect, Trash2, Upload, X,
-    DEFAULT_CYCLE_COUNT_SECTIONS, HOME_DIALOG_CARD_CLASS, HOME_DIALOG_CARD_SCROLL_CLASS,
+    HOME_DIALOG_CARD_CLASS, HOME_DIALOG_CARD_SCROLL_CLASS,
     HOME_DIALOG_OVERLAY_CLASS, PENDING_DUPLICATE_REVIEW_SCAN, PRODUCTION_START_TIME_KEY,
     SHIFT_START_TIME_KEY, DEFAULT_DIE_TYPES, DEFAULT_PEP_TYPES, DEFAULT_VALUES,
     applyAcknowledgedMixSave, applyAcknowledgedNamedRecipeSave, buildProgressAwareTimelineRuns,
@@ -13682,7 +13662,7 @@ export default function Home() {
     canImportProfileGuide, canImportSpec, canManageAllergens, canManageFactorySettings,
     canManageQc, canUseAiTools, checkScheduleSwapEligibility, confirmationDialog,
     directoryReady, doughGuideImportInputRef, enabledImporterTypes, handleSpecPhotoImport,
-    importReopenRequest, legacyHistoryProblem, loadAiCorrectionsCard, loadAuditLogCard,
+    importReopenRequest, legacyHistoryProblem, loadAuditLogCard,
     loadDataHealthWorkspace, loadImportHistoryPanel,
     loadMixedImportReviewQueue, loadMixReconcilePanel, loadSyncConflictStatsCard,
     loadWorkbookWorkflow, manageDialogRef, manageDialogReturnFocusRef, mixedImportQueue, noteBreadcrumb,
@@ -13720,7 +13700,7 @@ export default function Home() {
     commitExcelImport, commitMissingField, commitMultiDayImport, confirmDeleteBrand, confirmDeleteBrandRef, confirmDeleteFlavor,
     confirmDeleteFlavorRef, confirmDeleteStopId, confirmRemoveBlanks, confirmRemoveRun, copiedSummary,
     currentMixPresets, currentRun, currentRunId, currentRunIdRef, customAllergens, cycleCountQc,
-    cycleCountSchedules, dayState, dayStateRef, dedupSorted, deleteCatalogEntryByName, deleteScheduledDay,
+    dayState, dayStateRef, dedupSorted, deleteCatalogEntryByName, deleteScheduledDay,
     deleteStop, dieLineDefaultOverrides, dieTypes,
     doFetch, doughFields, doughIngredients, doughPoolDrift, doughRecipeNameOptions, doughRecipeNames,
     doughRecipesList, doughSauceMigratedRef, doughSubTab, doughVariantPick, editingStop,
@@ -13738,7 +13718,7 @@ export default function Home() {
     isSupervisor, isSyncApplyingRef, lastEndedRun, lastLocalEditRef, lastRunRecall, lastSyncSigRef,
     learnedBatchWeightRows, learnedBatchWeights, learnedBatchWeightsRef, loadMergeSuggestion, logStop, makePackagingList,
     makeSubLogEntry, manageBrandFilter, manageCategory, manageInput, manualStopEnd, manualStopNotes,
-    manualStopReason, manualStopStart, manualStopType, markCountedMutation,
+    manualStopReason, manualStopStart, manualStopType,
     me, mergeBatchBusy, mergeBfBrand, mergeBfMode, mergeBrands, mergeBusy,
     mergeCatalogEntries, mergeCategory, mergeConfirming, mergeError, mergeFlavors,
     mergeFormRef, mergeFromImport, mergeFullUniverse, mergeMap, mergePoolLabel, mergePreviewCount,
@@ -13839,7 +13819,7 @@ export default function Home() {
     cheeseImportPrepared, cheeseImportProgress, cheeseIngredients,
     cheeseNameBrandTags, cheeseNamesForRun, cheeseRecipeNames, cheeseRecipesList,
     circles, circlesList, copiedSummary, currentMixPresets, currentRun, currentRunId,
-    customAllergens, cycleCountQc, cycleCountSchedules, dayState, dedupSorted,
+    customAllergens, cycleCountQc, dayState, dedupSorted,
     dieLineDefaultOverrides, dieTypes, doughFields, doughIngredients, doughPoolDrift,
     doughRecipeNameOptions, doughRecipeNames, doughRecipesList, doughSubTab, doughVariantPick,
     editingStop, enabledCheeseRecipes, existingImportRecipeNames,
@@ -13930,7 +13910,7 @@ export default function Home() {
       cheese1Fields, cheese2Fields, cheese3Fields, cheese4Fields,
       cheeseIngredients, cheeseNameBrandTags, cheeseNamesForRun, cheeseRecipeNames, cheeseRecipesList,
       circles, circlesList, currentMixPresets, currentRun, currentRunId,
-      customAllergens, cycleCountQc, cycleCountSchedules, dayState,
+      customAllergens, cycleCountQc, dayState,
       dieLineDefaultOverrides, dieTypes, doughFields, doughIngredients, doughPoolDrift,
       doughRecipeNameOptions, doughRecipeNames, doughRecipesList, doughSubTab, doughVariantPick,
       editingStop, enabledCheeseRecipes,
