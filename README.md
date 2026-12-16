@@ -87,6 +87,17 @@ GitHub secret scanning and push protection in the repository's Security
 settings when available. GitHub branch-protection rules for required checks
 must be enabled separately in repository settings.
 
+## PostgreSQL backup and recovery
+
+See the [operator backup and isolated-restore runbook](docs/postgresql-backup-restore.md)
+for encrypted logical backups, integrity checks, role/extension prerequisites,
+recovery verification, retention, free-tier offsite storage (S3-compatible R2/B2 or
+separate private GitHub Releases), and redacted webhook alerting. Use
+`node scripts/src/postgres-backup.mjs --help` for manual backup/restore commands and
+`node scripts/src/postgres-backup-offsite.mjs --help` (or `.github/workflows/production-backup.yml`,
+opt-in via `PRODUCTION_BACKUP_ENABLED=true`) for scheduled offsite backups and health checks.
+Database backups do **not** preserve unsynchronized/offline browser-local data.
+
 ## Deliberate archive boundaries
 
 - No V2 application, production database, customer workbook, account/session

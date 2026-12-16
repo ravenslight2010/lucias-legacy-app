@@ -117,6 +117,7 @@ export default function ShippingImportDialog({
       flavors: Array.from(flavorPicks[c.id] ?? []),
       patch: c.patch,
     }));
+  const unmatchedCount = candidates.filter((c) => !(brandPicks[c.id] ?? "").trim()).length;
   const requiresAcknowledgement = applyRows.some((row) => {
     const targets = row.flavors.length ? row.flavors : ["", ...(flavorsByBrand[row.brand] ?? [])];
     return targets.some((flavor) => {
@@ -162,6 +163,19 @@ export default function ShippingImportDialog({
                 Values the guide has but the app can&apos;t match for sure are <span className="font-medium text-foreground">kept as-is</span> — nothing is guessed.
                 Uncheck a row to skip it; unmatched rows need a brand picked first.
               </p>
+              {unmatchedCount > 0 && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+                  data-testid="shipping-import-unmatched-summary"
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                  <span>
+                    {unmatchedCount} of {candidates.length} guide row{candidates.length === 1 ? "" : "s"}{" "}
+                    {unmatchedCount === 1 ? "has" : "have"} no matched brand and will be skipped unless you pick a brand below.
+                  </span>
+                </div>
+              )}
               <div className="space-y-2">
                 {candidates.map((c) => {
                   const brand = brandPicks[c.id] ?? "";

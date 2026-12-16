@@ -265,8 +265,11 @@ export function parseLuciaSpecSheet(grid: SheetGrid): ParsedProfile[] {
       // 4. Applicator / topping row
       const oz = parseLeadingNum(val);
       if (oz !== null) {
-        // Normalize typo `Applcator -` -> `Applicator -` while keeping multiline blend details intact
-        const normalizedType = label.replace(/^applcator\b/i, "Applicator").trim();
+        // Strip leading spec-sheet row prefix (`Applicator -`, `Applcator -`,
+        // `Applicator:`, `Applicator `) while keeping multiline blend details intact.
+        const trimmedLabel = label.trim();
+        const strippedLabel = trimmedLabel.replace(/^appli?cators?\b\s*[-–—:]?\s*/i, "").trim();
+        const normalizedType = strippedLabel && /[a-z]/i.test(strippedLabel) ? strippedLabel : trimmedLabel;
         const app: ParsedApplicator = {
           type: normalizedType,
           ozPerPizza: oz,

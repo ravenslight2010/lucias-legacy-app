@@ -1,0 +1,126 @@
+name: Production PostgreSQL Backup
+
+on:
+  schedule:
+    # Daily encrypted logical backup + offsite replication + retention pruning.
+    - cron: "0 3 * * *"
+    # Independent freshness & size-drop check two hours later to catch missing runs.
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Backup action to run"
+        required: true
+        default: "check-health"
+        type: choice
+        options:
+          - run
+          - check-health
+          - prune-dry-run
+          - list
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-postgres-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Scheduled encrypted offsite backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: >-
+      vars.PRODUCTION_BACKUP_ENABLED == 'true' &&
+      (
+        (github.event_name == 'schedule' && github.event.schedule == '0 3 * * *') ||
+        (github.event_name == 'workflow_dispatch' && inputs.mode == 'run')
+      )
+    steps:
+      - name: Check out backup scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Install PostgreSQL 16 client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client-16
+        shell: bash
+      - name: Create, verify, upload offsite, and prune encrypted backup
+        env:
+          BACKUP_SOURCE_DATABASE_URL: ${{ secrets.BACKUP_SOURCE_DATABASE_URL }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+          BACKUP_STORAGE_BACKEND: ${{ vars.BACKUP_STORAGE_BACKEND }}
+          BACKUP_S3_ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+          BACKUP_S3_REGION: ${{ vars.BACKUP_S3_REGION }}
+          BACKUP_S3_PREFIX: ${{ vars.BACKUP_S3_PREFIX }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          BACKUP_GITHUB_REPO: ${{ vars.BACKUP_GITHUB_REPO }}
+          BACKUP_GITHUB_TOKEN: ${{ secrets.BACKUP_GITHUB_TOKEN }}
+          BACKUP_ALERT_WEBHOOK_URL: ${{ secrets.BACKUP_ALERT_WEBHOOK_URL }}
+          BACKUP_ALERT_WEBHOOK_FORMAT: ${{ vars.BACKUP_ALERT_WEBHOOK_FORMAT }}
+          BACKUP_ALERT_ON_SUCCESS: ${{ vars.BACKUP_ALERT_ON_SUCCESS }}
+          BACKUP_RETENTION_DAILY: ${{ vars.BACKUP_RETENTION_DAILY }}
+          BACKUP_RETENTION_WEEKLY: ${{ vars.BACKUP_RETENTION_WEEKLY }}
+          BACKUP_RETENTION_MONTHLY: ${{ vars.BACKUP_RETENTION_MONTHLY }}
+          BACKUP_MAX_AGE_HOURS: ${{ vars.BACKUP_MAX_AGE_HOURS }}
+          BACKUP_MIN_SIZE_RATIO: ${{ vars.BACKUP_MIN_SIZE_RATIO }}
+          BACKUP_MIN_BYTES: ${{ vars.BACKUP_MIN_BYTES }}
+        run: node scripts/src/postgres-backup-offsite.mjs run
+        shell: bash
+
+  health-check:
+    name: Offsite backup health and freshness check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: >-
+      vars.PRODUCTION_BACKUP_ENABLED == 'true' &&
+      (
+        (github.event_name == 'schedule' && github.event.schedule == '0 5 * * *') ||
+        (github.event_name == 'workflow_dispatch' && inputs.mode != 'run')
+      )
+    steps:
+      - name: Check out backup scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Run offsite backup check or maintenance command
+        env:
+          BACKUP_STORAGE_BACKEND: ${{ vars.BACKUP_STORAGE_BACKEND }}
+          BACKUP_S3_ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+          BACKUP_S3_REGION: ${{ vars.BACKUP_S3_REGION }}
+          BACKUP_S3_PREFIX: ${{ vars.BACKUP_S3_PREFIX }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          BACKUP_GITHUB_REPO: ${{ vars.BACKUP_GITHUB_REPO }}
+          BACKUP_GITHUB_TOKEN: ${{ secrets.BACKUP_GITHUB_TOKEN }}
+          BACKUP_ALERT_WEBHOOK_URL: ${{ secrets.BACKUP_ALERT_WEBHOOK_URL }}
+          BACKUP_ALERT_WEBHOOK_FORMAT: ${{ vars.BACKUP_ALERT_WEBHOOK_FORMAT }}
+          BACKUP_RETENTION_DAILY: ${{ vars.BACKUP_RETENTION_DAILY }}
+          BACKUP_RETENTION_WEEKLY: ${{ vars.BACKUP_RETENTION_WEEKLY }}
+          BACKUP_RETENTION_MONTHLY: ${{ vars.BACKUP_RETENTION_MONTHLY }}
+          BACKUP_MAX_AGE_HOURS: ${{ vars.BACKUP_MAX_AGE_HOURS }}
+          BACKUP_MIN_SIZE_RATIO: ${{ vars.BACKUP_MIN_SIZE_RATIO }}
+          BACKUP_MIN_BYTES: ${{ vars.BACKUP_MIN_BYTES }}
+          DISPATCH_MODE: ${{ inputs.mode }}
+        run: |
+          case "${DISPATCH_MODE:-check-health}" in
+            prune-dry-run)
+              node scripts/src/postgres-backup-offsite.mjs prune --dry-run
+              ;;
+            list)
+              node scripts/src/postgres-backup-offsite.mjs list
+              ;;
+            *)
+              node scripts/src/postgres-backup-offsite.mjs check-health
+              ;;
+          esac
+        shell: bash

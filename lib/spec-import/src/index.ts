@@ -1296,7 +1296,7 @@ const BLEND_PAIR_RE = /(\d+(?:\.\d+)?)\s+([A-Za-z][^,()]*)/g;
  */
 export function stripApplicatorLabel(name: string): string {
   const trimmed = (name ?? "").trim();
-  const stripped = trimmed.replace(/^applicators?\b\s*[-–—:]?\s*/i, "").trim();
+  const stripped = trimmed.replace(/^appli?cators?\b\s*[-–—:]?\s*/i, "").trim();
   return stripped && /[a-z]/i.test(stripped) ? stripped : trimmed;
 }
 
@@ -1370,7 +1370,10 @@ export function extractEmbeddedApplicatorBlends(parsed: ParsedSpecImport): Parse
     ...p,
     applicators: p.applicators.map((a) => {
       const blend = parseEmbeddedBlend(a.type);
-      if (!blend) return a;
+      if (!blend) {
+        const cleanedType = stripApplicatorLabel(a.type);
+        return cleanedType === a.type ? a : { ...a, type: cleanedType };
+      }
       const baseLower = blend.name.toLowerCase();
       // Already extracted this base name in this pass → reuse it. Same named
       // blend at a different per-pizza weight stays ONE recipe.
@@ -5532,7 +5535,7 @@ export function sanitizeParsedSpecImport(
     for (const a of rawApps.slice(0, lim.maxApplicators)) {
       if (!a || typeof a !== "object") continue;
       const ao = a as Record<string, unknown>;
-      const type = clampName(ao.type, lim.maxNameChars);
+      const type = stripApplicatorLabel(clampName(ao.type, lim.maxNameChars));
       const ozPerPizza = num(ao.ozPerPizza);
       if (!type) continue;
       if (ozPerPizza == null) {

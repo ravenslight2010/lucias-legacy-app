@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import path from "node:path";
 
-const names = ["initdb", "pg_ctl", "createdb"];
+const serverToolNames = ["initdb", "pg_ctl", "createdb"];
+const clientToolNames = ["pg_dump", "pg_restore", "psql"];
 
 function isExecutable(file) {
   try {
@@ -11,8 +12,7 @@ function isExecutable(file) {
   } catch { return false; }
 }
 
-/** Resolve one complete server-tool installation, not a client-only PATH. */
-export function resolvePostgresTools({
+function resolvePostgresBinarySet(names, description, {
   env = process.env,
   spawn = spawnSync,
   executable = isExecutable,
@@ -29,5 +29,15 @@ export function resolvePostgresTools({
     const tools = Object.fromEntries(names.map((name) => [name, path.resolve(directory, name + suffix)]));
     if (Object.values(tools).every(executable)) return tools;
   }
-  throw new Error("PostgreSQL server tools (initdb, pg_ctl, createdb) are unavailable; install server binaries or add their directory to PATH.");
+  throw new Error(`PostgreSQL ${description} (${names.join(", ")}) are unavailable; install them or add their directory to PATH.`);
+}
+
+/** Resolve one complete server-tool installation, not a client-only PATH. */
+export function resolvePostgresTools(options = {}) {
+  return resolvePostgresBinarySet(serverToolNames, "server tools", options);
+}
+
+/** Resolve one complete client-tool installation for backup, restore, and verification. */
+export function resolvePostgresClientTools(options = {}) {
+  return resolvePostgresBinarySet(clientToolNames, "client tools", options);
 }

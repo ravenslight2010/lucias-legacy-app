@@ -18,6 +18,7 @@ import {
   legacySyncReadinessSnapshot,
 } from "../lib/capacityTelemetry";
 import { applySyncDeltaData, MANUAL_SECTION_FIELDS } from "@workspace/sync-contract";
+import { rebaseStaleSyncIntent } from "@workspace/sync-contract/stale-base-recovery";
 import type { AutoTrackClaim } from "../lib/autoTrackCoordination";
 import type { AutoTrackClaimServiceDependencies } from "../lib/autoTrackClaimService";
 
@@ -10339,5 +10340,314 @@ describe("PUT /sync — payload sanitizer", () => {
     const stored = await getStored();
     const serialized = JSON.stringify(stored);
     expect(Buffer.byteLength(serialized, "utf8")).toBeLessThanOrEqual(512 * 1024);
+  });
+});
+
+describe("point-in-time recovery — stale post-backup device reconciliation boundary", () => {
+  const DATE = "2030-11-15";
+  const RUN_ID = "pitr-boundary-run";
+  const OFFLINE_RUN_ID = "pitr-offline-run";
+  const T0_META = 1_900_000_000_000;
+  const T1_META = T0_META + 120_000;
+
+  function putToday(
+    payload: Record<string, unknown>,
+    senderId: string,
+    query = "",
+  ) {
+    return fetch(`${baseUrl}/api/sync/today?today=${DATE}${query}`, {
+      method: "PUT",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({ senderId, payload }),
+    });
+  }
+
+  async function seedRestoredT0AndBuildPostBackupState() {
+    // Establish T0 on the server, record its snapshot ID, advance to T1 to
+    // capture the post-backup base held by Device A, then restore the DB row
+    // back to T0 to simulate point-in-time recovery.
+    const t0Write = await putToday({
+      syncVersion: 1,
+      completeness: "complete",
+      baseSnapshotId: emptyCompleteSnapshotId(DATE),
+      dayState: {
+        date: DATE,
+        runs: [{ id: RUN_ID, brand: "Lucia", flavor: "Cheese", metaUpdatedAt: T0_META }],
+      },
+      runValues: {
+        [RUN_ID]: { casesNeeded: 100, casesLeft: 100, skidsCompleted: 0, pizzasPerMin: 30 },
+      },
+      runValuesUpdatedAt: { [RUN_ID]: T0_META },
+    }, "primary-t0");
+    expect(t0Write.status).toBe(200);
+    const t0Body = await t0Write.json() as {
+      snapshotId: string;
+      canonicalRevision: number;
+      data: Record<string, unknown>;
+    };
+
+    const t1Write = await putToday({
+      syncVersion: 1,
+      completeness: "complete",
+      baseSnapshotId: t0Body.snapshotId,
+      dayState: {
+        date: DATE,
+        runs: [{ id: RUN_ID, brand: "Lucia", flavor: "Cheese", metaUpdatedAt: T1_META }],
+      },
+      runValues: {
+        [RUN_ID]: { casesNeeded: 120, casesLeft: 120, skidsCompleted: 0, pizzasPerMin: 30 },
+      },
+      runValuesUpdatedAt: { [RUN_ID]: T1_META },
+    }, "device-stale-a");
+    expect(t1Write.status).toBe(200);
+    const t1Body = await t1Write.json() as {
+      snapshotId: string;
+      canonicalRevision: number;
+      data: Record<string, unknown>;
+    };
+
+    // Roll the daily_sync row back to T0 (simulating PITR snapshot restoration
+    // from an earlier point in time with a historical runValuesUpdatedAt stamp).
+    const t0HistoricalStamp = Date.now() - 10 * 60_000;
+    const restoredT0Data = {
+      ...t0Body.data,
+      runValuesUpdatedAt: { [RUN_ID]: t0HistoricalStamp },
+    };
+    const restoredT0SnapshotId = syncSnapshotId(restoredT0Data);
+    await db
+      .update(dailySyncTable)
+      .set({ data: restoredT0Data as any, canonicalRevision: t0Body.canonicalRevision })
+      .where(and(eq(dailySyncTable.date, DATE), eq(dailySyncTable.scope, "live")));
+
+    // Device A's unsynchronized local intent L2 built on top of post-backup T1,
+    // with a realistic timestamp newer than restored T0 (and <= current server time).
+    const postBackupStamp = Date.now() - 60_000;
+    const localIntentL2: Record<string, unknown> = {
+      syncVersion: 1,
+      completeness: "complete",
+      baseSnapshotId: t1Body.snapshotId,
+      dayState: {
+        date: DATE,
+        runs: [
+          { id: RUN_ID, brand: "Lucia", flavor: "Cheese", metaUpdatedAt: T1_META + 5_000 },
+          { id: OFFLINE_RUN_ID, brand: "Lucia", flavor: "Pep", metaUpdatedAt: T1_META + 5_000 },
+        ],
+      },
+      runValues: {
+        [RUN_ID]: { casesNeeded: 150, casesLeft: 150, skidsCompleted: 4, pizzasPerMin: 45 },
+        [OFFLINE_RUN_ID]: { casesNeeded: 50, casesLeft: 50, skidsCompleted: 0, pizzasPerMin: 30 },
+      },
+      runValuesUpdatedAt: {
+        [RUN_ID]: postBackupStamp,
+        [OFFLINE_RUN_ID]: postBackupStamp,
+      },
+    };
+
+    return {
+      t0Body: { ...t0Body, snapshotId: restoredT0SnapshotId, data: restoredT0Data },
+      t1Body,
+      localIntentL2,
+      postBackupStamp,
+    };
+  }
+
+  it("blocks versioned complete and partial writes from a post-backup base without mutating restored T0", async () => {
+    const { t0Body, t1Body, localIntentL2, postBackupStamp } = await seedRestoredT0AndBuildPostBackupState();
+
+    const completeAttempt = await putToday(localIntentL2, "device-stale-a");
+    expect(completeAttempt.status).toBe(200);
+    expect(completeAttempt.headers.get("X-Sync-Response")).toBe("partial-fallback");
+    expect(completeAttempt.headers.get("X-Sync-Convergence")).toBe("fallback");
+    const completeBody = await completeAttempt.json() as {
+      partialFallback?: boolean;
+      snapshotId: string;
+      canonicalRevision: number;
+      data: {
+        dayState: { runs: Array<{ id: string }> };
+        runValues: Record<string, { casesNeeded: number; pizzasPerMin: number; skidsCompleted?: number }>;
+      };
+    };
+    expect(completeBody.partialFallback).toBe(true);
+    expect(completeBody.snapshotId).toBe(t0Body.snapshotId);
+    expect(completeBody.canonicalRevision).toBe(t0Body.canonicalRevision);
+    expect(completeBody.data.runValues[RUN_ID].casesNeeded).toBe(100);
+    expect(completeBody.data.runValues[RUN_ID].pizzasPerMin).toBe(30);
+    expect(completeBody.data.dayState.runs.map((r) => r.id)).toEqual([RUN_ID]);
+
+    const partialAttempt = await putToday({
+      syncVersion: 1,
+      completeness: "partial",
+      baseSnapshotId: t1Body.snapshotId,
+      runValues: {
+        [RUN_ID]: { casesNeeded: 150, casesLeft: 150, skidsCompleted: 0, pizzasPerMin: 45 },
+      },
+      runValuesUpdatedAt: { [RUN_ID]: postBackupStamp },
+    }, "device-stale-a");
+    expect(partialAttempt.status).toBe(200);
+    expect(partialAttempt.headers.get("X-Sync-Response")).toBe("partial-fallback");
+    const partialBody = await partialAttempt.json() as {
+      partialFallback?: boolean;
+      snapshotId: string;
+      canonicalRevision: number;
+    };
+    expect(partialBody.partialFallback).toBe(true);
+    expect(partialBody.snapshotId).toBe(t0Body.snapshotId);
+    expect(partialBody.canonicalRevision).toBe(t0Body.canonicalRevision);
+  });
+
+  it("documents the three-way rebase boundary: conflicts stay server-owned and operational fields require review, while non-conflicting setup edits and post-backup runs reapply", async () => {
+    const { t0Body, t1Body, localIntentL2 } = await seedRestoredT0AndBuildPostBackupState();
+
+    // First push fails closed with partial-fallback carrying restored T0.
+    const fallbackRes = await putToday(localIntentL2, "device-stale-a");
+    const fallbackBody = await fallbackRes.json() as {
+      partialFallback?: boolean;
+      snapshotId: string;
+      serverTime: number;
+      data: Record<string, unknown>;
+    };
+    expect(fallbackBody.partialFallback).toBe(true);
+
+    // If the device runs automatic stale-base rebase against restored T0 and retries:
+    const rebased = rebaseStaleSyncIntent(t1Body.data, localIntentL2, fallbackBody.data, {
+      snapshotId: fallbackBody.snapshotId,
+      serverTime: fallbackBody.serverTime,
+      enforceOperationalAuthority: true,
+    });
+    expect(rebased.retainedServerConflicts).toBeGreaterThanOrEqual(1);
+    expect(rebased.reviewRequiredChanges).toBeGreaterThanOrEqual(1);
+    expect(rebased.reappliedChanges).toBeGreaterThanOrEqual(1);
+
+    const retryRes = await putToday(rebased.payload, "device-stale-a");
+    expect(retryRes.status).toBe(200);
+    const retryBody = await retryRes.json() as {
+      partialFallback?: boolean;
+      canonicalRevision: number;
+      data: {
+        dayState: { runs: Array<{ id: string }> };
+        runValues: Record<string, { casesNeeded: number; pizzasPerMin: number; skidsCompleted: number }>;
+      };
+    };
+    expect(retryBody.partialFallback).not.toBe(true);
+    expect(retryBody.canonicalRevision).toBeGreaterThan(t0Body.canonicalRevision);
+    // Conflicting field (T0=100, T1=120, L2=150) stays at restored T0 value:
+    expect(retryBody.data.runValues[RUN_ID].casesNeeded).toBe(100);
+    // Command-owned operational field is fenced and does not adopt local value 4:
+    expect(retryBody.data.runValues[RUN_ID].skidsCompleted ?? 0).toBe(0);
+    // Non-conflicting setup edit (T0=30, T1=30, L2=45) and post-backup run ARE reapplied:
+    expect(retryBody.data.runValues[RUN_ID].pizzasPerMin).toBe(45);
+    expect(retryBody.data.dayState.runs.map((r) => r.id)).toContain(OFFLINE_RUN_ID);
+  });
+
+  it("shows legacy unversioned writes bypass the snapshot fence until SYNC_LEGACY_COMPLETE_WRITES=reject is set", async () => {
+    const { t0Body, postBackupStamp } = await seedRestoredT0AndBuildPostBackupState();
+
+    const legacyPayload = {
+      dayState: {
+        date: DATE,
+        runs: [{ id: RUN_ID, brand: "Lucia", flavor: "Cheese", metaUpdatedAt: T1_META + 5_000 }],
+      },
+      runValues: {
+        [RUN_ID]: { casesNeeded: 150, casesLeft: 150, skidsCompleted: 0, pizzasPerMin: 30 },
+      },
+      runValuesUpdatedAt: { [RUN_ID]: postBackupStamp },
+    };
+
+    // With SYNC_LEGACY_COMPLETE_WRITES=reject, unversioned clients are blocked with 409.
+    process.env.SYNC_LEGACY_COMPLETE_WRITES = "reject";
+    try {
+      const blocked = await putToday(legacyPayload, "legacy-stale-device");
+      expect(blocked.status).toBe(409);
+      expect(blocked.headers.get("X-Sync-Response")).toBe("legacy-rejected");
+      expect(await blocked.json()).toMatchObject({
+        code: "SYNC_CLIENT_UPGRADE_REQUIRED",
+        partialFallback: true,
+        snapshotId: t0Body.snapshotId,
+        data: { runValues: { [RUN_ID]: { casesNeeded: 100 } } },
+      });
+    } finally {
+      delete process.env.SYNC_LEGACY_COMPLETE_WRITES;
+    }
+
+    // Without SYNC_LEGACY_COMPLETE_WRITES=reject (compatibility window), a legacy
+    // unversioned write with a newer timestamp overwrites the restored value.
+    const overwritten = await putToday(legacyPayload, "legacy-stale-device");
+    expect(overwritten.status).toBe(200);
+    expect(overwritten.headers.get("Deprecation")).toBe("true");
+    const overwrittenBody = await overwritten.json() as {
+      data: { runValues: Record<string, { casesNeeded: number }> };
+    };
+    expect(overwrittenBody.data.runValues[RUN_ID].casesNeeded).toBe(150);
+  });
+
+  it("fences post-backup operational intents and shows resetEpoch only blocks epochs behind the server", async () => {
+    const { t0Body, t1Body, localIntentL2 } = await seedRestoredT0AndBuildPostBackupState();
+
+    // 1. Operational intent from post-backup generation T1 on an existing restored run -> conflicted.
+    const staleLifecycle = await fetch(`${baseUrl}/api/sync/operational-intents?today=${DATE}`, {
+      method: "POST",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({
+        senderId: "device-stale-a",
+        intent: {
+          version: 1,
+          id: "pitr-boundary-start-1",
+          date: DATE,
+          runId: RUN_ID,
+          observedGeneration: `${RUN_ID}:${T1_META}`,
+          baseRevision: t1Body.canonicalRevision,
+          resetEpoch: 0,
+          effectiveAt: Date.now() - 30_000,
+          action: "lifecycle",
+          lifecycle: "start",
+        },
+      }),
+    });
+    expect(staleLifecycle.status).toBe(200);
+    const staleLifecycleBody = await staleLifecycle.json() as {
+      outcome: string;
+      data: { dayState: { runs: Array<{ id: string; startedAt?: number }> } };
+    };
+    expect(staleLifecycleBody.outcome).toBe("conflicted");
+    expect(staleLifecycleBody.data.dayState.runs[0].startedAt).toBeUndefined();
+
+    // 2. Operational intent targeting a post-backup run absent from T0 -> review-required.
+    const missingRunIntent = await fetch(`${baseUrl}/api/sync/operational-intents?today=${DATE}`, {
+      method: "POST",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({
+        senderId: "device-stale-a",
+        intent: {
+          version: 1,
+          id: "pitr-boundary-missing-1",
+          date: DATE,
+          runId: OFFLINE_RUN_ID,
+          observedGeneration: `${OFFLINE_RUN_ID}:${T1_META}`,
+          baseRevision: t1Body.canonicalRevision,
+          resetEpoch: 0,
+          effectiveAt: Date.now() - 25_000,
+          action: "lifecycle",
+          lifecycle: "start",
+        },
+      }),
+    });
+    expect(missingRunIntent.status).toBe(200);
+    const missingRunBody = await missingRunIntent.json() as { outcome: string; snapshotId: string };
+    expect(missingRunBody.outcome).toBe("review-required");
+
+    // 3. A device carrying a resetEpoch ahead of the restored server (clientEpoch=2 > serverEpoch=0)
+    // is NOT fenced by the reset-epoch check; it is fenced by baseSnapshotId -> partial-fallback.
+    const aheadEpochRes = await putToday(localIntentL2, "device-ahead-epoch", "&epoch=2");
+    expect(aheadEpochRes.status).toBe(200);
+    expect(aheadEpochRes.headers.get("X-Sync-Response")).toBe("partial-fallback");
+    const aheadEpochBody = await aheadEpochRes.json() as {
+      stale?: boolean;
+      partialFallback?: boolean;
+      snapshotId: string;
+    };
+    expect(aheadEpochBody.stale).not.toBe(true);
+    expect(aheadEpochBody.partialFallback).toBe(true);
+    expect(aheadEpochBody.snapshotId).toBe(missingRunBody.snapshotId);
+    expect(t0Body.snapshotId).not.toBe(t1Body.snapshotId);
   });
 });

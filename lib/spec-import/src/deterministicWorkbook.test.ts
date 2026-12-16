@@ -275,6 +275,31 @@ describe("parseDeterministicSpecWorkbook", () => {
     expect(result.parsed.recipes.some((r) => r.kind === "cheese" && /Aldo's Cheese Mix/i.test(r.name))).toBe(true);
   });
 
+  it("strips leading Applicator / Applcator prefixes from plain applicator topping rows", () => {
+    const result = parseDeterministicSpecWorkbook([{
+      name: "OZ",
+      rows: [
+        ["Aldo's", "SUPREME"],
+        ["Parbake crust (Aldo's recipe - 12\" Dies)", "6.50", "7.70"],
+        ["Aldo's Sauce (made in house)", "4.00"],
+        ["Applicator - Whole Milk Mozzarella", "3.00"],
+        ["Applcator - Red Onion Diced", "0.75"],
+        ["Applicator  - Mozzarella Part Skim", "1.50"],
+        ["Applicator Halal Skim Mozzarella Cheese", "2.00"],
+        ["TARGET WEIGHT", "17.75"],
+      ],
+    }]);
+
+    expect(result.supported).toBe(true);
+    expect(result.parsed.profiles).toHaveLength(1);
+    expect(result.parsed.profiles[0]!.applicators.map((a) => a.type)).toEqual([
+      "Whole Milk Mozzarella",
+      "Red Onion Diced",
+      "Mozzarella Part Skim",
+      "Halal Skim Mozzarella Cheese",
+    ]);
+  });
+
   it("parses Lucia dough and sauce procedure sheets (multi-bag, drum batch, parenthetical & inline units)", () => {
     const dough = parseDeterministicSpecWorkbook([{
       name: "Sheet1",

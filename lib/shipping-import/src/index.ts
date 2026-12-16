@@ -256,22 +256,62 @@ export function shippingPatchFromRow(row: ShippingGuideRow): { patch: ShippingPa
 }
 
 /**
+ * Shipping-guide brand normalization key: same as `looseNameKey` plus dropping
+ * plural `"pizzas"` (factory profiles frequently end in `"Pizzas"`, e.g.
+ * `"Corner Booth Pizzas"` or `'11" Hannaford Pizzas'`, while the guide omits
+ * it). Keeps tokens if dropping `"pizzas"` would empty the key.
+ */
+function shippingBrandKey(name: string): string {
+  const base = looseNameKey(name);
+  if (!base) return "";
+  const tokens = base.split(" ");
+  const kept = tokens.filter((t) => t !== "pizzas");
+  return (kept.length ? kept : tokens).join(" ");
+}
+
+/**
+ * Extract an explicit inch size (7, 9, 11, 12) from a guide row's BOX and/or
+ * CIRCLE cells. Returns null when neither states a size or when they disagree
+ * so we never guess a size-prefixed brand.
+ */
+function extractRowSize(box?: string, circle?: string): string | null {
+  const sizeFrom = (raw?: string): string | null => {
+    const v = lc(raw ?? "").trim();
+    if (!v) return null;
+    const m = v.match(/\b(7|9|11|12)\s*(?:''|["”]|in\b|”)?/);
+    return m ? m[1] : null;
+  };
+  const boxSize = sizeFrom(box);
+  const circleSize = sizeFrom(circle);
+  if (boxSize && circleSize && boxSize !== circleSize) return null;
+  return boxSize ?? circleSize;
+}
+
+/**
  * Match a guide row label against the app's known brands:
- * exact (ci) → loose key → near-duplicate (single edit / word variant).
+ * exact (ci) → shipping loose key / near-duplicate (dropping plural "pizzas"
+ * and tolerating word-order / single-typo drift) → size-qualified match using
+ * the row's BOX/CIRCLE inch size when the label itself carries no digits.
  * Returns null when no confident match — the manager picks in the review.
  */
-export function matchShippingBrand(guideName: string, brands: ReadonlyArray<string>): string | null {
+export function matchShippingBrand(
+  guideName: string,
+  brands: ReadonlyArray<string>,
+  options?: { box?: string; circle?: string },
+): string | null {
   const want = lc(norm(guideName));
   if (!want) return null;
   for (const b of brands) if (lc(norm(b)) === want) return b;
-  const wantKey = looseNameKey(guideName);
-  if (wantKey) {
-    const hits = brands.filter((b) => looseNameKey(b) === wantKey);
-    if (hits.length === 1) return hits[0];
-    if (hits.length > 1) return null; // ambiguous — let the manager pick
+  const matcher = buildNearDupNameMatcher(brands, { keyOf: shippingBrandKey });
+  const direct = matcher(guideName);
+  if (direct) return direct;
+  if (!/\d/.test(guideName)) {
+    const rowSize = extractRowSize(options?.box, options?.circle);
+    if (rowSize) {
+      return matcher(`${rowSize} ${guideName}`);
+    }
   }
-  const matcher = buildNearDupNameMatcher(brands);
-  return matcher(guideName);
+  return null;
 }
 
 /** Parse + map + match: the full prepared review list for the dialog. */
@@ -299,7 +339,7 @@ export function buildShippingCandidates(
     return {
       id: `ship-${i}`,
       guideName: row.name,
-      brand: matchShippingBrand(row.name, brands),
+      brand: matchShippingBrand(row.name, brands, { box: row.box, circle: row.circle }),
       patch,
       unmapped,
       ...(sourceCells?.name ? { sourceCell: sourceCells.name } : {}),
