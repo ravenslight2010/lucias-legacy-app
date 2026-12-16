@@ -1,8 +1,9 @@
-# Active V1 application roadmap
+# Active application roadmap
 
-The user selected `lucias-legacy-app` as the active development target. This is
-a development direction, not a production cutover: this repository's current
-setup has no imported production database or production credentials.
+`lucias-legacy-app` is the published application and the active development
+target. The current work is focused on making its self-hosted deployment
+repeatable and safe. Production credentials and production data remain outside
+the repository and must never be added to it.
 
 ## Priority 0 — Keep the automatic GitHub readiness result trustworthy
 
@@ -60,17 +61,19 @@ phase except where the import review itself is under test.
 - Keep recovery evidence distinct from importer success; an import review does
   not prove that multiple devices converged.
 
-## Priority 4 — Production activation and operational readiness
+## Priority 4 — Self-hosting and operational readiness
 
-**Status:** Not approved by this roadmap.
+**Status:** Active.
 
-- Before any production cutover, decide the target database, account/manager
-  bootstrap, backup and restore, data migration, domain, monitoring, and rollback
-  owner.
-- Rehearse migration and restore using an isolated copy before touching live
-  data.
-- Treat “active app” as the chosen codebase only. Do not move production data,
-  change live routing, or publish as a consequence of that choice alone.
+- Document the self-host target, runtime versions, environment variables,
+  database migration process, account bootstrap, domain, monitoring, and
+  rollback owner.
+- Rehearse backup, isolated restore, migration, and rollback before changing
+  the live deployment.
+- Use `/api/livez` for liveness and `/api/readyz` for readiness; do not treat an
+  open TCP port as proof that the application is ready.
+- Keep production credentials and data in the hosting environment, never in Git.
 
-**Exit criteria:** a separate, explicit go/no-go decision based on current
-production evidence, not this roadmap or a green GitHub check.
+**Exit criteria:** self-host deployment documentation, isolated restore evidence,
+validated health probes, and an explicit rollback plan are available before
+moving live traffic.

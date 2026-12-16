@@ -1,19 +1,20 @@
-# Lucia Legacy App
+# Lucia's Legacy App
 
-Standalone archive of the V1 web calculator and API server from the
-Production Run Calculator project. This snapshot is for legacy reference and
-focused development; it is not the current V2 application.
+Lucia's production web calculator and API server. The application is published
+and is being prepared for self-hosted operation. It contains the V1 calculator
+and its supporting API; it is not the separate V2 application.
 
 ## Included
 
-- `artifacts/run-calculator` — V1 React/Vite web application.
-- `artifacts/api-server` — V1 Express API.
+- `artifacts/run-calculator` — React/Vite web application.
+- `artifacts/api-server` — Express API.
 - `lib/` — shared packages required by those applications.
 - `scripts/src/` — the build identity and small helper set used by V1.
 
 ## Install, test, and build
 
-Requires Node.js 26 and pnpm 12.
+Requires Node.js 26 and pnpm 10.26.1. The repository includes `.nvmrc` with the
+required Node major version, and the root `package.json` pins the pnpm version.
 
 ```sh
 pnpm install
@@ -21,9 +22,40 @@ pnpm test
 pnpm build
 ```
 
+For a self-hosted production process, build once during deployment and then
+start the built API from the workspace root:
+
+```sh
+NODE_ENV=production pnpm build
+NODE_ENV=production pnpm start
+```
+
+Keep `DATABASE_URL`, `AUTH_TOKEN_SECRET` (or the supported legacy
+`SESSION_SECRET`), and the other runtime secrets in the host's environment or
+secret manager. Do not run the development command or schema-push command as
+the production process.
+
 `pnpm test` is the quick local check. GitHub Actions adds the full workspace
 tests, type checks, build, and a disposable PostgreSQL database on Linux; it
 also builds and runs the portable checks on Windows.
+
+## Self-hosting
+
+The production API serves the built web application from the same process when
+`NODE_ENV=production`. Configure `PORT`, `DATABASE_URL`, an authentication
+secret (`AUTH_TOKEN_SECRET` or `SESSION_SECRET`; production secrets must be at
+least 32 characters), and the application-specific integration settings
+required by the features you enable. Run database migrations or the documented
+schema setup before starting the API.
+
+Use `/api/livez` for a process liveness probe and `/api/readyz` for a readiness
+probe. A deployment should not route traffic until readiness succeeds; the
+server listens before startup initialization and reports database and audit
+protection failures through readiness.
+
+Before moving production data, follow the [PostgreSQL backup and isolated-restore
+runbook](docs/postgresql-backup-restore.md) and rehearse restore and rollback on
+an isolated database.
 
 The **Legacy automated readiness** workflow coordinates the workspace, security,
 browser and mobile-web jobs into one fail-closed result for PRs, `main` and
@@ -98,15 +130,12 @@ separate private GitHub Releases), and redacted webhook alerting. Use
 opt-in via `PRODUCTION_BACKUP_ENABLED=true`) for scheduled offsite backups and health checks.
 Database backups do **not** preserve unsynchronized/offline browser-local data.
 
-## Deliberate archive boundaries
+## Deliberate repository boundaries
 
-- No V2 application, production database, customer workbook, account/session
-  record, credential, dependency directory, build output, or generated test
-  evidence is included.
-- The source-library reconciliation capture endpoint and its bundled
-  production evidence are omitted from this public archive.
-- The initial commit is a clean source snapshot. Upstream Git history is not
-  included or implied.
+- No production database, customer workbook, account/session record, credential,
+  dependency directory, build output, or generated test evidence is included.
+- The source-library reconciliation capture endpoint and its bundled production
+  evidence are not included in this repository.
 
 ## Agent guidance
 
@@ -116,4 +145,4 @@ records their scope and the current workspace-only skill limitations. The
 `.local/` directory is Git-ignored, so its custom skills are not part of this
 repository snapshot.
 
-See [SOURCE.md](SOURCE.md) for the pinned upstream revision and V1 baseline.
+See [SOURCE.md](SOURCE.md) for the pinned source revision and application baseline.
