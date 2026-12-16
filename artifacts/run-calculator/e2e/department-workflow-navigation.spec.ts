@@ -12,18 +12,24 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
 import {
+  AuthorizedBrowserFixtures,
   cleanupTestUsers,
   requireIsolatedTestDatabase,
   uniqueTestId,
 } from "./isolation";
+import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 import {
   dismissOnboardingIfPresent,
   signUpAndHandleOnboarding,
 } from "./onboarding";
+import { DEFAULT_VALUES } from "../src/types";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
+const API_BASE = requireLocalFixtureApiOrigin("department workflow browser check");
+const TODAY = new Date().toISOString().slice(0, 10);
 const testUsernames = new Set<string>();
+let fixtures: AuthorizedBrowserFixtures | undefined;
 
 function uid(): string {
   return `e2e_departments_${Math.random().toString(36).slice(2, 10)}`;
@@ -33,18 +39,28 @@ async function expectAlertMenuClosed(page: Page): Promise<void> {
   await expect(page.locator('[role="menu"]')).toBeHidden({ timeout: 5_000 });
 }
 
-test.beforeAll(async () => {
+test.beforeAll(async ({ playwright }) => {
   await requireIsolatedTestDatabase("department workflow browser check");
+  fixtures = await AuthorizedBrowserFixtures.create(
+    playwright,
+    API_BASE,
+    SIGNUP_CODE,
+  );
 });
 
 test.afterAll(async () => {
-  if (!process.env.DATABASE_URL || testUsernames.size === 0) return;
-  const db = new Client({ connectionString: process.env.DATABASE_URL });
   try {
-    await db.connect();
-    await cleanupTestUsers(db, testUsernames);
+    await fixtures?.cleanup({ syncDates: [TODAY] });
   } finally {
-    await db.end().catch(() => {});
+    if (process.env.DATABASE_URL && testUsernames.size > 0) {
+      const db = new Client({ connectionString: process.env.DATABASE_URL });
+      try {
+        await db.connect();
+        await cleanupTestUsers(db, testUsernames);
+      } finally {
+        await db.end().catch(() => {});
+      }
+    }
   }
 });
 
@@ -76,41 +92,46 @@ async function promoteToManager(username: string): Promise<void> {
   }
 }
 
-async function seedPendingRun(page: Page): Promise<string> {
+async function seedPendingRun(page: Page, token: string): Promise<string> {
   const runId = uniqueTestId("department_run");
+  const now = Date.now();
+  const values = { ...DEFAULT_VALUES, casesNeeded: 1 };
+
+  // Stop the signed-in page before writing the canonical fixture so a stale
+  // client snapshot cannot race the disposable server baseline.
   await page.evaluate(() => {
-    const keys = Array.from({ length: localStorage.length }, (_, index) =>
-      localStorage.key(index),
-    );
-    for (const key of keys) {
-      if (key?.startsWith("run-calc-run-")) localStorage.removeItem(key);
-    }
-    localStorage.removeItem("run-calc-day");
+    localStorage.clear();
+    sessionStorage.clear();
   });
-  await page.addInitScript((id: string) => {
-    // Apply this only to the seed reload. Later reloads must preserve the
-    // lifecycle written by Start Run and the department navigation checks.
-    if (sessionStorage.getItem("department-pending-seed-applied") === "1") return;
-    sessionStorage.setItem("department-pending-seed-applied", "1");
-    localStorage.setItem(
-      "run-calc-day",
-      JSON.stringify({
-        date: new Date().toISOString().slice(0, 10),
+  await page.goto("about:blank");
+  if (!fixtures) throw new Error("Department browser fixtures were not initialized.");
+  await fixtures.seedCanonicalTodaySnapshot({
+    token,
+    senderId: `department-workflow-${runId}`,
+    date: TODAY,
+    payload: {
+      dayState: {
+        date: TODAY,
         runs: [{
-          id,
+          id: runId,
           brand: "Department",
           flavor: "Navigation",
-          casesNeeded: 1,
+          metaUpdatedAt: now,
           seeded: false,
         }],
         currentIndex: 0,
-        // Do not create a same-day reset boundary in the disposable fixture;
-        // the app's normal reset scheduler owns that value.
+        currentRunId: runId,
         resetAt: 0,
-      }),
-    );
-  }, runId);
-  await page.reload({ waitUntil: "domcontentloaded" });
+        substitutions: [],
+        substitutionLog: [],
+        stagedItems: {},
+      },
+      runValues: { [runId]: values },
+      runValuesUpdatedAt: { [runId]: now },
+      packagingProgress: {},
+    },
+  });
+  await page.goto("/");
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
   await expect
     .poll(
@@ -157,7 +178,10 @@ test("production, warehouse, QC, and management remain connected after navigatio
   testUsernames.add(username);
   await signUp(page, username);
   await promoteToManager(username);
-  const runId = await seedPendingRun(page);
+  const authCookie = (await page.context().cookies(API_BASE))
+    .find((cookie) => cookie.name === "rc_auth");
+  if (!authCookie) throw new Error("Signed-in department fixture is missing its auth cookie.");
+  const runId = await seedPendingRun(page, authCookie.value);
 
   await dismissOnboarding(page);
   await selectCanonicalFixtureRun(page, runId);

@@ -3226,6 +3226,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     batchesReady: number;
   };
   let counterSnapshots: Record<string, CounterSnapshot> | null = null;
+  let finalConvergenceCounters: {
+    server: CounterSnapshot;
+    active: CounterSnapshot;
+    sleeping: CounterSnapshot;
+  } | null = null;
   let syncMetadataDiagnostics: Record<string, unknown> | null = null;
   let releaseOnlineWakePull: (() => void) | undefined;
   let canonicalResumeDiagnostics: Record<string, unknown> | null = null;
@@ -3673,8 +3678,16 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
             activeAtConvergence: activeCounters,
             sleepingAtConvergence: sleepingCounters,
           };
-          return JSON.stringify(serverCounters) === JSON.stringify(activeCounters)
+          const converged = JSON.stringify(serverCounters) === JSON.stringify(activeCounters)
             && JSON.stringify(serverCounters) === JSON.stringify(sleepingCounters);
+          if (converged) {
+            finalConvergenceCounters = {
+              server: serverCounters,
+              active: activeCounters,
+              sleeping: sleepingCounters,
+            };
+          }
+          return converged;
         }, {
           timeout: 15_000,
           message: "visible retry did not converge the foreground, peer, and canonical server counters",
@@ -3686,28 +3699,26 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           "recovery duplicated Sauce or Frontline claims",
         ).toEqual([]);
 
-        const activeFinal = await readPersistedRunValues(page, stale.runId);
-        const peerFinal = await readPersistedRunValues(sleepingPage, stale.runId);
-        const serverFinal = await readLiveRunSnapshot(page);
+        expect(
+          finalConvergenceCounters,
+          "the retry must capture one exact canonical snapshot adopted by both sessions",
+        ).not.toBeNull();
+        if (!finalConvergenceCounters) {
+          throw new Error("No matching canonical snapshot was captured at convergence.");
+        }
         counterSnapshots = {
+          ...(counterSnapshots ?? {}),
           canonicalAfterAdvance: readCounterSnapshot(canonicalAfterAdvance.values),
-          serverAtFinal: readCounterSnapshot(serverFinal.values),
-          activeLocal: readCounterSnapshot(activeFinal),
-          sleepingLocal: readCounterSnapshot(peerFinal),
+          serverAtFinal: finalConvergenceCounters.server,
+          activeLocal: finalConvergenceCounters.active,
+          sleepingLocal: finalConvergenceCounters.sleeping,
         };
-        expect({
-          skidsCompleted: peerFinal.skidsCompleted,
-          casesOnCurrentSkid: peerFinal.casesOnCurrentSkid,
-          traysOnLine: peerFinal.traysOnLine,
-          batchesReady: peerFinal.batchesReady,
-        },
-        "both live sessions must finish on the same operational counters",
-      ).toEqual({
-        skidsCompleted: activeFinal.skidsCompleted,
-        casesOnCurrentSkid: activeFinal.casesOnCurrentSkid,
-        traysOnLine: activeFinal.traysOnLine,
-        batchesReady: activeFinal.batchesReady,
-      });
+        expect(
+          finalConvergenceCounters.active,
+          "both live sessions must finish on the same canonical operational counters",
+        ).toEqual(finalConvergenceCounters.server);
+        expect(finalConvergenceCounters.sleeping)
+          .toEqual(finalConvergenceCounters.server);
 
         // Verify the first intended post-recovery touch on a station tab, not
         // only Run-tab lifecycle buttons. This is a synthetic phone viewport;

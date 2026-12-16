@@ -478,8 +478,13 @@ async function openRunIngredientDetailDialog(page: Page, runId: string) {
   // Center the control before clicking so the fixed phone navigation bar
   // cannot cover it. Keep a normal pointer click to preserve the real journey.
   await button.evaluate((element) =>
-    element.scrollIntoView({ block: "center", inline: "nearest" }),
+    element.scrollIntoView({
+      behavior: "instant",
+      block: "center",
+      inline: "nearest",
+    }),
   );
+  await expect(button).toBeInViewport();
   await button.click();
   const detail = page.getByRole("dialog", { name: /Ingredient Detail/ });
   await expect(detail).toBeVisible();
@@ -1941,12 +1946,13 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       expect(peerPendingAfterFirstEdit).toBe(pendingAfterFirstEdit);
 
       await page.getByTestId("tab-run").click();
-      const runOneSummary = page.getByText("Run 1 of 2", { exact: true });
-      if (!(await runOneSummary.isVisible())) {
+      const runIdentity = page.getByTestId("run-identity");
+      if (await runIdentity.getAttribute("data-run-id") !== currentRunId) {
         await page.getByRole("button", { name: "Select run 1", exact: true }).click();
       }
-      await expect(runOneSummary).toBeVisible();
+      await expect(runIdentity).toHaveAttribute("data-run-id", currentRunId);
       const startRun = page.getByTestId("button-start-run");
+      await expect(startRun).toBeVisible();
       await startRun.click();
       await expect(startRun).toBeHidden({ timeout: 20_000 });
       await expect(
