@@ -619,6 +619,43 @@ async function readBrowserRecipeRows(
   });
 }
 
+type MixRunRecipeRow = { ingredient: string; lbs: number; ingredientId?: string };
+
+function normalizeMixRunRecipeRows(value: unknown): MixRunRecipeRow[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.map((value) => {
+    const row = value as {
+      ingredient?: unknown;
+      ingredientId?: unknown;
+      lbs?: unknown;
+    };
+    return {
+      ingredient: String(row.ingredient ?? ""),
+      lbs: Number(row.lbs),
+      ...(row.ingredientId === undefined
+        ? {}
+        : { ingredientId: typeof row.ingredientId === "string" ? row.ingredientId : "" }),
+    };
+  });
+}
+
+async function readBrowserMixRunRecipeRows(
+  page: Page,
+  runId: string,
+  field: string,
+): Promise<MixRunRecipeRow[] | null> {
+  const rows = await page.evaluate(({ storageKey, fieldName }) => {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const values = JSON.parse(raw) as Record<string, unknown>;
+    return values[fieldName] ?? null;
+  }, {
+    storageKey: `run-calc-run-${runId}`,
+    fieldName: field,
+  });
+  return normalizeMixRunRecipeRows(rows);
+}
+
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(stableJson).join(",")}]`;
@@ -1919,7 +1956,12 @@ for (const scenario of sharedRecipeFreezeScenarios) {
         try {
           await expect
             .poll(
-              () => readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
+              async () => {
+                const rows = normalizeMixRunRecipeRows(
+                  await readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
+                );
+                return rows?.map(({ ingredient, lbs }) => ({ ingredient, lbs })) ?? null;
+              },
               {
                 timeout: 20_000,
                 message: "the canonical pending run should adopt the saved mix rows",
@@ -1956,18 +1998,29 @@ for (const scenario of sharedRecipeFreezeScenarios) {
             { cause: error },
           );
         }
+        const canonicalMixRows = normalizeMixRunRecipeRows(
+          await readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
+        );
+        expect(canonicalMixRows?.map(({ ingredient, lbs }) => ({ ingredient, lbs })))
+          .toEqual(expectedRows);
+        expect(
+          canonicalMixRows?.every((row) =>
+            row.ingredientId === undefined || row.ingredientId.trim().length > 0,
+          ),
+          "canonical mix rows should retain valid optional ingredient identities",
+        ).toBe(true);
         await expect
           .poll(
             () => Promise.all([
-              readBrowserRecipeRows(page, upcomingRunId, "app1CheeseRecipe"),
-              readBrowserRecipeRows(peer, upcomingRunId, "app1CheeseRecipe"),
+              readBrowserMixRunRecipeRows(page, upcomingRunId, "app1CheeseRecipe"),
+              readBrowserMixRunRecipeRows(peer, upcomingRunId, "app1CheeseRecipe"),
             ]),
             {
               timeout: 20_000,
-              message: "both browsers should adopt the canonical mix rows",
+              message: "both browsers should adopt the exact canonical mix rows and identities",
             },
           )
-          .toEqual([expectedRows, expectedRows]);
+          .toEqual([canonicalMixRows, canonicalMixRows]);
       }
       const [pendingAfterFirstEdit, peerPendingAfterFirstEdit] =
         await Promise.all([
