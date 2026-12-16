@@ -149,6 +149,7 @@ test("browser shards retain independent database services and failure artifacts"
     assert.ok(BROWSER_CI_LANES.some((lane) => lane.shard === `${n}/4`));
   }
   assert.match(source, /fail-fast: false/);
+  assert.match(source, /image: public\.ecr\.aws\/docker\/library\/postgres:16/);
   assert.match(source, /POSTGRES_DB: run_calc_e2e/);
   assert.match(source, /E2E_APPROVED_DESTRUCTIVE_MODE: "1"/);
   assert.match(source, /if: always\(\)/);
