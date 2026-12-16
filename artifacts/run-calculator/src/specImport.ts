@@ -135,7 +135,7 @@ import {
 import { fetchMixes, saveMixes } from "./mixes";
 import { fetchCheeseRecipes, saveCheeseRecipes } from "./cheeseRecipes";
 import { addNamedRecipesToServerIfAbsent, fetchNamedRecipes, saveNamedRecipes } from "./namedRecipes";
-import { applyImportOperation, type ImportGoldCapture } from "./importOperations";
+import { applyImportOperation } from "./importOperations";
 import { assertImportFileBytes, assertImportPreflight, IMPORT_GRID_MAX_SHEETS, IMPORT_GRID_MAX_ROWS, IMPORT_GRID_MAX_COLUMNS, IMPORT_GRID_MAX_CELLS } from "@workspace/spec-import/import-preflight";
 import { fetchDieLineDefaults, toOverridesMap } from "./dieLineDefaultsServer";
 import type { DieLineDefaultsOverrides } from "./dieDefaults";
@@ -3217,7 +3217,6 @@ export async function commitSpecImport(
    */
   acceptedNewMixIngredientNames?: ReadonlySet<string>,
   operationId?: string,
-  goldCapture?: ImportGoldCapture,
 ): Promise<{
   mixesAdded: number;
   cheeseRecipesAdded: number;
@@ -3869,7 +3868,6 @@ export async function commitSpecImport(
       sourceLabel: (prepared.sourceNames ?? []).join(", ") || "Spec sheet",
       changes,
       ...(prepared.sourceEvidence ? { sourceEvidence: prepared.sourceEvidence } : {}),
-      ...(goldCapture ? { goldCapture } : {}),
     });
     resultHash = committed.resultHash;
     // The first pass was a side-effect-free projection. Adopt the exact same

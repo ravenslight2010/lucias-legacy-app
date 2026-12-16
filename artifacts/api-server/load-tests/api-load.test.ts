@@ -564,8 +564,6 @@ function startReadinessApiInstance(port: number): ReadinessApiInstance {
     "REPLIT_DEPLOYMENT_TYPE",
     "LOCAL_AI_BASE_URL",
     "LOCAL_AI_STRICT_READINESS",
-    "IMPORT_GOLD_LOCAL_ENABLED",
-    "IMPORT_GOLD_LOCAL_BASE_URL",
   ]) {
     delete environment[key];
   }

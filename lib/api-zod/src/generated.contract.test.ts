@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as GeneratedApi from "./generated/api";
 import {
-  OperationsAnomalyDetectionResponse,
-  OperationsIncidentPatternsResponse,
   OperationsMixReconciliationResponse,
   OperationsRecapResponse,
-  OperationsScheduleOrderingResponse,
   OperationsSpecReconciliationResponse,
 } from "./generated/api";
 
@@ -253,28 +250,6 @@ describe("generated Zod schema runtime contracts", () => {
     ).toBe("Production recap");
 
     expect(
-      OperationsAnomalyDetectionResponse.parse({
-        anomalies: [],
-        checkedRuns: 0,
-        baselineRuns: 0,
-        summary: "",
-        generatedAt: 1,
-      }).anomalies,
-    ).toEqual([]);
-
-    expect(
-      OperationsScheduleOrderingResponse.parse({
-        order: [],
-        changed: false,
-        improved: false,
-        before: { allergenViolations: 0, ruleViolations: 0, changeovers: 0 },
-        after: { allergenViolations: 0, ruleViolations: 0, changeovers: 0 },
-        summary: "",
-        generatedAt: 1,
-      }).improved,
-    ).toBe(false);
-
-    expect(
       OperationsSpecReconciliationResponse.parse({
         specSheetId: 1,
         discrepancies: [],
@@ -289,19 +264,11 @@ describe("generated Zod schema runtime contracts", () => {
       }).discrepancies,
     ).toEqual([]);
 
-    expect(
-      OperationsIncidentPatternsResponse.parse({
-        clusters: [],
-        totalIncidents: 0,
-        generatedAt: 1,
-      }).clusters,
-    ).toEqual([]);
   });
 
   it("publishes permanent operation names without legacy AI contract names", () => {
     expect("OperationsSpecReconciliationBody" in GeneratedApi).toBe(true);
     expect("OperationsMixReconciliationBody" in GeneratedApi).toBe(true);
-    expect("OperationsIncidentPatternsBody" in GeneratedApi).toBe(true);
     expect("AiSpecReconcileBody" in GeneratedApi).toBe(false);
     expect("AiMixReconcileBody" in GeneratedApi).toBe(false);
     expect("AiSummaryBody" in GeneratedApi).toBe(false);

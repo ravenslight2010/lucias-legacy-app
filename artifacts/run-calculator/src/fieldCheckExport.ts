@@ -4,8 +4,6 @@ const CHECKS = [
   "spec-import-review-commit", "cross-device-convergence", "reload-persistence",
   "offline-recovery", "offline-queue-replay", "pwa-update-handoff",
   "stale-deployment-recovery", "performance",
-  "touch-accuracy", "keyboard-clearance", "orientation-layout", "safe-area-clearance",
-  "camera-file-selection", "update-handoff", "process-kill-recovery",
 ] as const;
 const DEVICES = ["desktop-chrome", "desktop-safari", "desktop-firefox", "mobile-chrome",
   "mobile-safari", "tablet-browser", "other-browser", "android-phone", "android-tablet", "ipad", "iphone"];
@@ -104,19 +102,9 @@ export function createFieldCheckExport(input: unknown, capturedAt = new Date()) 
       name,
       status: category(check.status, STATUSES),
       coverage: category(check.coverage, COVERAGES),
-      observedBy: category(check.observedBy, ["browser", "hardware"]),
+      observedBy: category(check.observedBy, ["browser"]),
       lastObservedAt: timestamp(check.lastObservedAt),
       lastReceiptDelayMs: receiptDelay(check.lastReceiptDelayMs),
-      lastHardwareConfirmation: (() => {
-        if (check.lastHardwareConfirmation === null || check.lastHardwareConfirmation === undefined) return null;
-        const confirmation = record(check.lastHardwareConfirmation);
-        return {
-          outcome: category(confirmation.outcome, ["success", "failure", "incomplete"]),
-          observedAt: timestamp(confirmation.observedAt),
-          deviceCategory: category(confirmation.deviceCategory, DEVICES),
-          buildIdentity: buildIdentity(confirmation.buildIdentity),
-        };
-      })(),
       lastSuccessfulAt: timestamp(check.lastSuccessfulAt),
       lastSuccessfulDiagnostics: diagnostics(name, check.lastSuccessfulMetrics),
       failureCount: count(check.failureCount),
@@ -164,7 +152,7 @@ export function createFieldCheckExport(input: unknown, capturedAt = new Date()) 
       buildIdentity: serverBuildIdentity.appBuildId === MISSING || serverBuildIdentity.appBuildId === "unknown"
         ? "unknown" : "server-reported",
       serverBuildIdentity,
-      notice: "Not release readiness or physical-device verification. Hardware entries are reported confirmations only. Server build identity does not prove which client bundle was installed on the device or published behavior.",
+      notice: "Advisory browser-observed evidence only; it is not release readiness or a complete observation history.",
       missingDetailLabel: MISSING,
       coverage: "Existing report snapshot only; at most five recent non-successes per check. Not a complete observation history.",
       sanitization: "Server build identity is accepted only from the API's validated build record; exported fields are allowlisted. Fixed categories, canonical timestamps and bounded numeric diagnostics only. Request elapsed time is client-observed, not server duration. No secret values, device fingerprints, operational payloads or personal identifiers; an optional opaque correlation reference may be included.",

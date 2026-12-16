@@ -21,11 +21,11 @@
 
 export const HOME_TAB_CTX_DEP_FIELDS = [
   // ── Production / run state ──
-  "activeCasts", "activeStopId", "activeTab", "allergenWarnings", "allMixRecipeOptions",
+  "activeStopId", "activeTab", "allergenWarnings", "allMixRecipeOptions",
   "freezerSurplusConfirmations", "freezerSurplusConfirmationsLoaded", "freezerSurplusConfirmationsError",
   "batchWeightsLoaded", "blankRunIds", "blockingViolations", "brandFlavors", "brands",
   "canApproveResets", "canEditRules", "canManageInventory", "canManageStaff",
-  "caseUpdateAccepted", "caseUpdatePrompt", "castSupported", "changeHistory",
+  "caseUpdateAccepted", "caseUpdatePrompt", "changeHistory",
   "checklistAcks", "checklistSatisfied",
   "cheese1Fields", "cheese2Fields", "cheese3Fields", "cheese4Fields",
   "cheeseIngredients", "cheeseNameBrandTags", "cheeseNamesForRun", "cheeseRecipeNames", "cheeseRecipesList",

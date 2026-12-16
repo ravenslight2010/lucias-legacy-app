@@ -20,7 +20,6 @@ import {
 import { currentScope } from "./requestScope";
 
 export const FIELD_CHECK_VERSION = "3";
-export const HARDWARE_CHECK_VERSION = "2026-09";
 export const FIELD_CHECK_RETENTION_DAYS = 30;
 export const FIELD_CHECK_MAX_BATCH = 20;
 export const FIELD_CHECK_MAX_METRICS = 8;
@@ -114,62 +113,13 @@ export const FIELD_CHECK_CATALOG = [
       evidence: "Records bounded load and API failure timings plus browser-supported long-task and slow-interaction outliers. Responsiveness samples contain duration and a fixed source code only; page content, controls, targets, and input values are not retained.",
     expiresHours: 72,
   },
-  {
-    name: "touch-accuracy",
-    label: "Touch accuracy",
-    observedBy: "hardware",
-    evidence: "The app cannot verify physical touch accuracy without guided human confirmation.",
-    expiresHours: null,
-  },
-  {
-    name: "keyboard-clearance",
-    label: "Keyboard clearance",
-    observedBy: "hardware",
-    evidence: "The app cannot verify visual keyboard clearance across physical devices.",
-    expiresHours: null,
-  },
-  {
-    name: "orientation-layout",
-    label: "Orientation layout",
-    observedBy: "hardware",
-    evidence: "A manager visually confirmed that the working screen remains usable after rotating a physical device.",
-    expiresHours: 720,
-  },
-  {
-    name: "safe-area-clearance",
-    label: "Safe-area and fixed-navigation clearance",
-    observedBy: "hardware",
-    evidence: "A manager visually confirmed controls are not obstructed by device safe areas or fixed navigation.",
-    expiresHours: 720,
-  },
-  {
-    name: "camera-file-selection",
-    label: "Camera and file selection",
-    observedBy: "hardware",
-    evidence: "A manager confirmed the physical device can open and cancel its camera or file picker without uploading production data.",
-    expiresHours: 720,
-  },
-  {
-    name: "update-handoff",
-    label: "Update handoff",
-    observedBy: "hardware",
-    evidence: "A manager confirmed the guided update and reopen protocol on a physical device.",
-    expiresHours: 720,
-  },
-  {
-    name: "process-kill-recovery",
-    label: "OS process-kill recovery",
-    observedBy: "hardware",
-    evidence: "The app cannot prove OS process-kill behavior without a guided device check.",
-    expiresHours: null,
-  },
 ] as const;
 
 export type FieldCheckName = (typeof FIELD_CHECK_CATALOG)[number]["name"];
 export type FieldCheckOutcome = "success" | "failure" | "incomplete";
 export type FieldCheckStatus = "healthy" | "collecting" | "needs-review" | "unsupported";
 export type FieldCheckCoverage = "never-observed" | "current" | "stale" | "no-success";
-export type FieldCheckObservedBy = "browser" | "hardware";
+export type FieldCheckObservedBy = "browser";
 export type FieldCheckMetrics = Record<string, number>;
 
 const catalogByName = new Map(FIELD_CHECK_CATALOG.map((check) => [check.name, check]));
@@ -341,57 +291,6 @@ const observationSchema = z.object({
   }
 });
 
-const hardwareConfirmationSchema = z.object({
-  checkName: z.enum([
-    "touch-accuracy",
-    "keyboard-clearance",
-    "orientation-layout",
-    "safe-area-clearance",
-    "camera-file-selection",
-    "update-handoff",
-    "process-kill-recovery",
-  ]),
-  checkVersion: z.literal(HARDWARE_CHECK_VERSION),
-  outcome: z.enum(["success", "failure", "incomplete"]),
-  observedAt: z.string().datetime({ offset: true }),
-  deviceCategory: z.enum(["android-phone", "android-tablet", "ipad", "iphone"]),
-}).strict();
-
-export type HardwareConfirmationInput = z.infer<typeof hardwareConfirmationSchema>;
-
-export function validateHardwareConfirmation(body: unknown): {
-  ok: true;
-  data: HardwareConfirmationInput;
-} | {
-  ok: false;
-  error: string;
-} {
-  const parsed = hardwareConfirmationSchema.safeParse(body);
-  if (!parsed.success) return { ok: false, error: "Invalid hardware-check confirmation" };
-  const observedAt = Date.parse(parsed.data.observedAt);
-  if (isFieldCheckTimestampOutsideClockWindow(observedAt, Date.now())) {
-    return { ok: false, error: "Observation timestamp is outside the accepted clock window" };
-  }
-  return { ok: true, data: parsed.data };
-}
-
-export function hardwareConfirmationObservation(
-  input: HardwareConfirmationInput,
-  buildIdentity: FieldCheckBuildIdentity,
-): FieldCheckObservationInput & { buildIdentity: FieldCheckBuildIdentity } {
-  return {
-    observationId: `hardware:${randomUUID()}`,
-    checkName: input.checkName,
-    checkVersion: input.checkVersion,
-    outcome: input.outcome,
-    observedAt: input.observedAt,
-    appBuild: "hardware-protocol",
-    deviceCategory: input.deviceCategory,
-    metrics: {},
-    buildIdentity,
-  };
-}
-
 export type FieldCheckObservationInput = z.infer<typeof observationSchema> & {
   buildIdentity?: FieldCheckBuildIdentity;
 };
@@ -412,11 +311,6 @@ export function validateFieldCheckBatch(body: unknown): {
   }
   const parsed = z.array(observationSchema).safeParse(observations);
   if (!parsed.success) return { ok: false, error: "Invalid field-check observation" };
-  if (parsed.data.some((observation) =>
-    catalogByName.get(observation.checkName as FieldCheckName)?.observedBy !== "browser"
-  )) {
-    return { ok: false, error: "Hardware checks require guided manager confirmation" };
-  }
   const now = Date.now();
   if (parsed.data.some((observation) => {
     const observedAt = Date.parse(observation.observedAt);
@@ -440,13 +334,6 @@ export type FieldCheckFailure = {
   reportedRequestCorrelationId?: string;
 };
 
-export type FieldCheckHardwareConfirmation = {
-  outcome: FieldCheckOutcome;
-  observedAt: string;
-  deviceCategory: string;
-  buildIdentity: FieldCheckBuildIdentity;
-};
-
 export type FieldCheckSummary = {
   name: FieldCheckName;
   label: string;
@@ -459,7 +346,6 @@ export type FieldCheckSummary = {
   lastSuccessfulMetrics: FieldCheckMetrics | null;
   lastObservedAt: string | null;
   lastReceiptDelayMs: number | null;
-  lastHardwareConfirmation: FieldCheckHardwareConfirmation | null;
   recentFailures: FieldCheckFailure[];
   failureCount: number;
   incompleteCount: number;
@@ -498,13 +384,6 @@ export function deriveFieldCheckStatus(input: {
   actionable: boolean;
   now?: number;
 }): FieldCheckStatus {
-  if (input.observedBy === "hardware") {
-    if (input.actionable) return "needs-review";
-    if (!input.lastSuccessfulAt) return "unsupported";
-    return input.expiresHours === null || isFresh(input.lastSuccessfulAt, input.expiresHours, input.now ?? Date.now())
-      ? "healthy"
-      : "unsupported";
-  }
   if (input.actionable) return "needs-review";
   return input.lastSuccessfulAt && isFresh(input.lastSuccessfulAt, input.expiresHours, input.now ?? Date.now())
     ? "healthy"
@@ -744,14 +623,6 @@ export async function buildFieldChecksReport(now = Date.now(), filters: FieldChe
       lastObservedAt: iso(last?.observedAt),
       lastReceiptDelayMs: last && last.receivedAt.getTime() >= last.observedAt.getTime()
         ? Math.min(2 * FIELD_CHECK_MAX_CLOCK_SKEW_MS, last.receivedAt.getTime() - last.observedAt.getTime())
-        : null,
-      lastHardwareConfirmation: check.observedBy === "hardware" && last
-        ? {
-            outcome: last.outcome as FieldCheckOutcome,
-            observedAt: last.observedAt.toISOString(),
-            deviceCategory: last.deviceCategory,
-            buildIdentity: buildIdentityDto(last.buildIdentity),
-          }
         : null,
       recentFailures,
       failureCount,

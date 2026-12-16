@@ -471,13 +471,6 @@ import {
 } from "../homePerformance";
 import { syncRetryDelay } from "../syncRetry";
 
-import { usePresentationCast } from "../hooks/usePresentationCast";
-import {
-  createScreenSyncState,
-  getScreenSyncStatus,
-  reduceScreenSyncState,
-} from "../screenSyncState";
-import { detectCastGuidancePlatform, getCastGuidance } from "../castGuidance";
 import {
   getAutoTrackTiming,
   suggestedDoughStaging,
@@ -4370,15 +4363,6 @@ export default function Home() {
   }, [showStopDialog]);
 
   // ── Screen casting mode ────────────────────────────────────────────────────
-  const [showScreensDialog, setShowScreensDialog] = useState(false);
-  // One-click Chromecast (Presentation API). Disabled on the cast display itself
-  // (screenMode !== null) so TVs never try to reconnect/start presentations.
-  const {
-    supported: castSupported,
-    casts: activeCasts,
-    startCast,
-    stopCast,
-  } = usePresentationCast(screenMode === null);
   // ── Fullscreen / kiosk mode ────────────────────────────────────────────────
   const [isFullscreen, setIsFullscreen] = useState(false);
   useEffect(() => {
@@ -4396,24 +4380,17 @@ export default function Home() {
 
   // ── Online / offline ───────────────────────────────────────────────────────
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
-  const [screenSyncState, dispatchScreenSync] = useReducer(
-    reduceScreenSyncState,
-    navigator.onLine,
-    createScreenSyncState,
-  );
   useEffect(() => {
     const on = () => {
       setIsOnline(true);
-      if (screenMode !== null) dispatchScreenSync({ type: "online" });
     };
     const off = () => {
       setIsOnline(false);
-      if (screenMode !== null) dispatchScreenSync({ type: "offline" });
     };
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
-  }, [screenMode]);
+  }, []);
 
   // Finished-case surplus is authoritative server data, not a day-state
   // overlay. Load it for every signed-in web session so Packaging can record a
@@ -5959,7 +5936,6 @@ export default function Home() {
       { open: showCheeseImport, close: () => setShowCheeseImport(false) },
     ])) return;
     if (setupEditorOpen)        { setSetupEditorOpen(false);        return; }
-    if (showScreensDialog)      { setShowScreensDialog(false);      return; }
     if (showReorderDialog)      { setShowReorderDialog(false);      return; }
     if (showReportIssue)        { setShowReportIssue(false);        return; }
     if (showManagerAttention)   { setShowManagerAttention(false);   return; }
@@ -8003,7 +7979,6 @@ export default function Home() {
       getSnapshot: () => syncSnapshotIdRef.current,
       onOpen: () => {
       setSyncConnected(true);
-      if (screenMode !== null) dispatchScreenSync({ type: "stream-open" });
       recordSyncEvent("connected", "Live sync connection opened");
       // The coordination hook routes stream drops through the foreground
       // recovery owner. Do not start a second reconnect push here; the initial
@@ -8258,7 +8233,6 @@ export default function Home() {
       // effect. Fence automatic pushes until that reconnect delivers its own
       // initial snapshot.
       setSyncConnected(false);
-      if (screenMode !== null) dispatchScreenSync({ type: "stream-error" });
       // The browser stream can't read the HTTP status, so a drop may be the daily reset
       // signing us out. Re-check /me; if the session is gone we land on login.
       revalidate();
@@ -8267,7 +8241,6 @@ export default function Home() {
       if (screenMode !== null) {
         // The coordinator calls this only after the canonical baseline has
         // been accepted and applied. A read-only display must not echo it.
-        dispatchScreenSync({ type: "canonical-adopted" });
         pushAcknowledgedRef.current = true;
         setSyncPendingCount(0);
         return;
@@ -8285,7 +8258,6 @@ export default function Home() {
       });
     },
     onClose: () => {
-      if (screenMode !== null) dispatchScreenSync({ type: "stream-closed" });
     },
     onStalledRestart: (reason, connectingMs) => {
       recordSyncEvent(
@@ -8321,7 +8293,6 @@ export default function Home() {
     let cancelled = false;
 
     const foregroundRegistration = registerForegroundRecovery(visibleTabScheduler, async ({ classify, isCurrent, signal }): Promise<boolean> => {
-      if (screenMode !== null) dispatchScreenSync({ type: "recovery-started" });
       const recoveryOwner = synchronizationStateMachineRef.current.beginWake();
       foregroundRecoveryOwnerRef.current = recoveryOwner;
       const isCurrentRecovery = () =>
@@ -8444,7 +8415,6 @@ export default function Home() {
           setIsOnline(true);
           if (recovery.kind === "unchanged") {
             reconciled = true;
-            if (screenMode !== null) dispatchScreenSync({ type: "recovery-succeeded" });
             return true;
           }
           const payload = recovery.payload;
@@ -8521,7 +8491,6 @@ export default function Home() {
            pushAcknowledgedRef.current = true;
          if (!isCurrentRecovery()) return false;
          reconciled = true;
-          if (screenMode !== null) dispatchScreenSync({ type: "recovery-succeeded" });
           return true;
          } catch (error) {
             classify(
@@ -8546,7 +8515,6 @@ export default function Home() {
                 ?? foregroundRunControlIntentRef.current?.runId,
            );
            setSyncFailedCount((count) => count + 1);
-           if (screenMode !== null) dispatchScreenSync({ type: "recovery-failed" });
            showForegroundRecoveryNotice(
              "failed",
               foregroundRunControlIntentRef.current
@@ -12588,10 +12556,9 @@ export default function Home() {
     acceptedNewMixIngredientNames: ReadonlySet<string> = new Set(),
     destructiveChangesAcknowledged = false,
     destructiveReviewSignature?: string,
-    _captureGoldCase = false,
   ) {
     const { handleSpecImportConfirm: run } = await loadHomeDeferredActions();
-    return run({ canImportSpec, canManageInventory, cycleCountQc, dayStateRef, doughRecipesList, doughSubTab, finishSpecImportOutcome, form, lastLocalEditRef, mixedImportQueue, pushLocalDoughSauceToServer, reloadMasterData, resetFieldArrays, schedulePush, setDayState, setDoughSubTab, setSheetListSignal, setShowSpecImport, setSpecImportApplying, setSpecImportError, setSpecImportPrepared, setSpecImportRetryBlocked, setSpecImportRetryPending, setSpecImportReviewNotice, setSpecReconcileSignal, specImportBuffersRef, specImportOperationRef, specImportPrepared, specImportRetryPending, specImportSourceNamesRef }, editedParsed, learnedRenames, profilesToRemove, forceUpdateProfileKeys, acceptedNewMixIngredientNames, destructiveChangesAcknowledged, destructiveReviewSignature, _captureGoldCase);
+    return run({ canImportSpec, canManageInventory, cycleCountQc, dayStateRef, doughRecipesList, doughSubTab, finishSpecImportOutcome, form, lastLocalEditRef, mixedImportQueue, pushLocalDoughSauceToServer, reloadMasterData, resetFieldArrays, schedulePush, setDayState, setDoughSubTab, setSheetListSignal, setShowSpecImport, setSpecImportApplying, setSpecImportError, setSpecImportPrepared, setSpecImportRetryBlocked, setSpecImportRetryPending, setSpecImportReviewNotice, setSpecReconcileSignal, specImportBuffersRef, specImportOperationRef, specImportPrepared, specImportRetryPending, specImportSourceNamesRef }, editedParsed, learnedRenames, profilesToRemove, forceUpdateProfileKeys, acceptedNewMixIngredientNames, destructiveChangesAcknowledged, destructiveReviewSignature);
   }
 
   async function handleRetryPendingSpecImport() {
@@ -12657,10 +12624,9 @@ export default function Home() {
     newAliases: SpecImportAlias[],
     mixesToRemove: string[] = [],
     destructiveChangesAcknowledged = false,
-    _captureGoldCase = false,
   ) {
     const { handlePremixImportConfirm: run } = await loadHomeDeferredActions();
-    return run({ canImportPremixOrCheese, cycleCountQc, mixedImportQueue, premixImportOperationRef, premixImportPrepared, setPremixImportApplying, setPremixImportError, setPremixImportPrepared, setSheetListSignal, setShowPremixImport }, mixesToApply, freezerPulls, newAliases, mixesToRemove, destructiveChangesAcknowledged, _captureGoldCase);
+    return run({ canImportPremixOrCheese, cycleCountQc, mixedImportQueue, premixImportOperationRef, premixImportPrepared, setPremixImportApplying, setPremixImportError, setPremixImportPrepared, setSheetListSignal, setShowPremixImport }, mixesToApply, freezerPulls, newAliases, mixesToRemove, destructiveChangesAcknowledged);
   }
 
   // Shipping & Palletizing Guide importer: read the .xlsx, deterministically
@@ -12786,10 +12752,9 @@ export default function Home() {
     newAliases: SpecImportAlias[],
     recipesToRemove: string[] = [],
     destructiveChangesAcknowledged = false,
-    _captureGoldCase = false,
   ) {
     const { handleCheeseImportConfirm: run } = await loadHomeDeferredActions();
-    return run({ canImportPremixOrCheese, cheeseImportOperationRef, cheeseImportPrepared, cycleCountQc, mixedImportQueue, noteChange, propagateCheeseRecipeUpdates, setCheeseImportApplying, setCheeseImportError, setCheeseImportPrepared, setSheetListSignal, setShowCheeseImport }, recipesToApply, newAliases, recipesToRemove, destructiveChangesAcknowledged, _captureGoldCase);
+    return run({ canImportPremixOrCheese, cheeseImportOperationRef, cheeseImportPrepared, cycleCountQc, mixedImportQueue, noteChange, propagateCheeseRecipeUpdates, setCheeseImportApplying, setCheeseImportError, setCheeseImportPrepared, setSheetListSignal, setShowCheeseImport }, recipesToApply, newAliases, recipesToRemove, destructiveChangesAcknowledged);
   }
 
   // Excel upload triggered from within the Schedule editor: extracts rows into
@@ -12939,7 +12904,6 @@ export default function Home() {
     doughGuideImport: showDoughGuideImport,
     cheeseImport: showCheeseImport,
     setupEditor: setupEditorOpen,
-    castScreens: showScreensDialog,
     reorderRuns: showReorderDialog,
     reportIssue: showReportIssue,
     managerAttention: showManagerAttention,
@@ -13463,7 +13427,7 @@ export default function Home() {
     scheduledAttentionState, scheduledLoadError,
     scheduleSwapAvailability, setScheduleBreaksExpanded, setScheduleCalendarOpen,
     setScheduleEditorBreaks, setScheduleError, setScheduleSwapAvailability,
-    RECIPE_CATEGORY_LABELS, ackKey, activeCasts, activePackagingRows, activeStopId, activeTab, activeWarehouseRows, addBrand,
+    RECIPE_CATEGORY_LABELS, ackKey, activePackagingRows, activeStopId, activeTab, activeWarehouseRows, addBrand,
     freezerSurplus, freezerSurplusLoaded, freezerSurplusBusy, freezerSurplusError,
     freezerSurplusConfirmations, freezerSurplusConfirmationsLoaded, freezerSurplusConfirmationsError,
     confirmRunSurplus, replaceRunSurplus, refreshFreezerSurplus, confirmStationActivity,
@@ -13476,7 +13440,7 @@ export default function Home() {
     autoSandboxResetRef, autoSuppressUntilRef, batchWeightSaveChainRef, batchWeightsLoaded, blankRunIds,
     blockingViolations, brandFlavors, brandInput, brandScrollKeep, brands, buildRunCsvRow,
     buildSyncPayload, canApproveResets, canEditRules, canManageInventory, canManageProfiles, canManageStaff,
-    caseUpdateAccepted, caseUpdatePrompt, castSupported, changeHistory, checkPin, checklistAcks,
+    caseUpdateAccepted, caseUpdatePrompt, changeHistory, checkPin, checklistAcks,
     checklistSatisfied, cheese1Fields, cheese2Fields, cheese3Fields, cheese4Fields, cheeseImportApplying,
     cheeseImportError, cheeseImportGenRef, cheeseImportInputRef, cheeseImportLoading, cheeseImportPrepared, cheeseImportProgress,
     cheeseIngredients, cheeseNameBrandTags, cheeseNamesForRun, cheeseRecipeNames, cheeseRecipesList, circles,
@@ -13570,10 +13534,9 @@ export default function Home() {
     showAlertSettings, showBrandDrop, showCheeseImport, showEditReasonsDialog, showFlavorDrop, showFloorMode,
     showImportDialog, showManageDialog, showManualStopDialog,
     showPasswordDialog, showPinDialog, showPremixImport, showReorderDialog, showReportIssue, showScheduleDialog,
-    showScreensDialog, showShippingImport, showSpecImport, showStopDialog,
     signOut, skidStacking, skidStackingList, slotHealRanRef, specImportApplying, specImportError,
     specImportGenRef, specImportInputRef, specImportLoading, specImportPrepared, specImportProgress, specReconcileSignal,
-    staleCleanupSuggestions, startCast, startRun, stopCast, stopNotes, stopReason,
+    staleCleanupSuggestions, startRun, stopNotes, stopReason,
     stopReasonsList, strictViolations, swipeCue, swipeCueTimer, swipeState, switchMergeCategory,
     switchToRun, syncConnected, syncPushFailed,
     deleteServerTemplate, saveServerTemplate, serverTemplates, templatesLoaded,
@@ -13586,7 +13549,7 @@ export default function Home() {
     // setState dispatches (set*), refs (*Ref), plain-function callbacks, and
     // constants are intentionally omitted: they are either stable by React
     // contract or their correctness is guaranteed by the state deps below.
-    activeCasts, activePackagingRows, activeStopId, activeTab, activeWarehouseRows, allergenWarnings, allMixRecipeOptions,
+    activePackagingRows, activeStopId, activeTab, activeWarehouseRows, allergenWarnings, allMixRecipeOptions,
     freezerSurplus, freezerSurplusLoaded, freezerSurplusBusy, freezerSurplusError,
     freezerSurplusConfirmations, freezerSurplusConfirmationsLoaded, freezerSurplusConfirmationsError,
     batchWeightsLoaded, blankRunIds, blockingViolations, brandFlavors, brandInput, brands,
@@ -13596,7 +13559,7 @@ export default function Home() {
     scheduleBreaksExpanded, scheduleCalendarOpen, scheduleEditorBreaks,
     scheduleError, scheduledAttentionState, scheduledLoadError, scheduleSwapAvailability, shiftStartTime, specPhotoFiles,
     specPhotoReplaceIndex, todayPlannedRunCount,
-    caseUpdateAccepted, caseUpdatePrompt, castSupported, changeHistory,
+    caseUpdateAccepted, caseUpdatePrompt, changeHistory,
     checklistAcks, checklistSatisfied,
     cheese1Fields, cheese2Fields, cheese3Fields, cheese4Fields,
     cheeseImportApplying, cheeseImportError, cheeseImportLoading,
@@ -13651,7 +13614,6 @@ export default function Home() {
     showFlavorDrop, showFloorMode, showImportDialog,
     showManageDialog, showManualStopDialog, showPasswordDialog,
     showPinDialog, showPremixImport, showReorderDialog, showReportIssue,
-    showScheduleDialog, showScreensDialog, showShippingImport, showSpecImport,
     showStopDialog,
     skidStacking, skidStackingList,
     specImportApplying, specImportError, specImportLoading,
@@ -13684,12 +13646,12 @@ export default function Home() {
     () => homeCtxValueRef.current,
     [
       // ── Production / run state ──
-      activeCasts, activePackagingRows, activeStopId, activeTab, activeWarehouseRows, allergenWarnings, allMixRecipeOptions,
+      activePackagingRows, activeStopId, activeTab, activeWarehouseRows, allergenWarnings, allMixRecipeOptions,
       freezerSurplus, freezerSurplusLoaded, freezerSurplusBusy, freezerSurplusError,
       freezerSurplusConfirmations, freezerSurplusConfirmationsLoaded, freezerSurplusConfirmationsError,
       batchWeightsLoaded, blankRunIds, blockingViolations, brandFlavors, brands,
       canApproveResets, canEditRules, canManageInventory, canManageStaff,
-      caseUpdateAccepted, caseUpdatePrompt, castSupported, changeHistory,
+      caseUpdateAccepted, caseUpdatePrompt, changeHistory,
       checklistAcks, checklistSatisfied,
       cheese1Fields, cheese2Fields, cheese3Fields, cheese4Fields,
       cheeseIngredients, cheeseNameBrandTags, cheeseNamesForRun, cheeseRecipeNames, cheeseRecipesList,
@@ -13868,150 +13830,6 @@ export default function Home() {
       {/* ── Floor Mode overlay ──────────────────────────────────────────── */}
       {showFloorMode && <FloorModeView />}
 
-
-      {/* ── Screens / Cast Dialog ───────────────────────────────────────── */}
-      {showScreensDialog && (() => {
-        const base = window.location.origin + window.location.pathname;
-        const castGuidance = getCastGuidance(
-          detectCastGuidancePlatform(navigator.userAgent, navigator.maxTouchPoints ?? 0),
-          castSupported,
-        );
-        const screens = [
-          {
-            key: "dashboard",
-            icon: <BarChart2 className="w-5 h-5 text-primary" />,
-            title: "Dashboard",
-            desc: "Wall TV / floor display — large PPM, pace, cases progress",
-            url: `${base}?screen=dashboard`,
-          },
-          {
-            key: "dough",
-            icon: <Droplets className="w-5 h-5 text-blue-400" />,
-            title: "Dough Station",
-            desc: "Mixer display — next batch countdown, batch number, yield",
-            url: `${base}?screen=dough`,
-          },
-          {
-            key: "sauce",
-            icon: <Droplets className="w-5 h-5 text-rose-400" />,
-            title: "Sauce Station",
-            desc: "Sauce display — batches and barrel breakdown for remaining cases",
-            url: `${base}?screen=sauce`,
-          },
-          {
-            key: "frontline",
-            icon: <Layers className="w-5 h-5 text-orange-400" />,
-            title: "Frontline Station",
-            desc: "Topping line display — sauce, cheese, applicators, pep amounts",
-            url: `${base}?screen=frontline`,
-          },
-          {
-            key: "warehouse",
-            icon: <Warehouse className="w-5 h-5 text-amber-400" />,
-            title: "Warehouse",
-            desc: "Production material needs across all active runs + upcoming schedule",
-            url: `${base}?screen=warehouse`,
-          },
-          {
-            key: "backline",
-            icon: <Clock className="w-5 h-5 text-blue-400" />,
-            title: "Backline Station",
-            desc: "Freezer & packaging display — current run, freezer countdown, upcoming runs",
-            url: `${base}?screen=backline`,
-          },
-          {
-            key: "summary",
-            icon: <ClipboardList className="w-5 h-5 text-emerald-400" />,
-            title: "Shift Summary",
-            desc: "Supervisor screen — all runs, status, and day totals",
-            url: `${base}?screen=summary`,
-          },
-        ];
-        return (
-          <div className={HOME_DIALOG_OVERLAY_CLASS} onClick={() => setShowScreensDialog(false)}>
-            <div role="dialog" aria-modal="true" aria-labelledby="cast-screens-dialog-title" className={`${HOME_DIALOG_CARD_CLASS} bg-card border border-border rounded-xl p-4 w-full max-w-lg flex flex-col`} onClick={e => e.stopPropagation()}>
-              <div className="flex items-center justify-between">
-                <h3 id="cast-screens-dialog-title" className="text-base font-bold flex items-center gap-2"><Monitor className="w-4 h-4 text-primary" /> Cast to Screens</h3>
-                <button type="button" aria-label="Close cast to screens" onClick={() => setShowScreensDialog(false)} className="text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button>
-              </div>
-              <p className="text-xs text-muted-foreground mt-3">Open any URL below on another device or browser tab. Each screen stays live-synced automatically.</p>
-              <p className="text-xs text-muted-foreground mt-1.5">{castGuidance}</p>
-              <div className="space-y-3 overflow-y-auto overscroll-contain flex-1 mt-3">
-                {screens.map(s => (
-                  <div key={s.key} className="flex items-start gap-4 p-4 rounded-lg bg-muted/20 border border-border/50">
-                    {/* QR code */}
-                    <img
-                      src={`https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(s.url)}&size=80x80&bgcolor=1a1a1a&color=ffffff&margin=4`}
-                      alt={`QR for ${s.title}`}
-                      className="w-20 h-20 rounded-lg shrink-0 border border-border/40"
-                    />
-                    <div className="flex-1 min-w-0 space-y-2">
-                      <div className="flex items-center gap-2">
-                        {s.icon}
-                        <span className="font-semibold text-sm">{s.title}</span>
-                      </div>
-                      <p className="text-xs text-muted-foreground">{s.desc}</p>
-                      <div className="flex items-center gap-2">
-                        <input
-                          readOnly
-                          value={s.url}
-                          className="flex-1 text-xs bg-background border border-border/60 rounded px-2 py-1 font-mono text-muted-foreground truncate"
-                          onFocus={e => e.target.select()}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => { navigator.clipboard?.writeText(s.url); }}
-                          className="px-2 py-1 rounded text-xs font-semibold bg-muted/40 border border-border hover:bg-muted/70 transition-colors shrink-0"
-                        >
-                          Copy
-                        </button>
-                        <a
-                          href={s.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition-colors shrink-0"
-                        >
-                          <ExternalLink className="w-3 h-3" /> Open
-                        </a>
-                        {castSupported && (
-                          activeCasts[s.key] ? (
-                            <button
-                              type="button"
-                              onClick={() => stopCast(s.key)}
-                              className="flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold bg-destructive/20 border border-destructive/40 text-destructive hover:bg-destructive/30 transition-colors shrink-0"
-                            >
-                              <Square className="w-3 h-3" /> Stop
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const res = await startCast(s.key, s.url);
-                                if (!res.ok && res.error) {
-                                  toast({ title: "Couldn't cast", description: res.error, variant: "destructive" });
-                                }
-                              }}
-                              className="flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition-colors shrink-0"
-                            >
-                              <Monitor className="w-3 h-3" /> Cast
-                            </button>
-                          )
-                        )}
-                      </div>
-                      {activeCasts[s.key] && (
-                        <p className="text-[10px] font-semibold text-emerald-400 flex items-center gap-1">
-                          <span className={`w-1.5 h-1.5 rounded-full bg-emerald-400 ${activeCasts[s.key] === "connecting" ? "animate-pulse" : ""}`} />
-                          {activeCasts[s.key] === "connecting" ? "Connecting to Cast device…" : "Casting to a Cast device"}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
 
       {/* ── Manage Lists Dialog ─────────────────────────────────────────── */}
       {/* ── Reorder Runs Dialog ─────────────────────────────────────────── */}
@@ -15474,7 +15292,6 @@ export default function Home() {
         serverClockOffsetMs={serverClockOffsetMs}
         operationalOnline={isOnline}
         operationalSyncConnected={syncConnected}
-        screenSyncStatus={getScreenSyncStatus(screenSyncState)}
       >
         {/* Always-mounted: resets prepPhase once per run at depletion handoff */}
         <LiveRunHandoffGuard />
@@ -15495,8 +15312,7 @@ export default function Home() {
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Extracted sub-components — co-located with Home
-// ScreenModeView and GlanceOverlay use the narrow HomeTab context. FloorModeView
-// uses HomeCtx because it must surface the short-lived pause decision overlay.
+// FloorModeView uses HomeCtx because it must surface the short-lived pause decision overlay.
 // ═══════════════════════════════════════════════════════════════════════════
 
 function PauseTunnelDecision({
@@ -15942,14 +15758,6 @@ function FloorModeView() {
           </div>
         );
 }
-
-// GlanceOverlay is defined in src/components/GlanceOverlay.tsx and imported
-// at the top of this file.  It lives in its own module so it can be tested in
-// isolation (rendering the real component with real providers) without pulling
-// the full home.tsx dependency tree into the test environment.
-
-// CompactRunStrip is defined in src/components/CompactRunStrip.tsx and imported
-// at the top of this file.  Same rationale as GlanceOverlay above.
 
 // ─── ElapsedTimeBadge ────────────────────────────────────────────────────────
 // Pure presentational helper: given the three clock values, computes the

@@ -39,7 +39,6 @@ import InventoryTabContent from "../../components/InventoryTabContent";
 import MixesTabContent from "../../components/MixesTabContent";
 import SetupContent from "../../components/SetupContent";
 import SummaryToolsContent from "../../components/SummaryToolsContent";
-import ScreenModeView from "../../components/ScreenModeView";
 import { ForegroundRecoveryStatus } from "../../components/ForegroundRecoveryStatus";
 import { VisibleTabScheduler } from "../../visibleTabScheduler";
 import { incrementFloorCaseCount } from "../../floorPackagingCorrection";
@@ -535,7 +534,6 @@ import {
 } from "../../homePerformance";
 import { syncRetryDelay } from "../../syncRetry";
 
-import { usePresentationCast } from "../../hooks/usePresentationCast";
 import {
   getAutoTrackTiming,
   suggestedDoughStaging,

@@ -1607,19 +1607,13 @@ export type FieldCheckSummary = {
   label: string;
   status: "healthy" | "collecting" | "needs-review" | "unsupported";
   coverage: "never-observed" | "current" | "stale" | "no-success";
-  observedBy: "browser" | "hardware";
+  observedBy: "browser";
   evidence: string;
   expiresHours: number | null;
   lastSuccessfulAt: string | null;
   lastSuccessfulMetrics: Record<string, number> | null;
   lastObservedAt: string | null;
   lastReceiptDelayMs: number | null;
-  lastHardwareConfirmation: {
-    outcome: "success" | "failure" | "incomplete";
-    observedAt: string;
-    deviceCategory: string;
-    buildIdentity: FieldCheckBuildIdentity;
-  } | null;
   recentFailures: FieldCheckFailure[];
   failureCount: number;
   incompleteCount: number;
