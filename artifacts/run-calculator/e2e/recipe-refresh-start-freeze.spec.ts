@@ -102,6 +102,13 @@ async function openRecipeSettings(
         ? "Cheese"
         : kind[0].toUpperCase() + kind.slice(1);
   await dialog.getByRole("button", { name: label, exact: true }).click();
+  const searchPlaceholder = {
+    dough: "Search dough recipes by name or ingredient…",
+    sauce: "Search sauce recipes by name or ingredient…",
+    mixes: "Search mixes by name, brand, or flavor…",
+    cheese: "Search cheese recipes by name, customer, or flavor…",
+  }[kind];
+  await expect(dialog.getByPlaceholder(searchPlaceholder)).toBeVisible();
   return dialog;
 }
 

@@ -12,7 +12,6 @@ import { selectCanonicalFixtureRun } from "./canonical-run-selection";
 import {
   AuthorizedBrowserFixtures,
   DEFAULT_MANAGER_CAPABILITIES,
-  type E2ECapability,
 } from "./isolation";
 import type { FormValues } from "../src/types";
 
@@ -336,100 +335,6 @@ async function seedInventoryItem(
   inventoryFixtureItems.push({ id: body.id, token });
 }
 
-async function openAsAuthorizedFixture(
-  page: Page,
-  username: string,
-  capabilities: readonly E2ECapability[] = [],
-  runId?: string,
-): Promise<void> {
-  const account = await authorizedFixtures.createAccount({
-    username,
-    password: PASSWORD,
-    capabilities,
-  });
-  await page.context().addCookies([{
-    name: "rc_auth",
-    value: account.token,
-    url: API_BASE,
-  }]);
-  await page.goto("/", { waitUntil: "domcontentloaded" });
-  await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
-  if (runId) await selectCanonicalFixtureRun(page, runId);
-}
-
-async function seedRunningValues(
-  page: Page,
-  valueOverrides: Record<string, number> = {},
-): Promise<void> {
-  await page.locator('[data-testid="tab-run"]').click();
-  // The tab can be attached before the initial live-day snapshot has hydrated.
-  // Wait for the same visible setup surface an operator uses to know the run is
-  // ready, rather than racing the state transition or extending click timeout.
-  await expect(page.getByTestId("input-casesNeeded")).toBeVisible();
-  await expect(page.getByTestId("button-start-run")).toBeVisible();
-  await page.getByTestId("button-start-run").click();
-  await page.getByRole("button", { name: /stop.?run/i }).waitFor({ state: "visible" });
-
-  await page.evaluate((overrides) => {
-    const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}");
-    const run = day.runs?.[day.currentIndex ?? 0];
-    if (!run?.id) throw new Error("The new test run was not persisted locally");
-    const key = `run-calc-run-${run.id}`;
-    const values = JSON.parse(localStorage.getItem(key) ?? "{}");
-    localStorage.setItem(key, JSON.stringify({
-      ...values,
-      casesNeeded: 10,
-      pizzasPerCase: 1,
-      casesPerLayer: 0,
-      crustsPerCycle: 1,
-      cycleSpeed: 60,
-      sauceOzPerPizza: 2,
-      sauceBarrelLbs: 2,
-      frontlineRecipeName: "Test Sauce",
-      frontlineRecipe: [],
-      doughRecipeName: "Test Dough",
-      doughRecipe: [{ ingredient: "Flour", lbs: 10 }],
-      targetDoughballWeight: 10,
-      mixerLowSec: 30,
-      mixerHighSec: 30,
-      hopperSec: 30,
-      ...overrides,
-    }));
-    if (Object.keys(overrides).length > 0) {
-      const now = Date.now();
-      day.runs = day.runs.map((candidate: { id?: string }) =>
-        candidate.id === run.id
-          ? { ...candidate, startedAt: now - 120_000, endedAt: undefined, pausedAt: undefined }
-          : candidate,
-      );
-      localStorage.setItem("run-calc-day", JSON.stringify(day));
-    }
-  }, valueOverrides);
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
-  for (const field of [
-    "casesNeeded",
-    "pizzasPerCase",
-    "casesPerSkid",
-    "crustsPerCycle",
-    "cycleSpeed",
-    "speedAdjustment",
-    "freezerTime",
-  ]) {
-    if (!(field in valueOverrides)) continue;
-    const input = page.getByTestId(`input-${field}`);
-    await input.evaluate((element, value) => {
-      const setter = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value",
-      )?.set;
-      setter?.call(element, value);
-      element.dispatchEvent(new Event("input", { bubbles: true }));
-      element.dispatchEvent(new Event("change", { bubbles: true }));
-    }, String(valueOverrides[field]));
-  }
-}
-
 test("Sauce and Dough live cards work at a phone viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const username = uid();
@@ -641,10 +546,10 @@ test("Sauce automatic supply stays accurate after the final partial unit", async
 });
 
 test("Dough and Sauce phone quick checks share line-speed feedback across tab switches", async ({ page }) => {
+  test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const username = uid();
-  await openAsAuthorizedFixture(page, username);
-  await seedRunningValues(page, {
+  const fixture = await createAuthorizedServerFixture(username, {
     casesNeeded: 100,
     casesPerSkid: 10,
     pizzasPerCase: 1,
@@ -652,11 +557,19 @@ test("Dough and Sauce phone quick checks share line-speed feedback across tab sw
     cycleSpeed: 1,
     speedAdjustment: 1,
     freezerTime: 0,
-  });
-  // The server-backed run snapshot can replace the local fixture's backdated
-  // start time on reload. Let the real post-freezer eligibility window elapse
-  // so this browser check exercises the suggestion, not its wait-state copy.
-  await page.waitForTimeout(31_000);
+  }, { startedAtOffsetMs: 120_000 });
+  await page.context().addCookies([{
+    name: "rc_auth",
+    value: fixture.token,
+    url: API_BASE,
+  }]);
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+  await selectCanonicalFixtureRun(page, fixture.runId);
+  await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible();
+  await expect(page.getByTestId("input-pizzasPerCase")).toHaveValue("1");
+  await expect(page.getByTestId("input-casesPerSkid")).toHaveValue("10");
+  await expect(page.getByTestId("input-cycleSpeed")).toHaveValue("1");
 
   // Each quick check contributes one signed case correction. The provider
   // must retain the first correction while the Dough surface unmounts and

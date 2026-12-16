@@ -126,6 +126,8 @@ export function trackPageErrorsWithReloadProof(
           path,
           pageOrigin,
           requestOrigin: protocol && host ? `${protocol}://${host}` : null,
+          errorName: error.name,
+          accessControlSuffix: error.message.endsWith(" due to access control checks."),
           duringNavigation: collector.navigating,
           recentFailures: recentFailures.map(({ detail }) => detail),
         });

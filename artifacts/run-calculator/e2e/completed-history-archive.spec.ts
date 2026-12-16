@@ -134,9 +134,11 @@ test("signed-in staff can read a saved completed run after reload", async ({ pag
     // other days; the exact date/run/content assertions below own this fixture.
     await expect(page.getByText(/^History \([1-9]\d* days?\)$/))
       .toBeVisible({ timeout: 20_000 });
-    const dayButton = page.locator('button[aria-expanded="false"]').filter({ hasText: date });
+    const dayButton = page.locator("button[aria-expanded]").filter({ hasText: date });
     await expect(dayButton).toHaveCount(1);
+    await expect(dayButton).toHaveAttribute("aria-expanded", "false");
     await dayButton.click();
+    await expect(dayButton).toHaveAttribute("aria-expanded", "true");
     const summary = page.getByTestId(`run-summary-${runId}`);
     await expect(summary).toBeVisible();
     await expect(summary).toContainText(brand);
