@@ -1962,8 +1962,13 @@ for (const scenario of sharedRecipeFreezeScenarios) {
         await page.getByRole("button", { name: "Select run 1", exact: true }).click();
       }
       await expect(runIdentity).toHaveAttribute("data-run-id", currentRunId);
+      // The acknowledged recipe refresh can enqueue dependent profile/run
+      // writes. Let the canonical save settle before Start so the lifecycle
+      // action does not race a save-driven run-card rerender.
+      await waitForSyncWritesToSettle(page);
       const startRun = page.getByTestId("button-start-run");
       await expect(startRun).toBeVisible();
+      await expect(startRun).toBeEnabled();
       await startRun.click();
       await expect(startRun).toBeHidden({ timeout: 20_000 });
       await expect(
