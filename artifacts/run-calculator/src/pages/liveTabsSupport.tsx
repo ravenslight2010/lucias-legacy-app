@@ -333,11 +333,6 @@ import {
 import { saveDieLineDefaults } from "../dieLineDefaultsServer";
 import { DIE_LINE_DEFAULTS_QUERY_KEY } from "../hooks/useDieLineDefaults";
 import {
-  reportRunInsightsAfterFinalize,
-  buildTunnelDieDefaultEntry,
-  type RunSuggestion,
-} from "../runInsights";
-import {
   fetchServerDieTypes,
   pushDieTypesToServer,
   deleteDieTypesOnServer,
@@ -454,9 +449,6 @@ import {
   type RecipeFieldId,
   type RecipeSuggestionLike,
 } from "@workspace/recipe-apply";
-import { buildDaySummaryInput, buildWeekSummaryInput } from "../aiSummary";
-import { buildAnomalyInput } from "../aiAnomaly";
-import { buildScheduleInput } from "../aiSchedule";
 import { BehindPaceAlertBanner } from "../components/BehindPaceAlertBanner";
 import {
   findFirstUnreadyScheduledRun,

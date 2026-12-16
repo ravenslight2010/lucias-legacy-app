@@ -61,17 +61,6 @@ import {
   buildFallbackSummary,
 } from "@workspace/day-summary";
 import {
-  validateAnomalyBody,
-  toAnomalyDetectInput,
-  detectAnomalies,
-} from "./aiAnomalies";
-import {
-  validateScheduleBody,
-  toScheduleRuns,
-  toScheduleRules,
-  optimizeSchedule,
-} from "./aiScheduleOptimize";
-import {
   AI_RESULT_CACHE_TTL_MS,
   fingerprintAiOperation,
   getOrCreateAiResult,
@@ -99,8 +88,6 @@ const CACHEABLE_AI_PATHS = new Set([
 // cost limiter and result-cache path.
 const DETERMINISTIC_PATHS = new Set([
   "/summary",
-  "/anomalies",
-  "/schedule-optimize",
   "/spec-reconcile",
   "/mix-reconcile",
 ]);
@@ -327,121 +314,6 @@ router.post(
       summary: fallback,
       stats,
       generatedAt: Date.now(),
-      ...(req.path.startsWith("/ai/")
-        ? { aiGenerated: false, aiStatus: "deterministic" as const }
-        : {}),
-    });
-  },
-);
-
-// Predictive-maintenance / anomaly flags. Drift detection (downtime/yield/
-// stoppages vs. a per-product baseline) is computed deterministically from the
-// supplied runs (shared @workspace/anomaly lib). The stable Operations Insights
-// route exposes the deterministic contract; the historical /ai URL retains
-// compatibility metadata.
-router.post(
-  ["/operations-insights/anomalies", "/ai/anomalies"],
-  fixedWindowPerUserPolicy("operations-anomalies"),
-  async (req, res): Promise<void> => {
-    const validation = validateAnomalyBody(req.body);
-    if (!validation.ok) {
-      res.status(validation.status).json({ error: validation.error });
-      return;
-    }
-
-    // Deterministic detection is the complete result.
-    const result = detectAnomalies(toAnomalyDetectInput(validation.data));
-
-    const baseResponse = {
-      anomalies: result.anomalies,
-      checkedRuns: result.checkedRuns,
-      baselineRuns: result.baselineRuns,
-      generatedAt: Date.now(),
-    };
-
-    // Not enough history to judge anything → honest deterministic note.
-    if (result.baselineRuns < 3) {
-      res.json({
-        ...baseResponse,
-        summary: "",
-        note: "Not enough run history yet to spot anomalies.",
-        ...(req.path.startsWith("/ai/")
-          ? { aiGenerated: false, aiStatus: "deterministic" as const }
-          : {}),
-      });
-      return;
-    }
-
-    res.json({
-      ...baseResponse,
-      summary: "",
-      ...(req.path.startsWith("/ai/")
-        ? { aiGenerated: false, aiStatus: "deterministic" as const }
-        : {}),
-    });
-  },
-);
-
-// Schedule-order suggestion. Given the runs planned for one day, the server
-// deterministically proposes an ordering (allergen runs end-of-day, similar
-// brand/die grouped to cut changeovers, factory sequence rules honored — shared
-// @workspace/schedule-optimize lib). The stable Operations Insights route
-// exposes the deterministic contract; the historical /ai URL retains
-// compatibility metadata. Read-only — the manager applies the returned order
-// through the normal move path.
-router.post(
-  ["/operations-insights/schedule-order", "/ai/schedule-optimize"],
-  fixedWindowPerUserPolicy("operations-schedule-order"),
-  async (req, res): Promise<void> => {
-    const validation = validateScheduleBody(req.body);
-    if (!validation.ok) {
-      res.status(validation.status).json({ error: validation.error });
-      return;
-    }
-
-    // Deterministic ordering and metrics are the complete result.
-    const result = optimizeSchedule(
-      toScheduleRuns(validation.data),
-      toScheduleRules(validation.data),
-    );
-
-    const baseResponse = {
-      order: result.order,
-      changed: result.changed,
-      improved: result.improved,
-      before: result.before,
-      after: result.after,
-      generatedAt: Date.now(),
-    };
-
-    // Fewer than 2 runs, or no strictly better order → return a deterministic
-    // explanation without attempting to narrate it.
-    if (result.ordered.length < 2) {
-      res.json({
-        ...baseResponse,
-        summary: "",
-        note: "Not enough runs to reorder.",
-        ...(req.path.startsWith("/ai/")
-          ? { aiGenerated: false, aiStatus: "deterministic" as const }
-          : {}),
-      });
-      return;
-    }
-    if (!result.improved) {
-      res.json({
-        ...baseResponse,
-        summary: "",
-        note: "Runs are already in a good order.",
-        ...(req.path.startsWith("/ai/")
-          ? { aiGenerated: false, aiStatus: "deterministic" as const }
-          : {}),
-      });
-      return;
-    }
-
-    res.json({
-      ...baseResponse,
-      summary: "",
       ...(req.path.startsWith("/ai/")
         ? { aiGenerated: false, aiStatus: "deterministic" as const }
         : {}),

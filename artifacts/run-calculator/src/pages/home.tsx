@@ -293,11 +293,6 @@ import { resolveDieLineDefaultsOnSwitch, dieDefaultsKey, dieLineDefaultsFor } fr
 import { saveDieLineDefaults } from "../dieLineDefaultsServer";
 import { DIE_LINE_DEFAULTS_QUERY_KEY } from "../hooks/useDieLineDefaults";
 import {
-  reportRunInsightsAfterFinalize,
-  buildTunnelDieDefaultEntry,
-  type RunSuggestion,
-} from "../runInsights";
-import {
   fetchServerDieTypes,
   pushDieTypesToServer,
   deleteDieTypesOnServer,
@@ -419,9 +414,6 @@ import {
   type RecipeFieldId,
   type RecipeSuggestionLike,
 } from "@workspace/recipe-apply";
-import { buildDaySummaryInput, buildWeekSummaryInput } from "../aiSummary";
-import { buildAnomalyInput } from "../aiAnomaly";
-import { buildScheduleInput } from "../aiSchedule";
 import { BehindPaceAlertBanner } from "../components/BehindPaceAlertBanner";
 import {
   findFirstUnreadyScheduledRun,
@@ -733,16 +725,9 @@ import {
   DeferredSurface,
 } from "../departments/DeferredDepartmentSurface";
 
-const LazyDeferredManagementSurface = lazy(() => {
-  const startedAt = typeof performance === "undefined" ? null : performance.now();
-  return import("../components/DeferredManagementSurface").then((module) => {
-    if (startedAt !== null && typeof performance !== "undefined") recordPerformance("management:review-chunk-load", performance.now() - startedAt, "load");
-    return module;
-  });
-});
-
 const loadExcelImportDialog = () => import("@/components/ExcelImportDialog");
 const loadSpecImportDialog = () => import("@/components/SpecImportDialog");
+const loadSpecReconcilePanel = () => import("../components/SpecReconcilePanel");
 const loadPremixImportDialog = () => import("@/components/PremixImportDialog");
 const loadShippingImportDialog = () => import("@/components/ShippingImportDialog");
 const loadSauceGuideImportDialog = () =>
@@ -1779,15 +1764,6 @@ export default function Home() {
     if (!me.sandbox || !me.sandboxStale) return;
     void resetSandboxWithFeedback();
   }, [me]);
-  const runInsightsAbortControllerRef = useRef(new AbortController());
-  useEffect(() => {
-    // Strict Mode performs a setup → cleanup → setup cycle in development.
-    // Allocate per setup so the second mount never inherits the aborted signal
-    // from the first cleanup.
-    const controller = new AbortController();
-    runInsightsAbortControllerRef.current = controller;
-    return () => controller.abort();
-  }, []);
   const [dayState, setDayState] = useState<DayState>(() => loadDayState());
   // Declared here (not with the other sync refs below) because render-time
   // callers — e.g. the mergeUniverse memo via collectMergeSurfaces() — run
@@ -7002,8 +6978,8 @@ export default function Home() {
       return;
     }
     if (item.kind === "incidents") {
-      setManagerAttentionFocusDestination("incidents");
-      setActiveTab("incidents");
+      setManagerAttentionFocusDestination("summary");
+      setActiveTab("summary");
       return;
     }
     if (item.kind === "recipe-setup") {
@@ -11014,8 +10990,6 @@ export default function Home() {
       lots: freezerSurplus.lots, allocations: freezerSurplus.allocations,
     }).carriedInCases,
     startRunAndQueueCompetingCompletions, todayStr,
-    reportRunInsightsAfterFinalize,
-    getRunInsightsSignal: () => runInsightsAbortControllerRef.current.signal,
     genId, applyResumeToRun, canChoosePauseTunnelPolicy,
     pauseDecisionRemainingMs, shouldClosePauseDecision, schedulePush,
     syncWritePending: () => !pushAcknowledgedRef.current,
@@ -12047,138 +12021,6 @@ export default function Home() {
     }
   }
 
-  // Run Insights: apply an accepted setting suggestion. Manager-tapped only —
-  // never called automatically. Returns a confirmation line for the card.
-  const applyRunSuggestion = useEvent(async (s: RunSuggestion): Promise<string> => {
-    if (s.type === "speed-target") {
-      const changed: string[] = [];
-      // Targeted profile write: load → patch one field → save. saveProfile's
-      // empty-over-populated guard is safe here because we pass the full
-      // existing profile with only cycleSpeed changed.
-      const profile = loadProfile(s.brand, s.flavor);
-      if (profile) {
-        if (canManageProfiles && saveProfile(s.brand, s.flavor, { ...profile, cycleSpeed: s.recommendedValue })) {
-          void propagateProfileToPendingRuns(s.brand, s.flavor);
-          changed.push(`saved setup for ${[s.brand, s.flavor].filter(Boolean).join(" ")}`);
-        }
-      }
-      // If the open form is showing this product, update it too so the change
-      // is visible immediately (out-of-band profile rewrites must reach the
-      // open form — see open-form-profile-clobber).
-      if (
-        currentRun &&
-        (currentRun.brand ?? "") === s.brand &&
-        (currentRun.flavor ?? "") === s.flavor
-      ) {
-        form.setValue("cycleSpeed", s.recommendedValue, { shouldDirty: true });
-        markRunValuesUpdated(currentRunId, Date.now());
-        changed.push("current run form");
-      }
-      if (changed.length === 0) {
-        throw new Error(
-          "No saved setup found for this product — open its Setup profile and change the cycle speed there.",
-        );
-      }
-      return `Cycle speed updated to ${s.recommendedValue} (${changed.join(" + ")}).`;
-    }
-    // tunnel-time — update the per-die default (server master-data) and, when
-    // this product has a saved profile, its stored freezerTime as well (die
-    // defaults are blank-fill-only, so an already-set profile wouldn't pick
-    // the new value up on its own).
-    const changed: string[] = [];
-    if (s.dieType) {
-      // Only update the die default when a complete existing base is
-      // available — an unknown/custom die must never get an all-zero
-      // override minted for it (buildTunnelDieDefaultEntry returns null).
-      const storedDieEntry = dieLineDefaultEntries.find(
-        (candidate) => dieDefaultsKey(candidate.name) === dieDefaultsKey(s.dieType),
-      );
-      const entry = buildTunnelDieDefaultEntry(
-        s.dieType,
-        storedDieEntry ?? dieLineDefaultsFor(s.dieType, dieLineDefaultOverrides),
-        s.recommendedValue,
-      );
-      if (entry) {
-        await saveDieLineDefaults([entry]);
-        void cycleCountQc.invalidateQueries({ queryKey: DIE_LINE_DEFAULTS_QUERY_KEY });
-        changed.push(`die default for ${s.dieType}`);
-      }
-    }
-    const profile = loadProfile(s.brand, s.flavor);
-    if (profile && profile.freezerTime > 0) {
-      if (canManageProfiles && saveProfile(s.brand, s.flavor, { ...profile, freezerTime: s.recommendedValue })) {
-        void propagateProfileToPendingRuns(s.brand, s.flavor);
-        changed.push(`saved setup for ${[s.brand, s.flavor].filter(Boolean).join(" ")}`);
-      }
-    }
-    if (
-      currentRun &&
-      (currentRun.brand ?? "") === s.brand &&
-      (currentRun.flavor ?? "") === s.flavor
-    ) {
-      form.setValue("freezerTime", s.recommendedValue, { shouldDirty: true });
-      markRunValuesUpdated(currentRunId, Date.now());
-      changed.push("current run form");
-    }
-    if (changed.length === 0) {
-      throw new Error(
-        "No die or saved setup found to apply this to — update the tunnel time manually.",
-      );
-    }
-    return `Tunnel time updated to ${s.recommendedValue} min (${changed.join(" + ")}).`;
-  });
-
-  // Pre-flight check for RunInsightsCard: returns a warning string when Accept
-  // is likely to throw (no saved profile AND not the current open run).  This
-  // mirrors the throw conditions in applyRunSuggestion so managers see the
-  // problem before clicking rather than only after.
-  const getRunSuggestionAcceptWarning = useEvent((s: RunSuggestion): string | null => {
-    const isCurrentRun =
-      !!currentRun &&
-      (currentRun.brand ?? "") === s.brand &&
-      (currentRun.flavor ?? "") === s.flavor;
-    // Current run is always updated directly — no profile needed.
-    if (isCurrentRun) return null;
-
-    // profileHasRealData mirrors the profileObjHasRealData check inside
-    // saveProfile — only profiles with real recipe/applicator data would
-    // actually be persisted (saveProfile returns false for blank/placeholder
-    // profiles, so changed.length stays 0 and Accept throws).
-    const hasRealProfile = profileHasRealData(s.brand, s.flavor);
-
-    if (s.type === "speed-target") {
-      // Accept succeeds only if saveProfile would write (real-data profile)
-      // or the open form is already showing this product.
-      if (!hasRealProfile) {
-        return "No saved setup for this product — open its Setup profile first.";
-      }
-      return null;
-    }
-
-    // tunnel-time succeeds when either:
-    //   (a) buildTunnelDieDefaultEntry can construct a valid entry — same call
-    //       path as applyRunSuggestion (returns null for unknown/custom dies or
-    //       incomplete built-in defaults), OR
-    //   (b) the profile has real data AND a non-zero freezerTime > 0
-    //       (matching the `profile && profile.freezerTime > 0` guard in
-    //       applyRunSuggestion before it calls saveProfile).
-    const dieEntry = s.dieType
-      ? buildTunnelDieDefaultEntry(
-          s.dieType,
-          dieLineDefaultEntries.find(
-            (candidate) => dieDefaultsKey(candidate.name) === dieDefaultsKey(s.dieType),
-          ) ?? dieLineDefaultsFor(s.dieType, dieLineDefaultOverrides),
-          s.recommendedValue,
-        )
-      : null;
-    const profile = hasRealProfile ? loadProfile(s.brand, s.flavor) : null;
-    const hasProfileTime = !!(profile && profile.freezerTime > 0);
-    if (!dieEntry && !hasProfileTime) {
-      return "No saved setup or die defaults for this product — open its Setup profile first.";
-    }
-    return null;
-  });
-
   function moveRun(fromIdx: number, toIdx: number) {
     const latest = dayStateRef.current;
     if (fromIdx < 0 || fromIdx >= latest.runs.length
@@ -12206,72 +12048,6 @@ export default function Home() {
     setDayState(newDs);
     saveDayState(newDs);
     schedulePush(newDs);
-  }
-
-  // Apply an AI-suggested run order (array of run ids) to today's runs. Runs are
-  // reordered to follow the suggested sequence; any run not in the suggestion
-  // keeps its relative position and is appended after the ordered ones. Advisory:
-  // only runs on the manager's explicit tap. Returns an undo to restore the
-  // prior order. Mirrors the mobile applyScheduleOrder for parity.
-  function applyScheduleOrder(order: string[]): { ok: boolean; message: string; undo?: () => void } {
-    const latest = dayStateRef.current;
-    if (latest.date !== dayState.date
-      || (latest.resetAt ?? 0) !== (dayState.resetAt ?? 0)) {
-      return {
-        ok: false,
-        message: "The production day changed. Your current changes were kept; review the current run list before applying an order.",
-      };
-    }
-    const prevRuns = latest.runs;
-    const prevIndex = latest.currentIndex;
-    const rank = new Map(order.map((id, i) => [id, i]));
-    const reordered = [...prevRuns].sort((a, b) => {
-      const ra = rank.has(a.id) ? rank.get(a.id)! : Number.MAX_SAFE_INTEGER;
-      const rb = rank.has(b.id) ? rank.get(b.id)! : Number.MAX_SAFE_INTEGER;
-      if (ra !== rb) return ra - rb;
-      return prevRuns.indexOf(a) - prevRuns.indexOf(b);
-    });
-    const unchanged = reordered.every((r, i) => r.id === prevRuns[i]?.id);
-    if (unchanged) return { ok: true, message: "Already in suggested order" };
-    const newCurrentIndex = reordered.indexOf(prevRuns[prevIndex]);
-    const newDs = { ...latest, runs: reordered, currentIndex: newCurrentIndex };
-    const undoScope = operationalRevisionScopeRef.current;
-    const previousOrderIds = prevRuns.map((run) => run.id);
-    const appliedOrderIds = reordered.map((run) => run.id);
-    dayStateRef.current = newDs;
-    setDayState(newDs);
-    saveDayState(newDs);
-    schedulePush(newDs);
-    return {
-      ok: true,
-      message: "Run order updated",
-      undo: () => {
-        const latest = dayStateRef.current;
-        if (operationalRevisionScopeRef.current !== undoScope
-          || latest.date !== dayState.date
-          || (latest.resetAt ?? 0) !== (dayState.resetAt ?? 0)
-          || latest.runs.length !== appliedOrderIds.length
-          || latest.runs.some((run, index) => run.id !== appliedOrderIds[index])) {
-          toast({
-            title: "Run order changed",
-            description: "Undo was not applied because the run list or session changed. Your current changes were kept; review the current run list before changing its order.",
-            variant: "destructive",
-          });
-          return;
-        }
-        // Undo the ordering only, not later quantities, lifecycle edits or
-        // selection. Never restore captured old run objects over current rows.
-        const selectedId = latest.runs[latest.currentIndex]?.id;
-        const currentById = new Map(latest.runs.map((run) => [run.id, run]));
-        const restoredRuns = previousOrderIds.map((id) => currentById.get(id)!);
-        const currentIndex = Math.max(0, restoredRuns.findIndex((run) => run.id === selectedId));
-        const restored = { ...latest, runs: restoredRuns, currentIndex };
-        dayStateRef.current = restored;
-        setDayState(restored);
-        saveDayState(restored);
-        schedulePush(restored);
-      },
-    };
   }
 
   // Apply a confirm-first recipe suggestion (a scaled recipe or substitution) to
@@ -13601,7 +13377,13 @@ export default function Home() {
   // never keep a closure from an earlier Home render.
   const warehouseTabCtxValue = useMemo<WarehouseTabContextValue>(() => ({
     activePackagingRows, activeRunNeedDetails, activeRunValues, activeRuns, activeWarehouseRows,
-    dayState, freezerPullPlan, freezerSurplus, freezerSurplusBusy,
+    dayState, freezerPullPlan,
+    freezerPullSuggestions: [
+      "Dough", "Sauce", ...frontlineRecipeNames, ...mixes.map(m => m.name),
+      ...doughIngredients, ...frontlineIngredients, ...cheeseIngredients,
+      ...mixIngredients, ...ingredientTypes, ...pepTypes,
+    ],
+    freezerSurplus, freezerSurplusBusy,
     freezerSurplusError, freezerSurplusLoaded, scheduledAttentionState, scheduledLoadError,
     isSupervisor,
     adjustFinishedCaseStock, confirmRunSurplus, openScheduleManager, refreshFreezerSurplus,
@@ -13610,6 +13392,8 @@ export default function Home() {
     setShowPinDialog, setShowScheduleDialog, todayScheduledValues, toggleStagedItem,
   }), [activePackagingRows, activeRunNeedDetails, activeRunValues, activeRuns, activeWarehouseRows,
     dayState, freezerPullPlan, freezerSurplus, freezerSurplusBusy,
+    frontlineRecipeNames, mixes, doughIngredients, frontlineIngredients,
+    cheeseIngredients, mixIngredients, ingredientTypes, pepTypes,
     freezerSurplusError, freezerSurplusLoaded, scheduledAttentionState, scheduledLoadError,
     isSupervisor,
     adjustFinishedCaseStock, confirmRunSurplus, openScheduleManager, refreshFreezerSurplus,
@@ -13664,7 +13448,7 @@ export default function Home() {
     directoryReady, doughGuideImportInputRef, enabledImporterTypes, handleSpecPhotoImport,
     importReopenRequest, legacyHistoryProblem, loadAuditLogCard,
     loadDataHealthWorkspace, loadImportHistoryPanel,
-    loadMixedImportReviewQueue, loadMixReconcilePanel, loadSyncConflictStatsCard,
+    loadMixedImportReviewQueue, loadMixReconcilePanel, loadSpecReconcilePanel, loadSyncConflictStatsCard,
     loadWorkbookWorkflow, manageDialogRef, manageDialogReturnFocusRef, mixedImportQueue, noteBreadcrumb,
     openPendingDuplicateReview, openScheduleManager, pendingDuplicateReviewCount, propagateCheeseRecipeUpdates,
     putFactoryKey, queueBatchWeightChanges, recentlyIgnoredMerge, recordPerformance,
@@ -13688,7 +13472,7 @@ export default function Home() {
     addPepType, addRun, addRunWithIdentity, addSubstitution, allMixRecipeOptions, allergenWarnings,
     appendCheese1, appendCheese2, appendCheese3, appendCheese4, appendDough, appendFrontline,
     applyCaseUpdateChoices, applyLearnedBatchLbs, applyMergeSuggestion, applyNamedPoolChange, commitBatchWeightField,
-    applyScheduleOrder, applySelectedSuggestions, applySyncCallbackRef,
+    applySelectedSuggestions, applySyncCallbackRef,
     autoSandboxResetRef, autoSuppressUntilRef, batchWeightSaveChainRef, batchWeightsLoaded, blankRunIds,
     blockingViolations, brandFlavors, brandInput, brandScrollKeep, brands, buildRunCsvRow,
     buildSyncPayload, canApproveResets, canEditRules, canManageInventory, canManageProfiles, canManageStaff,
@@ -14568,9 +14352,6 @@ export default function Home() {
                     });
                   }}
                 />
-                <DropdownMenuItem onSelect={() => queueHeaderNavigation("stoppages")}>
-                  <OctagonX className="w-4 h-4 mr-2" /> Stoppages
-                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => queueHeaderNavigation("summary")}>
                   <BarChart2 className="w-4 h-4 mr-2" /> Summary
                 </DropdownMenuItem>
@@ -14583,9 +14364,6 @@ export default function Home() {
                   onSelect={() => queueHeaderNavigation("inventory")}
                 >
                   <ClipboardList className="w-4 h-4 mr-2" /> Inventory
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => queueHeaderNavigation("ai")}>
-                  <Sparkles className="w-4 h-4 mr-2" /> Operations Insights
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => queueHeaderNavigation("mixes")}>
                   <Blend className="w-4 h-4 mr-2" /> Mix Plan
@@ -14785,70 +14563,6 @@ export default function Home() {
                 />
               </MixesTabCtx.Provider>
 
-              <ManagementDepartment ai={
-                <LazyDeferredManagementSurface
-                    operationsInsights={{
-                      buildSummary: (scope) =>
-                        scope === "week"
-                          ? buildWeekSummaryInput({
-                              date: todayStr(),
-                              nowMs: Date.now(),
-                              history,
-                              runValuesForHistory: (day, run) => day.runValues?.[run.id],
-                            })
-                          : buildDaySummaryInput({
-                              date: todayStr(),
-                              nowMs: Date.now(),
-                              runs: dayState.runs,
-                              runValues: (run) =>
-                                run.id === currentRunId ? form.getValues() : loadRunValues(run.id),
-                            }),
-                      buildAnomaly: () =>
-                        buildAnomalyInput({
-                          date: todayStr(),
-                          nowMs: Date.now(),
-                          runs: dayState.runs,
-                          runValues: (run) =>
-                            run.id === currentRunId ? form.getValues() : loadRunValues(run.id),
-                          history,
-                          runValuesForHistory: (day, run) => day.runValues?.[run.id],
-                        }),
-                      buildSchedule: () =>
-                        buildScheduleInput({
-                          nowMs: Date.now(),
-                          runs: dayState.runs,
-                          runValues: (run) =>
-                            run.id === currentRunId ? form.getValues() : loadRunValues(run.id),
-                        }),
-                      onApplySchedule: applyScheduleOrder,
-                    }}
-                    specReconcile={{
-                      autoCheckSignal: specReconcileSignal,
-                      canManageProfiles: hasCapability("manage-profiles"),
-                      reopenRequest: importReopenRequest,
-                    }}
-                    importHistory={hasCapability("manage-profiles") ? {
-                      refreshSignal: sheetListSignal,
-                      enabledImporters: enabledImporterTypes,
-                      onStart: startImporterFromOperations,
-                      onRetry: retryImporterFromHistory,
-                      onReopen: (request) => {
-                        setImportReopenRequest((previous) => ({
-                          ...request,
-                          requestId: (previous?.requestId ?? 0) + 1,
-                        }));
-                        setActiveTab(
-                          request.importType === "premix"
-                            ? "mixes"
-                            : request.importType === "spec"
-                              ? "ai"
-                              : "summary",
-                        );
-                      },
-                    } : undefined}
-                  />
-              } />
-
               {canAccessQcWorkflow && <TabsContent value="quality">
                 <QcQualitySurface
                   runId={currentRunId}
@@ -14923,16 +14637,6 @@ export default function Home() {
                 }
               />
 
-              <ProductionLineDepartment
-                stoppages={
-                  <DeferredSurface
-                    label="Stoppages"
-                    load={loadLiveStoppagesTabContent}
-                    componentProps={{}}
-                  />
-                }
-              />
-
               {/* ─── SUMMARY ─── */}
               <ProductionLineDepartment summary={<>
                 <DeferredSurface
@@ -14943,6 +14647,11 @@ export default function Home() {
                 <DeferredSurface
                   label="Summary"
                   load={loadLiveSummaryTabContent}
+                  componentProps={{}}
+                />
+                <DeferredSurface
+                  label="Stoppages"
+                  load={loadLiveStoppagesTabContent}
                   componentProps={{}}
                 />
                 </>} />

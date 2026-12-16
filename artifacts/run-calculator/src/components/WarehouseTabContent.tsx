@@ -25,6 +25,7 @@ import SurplusMixCard from "./SurplusMixCard";
 import { WarehouseSwitchoverBanner } from "./WarehouseSwitchoverBanner";
 import { useMe } from "../useRole";
 import { hasRoleSurfaceAccess } from "../roleSurfaceAccess";
+import { DeferredFreezerPullItemsManager } from "../departments/DeferredDepartmentSurface";
 
 export default memo(function WarehouseTabContent() {
   const { me } = useMe();
@@ -34,7 +35,7 @@ export default memo(function WarehouseTabContent() {
   );
   const {
     activePackagingRows, activeRunNeedDetails, activeRunValues, activeRuns, activeWarehouseRows,
-    dayState, freezerPullPlan,
+    dayState, freezerPullPlan, freezerPullSuggestions,
     freezerSurplus, freezerSurplusBusy, freezerSurplusError, freezerSurplusLoaded,
     scheduledAttentionState, scheduledLoadError, confirmRunSurplus, openScheduleManager,
     adjustFinishedCaseStock, refreshFreezerSurplus, replaceRunSurplus, runValuesById,
@@ -62,6 +63,14 @@ export default memo(function WarehouseTabContent() {
                   </p>
                 </div>
                 <WarehouseSwitchoverBanner />
+                <details className="mb-4 rounded-xl border border-border/50 bg-card/60 shadow-md">
+                  <summary className="cursor-pointer list-none px-5 py-4 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+                    Manage freezer-pull items
+                  </summary>
+                  <div className="border-t border-border/40 px-4 py-4">
+                    <DeferredFreezerPullItemsManager suggestions={freezerPullSuggestions} />
+                  </div>
+                </details>
                 <FreezerSurplusPanel
                   mode="warehouse"
                   ledger={freezerSurplus}

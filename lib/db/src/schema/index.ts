@@ -51,7 +51,6 @@ export * from "./proactiveAlertSettings";
 export * from "./qualityChecks";
 export * from "./qcWorkflowEvents";
 export * from "./runTemplates";
-export * from "./runSuggestions";
 export * from "./supervisorPinSettings";
 export * from "./ingredients";
 export * from "./dieTypes";
