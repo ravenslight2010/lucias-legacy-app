@@ -94,7 +94,10 @@ async function openRecipeSettings(
   page: Page,
   kind: "dough" | "sauce" | "mixes" | "cheese",
 ): Promise<Locator> {
-  const dialog = await openSettings(page);
+  const existingDialog = page.getByRole("dialog", { name: "Manage Lists & Settings" });
+  const dialog = await existingDialog.isVisible()
+    ? existingDialog
+    : await openSettings(page);
   const label =
     kind === "mixes"
       ? "Mix Recipes"
@@ -108,7 +111,11 @@ async function openRecipeSettings(
     mixes: "Search mixes by name, brand, or flavor…",
     cheese: "Search cheese recipes by name, customer, or flavor…",
   }[kind];
-  await expect(dialog.getByPlaceholder(searchPlaceholder)).toBeVisible();
+  const search = dialog.getByPlaceholder(searchPlaceholder);
+  if (!(await search.isVisible())) {
+    await dialog.getByRole("button", { name: label, exact: true }).click();
+  }
+  await expect(search).toBeVisible();
   return dialog;
 }
 
@@ -2301,6 +2308,10 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     const switchedServerBefore = canonicalRunValue(
       await readServerRunValue(page, switchedRunId),
     );
+    // Load the target recipe list before installing the delayed save route.
+    // The route holds only the write under test; the editor's initial GET must
+    // complete normally so the regression measures the switch/save race.
+    await openRecipeSettings(page, scenario.kind);
     let saveGate:
       { observed: Promise<void>; release: () => Promise<void> } | undefined;
     let refreshGate:
