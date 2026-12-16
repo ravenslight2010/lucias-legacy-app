@@ -30,7 +30,7 @@ export const HOME_TAB_CTX_DEP_FIELDS = [
   "cheese1Fields", "cheese2Fields", "cheese3Fields", "cheese4Fields",
   "cheeseIngredients", "cheeseNameBrandTags", "cheeseNamesForRun", "cheeseRecipeNames", "cheeseRecipesList",
   "circles", "circlesList", "currentMixPresets", "currentRun", "currentRunId",
-  "customAllergens", "cycleCountQc", "cycleCountSchedules", "dayState",
+  "customAllergens", "cycleCountQc", "dayState",
   "dieLineDefaultOverrides", "dieTypes", "doughFields", "doughIngredients", "doughPoolDrift",
   "doughRecipeNameOptions", "doughRecipeNames", "doughRecipesList", "doughSubTab", "doughVariantPick",
   "editingStop", "enabledCheeseRecipes",

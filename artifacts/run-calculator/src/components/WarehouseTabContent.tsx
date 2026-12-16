@@ -5,7 +5,6 @@ import {
   CalendarPlus,
   CheckSquare,
   ChevronDown,
-  ClipboardCheck,
   ListChecks,
   Package,
   Snowflake,
@@ -14,7 +13,6 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useWarehouseTabCtx } from "../contexts/WarehouseTabCtx";
-import { buildCycleCountDueList } from "@workspace/cycle-count";
 import { computeSummaryStats, fmtTime, runLabel, todayStr } from "../utils";
 import { loadRunValues } from "../storage";
 import { DEFAULT_VALUES, type RunMeta } from "../types";
@@ -36,10 +34,9 @@ export default memo(function WarehouseTabContent() {
   );
   const {
     activePackagingRows, activeRunNeedDetails, activeRunValues, activeRuns, activeWarehouseRows,
-    cycleCountSchedules, dayState, freezerPullPlan,
+    dayState, freezerPullPlan,
     freezerSurplus, freezerSurplusBusy, freezerSurplusError, freezerSurplusLoaded,
     scheduledAttentionState, scheduledLoadError, confirmRunSurplus, openScheduleManager,
-    markCountedMutation,
     adjustFinishedCaseStock, refreshFreezerSurplus, replaceRunSurplus, runValuesById,
     scheduledDays, scheduledValues,
     todayScheduledValues, toggleStagedItem,
@@ -148,60 +145,6 @@ export default memo(function WarehouseTabContent() {
                         </Card>
                       ))}
                     </div>
-                  );
-                })()}
-                {/* Time to Count: warehouse sections now due for a cycle count
-                    (never counted, or last counted longer ago than their
-                    cadence). Config is factory-wide manager master-data; any
-                    signed-in user can mark a section counted, which stamps it
-                    and clears it until the cadence elapses again. */}
-                {(() => {
-                  const due = buildCycleCountDueList({
-                    schedules: cycleCountSchedules,
-                    today: todayStr(),
-                  });
-                  if (due.length === 0) return null;
-                  return (
-                    <Card
-                      className="border-border/50 border-l-4 border-l-amber-500 bg-card/60 shadow-md mb-4"
-                      data-testid="cycle-count-due"
-                    >
-                      <CardHeader className="pb-2 pt-4 px-5">
-                        <CardTitle className="text-sm font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                          <ClipboardCheck className="w-4 h-4" /> Time to Count
-                          <span className="ml-1 font-normal normal-case text-xs text-amber-500/80">
-                            ({due.length} section{due.length !== 1 ? "s" : ""} due)
-                          </span>
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent className="px-4 pb-4 space-y-2">
-                        {due.map((d) => (
-                          <div
-                            key={d.id}
-                            className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-background/50 p-3"
-                          >
-                            <div className="min-w-0">
-                              <div className="font-semibold text-sm text-foreground truncate">
-                                {d.section}
-                              </div>
-                              <div className="text-[11px] text-muted-foreground">
-                                {d.daysSince === null
-                                  ? `Never counted · every ${d.cadenceDays}d`
-                                  : `Last counted ${d.lastCountedAt} · ${d.daysSince}d ago${d.overdueDays > 0 ? ` (${d.overdueDays}d over)` : ""}`}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => markCountedMutation.mutate(d.id)}
-                              disabled={markCountedMutation.isPending}
-                              className="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 text-amber-500 text-xs font-semibold disabled:opacity-50"
-                            >
-                              <ClipboardCheck className="w-3.5 h-3.5" /> Mark counted
-                            </button>
-                          </div>
-                        ))}
-                      </CardContent>
-                    </Card>
                   );
                 })()}
                 {/* Reorder Now: cross-location on-hand at/below reorder threshold

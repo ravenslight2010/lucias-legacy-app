@@ -247,7 +247,6 @@ import {
   dieDefaultsKey,
   dieLineDefaultsFor,
 } from "../../dieDefaults";
-import RunInsightsCard from "../../components/RunInsightsCard";
 import { MIX_SEED } from "../../mixSeed";
 import ProfileDataHealthCard from "../../components/ProfileDataHealthCard";
 import ProfileNameLinkCleanupCard from "../../components/ProfileNameLinkCleanupCard";
@@ -288,10 +287,6 @@ import {
   addSpecMixesIfAbsent,
   type Mix,
 } from "@workspace/mixes";
-import {
-  buildCycleCountDueList,
-  DEFAULT_CYCLE_COUNT_SECTIONS,
-} from "@workspace/cycle-count";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cachedProfileKeys } from "../../profileCache";
 import RecipeSubstitutionBadge from "../../components/RecipeSubstitutionBadge";

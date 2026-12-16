@@ -23,11 +23,10 @@ export const WAREHOUSE_TAB_CTX_DEP_FIELDS = [
   // ── Warehouse production data ──
   "activeRunNeedDetails", "activeRunValues", "activeRuns",
   "activeWarehouseRows", "activePackagingRows",
-  "cycleCountSchedules", "dayState",
+  "dayState",
   "freezerPullPlan",
   "freezerSurplus", "freezerSurplusBusy", "freezerSurplusError", "freezerSurplusLoaded",
   "isSupervisor",
-  "markCountedMutation",
   "runValuesById",
   "scheduledDays", "scheduledValues", "todayScheduledValues",
 ] as const;

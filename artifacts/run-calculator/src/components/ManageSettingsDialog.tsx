@@ -244,14 +244,11 @@ export default function ManageSettingsDialog(): ReactElement {
     propagateCheeseRecipeUpdates,
     CheeseReconcilePanel,
     DeferredDieLineDefaultsManager,
-    DeferredCycleCountManager,
-    DEFAULT_CYCLE_COUNT_SECTIONS,
     DeferredStaffManagementSurface,
     loadDataHealthWorkspace,
     loadSyncConflictStatsCard,
     loadAuditLogCard,
     me,
-    loadAiCorrectionsCard,
     ManageRunsPanel,
     confirmationDialog,
     sharedHistoryRevision,
@@ -309,10 +306,8 @@ export default function ManageSettingsDialog(): ReactElement {
           ...(canManageInventory ? [{ key: "mixes", label: "Mix Recipes" }] : []),
           ...(canManageInventory ? [{ key: "cheeseRecipes", label: "Cheese Recipes" }] : []),
           ...(canManageInventory ? [{ key: "dieDefaults", label: "Die Defaults" }] : []),
-          ...(canManageInventory ? [{ key: "cycleCount", label: "Cycle Counts" }] : []),
           ...(canManageStaff || canApproveResets ? [{ key: "staff", label: "Staff" }] : []),
            ...(canManageStaff ? [{ key: "audit", label: "Data Health & Audit" }] : []),
-          ...(canManageStaff ? [{ key: "ai-corrections", label: "AI Memory" }] : []),
         ];
         const allTabs = [...groupedTabs, ...standaloneTabs];
         const isGrouped = groupedTabs.some(t => t.key === manageCategory);
@@ -325,10 +320,10 @@ export default function ManageSettingsDialog(): ReactElement {
           brands: "Brands", flavors: "Flavors", ingredientTypes: "Applicator Types",
           pepTypes: "Pep Types", dieTypes: "Die Types", "ingredient-weights": "Ingredient Weights",
           rules: "Rules", dieDefaults: "Die Defaults", freezer: "Freezer Pull",
-            cycleCount: "Cycle Counts", staff: "Staff", audit: "Data Health & Audit", pin: "Change PIN",
+            staff: "Staff", audit: "Data Health & Audit", pin: "Change PIN",
           allergens: "Allergen Mappings",
           import: "Import", setupProfiles: "Setup Profiles", merge: "Merge",
-          "ai-corrections": "AI Memory", times: "Shift Times", runs: "Manage Runs",
+          times: "Shift Times", runs: "Manage Runs",
         };
         const sectionDefs = ([
           {
@@ -353,9 +348,9 @@ export default function ManageSettingsDialog(): ReactElement {
             subTabs: [
               "times",
               ...(canEditRules ? ["rules"] : []),
-              ...(canManageInventory ? ["dieDefaults", "freezer", "cycleCount"] : []),
+              ...(canManageInventory ? ["dieDefaults", "freezer"] : []),
               ...(canManageStaff || canApproveResets ? ["staff"] : []),
-              ...(canManageStaff ? ["audit", "ai-corrections"] : []),
+              ...(canManageStaff ? ["audit"] : []),
               "pin",
               ...(isSupervisor ? ["runs"] : []),
             ],
@@ -521,7 +516,7 @@ export default function ManageSettingsDialog(): ReactElement {
               </div>
 
               {/* Content */}
-              <fieldset aria-busy={undoBusy} disabled={undoBusy || (!directoryReady && !["pin", "staff", "audit", "rules", "runs", "ai-corrections", "cycleCount", "freezer"].includes(manageCategory))}
+              <fieldset aria-busy={undoBusy} disabled={undoBusy || (!directoryReady && !["pin", "staff", "audit", "rules", "runs", "freezer"].includes(manageCategory))}
                 className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
                 {!directoryReady && <p role="status" className="mb-3 text-sm text-amber-500">Operational lists unavailable. Connect online and use Retry operational lists above.</p>}
                 {/* Grouped panel (Dough / Sauce / Cheese / Mix) */}
@@ -1563,11 +1558,6 @@ export default function ManageSettingsDialog(): ReactElement {
                   <DeferredDieLineDefaultsManager dieTypes={dieTypes} />
                 )}
 
-                {/* Cycle-count schedules */}
-                {manageCategory === "cycleCount" && canManageInventory && (
-                  <DeferredCycleCountManager suggestions={DEFAULT_CYCLE_COUNT_SECTIONS} />
-                )}
-
                 {/* Staff (roster + roles) */}
                 {manageCategory === "staff" && (canManageStaff || canApproveResets) && (
                   <div className="space-y-4">
@@ -1603,20 +1593,11 @@ export default function ManageSettingsDialog(): ReactElement {
                   </div>
                 )}
 
-                {/* AI corrections memory — manager-only view + delete */}
-                {manageCategory === "ai-corrections" && canManageStaff && (
-                  <DeferredSurface
-                    label="AI corrections"
-                    load={loadAiCorrectionsCard}
-                    componentProps={{}}
-                  />
-                )}
-
                 {/* Manage runs — supervisor-only panel to remove individual or blank runs */}
                 {manageCategory === "runs" && canManageFactorySettings && <ManageRunsPanel />}
 
                 {confirmationDialog}
-                {serverRole === "manager" && canManageFactorySettings && !["pin", "import", "rules", "staff", "audit", "ai-corrections", "setupProfiles", "runs"].includes(manageCategory) && (
+                {serverRole === "manager" && canManageFactorySettings && !["pin", "import", "rules", "staff", "audit", "setupProfiles", "runs"].includes(manageCategory) && (
                   <SharedMasterDataHistory identity={`${me?.userId}:${me?.sandbox ? "sandbox" : "live"}`}
                     canUndo={canManageInventory && canManageProfiles}
                     revision={sharedHistoryRevision} onRefresh={refreshGuardedMasterData} onBusyChange={setUndoBusy} mutationBusy={undoBusy}
@@ -1626,7 +1607,7 @@ export default function ManageSettingsDialog(): ReactElement {
                       confirmLabel: "Undo" })} />
                 )}
                 {/* Device-only evidence is not an administrative server history. */}
-                {serverRole === "manager" && canManageFactorySettings && !["pin", "import", "rules", "staff", "audit", "ai-corrections", "setupProfiles", "runs"].includes(manageCategory) && (
+                {serverRole === "manager" && canManageFactorySettings && !["pin", "import", "rules", "staff", "audit", "setupProfiles", "runs"].includes(manageCategory) && (
                   <div className="mt-6 pt-4 border-t border-border">
                     <h3 className="text-sm font-semibold mb-1">Device-only change notices</h3>
                     {(legacyHistoryProblem || changeHistory.some((item) => item.evidence === "legacy-only")) && (

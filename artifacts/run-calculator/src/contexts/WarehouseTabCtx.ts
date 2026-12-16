@@ -1,7 +1,5 @@
 import { createContext, useContext, type Dispatch, type SetStateAction } from "react";
-import type { UseMutationResult } from "@tanstack/react-query";
 import type { FreezerPullGroup, FreezerSurplusLedger } from "@workspace/freezer-pull";
-import type { CycleCountSchedule } from "@workspace/cycle-count";
 import type { DayState, FormValues, RunMeta } from "../types";
 import type { ScheduledDay } from "../scheduledDays";
 import type { FreezerSurplusConfirmation } from "../freezerSurplus";
@@ -33,7 +31,6 @@ export interface WarehouseTabContextValue {
   activeRunValues: FormValues[];
   activeRuns: RunMeta[];
   activeWarehouseRows: WarehouseTabNeedRow[];
-  cycleCountSchedules: CycleCountSchedule[];
   dayState: DayState;
   freezerPullPlan: FreezerPullGroup[];
   freezerSurplus: FreezerSurplusLedger;
@@ -43,7 +40,6 @@ export interface WarehouseTabContextValue {
   scheduledAttentionState: "loading" | "ready" | "unavailable";
   scheduledLoadError: string | null;
   isSupervisor: boolean;
-  markCountedMutation: UseMutationResult<CycleCountSchedule[], Error, string, unknown>;
   refreshFreezerSurplus: () => Promise<void>;
   adjustFinishedCaseStock: (
     lotId: string,

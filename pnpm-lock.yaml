@@ -185,9 +185,6 @@ importers:
       '@workspace/cheese-recipes':
         specifier: workspace:*
         version: link:../../lib/cheese-recipes
-      '@workspace/cycle-count':
-        specifier: workspace:*
-        version: link:../../lib/cycle-count
       '@workspace/day-summary':
         specifier: workspace:*
         version: link:../../lib/day-summary
@@ -330,9 +327,6 @@ importers:
       '@workspace/cheese-reconcile':
         specifier: workspace:*
         version: link:../../lib/cheese-reconcile
-      '@workspace/cycle-count':
-        specifier: workspace:*
-        version: link:../../lib/cycle-count
       '@workspace/day-summary':
         specifier: workspace:*
         version: link:../../lib/day-summary
@@ -714,8 +708,6 @@ importers:
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15))
-
-  lib/cycle-count: {}
 
   lib/day-summary:
     devDependencies:
@@ -4818,7 +4810,6 @@ packages:
     peerDependencies:
       '@vite-pwa/assets-generator': ^1.0.0 || ^2.0.0
       vite: ^8.4.1
-      workbox-build: ^7.4.1
       workbox-window: ^7.4.1
     peerDependenciesMeta:
       '@vite-pwa/assets-generator':

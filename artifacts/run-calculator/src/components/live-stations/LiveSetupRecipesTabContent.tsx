@@ -334,7 +334,6 @@ import {
 } from "../../dieDefaults";
 import { saveDieLineDefaults } from "../../dieLineDefaultsServer";
 import { DIE_LINE_DEFAULTS_QUERY_KEY } from "../../hooks/useDieLineDefaults";
-import RunInsightsCard from "../../components/RunInsightsCard";
 import {
   reportRunInsightsAfterFinalize,
   buildTunnelDieDefaultEntry,
@@ -366,7 +365,6 @@ import {
 } from "../../syncDiagnostics";
 import ProfileDataHealthCard from "../../components/ProfileDataHealthCard";
 import ProfileNameLinkCleanupCard from "../../components/ProfileNameLinkCleanupCard";
-import AiCorrectionsCard from "../../components/AiCorrectionsCard";
 import ManageRunsPanel from "../../components/ManageRunsPanel";
 import ReorderCard from "../../components/ReorderCard";
 import UseFirstCard from "../../components/UseFirstCard";
@@ -429,12 +427,6 @@ import {
 import { specMixDraftToMix } from "@workspace/premix-import";
 import { fetchMixes, saveMixes, deleteMixes } from "@/mixes";
 import { createSwipeState, updateSwipeAxis, resolveSwipe, isSwipeExcludedTarget, type SwipeState as SwipeGestureState } from "@/swipeGesture";
-import {
-  buildCycleCountDueList,
-  DEFAULT_CYCLE_COUNT_SECTIONS,
-} from "@workspace/cycle-count";
-import { useCycleCountSchedules } from "../../hooks/useCycleCountSchedules";
-import { markCycleCountCounted } from "../../cycleCount";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cachedProfileKeys } from "../../profileCache";
 import ChangePasswordCard from "../../components/ChangePasswordCard";
@@ -576,7 +568,6 @@ import { HomeStationTabs } from "../../components/HomeStationTabs";
 import {
   DepartmentProvider,
   DeferredCheeseRecipesManager,
-  DeferredCycleCountManager,
   DeferredDieLineDefaultsManager,
   DeferredFreezerPullItemsManager,
   DeferredInventoryTab,

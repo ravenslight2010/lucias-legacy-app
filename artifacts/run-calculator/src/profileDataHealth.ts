@@ -1,5 +1,10 @@
 import { inventoryClientId } from "./inventoryShared";
 
+async function responseError(res: Response, message: string): Promise<Error> {
+  const correlationId = res.headers.get("x-correlation-id");
+  return new Error(`${message}: ${res.status}${correlationId ? ` (correlation ${correlationId})` : ""}`);
+}
+
 export type ProfileDataHealthFinding = {
   id: string;
   profileKey: string;
@@ -93,30 +98,6 @@ export type DataHealthWorkspace = {
     id: string; actor: string; appliedAt: string; undoneAt: string | null; status: string;
     summary: { applied: number; skipped: number; failed: number; repairedRuns: number; undoable?: boolean };
   }>;
-  aiRetention: {
-    policyVersion: string;
-    scope: string;
-    batchLimit: number;
-    canApply: boolean;
-    alreadyApplied: boolean;
-    appliedAt: string | null;
-    candidates: {
-      conversationTurns: number;
-      retiredFacilityFacts: number;
-      incidentGeneratedTextToLabel: number;
-      qualityThumbnailsToRedact: number;
-      closedObservationsToRedact: number;
-      total: number;
-    };
-    protected: {
-      correctionAndAliasRecords: string;
-      operationalIncidentRows: number;
-      confirmedQualityRows: number;
-      openInventoryObservations: number;
-      inventoryLedgerEffects: string;
-    };
-    cutoffs: { conversationBefore: string; thumbnailBefore: string; observationBefore: string };
-  };
   sourceReconciliation?: {
     report: {
       path: string;
@@ -156,15 +137,6 @@ export type DataHealthWorkspace = {
   };
 };
 
-export async function applyAiRetentionCleanup(): Promise<DataHealthWorkspace["aiRetention"]> {
-  const res = await fetch("/api/profile-data/ai-retention/apply", {
-    method: "POST",
-    headers: { "x-client-id": inventoryClientId() },
-  });
-  if (!res.ok) throw new Error(`Failed to apply AI retention cleanup: ${res.status}`);
-  return ((await res.json()) as { report: DataHealthWorkspace["aiRetention"] }).report;
-}
-
 export type ProfileDataHealthReport = {
   findings: ProfileDataHealthFinding[];
   safeRepairs: ProfileDataHealthRepair[];
@@ -185,19 +157,19 @@ export async function undoProfileDataHealthRepair(batchId: string): Promise<{ ba
     method: "POST",
     headers: { "x-client-id": inventoryClientId() },
   });
-  if (!res.ok) throw new Error(`Failed to undo profile data repairs: ${res.status}`);
+  if (!res.ok) throw await responseError(res, "Failed to undo profile data repairs");
   return await res.json();
 }
 
 export async function fetchProfileDataHealth(): Promise<ProfileDataHealthReport> {
   const res = await fetch("/api/profile-data/health-check", { headers: { "x-client-id": inventoryClientId() } });
-  if (!res.ok) throw new Error(`Failed to check profile data health: ${res.status}`);
+  if (!res.ok) throw await responseError(res, "Failed to check profile data health");
   return ((await res.json()) as { report: ProfileDataHealthReport }).report;
 }
 
 export async function fetchDataHealthWorkspace(): Promise<DataHealthWorkspace> {
   const res = await fetch("/api/profile-data/health-workspace", { headers: { "x-client-id": inventoryClientId() } });
-  if (!res.ok) throw new Error(`Failed to load data health workspace: ${res.status}`);
+  if (!res.ok) throw await responseError(res, "Failed to load data health workspace");
   return ((await res.json()) as { workspace: DataHealthWorkspace }).workspace;
 }
 
@@ -207,7 +179,7 @@ export async function applyProfileDataHealthRepairs(findingIds: string[]): Promi
     headers: { "Content-Type": "application/json", "x-client-id": inventoryClientId() },
     body: JSON.stringify({ findingIds }),
   });
-  if (!res.ok) throw new Error(`Failed to apply profile data repairs: ${res.status}`);
+  if (!res.ok) throw await responseError(res, "Failed to apply profile data repairs");
   return await res.json() as ProfileDataHealthApplyResult;
 }
 
@@ -217,6 +189,6 @@ export async function applyDataHealthRepairs(findingIds: string[]): Promise<Prof
     headers: { "Content-Type": "application/json", "x-client-id": inventoryClientId() },
     body: JSON.stringify({ findingIds }),
   });
-  if (!res.ok) throw new Error(`Failed to apply data health repairs: ${res.status}`);
+  if (!res.ok) throw await responseError(res, "Failed to apply data health repairs");
   return await res.json() as ProfileDataHealthApplyResult;
 }

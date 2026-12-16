@@ -133,10 +133,10 @@ describe("useEvent narrow context projections", () => {
       const refresh = useEvent(async () => {});
       const value = useMemo<WarehouseTabContextValue>(() => ({
         activePackagingRows: [], activeRunNeedDetails: new Map(), activeRunValues: [], activeRuns: [],
-        activeWarehouseRows: [{ label: owned, value: "1" }], cycleCountSchedules: [],
+        activeWarehouseRows: [{ label: owned, value: "1" }],
         dayState: { runs: [], currentIndex: 0 }, freezerPullPlan: [],
         freezerSurplus: { lots: [], allocations: [] }, freezerSurplusBusy: false, freezerSurplusError: null,
-        freezerSurplusLoaded: true, isSupervisor: false, markCountedMutation: {} as WarehouseTabContextValue["markCountedMutation"],
+        freezerSurplusLoaded: true, isSupervisor: false,
         refreshFreezerSurplus: refresh, replaceRunSurplus: replace, runValuesById: new Map(),
         scheduledDays: scheduled, scheduledValues: [], setPinError, setPinInput,
         setScheduleDeleteConfirm: setDeleteConfirm, setScheduledDays: setScheduled, setScheduleView,
