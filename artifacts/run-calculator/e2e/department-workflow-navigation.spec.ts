@@ -95,7 +95,13 @@ async function promoteToManager(username: string): Promise<void> {
 async function seedPendingRun(page: Page, token: string): Promise<string> {
   const runId = uniqueTestId("department_run");
   const now = Date.now();
-  const values = { ...DEFAULT_VALUES, casesNeeded: 1 };
+  const values = {
+    ...DEFAULT_VALUES,
+    casesNeeded: 1,
+    crustsPerCycle: 4,
+    cycleSpeed: 10,
+    pizzasPerCase: 12,
+  };
 
   // Stop the signed-in page before writing the canonical fixture so a stale
   // client snapshot cannot race the disposable server baseline.
@@ -105,6 +111,11 @@ async function seedPendingRun(page: Page, token: string): Promise<string> {
   });
   await page.goto("about:blank");
   if (!fixtures) throw new Error("Department browser fixtures were not initialized.");
+  await fixtures.seedBrandProfile({ token }, {
+    brand: "Department",
+    flavor: "Navigation",
+    values,
+  });
   await fixtures.seedCanonicalTodaySnapshot({
     token,
     senderId: `department-workflow-${runId}`,
