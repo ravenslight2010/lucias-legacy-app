@@ -307,22 +307,25 @@ assigned exactly once across its engine's four shards. CI job summaries report
 per-shard outcomes, wall time, summed test-attempt time, and whether browser
 setup used a cold cache, a compatible restored cache, or an exact warm hit.
 These are Playwright WebKit results, not physical iPhone or iPad Safari
-validation. Calibration starts with Playwright's built-in four-way split. A
-successful full WebKit run provides the engine-specific durations used to
-generate the separate measured WebKit partition; Chromium timings are never
-substituted for WebKit measurements.
+validation. Chromium currently assigns 251 cases across shards with 103, 9, 75,
+and 64 cases. WebKit assigns the same 251 identities exactly once across
+measured shards with 50, 66, 50, and 85 cases. Those WebKit assignments use
+successful per-test WebKit measurements from
+[the calibration run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/49724236600),
+not Chromium timings; their estimated shard totals range from 1,004,745 to
+1,007,217 ms.
 The measured-selection path validates its manifest against the installed
 Playwright version and the complete reviewed inventory, recomputes its duration
 balancing, and passes exact test lists to execution, inventory checks and
-reporting. It never adds built-in sharding on top of those lists. Until accepted
-successful measurements are committed, the matrix remains explicitly provisional.
+reporting. It never adds built-in sharding on top of those lists. A missing or
+stale manifest fails rather than silently using the built-in shard split.
 Manual `suite: webkit-calibration` provides an explicit four-shard bootstrap
-when changing browser versions or the reviewed inventory; measured mode fails
-rather than silently falling back when its manifest is missing or stale.
+when changing browser versions or the reviewed inventory.
 Manual dispatch supports `suite: webkit-calibration` (the four bootstrap
 WebKit shards) or `suite: full-browsers` (all eight full-engine shards), plus
 `cold_browser_cache: true` to bypass browser restoration. Routine CI retains all
-34 lanes. Measurement results and unresolved parity blockers are recorded in
+34 lanes. Current cold- and warm-cache coverage, reliability, timing, and
+remaining parity findings are recorded in
 [`docs/full-webkit-ci-evidence.md`](../../../docs/full-webkit-ci-evidence.md).
 
 To debug one Chromium release spec against the same local API/web server setup,

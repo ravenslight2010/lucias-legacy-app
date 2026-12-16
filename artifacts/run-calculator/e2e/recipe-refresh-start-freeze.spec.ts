@@ -495,15 +495,9 @@ async function openRunIngredientDetailDialog(page: Page, runId: string) {
     .getByTestId(`run-summary-${runId}`)
     .getByRole("button", { name: "Ingredient Detail" });
   await expect(button).toBeVisible();
-  // Center the control before clicking so the fixed phone navigation bar
-  // cannot cover it. Keep a normal pointer click to preserve the real journey.
-  await button.evaluate((element) =>
-    element.scrollIntoView({
-      behavior: "instant",
-      block: "center",
-      inline: "nearest",
-    }),
-  );
+  // Use Playwright's cross-engine scroll helper before a normal pointer click;
+  // the viewport assertion keeps this real journey from relying on hidden UI.
+  await button.scrollIntoViewIfNeeded();
   await expect(button).toBeInViewport();
   await button.click();
   const detail = page.getByRole("dialog", { name: /Ingredient Detail/ });
