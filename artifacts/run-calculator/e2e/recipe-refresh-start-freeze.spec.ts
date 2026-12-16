@@ -1814,8 +1814,9 @@ for (const scenario of sharedRecipeFreezeScenarios) {
           const url = new URL(response.url());
           const isRecipeSave =
             contextName === "source"
-            && url.pathname === "/api/cheese-recipes"
+            && ["/api/cheese-recipes", "/api/mixes"].includes(url.pathname)
             && response.request().method() === "POST";
+          const isMixSave = isRecipeSave && url.pathname === "/api/mixes";
           const isSyncWrite =
             url.pathname === "/api/sync/today"
             && response.request().method() === "PUT";
@@ -1841,7 +1842,11 @@ for (const scenario of sharedRecipeFreezeScenarios) {
             };
             recordPropagationEvidence({
               context: contextName,
-              kind: isRecipeSave ? "recipe-save-response" : "sync-write-response",
+              kind: isMixSave
+                ? "mix-save-response"
+                : isRecipeSave
+                  ? "recipe-save-response"
+                  : "sync-write-response",
               status: response.status(),
               snapshotId: payload.snapshotId ?? null,
               partialFallback: payload.partialFallback ?? null,
@@ -1864,7 +1869,11 @@ for (const scenario of sharedRecipeFreezeScenarios) {
           }).catch(() => {
             recordPropagationEvidence({
               context: contextName,
-              kind: isRecipeSave ? "recipe-save-response" : "sync-write-response",
+              kind: isMixSave
+                ? "mix-save-response"
+                : isRecipeSave
+                  ? "recipe-save-response"
+                  : "sync-write-response",
               status: response.status(),
               parseError: true,
             });
@@ -2037,7 +2046,12 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       expect(peerPendingAfterFirstEdit).toBe(pendingAfterFirstEdit);
 
       await page.getByTestId("tab-run").click();
+      await expect(page.getByTestId("tab-run")).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
       const runIdentity = page.getByTestId("run-identity");
+      await expect(runIdentity).toBeVisible();
       if (await runIdentity.getAttribute("data-run-id") !== currentRunId) {
         await page.getByRole("button", { name: "Select run 1", exact: true }).click();
       }
@@ -2311,7 +2325,10 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     // Load the target recipe list before installing the delayed save route.
     // The route holds only the write under test; the editor's initial GET must
     // complete normally so the regression measures the switch/save race.
-    await openRecipeSettings(page, scenario.kind);
+    const recipeDialog = await openRecipeSettings(page, scenario.kind);
+    await expect(
+      recipeDialog.getByRole("button", { name: new RegExp(recipeName) }),
+    ).toBeVisible({ timeout: 25_000 });
     let saveGate:
       { observed: Promise<void>; release: () => Promise<void> } | undefined;
     let refreshGate:
