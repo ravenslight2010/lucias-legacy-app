@@ -1,8 +1,9 @@
-# Lucia Legacy App on Replit
+# Lucia's App: Development and Self-Hosting Notes
 
-This repository is the standalone **V1 archive**, not the current V2 app.
-Keep its React/Vite frontend, Express backend, pnpm workspace, and PostgreSQL
-schema. No production data or credentials were imported.
+This repository contains the published Lucia application and its React/Vite
+frontend, Express backend, pnpm workspace, and PostgreSQL schema. Replit remains
+a supported development/hosting environment while self-hosted deployment is
+being prepared. No production data or credentials belong in the repository.
 
 ## Runtime and commands
 
@@ -70,5 +71,6 @@ auth throttling, background-job concurrency limits, adaptive idle polling,
 capacity telemetry, structured error handling, and shutdown hooks.
 Keep these controls in place. A successful readiness smoke is not evidence
 that historical overload under real production traffic has been resolved.
-Production deployment and authenticated workload load-testing are separate
-from getting this imported archive running in Preview.
+Production deployment and authenticated workload load-testing require a
+deployment-target rehearsal; passing Preview checks alone is not production
+capacity evidence.

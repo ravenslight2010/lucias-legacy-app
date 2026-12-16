@@ -4,7 +4,7 @@ param(
   [string]$InstallRoot = "C:\runcalc\legacy"
 )
 $ErrorActionPreference = "Stop"
-$NodeVersion = "26.15.0"
+$NodeVersion = "26.12.1"
 $LogDir = Join-Path $InstallRoot "logs"
 $EnvFile = Join-Path $InstallRoot "config\.env"
 $ApiPort = 8080
@@ -33,6 +33,13 @@ function Progress([string]$Activity, [int]$Percent, [string]$Status = "", [strin
   Write-Progress @params
 }
 function Progress-Done([string]$Activity) { Write-Progress -Activity $Activity -Completed }
+
+function New-RandomSecret([int]$Bytes = 32) {
+  $buffer = New-Object byte[] $Bytes
+  $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+  try { $rng.GetBytes($buffer) } finally { $rng.Dispose() }
+  return ([BitConverter]::ToString($buffer)).Replace("-", "").ToLowerInvariant()
+}
 
 function Refresh-Path {
   $machine = [Environment]::GetEnvironmentVariable("Path", "Machine")
@@ -153,8 +160,9 @@ function Ensure-Postgres {
   $roleSql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'legacy') THEN CREATE ROLE legacy LOGIN PASSWORD '$pw'; END IF; END `$`$;"
   & psql -U postgres -h 127.0.0.1 -d postgres -c $roleSql
   if ($LASTEXITCODE -ne 0) { Fail "Could not create role legacy" }
-  & psql -U postgres -h 127.0.0.1 -d postgres -c "ALTER ROLE legacy CREATEROLE;"
-  if ($LASTEXITCODE -ne 0) { Fail "Could not grant CREATEROLE to legacy" }
+  $maintenanceRoleSql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'audit_maintenance') THEN CREATE ROLE audit_maintenance NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS; END IF; END `$`$;"
+  & psql -U postgres -h 127.0.0.1 -d postgres -c $maintenanceRoleSql
+  if ($LASTEXITCODE -ne 0) { Fail "Could not provision audit_maintenance role" }
   $exists = & psql -U postgres -h 127.0.0.1 -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'legacy'"
   if ($exists.Trim() -ne "1") {
     & psql -U postgres -h 127.0.0.1 -d postgres -c "CREATE DATABASE legacy OWNER legacy;"
@@ -164,10 +172,18 @@ function Ensure-Postgres {
   & psql -U legacy -h 127.0.0.1 -d legacy -c "SELECT 1"
   if ($LASTEXITCODE -ne 0) { Fail "Role legacy cannot connect to database legacy" }
   Info "Database legacy verified"
+  $authSecretFile = Join-Path $InstallRoot "config\auth-token-secret.txt"
+  if (-not (Test-Path $authSecretFile)) {
+    Set-Content -LiteralPath $authSecretFile -Value (New-RandomSecret) -Encoding ASCII
+    Info "Generated auth token secret"
+  }
+  $authSecret = (Get-Content $authSecretFile -Raw).Trim()
+  if ($authSecret.Length -lt 32) { Fail "Auth token secret in $authSecretFile is too short" }
   @"
 DATABASE_URL=postgres://legacy:${pw}@127.0.0.1:5432/legacy
 PORT=$ApiPort
 NODE_ENV=production
+AUTH_TOKEN_SECRET=$authSecret
 "@ | Set-Content -LiteralPath $EnvFile -Encoding ASCII
   Info "Wrote $EnvFile"
   $codeFile = Join-Path $InstallRoot "config\facility-code.txt"
@@ -264,51 +280,68 @@ function Install-App {
   Step "Application payload"
   Stop-RunningApp
   $appDest = Join-Path $InstallRoot "app"
+  $backupPath = $null
   if (Test-Path $appDest) {
     $bak = Join-Path $InstallRoot ("app.bak-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
     try {
       Rename-Item -LiteralPath $appDest -NewName (Split-Path $bak -Leaf) -ErrorAction Stop
+      $backupPath = $bak
       Info "Moved old app to $bak"
     } catch {
       Info "Rename failed; copying over the existing folder"
     }
   }
-  if (-not (Test-Path $appDest)) {
-    Copy-Item -LiteralPath $RepoRoot -Destination $appDest -Recurse -Force
-  } else {
-    & robocopy $RepoRoot $appDest /E /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
-    if ($LASTEXITCODE -ge 8) { Fail "Could not copy payload over locked folder" }
-  }
-  Info "Payload copied to $appDest"
-  Push-Location $appDest
   try {
-    & pnpm install --frozen-lockfile
-    if ($LASTEXITCODE -ne 0) { & pnpm install }
-    & pnpm run build
-    if ($LASTEXITCODE -ne 0) { Fail "Build failed" }
-    Info "Dependencies installed and build completed"
-    Info "Pushing database schema"
-    Get-Content $EnvFile | ForEach-Object {
-      if ($_ -match '^\s*([^#=]+)=(.*)$') {
-        [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), "Process")
-      }
+    if (-not (Test-Path $appDest)) {
+      Copy-Item -LiteralPath $RepoRoot -Destination $appDest -Recurse -Force
+    } else {
+      & robocopy $RepoRoot $appDest /E /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
+      if ($LASTEXITCODE -ge 8) { Fail "Could not copy payload over locked folder" }
     }
-    $pushLog = Join-Path $LogDir "schema-push.log"
-    $env:CI = "1"
-    $env:DEBUG = "drizzle-kit:*"
-    Push-Location (Join-Path $appDest "lib\db")
+    Info "Payload copied to $appDest"
+    Push-Location $appDest
     try {
-      & cmd.exe /c "pnpm exec drizzle-kit push --config ./drizzle.config.ts --force > `"$pushLog`" 2>&1"
-      $pushCode = $LASTEXITCODE
-      if ($pushCode -eq 0) {
-        & cmd.exe /c "pnpm run apply-audit-log-protection >> `"$pushLog`" 2>&1"
+      & pnpm install --frozen-lockfile
+      if ($LASTEXITCODE -ne 0) { & pnpm install }
+      & pnpm run build
+      if ($LASTEXITCODE -ne 0) { Fail "Build failed" }
+      Info "Dependencies installed and build completed"
+      Info "Pushing database schema"
+      Get-Content $EnvFile | ForEach-Object {
+        if ($_ -match '^\s*([^#=]+)=(.*)$') {
+          [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), "Process")
+        }
       }
+      $pushLog = Join-Path $LogDir "schema-push.log"
+      $env:CI = "1"
+      $env:DEBUG = "drizzle-kit:*"
+      Push-Location (Join-Path $appDest "lib\db")
+      try {
+        & cmd.exe /c "pnpm exec drizzle-kit push --config ./drizzle.config.ts --force > `"$pushLog`" 2>&1"
+        $pushCode = $LASTEXITCODE
+        if ($pushCode -eq 0) {
+          & cmd.exe /c "pnpm run apply-audit-log-protection >> `"$pushLog`" 2>&1"
+          $auditCode = $LASTEXITCODE
+        } else {
+          $auditCode = 1
+        }
+      } finally { Pop-Location }
+      if ($pushCode -ne 0) {
+        Fail "Database schema push failed (exit $pushCode). See $pushLog"
+      }
+      if ($auditCode -ne 0) {
+        Fail "Audit-log protection failed (exit $auditCode). See $pushLog"
+      }
+      Info "Schema and audit protection applied"
     } finally { Pop-Location }
-    if ($pushCode -ne 0) {
-      Fail "Database schema push failed (exit $pushCode). See $pushLog"
+  } catch {
+    if ($backupPath -and (Test-Path $backupPath)) {
+      if (Test-Path $appDest) { Remove-Item -LiteralPath $appDest -Recurse -Force -ErrorAction SilentlyContinue }
+      Move-Item -LiteralPath $backupPath -Destination $appDest -Force
+      Info "Restored previous application after update failure"
     }
-    Info "Schema and audit protection applied"
-  } finally { Pop-Location }
+    throw
+  }
 }
 
 function Install-Launchers {
