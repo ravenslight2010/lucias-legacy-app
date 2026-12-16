@@ -75,7 +75,7 @@ The Playwright workflow splits ordinary Chromium regressions into four shards,
 each with its own disposable PostgreSQL service, API, web process, and one
 browser worker. Independent matrix jobs run the phone, accessibility,
 sync-recovery, WebKit, PWA handoff, calendar, reduced-motion, recipe-picker,
-audited import, authority recovery, CSP, Import Gold, and measured-opening
+audited import, authority recovery, CSP, and measured-opening
 harnesses. Jobs do not cancel the remaining lanes when one fails. HTML reports,
 failure traces, and screenshots are retained for 14 days.
 

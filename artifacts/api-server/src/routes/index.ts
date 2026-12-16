@@ -130,11 +130,6 @@ export const readAuthorizationInventory: readonly ReadAuthorization[] = [
     "/sync/conflict-stats", "/manager-action-queue",
     "/profile-data/health-check", "/profile-data/health-workspace",
     "/ai-memory/health-check", "/background-operations/diagnostics",
-    "/import-gold/config", "/import-gold/cases", "/import-gold/export.jsonl",
-    "/import-gold/synthetic-review", "/import-gold/cleanup-cases",
-  ]),
-  ...reads(["manage-staff", "manage-qc"], "any", "scoped", [
-    "/import-gold/approvals", "/import-gold/retention",
   ]),
   ...reads(["manage-staff"], "all", "live-only", ["/sync/health", "/health/diagnostics"]),
   ...reads(["manage-inventory"], "all", "scoped", [
@@ -247,25 +242,6 @@ const writes = (
 });
 
 export const mutationAuthorizationInventory: readonly MutationAuthorization[] = [
-  {
-    method: "POST", path: "/import-gold/retention/:caseId/verification", ownership: "capability-gated",
-    scope: "scoped", sandbox: "allowed",
-    capabilities: ["manage-staff", "manage-qc"], capabilityMatch: "any",
-  },
-  {
-    method: "DELETE", path: "/import-gold/cleanup-cases/:id", ownership: "capability-gated",
-    scope: "scoped", sandbox: "allowed", capabilities: ["manage-staff"], capabilityMatch: "all",
-  },
-  {
-    method: "POST", path: "/import-gold/approvals", ownership: "capability-gated",
-    scope: "scoped", sandbox: "allowed",
-    capabilities: ["manage-staff", "manage-qc"], capabilityMatch: "any",
-  },
-  ...["verification", "revocation"].map((operation): MutationAuthorization => ({
-    method: "POST", path: `/import-gold/approvals/:id/${operation}`, ownership: "capability-gated",
-    scope: "scoped", sandbox: "allowed",
-    capabilities: ["manage-staff", "manage-qc"], capabilityMatch: "any",
-  })),
   ...["preview", "apply", "undo"].map((action): MutationAuthorization => ({
     method: "POST", path: `/master-data-operations/:operationId/${action}`,
     ownership: "manager-only", scope: "scoped", sandbox: "allowed", managerRole: true,
@@ -304,12 +280,6 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "POST /spec-sheets", "DELETE /spec-sheets/:id", "POST /shipping-guides", "DELETE /shipping-guides/:id",
     "POST /merge-aliases", "POST /denied-merges", "DELETE /denied-merges", "POST /merged-away", "DELETE /merged-away",
     "POST /master-data/health/scan", "POST /master-data/health/repair",
-  ]),
-  ...writes("capability-gated", "scoped", "allowed", "manage-staff", [
-    "PATCH /import-gold/cases/:id/exclusion",
-    "DELETE /import-gold/cases/:id",
-    "POST /import-gold/score", "PATCH /import-gold/local-scoring",
-    "POST /import-gold/synthetic-apply",
   ]),
   ...writes("capability-gated", "scoped", "allowed", "manage-inventory", [
     "POST /cheese-recipes", "DELETE /cheese-recipes",

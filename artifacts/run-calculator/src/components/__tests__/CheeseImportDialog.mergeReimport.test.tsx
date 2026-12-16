@@ -45,7 +45,7 @@ function makePrepared(): CheeseImportPrepared {
 
 function renderDialog(
   prepared: CheeseImportPrepared,
-  options: { goldCaptureEnabled?: boolean; onConfirm?: ReturnType<typeof vi.fn> } = {},
+  options: { onConfirm?: ReturnType<typeof vi.fn> } = {},
 ) {
   return render(
     <CheeseImportDialog
@@ -55,7 +55,6 @@ function renderDialog(
       error={null}
       prepared={prepared}
       applying={false}
-      goldCaptureEnabled={options.goldCaptureEnabled}
       onConfirm={options.onConfirm ?? vi.fn()}
     />,
   );
@@ -100,11 +99,10 @@ describe("CheeseImportDialog merge re-import guidance", () => {
     expect(screen.queryByTestId("cheese-merged-away-cheese:old-blend")).toBeNull();
   });
 
-  it("keeps unbound capture unavailable without blocking ordinary Apply", () => {
+  it("keeps ordinary Apply available", () => {
     const onConfirm = vi.fn();
-    renderDialog(makePrepared(), { goldCaptureEnabled: true, onConfirm });
+    renderDialog(makePrepared(), { onConfirm });
     (screen.getByTestId("cheese-import-destructive-confirmation").querySelector("input") as HTMLInputElement).click();
-    expect(screen.queryByTestId("cheese-import-gold-opt-in")).toBeNull();
     screen.getByRole("button", { name: /Apply/ }).click();
     expect(onConfirm.mock.calls[0]?.at(-1)).toBe(false);
   });

@@ -87,7 +87,6 @@ function renderDialog(
     retryingPending?: boolean;
     onRetryPending?: () => void;
   } = {},
-  goldCaptureEnabled = false,
 ) {
   return render(
     <SpecImportDialog
@@ -106,7 +105,6 @@ function renderDialog(
       aiRetryAvailable={ai.retryAvailable ?? false}
       onUseAiFallback={ai.onRetry ?? (() => {})}
       existingRecipeNamesByKind={existingRecipeNamesByKind}
-      goldCaptureEnabled={goldCaptureEnabled}
       onConfirm={onConfirm}
     />,
   );
@@ -752,9 +750,7 @@ describe("SpecImportDialog two-step wizard", () => {
       {},
       true,
     );
-    expect(screen.queryByTestId("spec-import-gold-opt-in")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.queryByTestId("spec-import-gold-opt-in")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Apply 1 item/ }));
     expect(onConfirm.mock.calls[0]?.at(-1)).toBe(false);
   });

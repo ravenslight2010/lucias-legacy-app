@@ -520,7 +520,6 @@ import {
 } from "../homePerformance";
 import { syncRetryDelay } from "../syncRetry";
 
-import { usePresentationCast } from "../hooks/usePresentationCast";
 import {
   getAutoTrackTiming,
   suggestedDoughStaging,
@@ -2099,14 +2098,6 @@ function FloorModeView() {
           </div>
         );
 }
-
-// GlanceOverlay is defined in src/components/GlanceOverlay.tsx and imported
-// at the top of this file.  It lives in its own module so it can be tested in
-// isolation (rendering the real component with real providers) without pulling
-// the full home.tsx dependency tree into the test environment.
-
-// CompactRunStrip is defined in src/components/CompactRunStrip.tsx and imported
-// at the top of this file.  Same rationale as GlanceOverlay above.
 
 // ─── ElapsedTimeBadge ────────────────────────────────────────────────────────
 // Pure presentational helper: given the three clock values, computes the

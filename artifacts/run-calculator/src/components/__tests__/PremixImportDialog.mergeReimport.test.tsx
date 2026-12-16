@@ -48,7 +48,7 @@ function makePrepared(): PremixImportPrepared {
 
 function renderDialog(
   prepared: PremixImportPrepared,
-  options: { goldCaptureEnabled?: boolean; onConfirm?: ReturnType<typeof vi.fn> } = {},
+  options: { onConfirm?: ReturnType<typeof vi.fn> } = {},
 ) {
   return render(
     <PremixImportDialog
@@ -58,7 +58,6 @@ function renderDialog(
       error={null}
       prepared={prepared}
       applying={false}
-      goldCaptureEnabled={options.goldCaptureEnabled}
       onConfirm={options.onConfirm ?? vi.fn()}
     />,
   );
@@ -114,10 +113,9 @@ describe("PremixImportDialog merge re-import guidance", () => {
     expect(screen.queryByTestId("premix-merged-away-mix:old-blend")).toBeNull();
   });
 
-  it("keeps unbound capture unavailable without blocking ordinary Apply", () => {
+  it("keeps ordinary Apply available", () => {
     const onConfirm = vi.fn();
-    renderDialog(makePrepared(), { goldCaptureEnabled: true, onConfirm });
-    expect(screen.queryByTestId("premix-import-gold-opt-in")).toBeNull();
+    renderDialog(makePrepared(), { onConfirm });
     screen.getByRole("button", { name: /Apply/ }).click();
     expect(onConfirm.mock.calls[0]?.at(-1)).toBe(false);
   });
