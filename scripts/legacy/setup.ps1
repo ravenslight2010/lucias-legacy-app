@@ -356,6 +356,14 @@ function Register-StartupTask {
   Register-ScheduledTask -TaskName "LuciaLegacyApp" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
   Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue | Out-Null
   Info "Registered LuciaLegacyApp scheduled task (AtStartup, SYSTEM)"
+  $updater = Join-Path $InstallRoot "update-host.ps1"
+  Copy-Item (Join-Path $PSScriptRoot "update-host.ps1") $updater -Force
+  Copy-Item (Join-Path $RepoRoot "Get-Legacy.cmd") (Join-Path $InstallRoot "Get-Legacy.cmd") -Force
+  $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$updater`""
+  $trigger = New-ScheduledTaskTrigger -Daily -At 3am
+  $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+  Register-ScheduledTask -TaskName "LuciaLegacyHostUpdate" -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
+  Info "Registered daily host update from GitHub (3:00). Clients update from this PC."
 }
 
 function Open-Firewall {
