@@ -390,10 +390,6 @@ import ChangePasswordCard from "../components/ChangePasswordCard";
 import RecipeSubstitutionBadge from "../components/RecipeSubstitutionBadge";
 import { describeSubstitution } from "../components/SubstitutionsManager";
 import { recordImportHistory, setImportHistoryIdentity, type ImportHistoryImportType, type ImportHistoryItem, type ImportHistoryReopenRequest } from "../importHistory";
-import {
-  REAL_SOURCE_CAPTURE_UI_AVAILABLE,
-  fetchImportGoldRetentionReminderCounts,
-} from "../importGold";
 import { clearPendingImportOperation, ImportOperationError, readPendingImportOperations, retryPendingImportOperation } from "../importOperations";
 import {
   emitFieldCheckSignal,
@@ -414,12 +410,9 @@ import ManagerAttentionDialog, {
   type ManagerAttentionItem,
 } from "../components/ManagerAttentionDialog";
 import ReportIssueDialog from "../components/ReportIssueDialog";
-import GetStartedDialog from "../components/GetStartedDialog";
 import { TouchSelect } from "../components/TouchOptionPicker";
 import { DialogLayerProvider } from "../components/ui/dialog";
 import { RunEstimateBasis } from "../components/RunEstimateBasis";
-import { useGetStartedOverview } from "@workspace/onboarding";
-import GuidedTour from "../components/GuidedTour";
 import { findScheduledRecipeIssues } from "@workspace/scheduled-recipe-check";
 import {
   dismissSauceAutoTrackFailure as dismissSauceAutoTrackFailureState,
@@ -553,8 +546,6 @@ import {
   preloadManagementEditors,
   preloadStaffManagementSurface,
   ProductionLineDepartment,
-  QcDowntimeSurface,
-  QcIncidentsSurface,
   QcQualitySurface,
   WarehouseInventoryDepartment,
   preloadWarehouseInventorySurface,
@@ -581,7 +572,7 @@ import {
 } from "@workspace/production-rules";
 import { saveProductionRules, deleteProductionRules } from "../productionRules";
 import { useMe } from "../useRole";
-import { canReviewGoldRetention, hasRoleSurfaceAccess } from "../roleSurfaceAccess";
+import { hasRoleSurfaceAccess } from "../roleSurfaceAccess";
 import { getImportAccess } from "../importAccess";
 import {
   Factory,
@@ -628,11 +619,9 @@ import {
   Monitor,
   ExternalLink,
   OctagonX,
-  TrendingDown,
   CircleDot,
   Sparkles,
   CalendarPlus,
-  Compass,
   RotateCcw,
   FlaskConical,
   CalendarDays,
@@ -773,19 +762,14 @@ const loadDoughGuideImportDialog = () =>
     default: module.DoughGuideImportDialog,
   }));
 const loadCheeseImportDialog = () => import("@/components/CheeseImportDialog");
-const loadImportGoldLabCard = () => import("@/components/ImportGoldLabCard");
-const loadImportGoldRetentionCard = () => import("@/components/ImportGoldRetentionCard");
-const loadImportGoldApprovalsCard = () => import("@/components/ImportGoldApprovalsCard");
 const loadSyncConflictStatsCard = () => import("@/components/SyncConflictStatsCard");
 const loadAuditLogCard = () => import("@/components/AuditLogCard");
 const loadAiCorrectionsCard = () => import("@/components/AiCorrectionsCard");
 const loadSetupProfileEditor = () => import("@/components/SetupProfileEditor");
-const loadScreenModeView = () => import("../components/ScreenModeView");
 const loadDataHealthWorkspace = () => import("../components/DataHealthWorkspace");
 const loadMixedImportReviewQueue = () => import("../components/MixedImportReviewQueue");
 const loadImportHistoryPanel = () => import("../components/ImportHistoryPanel");
 const loadMixReconcilePanel = () => import("../components/MixReconcilePanel");
-const loadGlanceOverlay = () => import("../components/GlanceOverlay");
 // User-initiated import, merge, and schedule-editor actions. Home keeps thin
 // wrappers with the same names; the handler bodies load on first use so they
 // stay out of the opening Run download.
@@ -1688,7 +1672,9 @@ function emitProductionRunSaveOutcome(
 export default function Home() {
   const directoryReady = useSyncExternalStore(subscribeFactoryDirectory,
     () => factoryDirectoryState().status === "ready", () => false);
-  const screenMode = useMemo(() => new URLSearchParams(window.location.search).get("screen"), []);
+  // Station display URLs are retired. Keep the internal read-only guard at a
+  // constant false value until the synchronization code is simplified.
+  const screenMode = null;
   const specImportOperationRef = useRef<string | null>(null);
   const specImportStartedAtRef = useRef<number | null>(null);
   function finishSpecImportOutcome(outcome: "success" | "failure" | "incomplete") {
@@ -1719,8 +1705,6 @@ export default function Home() {
     forceSignedOut,
     revalidate,
     me,
-    markOnboardingSeen,
-    markTourCompleted,
     setFloorModeEnabled: persistFloorModeEnabled,
     setNotificationPrefs: persistNotificationPrefs,
   } = useAuth();
@@ -3152,16 +3136,6 @@ export default function Home() {
   const canRecordQc = hasCapability("record-qc");
   const canManageQc = hasCapability("manage-qc");
   const canManageStaff = hasCapability("manage-staff");
-  const canAccessGoldRetention = canReviewGoldRetention(serverRole, me?.capabilities ?? []);
-  const importGoldRetentionReminders = useQuery({
-    queryKey: ["import-gold-retention-reminder-counts", me?.userId, me?.sandbox, serverRole, canAccessGoldRetention],
-    queryFn: fetchImportGoldRetentionReminderCounts,
-    enabled: canAccessGoldRetention && screenMode === null,
-    staleTime: 30_000,
-    refetchInterval: 60_000,
-    retry: false,
-  });
-  const goldCaptureEnabled = canManageStaff && REAL_SOURCE_CAPTURE_UI_AVAILABLE;
   const canUseAiTools = hasCapability("use-ai-tools");
   const canApproveResets = hasCapability("approve-password-resets");
   const canReviewIncidents = hasCapability("review-incidents");
@@ -4265,17 +4239,6 @@ export default function Home() {
   }, [canManageInventory, cycleCountQc, screenMode]);
 
   const [showReportIssue, setShowReportIssue] = useState(false);
-  // First-login "Get Started" overview. Auto-opens once when the server says
-  // this user hasn't seen it yet; reopenable any time from the header menu.
-  // Latch + dismiss behavior lives in a shared hook kept at web/mobile parity.
-  const {
-    open: showGetStarted,
-    setOpen: setShowGetStarted,
-    dismiss: dismissGetStarted,
-  } = useGetStartedOverview(me, markOnboardingSeen);
-  // Multi-step guided tour that walks through each tab; opened on demand from
-  // the Get Started overview or the header menu (never auto-shown).
-  const [showTour, setShowTour] = useState(false);
   const [doughSubTab, setDoughSubTab] = useState<"dough" | "crusts">("dough");
   const [runToTime, setRunToTime] = useState(() => loadDayState().runToTime ?? DEFAULT_RUN_TO_TIME);
 
@@ -4322,8 +4285,6 @@ export default function Home() {
     role === "supervisor" ||
     noFacilityPin;
 
-  // ── Glance overlay ────────────────────────────────────────────────────────
-  const [showGlance, setShowGlance] = useState(false);
   const [showFloorMode, setShowFloorMode] = useState(false);
   // Combined per-user "Alerts & Floor Mode" settings panel (header menu).
   const [showAlertSettings, setShowAlertSettings] = useState(false);
@@ -6047,13 +6008,10 @@ export default function Home() {
     if (showReportIssue)        { setShowReportIssue(false);        return; }
     if (showManagerAttention)   { setShowManagerAttention(false);   return; }
     if (showAlertSettings)      { setShowAlertSettings(false);      return; }
-    if (showGlance)             { setShowGlance(false);             return; }
     if (showFloorMode)          { setShowFloorMode(false);          return; }
     if (sauceWeightsOpen)       { setSauceWeightsOpen(false);       return; }
     if (pauseDecisionRunId)     { setPauseDecisionRunId(null);      return; }
     if (showPasswordDialog)     { setShowPasswordDialog(false);     return; }
-    if (showTour)               { setShowTour(false);               return; }
-    if (showGetStarted)         { setShowGetStarted(false);         return; }
     if (confirmDeleteBrand)     { setConfirmDeleteBrand(null);      return; }
     if (confirmDeleteFlavor)    { setConfirmDeleteFlavor(null);     return; }
     if (confirmRemoveRun)       { setConfirmRemoveRun(false);       return; }
@@ -13231,12 +13189,9 @@ export default function Home() {
     managerAttention: showManagerAttention,
     alertSettings: showAlertSettings,
     floorMode: showFloorMode,
-    glance: showGlance,
     sauceWeights: sauceWeightsOpen,
     pauseTunnelDecision: pauseDecisionRunId,
     changePassword: showPasswordDialog,
-    guidedTour: showTour,
-    getStarted: showGetStarted,
     importedCaseDecision: caseUpdatePrompt,
     confirmDeleteBrand,
     confirmDeleteFlavor,
@@ -13403,14 +13358,6 @@ export default function Home() {
   // ── Downtime trends input (today live + synced 14-day history) ────────────
   // Today first so the live day-state wins if history ever carries a stale
   // snapshot of the same date (aggregateDowntime keeps the first occurrence).
-  const downtimeDays = useMemo(
-    () => [
-      { date: todayStr(), runs: dayState.runs },
-      ...history.map(h => ({ date: h.date, runs: h.runs })),
-    ],
-    [history, dayState.runs],
-  );
-
   // ── Production-scale derived snapshots ───────────────────────────────────
   // Persisted run values are independent of the active form. Keep them in a
   // day snapshot so typing into the current run does not scan localStorage for
@@ -13731,13 +13678,12 @@ export default function Home() {
     HOME_DIALOG_OVERLAY_CLASS, PENDING_DUPLICATE_REVIEW_SCAN, PRODUCTION_START_TIME_KEY,
     SHIFT_START_TIME_KEY, DEFAULT_DIE_TYPES, DEFAULT_PEP_TYPES, DEFAULT_VALUES,
     applyAcknowledgedMixSave, applyAcknowledgedNamedRecipeSave, buildProgressAwareTimelineRuns,
-    calculateDayTimeline, canAccessGoldRetention, canExportSpec, canImportPremixOrCheese,
+    calculateDayTimeline, canExportSpec, canImportPremixOrCheese,
     canImportProfileGuide, canImportSpec, canManageAllergens, canManageFactorySettings,
     canManageQc, canUseAiTools, checkScheduleSwapEligibility, confirmationDialog,
     directoryReady, doughGuideImportInputRef, enabledImporterTypes, handleSpecPhotoImport,
     importReopenRequest, legacyHistoryProblem, loadAiCorrectionsCard, loadAuditLogCard,
-    loadDataHealthWorkspace, loadImportGoldApprovalsCard,
-    loadImportGoldLabCard, loadImportGoldRetentionCard, loadImportHistoryPanel,
+    loadDataHealthWorkspace, loadImportHistoryPanel,
     loadMixedImportReviewQueue, loadMixReconcilePanel, loadSyncConflictStatsCard,
     loadWorkbookWorkflow, manageDialogRef, manageDialogReturnFocusRef, mixedImportQueue, noteBreadcrumb,
     openPendingDuplicateReview, openScheduleManager, pendingDuplicateReviewCount, propagateCheeseRecipeUpdates,
@@ -13775,9 +13721,9 @@ export default function Home() {
     confirmDeleteFlavorRef, confirmDeleteStopId, confirmRemoveBlanks, confirmRemoveRun, copiedSummary,
     currentMixPresets, currentRun, currentRunId, currentRunIdRef, customAllergens, cycleCountQc,
     cycleCountSchedules, dayState, dayStateRef, dedupSorted, deleteCatalogEntryByName, deleteScheduledDay,
-    deleteStop, dieLineDefaultOverrides, dieTypes, dismissGetStarted,
+    deleteStop, dieLineDefaultOverrides, dieTypes,
     doFetch, doughFields, doughIngredients, doughPoolDrift, doughRecipeNameOptions, doughRecipeNames,
-    doughRecipesList, doughSauceMigratedRef, doughSubTab, doughVariantPick, downtimeDays, editingStop,
+    doughRecipesList, doughSauceMigratedRef, doughSubTab, doughVariantPick, editingStop,
     enabledCheeseRecipes, endRun, endStop, existingImportRecipeNames, expandedHistoryDay, expandedScheduleDay,
     exportCSV, exportExcel, exportHistoryCSV, exportQuickBooks, exportSelection, exporting,
     fetchSchedulePayload, flashSaved, flavorInput, flavorScrollKeep, flexibleViolations,
@@ -13792,7 +13738,7 @@ export default function Home() {
     isSupervisor, isSyncApplyingRef, lastEndedRun, lastLocalEditRef, lastRunRecall, lastSyncSigRef,
     learnedBatchWeightRows, learnedBatchWeights, learnedBatchWeightsRef, loadMergeSuggestion, logStop, makePackagingList,
     makeSubLogEntry, manageBrandFilter, manageCategory, manageInput, manualStopEnd, manualStopNotes,
-    manualStopReason, manualStopStart, manualStopType, markCountedMutation, markOnboardingSeen, markTourCompleted,
+    manualStopReason, manualStopStart, manualStopType, markCountedMutation,
     me, mergeBatchBusy, mergeBfBrand, mergeBfMode, mergeBrands, mergeBusy,
     mergeCatalogEntries, mergeCategory, mergeConfirming, mergeError, mergeFlavors,
     mergeFormRef, mergeFromImport, mergeFullUniverse, mergeMap, mergePoolLabel, mergePreviewCount,
@@ -13848,19 +13794,19 @@ export default function Home() {
     setScheduleEditorRunValues, setScheduleEditorRuns, setScheduleMove, setScheduleMoveDate, setScheduleMoving, setScheduleSaving,
     setScheduleView, setScheduledDays, setSetupEditorBrand, setSetupEditorFlavor, setSetupEditorOpen, setSheetListSignal,
     setShipper, setShippingImportApplying, setShippingImportError, setShippingImportLoading, setShippingImportPrepared, setShowAlertSettings,
-    setShowBrandDrop, setShowCheeseImport, setShowEditReasonsDialog, setShowFlavorDrop, setShowFloorMode, setShowGetStarted,
-    setShowGlance, setShowImportDialog, setShowManageDialog, setShowManualStopDialog, setShowPasswordDialog,
+    setShowBrandDrop, setShowCheeseImport, setShowEditReasonsDialog, setShowFlavorDrop, setShowFloorMode,
+    setShowImportDialog, setShowManageDialog, setShowManualStopDialog, setShowPasswordDialog,
     setShowPinDialog, setShowPremixImport, setShowReorderDialog, setShowReportIssue, setShowScheduleDialog, setShowScreensDialog,
-    setShowShippingImport, setShowSpecImport, setShowStopDialog, setShowTour, setSkidStacking,
+    setShowShippingImport, setShowSpecImport, setShowStopDialog, setSkidStacking,
     setSpecImportApplying, setSpecImportError, setSpecImportLoading, setSpecImportPrepared, setSpecImportProgress, setSpecReconcileSignal,
     setStopNotes, setStopReason, setStopReasonsList, setSwipeCue, setSyncConnected, setSyncPushFailed,
     setWriteError, dismissSauceAutoTrackFailure, clearSauceAutoTrackFailureNotice, setupEditorBrand,
     setupEditorFlavor, setupEditorOpen, sheetListSignal, shipper, shipperList, shippingImportApplying,
     shippingImportError, shippingImportFileNameRef, shippingImportGenRef, shippingImportInputRef, shippingImportLoading, shippingImportPrepared,
     showAlertSettings, showBrandDrop, showCheeseImport, showEditReasonsDialog, showFlavorDrop, showFloorMode,
-    showGetStarted, showGlance, showImportDialog, showManageDialog, showManualStopDialog,
+    showImportDialog, showManageDialog, showManualStopDialog,
     showPasswordDialog, showPinDialog, showPremixImport, showReorderDialog, showReportIssue, showScheduleDialog,
-    showScreensDialog, showShippingImport, showSpecImport, showStopDialog, showTour,
+    showScreensDialog, showShippingImport, showSpecImport, showStopDialog,
     signOut, skidStacking, skidStackingList, slotHealRanRef, specImportApplying, specImportError,
     specImportGenRef, specImportInputRef, specImportLoading, specImportPrepared, specImportProgress, specReconcileSignal,
     staleCleanupSuggestions, startCast, startRun, stopCast, stopNotes, stopReason,
@@ -13896,7 +13842,7 @@ export default function Home() {
     customAllergens, cycleCountQc, cycleCountSchedules, dayState, dedupSorted,
     dieLineDefaultOverrides, dieTypes, doughFields, doughIngredients, doughPoolDrift,
     doughRecipeNameOptions, doughRecipeNames, doughRecipesList, doughSubTab, doughVariantPick,
-    downtimeDays, editingStop, enabledCheeseRecipes, existingImportRecipeNames,
+    editingStop, enabledCheeseRecipes, existingImportRecipeNames,
     expandedHistoryDay, expandedScheduleDay, exportSelection, exporting,
     flashSaved, flavorInput, flexibleViolations, floorModeEnabled,
     freezerPullItems, frontlineFields, frontlineIngredients,
@@ -13938,11 +13884,11 @@ export default function Home() {
     shipper, shipperList, shippingImportApplying, shippingImportError,
     shippingImportLoading, shippingImportPrepared,
     showAlertSettings, showBrandDrop, showCheeseImport, showEditReasonsDialog,
-    showFlavorDrop, showFloorMode, showGetStarted, showGlance, showImportDialog,
+    showFlavorDrop, showFloorMode, showImportDialog,
     showManageDialog, showManualStopDialog, showPasswordDialog,
     showPinDialog, showPremixImport, showReorderDialog, showReportIssue,
     showScheduleDialog, showScreensDialog, showShippingImport, showSpecImport,
-    showStopDialog, showTour,
+    showStopDialog,
     skidStacking, skidStackingList,
     specImportApplying, specImportError, specImportLoading,
     specImportPrepared, specImportProgress, specReconcileSignal,
@@ -13987,7 +13933,7 @@ export default function Home() {
       customAllergens, cycleCountQc, cycleCountSchedules, dayState,
       dieLineDefaultOverrides, dieTypes, doughFields, doughIngredients, doughPoolDrift,
       doughRecipeNameOptions, doughRecipeNames, doughRecipesList, doughSubTab, doughVariantPick,
-      downtimeDays, editingStop, enabledCheeseRecipes,
+      editingStop, enabledCheeseRecipes,
       exportSelection, exporting, flashSaved, flexibleViolations, floorModeEnabled,
       frontlineFields, frontlineIngredients, frontlineRecipeNameOptions, frontlineRecipeNames,
       gripSheets, gripSheetsList, histBenchmarkPpm, history,
@@ -14006,7 +13952,7 @@ export default function Home() {
       serverTemplates, setupEditorBrand, setupEditorFlavor, setupEditorOpen, sheetListSignal,
       // ── Dialog state that IS needed by live production tabs ──
       // (showManageDialog, showImportDialog, merge*, *Import* are intentionally omitted)
-      showAlertSettings, showFloorMode, showGetStarted, showGlance,
+      showAlertSettings, showFloorMode,
       showManualStopDialog, showReorderDialog, showReportIssue, showStopDialog,
       skidStacking, skidStackingList,
       staleCleanupSuggestions, stopNotes, stopReason, stopReasonsList, strictViolations,
@@ -14157,16 +14103,6 @@ export default function Home() {
 
       {/* ── Floor Mode overlay ──────────────────────────────────────────── */}
       {showFloorMode && <FloorModeView />}
-
-      {/* ── Glance overlay ──────────────────────────────────────────────── */}
-      {showGlance && (
-        <DeferredSurface
-          label="glance view"
-          load={loadGlanceOverlay}
-          componentProps={{}}
-          presentation="dialog"
-        />
-      )}
 
 
       {/* ── Screens / Cast Dialog ───────────────────────────────────────── */}
@@ -14504,16 +14440,6 @@ export default function Home() {
             <span ref={savedFlashRef} style={{ opacity: 0, transition: "opacity 0.5s" }} className="hidden sm:flex text-[10px] font-semibold items-center gap-1 text-emerald-400 pointer-events-none">
               <Check className="w-3 h-3" /> Saved
             </span>
-            {/* Screens / cast button */}
-            <button
-              type="button"
-              aria-label="Cast to screens"
-              onClick={() => setShowScreensDialog(true)}
-              title="Cast to other screens"
-              className="responsive-icon-button flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
-            >
-              <Monitor className="w-4 h-4" />
-            </button>
             {/* Floor mode toggle */}
             {floorModeEnabled && (
               <button
@@ -14687,11 +14613,6 @@ export default function Home() {
                 <DropdownMenuItem onClick={() => setShowReportIssue(true)}>
                   <LifeBuoy className="w-4 h-4 mr-2" /> Report an issue
                 </DropdownMenuItem>
-                {canReviewIncidents && (
-                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("incidents")}>
-                    <LifeBuoy className="w-4 h-4 mr-2" /> Reported issues
-                  </DropdownMenuItem>
-                )}
                 {isManager && (
                   <DropdownMenuItem onSelect={() => queueHeaderNavigation("summary")}>
                     <ClipboardList className="w-4 h-4 mr-2" /> Manager action queue
@@ -14700,11 +14621,6 @@ export default function Home() {
                 {canAccessQcWorkflow && (
                   <DropdownMenuItem onSelect={() => queueHeaderNavigation("quality")}>
                     <ShieldCheck className="w-4 h-4 mr-2" /> QC workflows &amp; history
-                  </DropdownMenuItem>
-                )}
-                {isManager && (
-                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("downtime")} data-testid="menu-downtime-trends">
-                    <TrendingDown className="w-4 h-4 mr-2" /> Downtime trends
                   </DropdownMenuItem>
                 )}
                 {(canManageStaff || canApproveResets) && (
@@ -14742,12 +14658,6 @@ export default function Home() {
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setShowPasswordDialog(true)}>
                   <KeyRound className="w-4 h-4 mr-2" /> Password
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setShowGetStarted(true)}>
-                  <Boxes className="w-4 h-4 mr-2" /> Get Started
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setShowTour(true)}>
-                  <Compass className="w-4 h-4 mr-2" /> Guided Tour
                 </DropdownMenuItem>
                 {me?.sandbox && (
                   <DropdownMenuItem
@@ -14792,77 +14702,6 @@ export default function Home() {
 
         <Form {...form}>
           <form>
-            {activeTab === "run" && screenMode === null && canAccessGoldRetention && (
-              importGoldRetentionReminders.isError ? (
-                <div
-                  className="mb-3 flex flex-col gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
-                  role="status"
-                  data-testid="gold-retention-reminder-error"
-                >
-                  <span>Gold Lab deadline reminders are unavailable. Open the retention register to retry.</span>
-                  <button
-                    type="button"
-                    className="min-h-11 shrink-0 rounded border border-border px-3 py-2 text-sm font-medium"
-                    onClick={() => {
-                      setManageCategory("gold-retention");
-                      setManageInput("");
-                      setPinChangeMsg("");
-                      setShowManageDialog(true);
-                    }}
-                  >
-                    Open retention register
-                  </button>
-                </div>
-              ) : (
-                (importGoldRetentionReminders.data?.dueSoonCount ?? 0) +
-                  (importGoldRetentionReminders.data?.overdueCount ?? 0) > 0 && (
-                  <section
-                    className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3"
-                    aria-label="Gold Lab retention reminders"
-                    data-testid="gold-retention-reminders"
-                  >
-                    <p className="mb-2 text-sm font-medium">Gold Lab retention reminders</p>
-                    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                      {Boolean(importGoldRetentionReminders.data?.dueSoonCount) && (
-                        <button
-                          type="button"
-                          className="min-h-11 rounded border border-border px-3 py-2 text-left text-sm font-medium"
-                          data-testid="gold-retention-due-soon-reminder"
-                          onClick={() => {
-                            setManageCategory("gold-retention");
-                            setManageInput("");
-                            setPinChangeMsg("");
-                            setShowManageDialog(true);
-                          }}
-                        >
-                          {importGoldRetentionReminders.data!.dueSoonCount} deadline
-                          {importGoldRetentionReminders.data!.dueSoonCount === 1 ? "" : "s"} due within 7 days
-                        </button>
-                      )}
-                      {Boolean(importGoldRetentionReminders.data?.overdueCount) && (
-                        <button
-                          type="button"
-                          className="min-h-11 rounded border border-destructive/40 px-3 py-2 text-left text-sm font-medium text-destructive"
-                          data-testid="gold-retention-overdue-reminder"
-                          onClick={() => {
-                            setManageCategory("gold-retention");
-                            setManageInput("");
-                            setPinChangeMsg("");
-                            setShowManageDialog(true);
-                          }}
-                        >
-                          {importGoldRetentionReminders.data!.overdueCount} overdue deadline
-                          {importGoldRetentionReminders.data!.overdueCount === 1 ? "" : "s"}
-                        </button>
-                      )}
-                    </div>
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      Manual reminders only; no case details or customer data are shown here.
-                    </p>
-                  </section>
-                )
-              )
-            )}
             {(syncPushFailed || writeError) && (
               <div className="print:hidden mb-3 flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-red-400" />
@@ -15030,14 +14869,6 @@ export default function Home() {
                   />
               } />
 
-              <TabsContent value="incidents">
-                <QcIncidentsSurface />
-              </TabsContent>
-
-              <TabsContent value="downtime">
-                {isManager && <QcDowntimeSurface days={downtimeDays} />}
-              </TabsContent>
-
               {canAccessQcWorkflow && <TabsContent value="quality">
                 <QcQualitySurface
                   runId={currentRunId}
@@ -15144,26 +14975,6 @@ export default function Home() {
           open={showReportIssue}
           onOpenChange={setShowReportIssue}
           screen={activeTab}
-        />
-
-        <GetStartedDialog
-          open={showGetStarted}
-          onOpenChange={setShowGetStarted}
-          onDismiss={dismissGetStarted}
-          onStartTour={() => setShowTour(true)}
-          canManageSchedule={canManageFactorySettings}
-          canReviewIncidents={canReviewIncidents}
-        />
-
-        <GuidedTour
-          open={showTour}
-          onClose={() => setShowTour(false)}
-          onComplete={() => void markTourCompleted()}
-              onNavigate={(tab) => {
-                if (HOME_TABS.includes(tab as HomeTab)) setActiveTab(tab as HomeTab);
-              }}
-          canManageSchedule={canManageFactorySettings}
-          canReviewIncidents={canReviewIncidents}
         />
 
         {/* ── Re-import case-count offer: per-run Accept / Keep ────────────── */}
@@ -15709,7 +15520,6 @@ export default function Home() {
                     values: form.getValues(),
                   }
                 : null,
-              goldCaptureEnabled,
               onConfirm: (...args) => mixedImportQueue.confirm("spec", () => handleSpecImportConfirm(...args)),
             }}
           />
@@ -15745,7 +15555,6 @@ export default function Home() {
               error: premixImportError,
               prepared: premixImportPrepared,
               applying: premixImportApplying,
-              goldCaptureEnabled,
               onConfirm: (...args) => mixedImportQueue.confirm("premix", () => handlePremixImportConfirm(...args)),
             }}
           />
@@ -15862,7 +15671,6 @@ export default function Home() {
               error: cheeseImportError,
               prepared: cheeseImportPrepared,
               applying: cheeseImportApplying,
-              goldCaptureEnabled,
               onConfirm: (...args) => mixedImportQueue.confirm("cheese", () => handleCheeseImportConfirm(...args)),
             }}
           />
@@ -15986,14 +15794,7 @@ export default function Home() {
             enabled={screenMode === null}
             onNavigateToDough={() => setActiveTab("dough")}
           />
-          {screenMode ? (
-            <DeferredSurface
-              label="screen mode"
-              load={loadScreenModeView}
-              componentProps={{}}
-              presentation="dialog"
-            />
-          ) : mainContent}
+          {mainContent}
         </main>
         </LiveRunProvider>
         </DepartmentProvider>

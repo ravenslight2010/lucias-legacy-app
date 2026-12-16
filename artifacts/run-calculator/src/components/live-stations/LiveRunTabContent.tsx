@@ -414,7 +414,6 @@ import {
   ArrowDown,
   ArrowRight,
   GripVertical,
-  Maximize2,
   Minimize2,
   TrendingUp,
   MessageSquare,
@@ -529,7 +528,7 @@ export const LiveRunTabContent = memo(function LiveRunTabContent() {
     setConfirmRemoveBlanks, setConfirmRemoveRun, setDayState, setDoughSubTab,
     setFlavorInput, setManageCategory, setManageInput, setPinChangeMsg,
     setPauseDecisionRunId, setPauseTunnelPolicy, setRunBrandFlavor, setShowBrandDrop, setShowFlavorDrop,
-    setShowGlance, setShowManageDialog, setShowReorderDialog, setShowStopDialog,
+    setShowManageDialog, setShowReorderDialog, setShowStopDialog,
     setStopNotes, setStopReason, showBrandDrop, showFlavorDrop, startRun, swipeCue,
     switchToRun, toggleAck, upcomingRunLabels, v, ve,
   } = hx;
@@ -668,16 +667,6 @@ export const LiveRunTabContent = memo(function LiveRunTabContent() {
                     className="h-6 w-6 flex items-center justify-center rounded hover:bg-muted/60 text-muted-foreground hover:text-foreground transition-colors"
                   >
                     <GripVertical className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {(runStatus === "running" || runStatus === "paused") && (
-                  <button
-                    type="button"
-                    onClick={() => setShowGlance(true)}
-                    title="Glance view — large numbers for distance viewing"
-                    className="h-6 w-6 flex items-center justify-center rounded border border-border/50 text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
-                  >
-                    <Maximize2 className="w-3 h-3" />
                   </button>
                 )}
                 {isSupervisor && blankRunIds.length > 0 && (

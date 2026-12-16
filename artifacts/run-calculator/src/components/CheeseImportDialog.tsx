@@ -1,5 +1,4 @@
 import { ImportReviewTiming } from "../importReviewTiming";
-import { REAL_SOURCE_CAPTURE_UI_AVAILABLE } from "../importGold";
 import { useEffect, useState } from "react";
 import {
   X,
@@ -27,7 +26,6 @@ type Props = {
   error: string | null;
   prepared: CheeseImportPrepared | null;
   applying: boolean;
-  goldCaptureEnabled?: boolean;
   /**
    * Confirm with the reviewed cheese recipes, blend-name aliases the manual
    * "use existing recipe" picks should be remembered as, and the ids of absent
@@ -57,7 +55,6 @@ export default function CheeseImportDialog({
   error,
   prepared,
   applying,
-  goldCaptureEnabled = false,
   onConfirm,
 }: Props) {
   const dialogRef = useAccessibleDialog<HTMLDivElement>(open, onClose);
@@ -786,22 +783,6 @@ export default function CheeseImportDialog({
             </>
           )}
         </div>
-
-        {REAL_SOURCE_CAPTURE_UI_AVAILABLE && goldCaptureEnabled && prepared && (
-          <label className="mx-4 flex cursor-pointer items-start gap-2 rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={captureGoldCase}
-              onChange={(event) => setCaptureGoldCase(event.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-primary"
-              data-testid="cheese-import-gold-opt-in"
-            />
-            <span>
-              Save this reviewed input and the applied result as a private evaluation case.
-              Only opt in when source-use and retention are authorized.
-            </span>
-          </label>
-        )}
 
         <div className="flex items-center justify-end gap-2 border-t border-border p-4">
           <button

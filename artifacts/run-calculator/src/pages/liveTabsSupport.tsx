@@ -454,9 +454,6 @@ import OperationalReportPanel, { type OperationalReportDetailRange } from "../co
 import ManagerActionQueue from "../components/ManagerActionQueue";
 import ShiftHandoffDigest from "../components/ShiftHandoffDigest";
 import ReportIssueDialog from "../components/ReportIssueDialog";
-import GetStartedDialog from "../components/GetStartedDialog";
-import { useGetStartedOverview } from "@workspace/onboarding";
-import GuidedTour from "../components/GuidedTour";
 import { moveEntries, relocateValues } from "@workspace/schedule-move";
 import { findScheduledRecipeIssues } from "@workspace/scheduled-recipe-check";
 import {
@@ -583,8 +580,6 @@ import {
   preloadManagementEditors,
   preloadStaffManagementSurface,
   ProductionLineDepartment,
-  QcDowntimeSurface,
-  QcIncidentsSurface,
   QcQualitySurface,
   WarehouseInventoryDepartment,
   preloadWarehouseInventorySurface,

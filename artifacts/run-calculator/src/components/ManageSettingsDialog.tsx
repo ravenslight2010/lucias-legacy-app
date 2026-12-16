@@ -68,7 +68,6 @@ export default function ManageSettingsDialog(): ReactElement {
     canManageInventory,
     canManageStaff,
     canApproveResets,
-    canAccessGoldRetention,
     serverRole,
     canManageQc,
     manageCategory,
@@ -251,10 +250,7 @@ export default function ManageSettingsDialog(): ReactElement {
     loadDataHealthWorkspace,
     loadSyncConflictStatsCard,
     loadAuditLogCard,
-    loadImportGoldLabCard,
-    loadImportGoldRetentionCard,
     me,
-    loadImportGoldApprovalsCard,
     loadAiCorrectionsCard,
     ManageRunsPanel,
     confirmationDialog,
@@ -316,9 +312,6 @@ export default function ManageSettingsDialog(): ReactElement {
           ...(canManageInventory ? [{ key: "cycleCount", label: "Cycle Counts" }] : []),
           ...(canManageStaff || canApproveResets ? [{ key: "staff", label: "Staff" }] : []),
            ...(canManageStaff ? [{ key: "audit", label: "Data Health & Audit" }] : []),
-           ...(canAccessGoldRetention ? [{ key: "gold-retention", label: "Gold Lab Retention" }] : []),
-          ...((serverRole === "manager" || serverRole === "qc-manager") && (canManageStaff || canManageQc)
-            ? [{ key: "gold-approvals", label: "Gold Lab Approvals" }] : []),
           ...(canManageStaff ? [{ key: "ai-corrections", label: "AI Memory" }] : []),
         ];
         const allTabs = [...groupedTabs, ...standaloneTabs];
@@ -332,8 +325,7 @@ export default function ManageSettingsDialog(): ReactElement {
           brands: "Brands", flavors: "Flavors", ingredientTypes: "Applicator Types",
           pepTypes: "Pep Types", dieTypes: "Die Types", "ingredient-weights": "Ingredient Weights",
           rules: "Rules", dieDefaults: "Die Defaults", freezer: "Freezer Pull",
-            cycleCount: "Cycle Counts", staff: "Staff", audit: "Data Health & Audit", "gold-retention": "Gold Lab Retention", pin: "Change PIN",
-          "gold-approvals": "Gold Lab Approvals",
+            cycleCount: "Cycle Counts", staff: "Staff", audit: "Data Health & Audit", pin: "Change PIN",
           allergens: "Allergen Mappings",
           import: "Import", setupProfiles: "Setup Profiles", merge: "Merge",
           "ai-corrections": "AI Memory", times: "Shift Times", runs: "Manage Runs",
@@ -364,9 +356,6 @@ export default function ManageSettingsDialog(): ReactElement {
               ...(canManageInventory ? ["dieDefaults", "freezer", "cycleCount"] : []),
               ...(canManageStaff || canApproveResets ? ["staff"] : []),
               ...(canManageStaff ? ["audit", "ai-corrections"] : []),
-              ...(canAccessGoldRetention ? ["gold-retention"] : []),
-              ...((serverRole === "manager" || serverRole === "qc-manager") && (canManageStaff || canManageQc)
-                ? ["gold-approvals"] : []),
               "pin",
               ...(isSupervisor ? ["runs"] : []),
             ],
@@ -532,7 +521,7 @@ export default function ManageSettingsDialog(): ReactElement {
               </div>
 
               {/* Content */}
-              <fieldset aria-busy={undoBusy} disabled={undoBusy || (!directoryReady && !["pin", "staff", "audit", "gold-retention", "rules", "runs", "ai-corrections", "cycleCount", "freezer"].includes(manageCategory))}
+              <fieldset aria-busy={undoBusy} disabled={undoBusy || (!directoryReady && !["pin", "staff", "audit", "rules", "runs", "ai-corrections", "cycleCount", "freezer"].includes(manageCategory))}
                 className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
                 {!directoryReady && <p role="status" className="mb-3 text-sm text-amber-500">Operational lists unavailable. Connect online and use Retry operational lists above.</p>}
                 {/* Grouped panel (Dough / Sauce / Cheese / Mix) */}
@@ -1611,29 +1600,7 @@ export default function ManageSettingsDialog(): ReactElement {
                       load={loadAuditLogCard}
                       componentProps={{}}
                     />
-                    <DeferredSurface
-                      label="import gold evaluation lab"
-                      load={loadImportGoldLabCard}
-                      componentProps={{}}
-                    />
                   </div>
-                )}
-                {manageCategory === "gold-retention" && canAccessGoldRetention && (
-                  <DeferredSurface
-                    label="Gold Lab retention"
-                    load={loadImportGoldRetentionCard}
-                    componentProps={{ standalone: true }}
-                  />
-                )}
-                {manageCategory === "gold-approvals" &&
-                  (serverRole === "manager" || serverRole === "qc-manager") &&
-                  (canManageStaff || canManageQc) && (
-                    <DeferredSurface
-                      key={`gold-approvals:${me?.userId}:${me?.sandbox}`}
-                      label="Gold Lab approvals"
-                      load={loadImportGoldApprovalsCard}
-                      componentProps={{}}
-                    />
                 )}
 
                 {/* AI corrections memory — manager-only view + delete */}
