@@ -229,7 +229,10 @@ async function holdNextDelayedCompletion(
       completedResolve();
       return;
     }
-    await route.fallback();
+    // The delayed-response helper owns this single endpoint. Send every
+    // unrelated request directly to the server so WebKit/Chromium data loads
+    // cannot remain pending behind this interception.
+    await route.continue();
   };
 
   // Route only the endpoint under test. Intercepting every API request can
