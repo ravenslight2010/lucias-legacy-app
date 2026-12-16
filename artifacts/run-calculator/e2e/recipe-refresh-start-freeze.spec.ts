@@ -126,9 +126,6 @@ async function openRecipeSettings(
     cheese: "Search cheese recipes by name, customer, or flavor…",
   }[kind];
   const search = dialog.getByPlaceholder(searchPlaceholder);
-  if (!(await search.isVisible())) {
-    await dialog.getByRole("button", { name: label, exact: true }).click();
-  }
   await expect(search).toBeVisible();
   return dialog;
 }

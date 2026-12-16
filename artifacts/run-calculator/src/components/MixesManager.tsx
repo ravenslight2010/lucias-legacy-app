@@ -75,7 +75,7 @@ export default function MixesManager({
   onSaved?: (canonicalItems: Mix[], submittedItems: Mix[]) => Promise<void>;
 }) {
   const qc = useQueryClient();
-  const { items, isLoading } = useMixes();
+  const { items, isLoading } = useMixes({ immediate: true });
   const [error, setError] = useState<string | null>(null);
   // Browsing state: search + which brand groups / mix editors are open. With
   // dozens of imported mixes a flat list of full editors is unusable, so the
