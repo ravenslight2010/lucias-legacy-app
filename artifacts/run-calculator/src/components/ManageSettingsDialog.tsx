@@ -184,6 +184,9 @@ export default function ManageSettingsDialog(): ReactElement {
     enabledImporterTypes,
     DeferredSurface,
     loadMixedImportReviewQueue,
+    loadSpecReconcilePanel,
+    specReconcileSignal,
+    importReopenRequest,
     mixedImportQueue,
     pendingDuplicateReviewCount,
     PENDING_DUPLICATE_REVIEW_SCAN,
@@ -230,7 +233,6 @@ export default function ManageSettingsDialog(): ReactElement {
     setProductionStartTime,
     putFactoryKey,
     DeferredProductionRulesManager,
-    DeferredFreezerPullItemsManager,
     cheeseIngredients,
     canImportPremixOrCheese,
     premixImportInputRef,
@@ -302,7 +304,6 @@ export default function ManageSettingsDialog(): ReactElement {
           { key: "import", label: "Import" },
           ...(canManageProfiles ? [{ key: "setupProfiles", label: "Setup Profiles" }] : []),
           ...(canEditRules ? [{ key: "rules", label: "Rules" }] : []),
-          ...(canManageInventory ? [{ key: "freezer", label: "Freezer Pull" }] : []),
           ...(canManageInventory ? [{ key: "mixes", label: "Mix Recipes" }] : []),
           ...(canManageInventory ? [{ key: "cheeseRecipes", label: "Cheese Recipes" }] : []),
           ...(canManageInventory ? [{ key: "dieDefaults", label: "Die Defaults" }] : []),
@@ -319,7 +320,7 @@ export default function ManageSettingsDialog(): ReactElement {
           dough: "Dough", sauce: "Sauce", cheeseRecipes: "Cheese", mixes: "Mix Recipes",
           brands: "Brands", flavors: "Flavors", ingredientTypes: "Applicator Types",
           pepTypes: "Pep Types", dieTypes: "Die Types", "ingredient-weights": "Ingredient Weights",
-          rules: "Rules", dieDefaults: "Die Defaults", freezer: "Freezer Pull",
+          rules: "Rules", dieDefaults: "Die Defaults",
             staff: "Staff", audit: "Data Health & Audit", pin: "Change PIN",
           allergens: "Allergen Mappings",
           import: "Import", setupProfiles: "Setup Profiles", merge: "Merge",
@@ -348,7 +349,7 @@ export default function ManageSettingsDialog(): ReactElement {
             subTabs: [
               "times",
               ...(canEditRules ? ["rules"] : []),
-              ...(canManageInventory ? ["dieDefaults", "freezer"] : []),
+              ...(canManageInventory ? ["dieDefaults"] : []),
               ...(canManageStaff || canApproveResets ? ["staff"] : []),
               ...(canManageStaff ? ["audit"] : []),
               "pin",
@@ -516,7 +517,7 @@ export default function ManageSettingsDialog(): ReactElement {
               </div>
 
               {/* Content */}
-              <fieldset aria-busy={undoBusy} disabled={undoBusy || (!directoryReady && !["pin", "staff", "audit", "rules", "runs", "freezer"].includes(manageCategory))}
+              <fieldset aria-busy={undoBusy} disabled={undoBusy || (!directoryReady && !["pin", "staff", "audit", "rules", "runs"].includes(manageCategory))}
                 className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
                 {!directoryReady && <p role="status" className="mb-3 text-sm text-amber-500">Operational lists unavailable. Connect online and use Retry operational lists above.</p>}
                 {/* Grouped panel (Dough / Sauce / Cheese / Mix) */}
@@ -1202,6 +1203,17 @@ export default function ManageSettingsDialog(): ReactElement {
                       load={loadMixedImportReviewQueue}
                       componentProps={{ queue: mixedImportQueue, enabledImporters: enabledImporterTypes }}
                     />
+                    {canImportSpec && (
+                      <DeferredSurface
+                        label="import reconciliation"
+                        load={loadSpecReconcilePanel}
+                        componentProps={{
+                          autoCheckSignal: specReconcileSignal,
+                          canManageProfiles,
+                          reopenRequest: importReopenRequest,
+                        }}
+                      />
+                    )}
                     {canManageInventory && pendingDuplicateReviewCount !== 0 && (
                       <div
                         className="flex flex-col gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 sm:flex-row sm:items-center sm:justify-between"
@@ -1239,10 +1251,7 @@ export default function ManageSettingsDialog(): ReactElement {
                               ...request,
                               requestId: (previous?.requestId ?? 0) + 1,
                             }));
-                            if (request.importType === "spec") {
-                              setActiveTab("ai");
-                              setShowManageDialog(false);
-                            } else {
+                            if (request.importType !== "spec") {
                               setManageCategory(request.importType === "premix" ? "mixes" : "cheeseRecipes");
                             }
                             toast({
@@ -1479,29 +1488,6 @@ export default function ManageSettingsDialog(): ReactElement {
                 {manageCategory === "rules" && canEditRules && <DeferredProductionRulesManager />}
 
                 {/* Freezer-pull items */}
-                {manageCategory === "freezer" && canManageInventory && (
-                  <DeferredFreezerPullItemsManager
-                    suggestions={[
-                      // Top-level need-row labels that aggregateNeedRows emits.
-                      "Dough",
-                      "Sauce",
-                      // Named sauce recipes (ready-made / bought-as-is sauces
-                      // appear by their recipe name in need rows).
-                      ...frontlineRecipeNames,
-                      // Specific mix recipe names (emitted as alias rows
-                      // alongside the generic type by aggregateNeedRows).
-                      ...mixes.map(m => m.name),
-                      // Individual sub-ingredients from dough, sauce, and mix
-                      // recipes — these now appear in the expanded need rows.
-                      ...doughIngredients,
-                      ...frontlineIngredients,
-                      ...cheeseIngredients,
-                      ...mixIngredients,
-                      ...ingredientTypes,
-                      ...pepTypes,
-                    ]}
-                  />
-                )}
 
                 {/* Mix Recipes (pre-blended mix definitions) */}
                 {manageCategory === "mixes" && canManageInventory && (

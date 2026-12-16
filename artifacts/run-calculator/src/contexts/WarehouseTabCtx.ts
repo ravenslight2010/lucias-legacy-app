@@ -33,6 +33,7 @@ export interface WarehouseTabContextValue {
   activeWarehouseRows: WarehouseTabNeedRow[];
   dayState: DayState;
   freezerPullPlan: FreezerPullGroup[];
+  freezerPullSuggestions: string[];
   freezerSurplus: FreezerSurplusLedger;
   freezerSurplusBusy: boolean;
   freezerSurplusError: string | null;

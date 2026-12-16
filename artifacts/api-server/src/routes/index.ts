@@ -289,18 +289,15 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
   ...writes("floor-operational", "scoped", "allowed", undefined, [
     "POST /completed-history", "POST /field-checks/observations",
     "POST /inventory/consume-sauce-barrel", "POST /inventory/consume",
-    "POST /inventory/waste-insight", "POST /run-suggestions/observe",
+    "POST /inventory/waste-insight",
     "POST /supervisor-pin/verify",
-    "POST /run-suggestions/follow-up", "POST /sync/operational-intents", "POST /sync/manual-section",
+    "POST /sync/operational-intents", "POST /sync/manual-section",
     "POST /sync/station-activity",
     "POST /sync/auto-track/claim", "POST /sync/e2e/auto-track-tick", "PUT /sync/today",
     "POST /operations-insights/spec-reconciliation", "POST /ai/spec-reconcile",
     "POST /operations-insights/mix-reconciliation", "POST /ai/mix-reconcile",
     "POST /operations-insights/recap", "POST /ai/summary",
-    "POST /operations-insights/anomalies", "POST /ai/anomalies",
-    "POST /operations-insights/schedule-order", "POST /ai/schedule-optimize",
   ]),
-  ...writes("capability-gated", "scoped", "allowed", "use-ai-tools", ["POST /run-suggestions/update"]),
   ...writes("capability-gated", "scoped", "allowed", "manage-profiles", [
     "PATCH /brand-profiles/:key/clear-slot", "POST /brand-profiles", "DELETE /brand-profiles",
     "POST /import-aliases", "POST /fill-missing-values", "POST /spec-import-aliases", "POST /spec-import-aliases/delete",
@@ -362,7 +359,6 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
   ]),
   ...writes("capability-gated", "scoped", "allowed", "review-incidents", [
     "POST /incidents/:id/review", "PATCH /incidents/:id/workflow", "POST /incidents/:id/resolve",
-    "POST /operations-insights/incident-patterns", "POST /ai/incident-clusters",
   ]),
   ...writes("floor-operational", "scoped", "allowed", undefined, ["POST /incidents"]),
   ...writes("capability-gated", "scoped", "allowed", "edit-production-rules", [

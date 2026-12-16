@@ -35,7 +35,6 @@
   "dependencies": {
     "@google/genai": "^3.8.0",
     "@workspace/ai-memory": "workspace:*",
-    "@workspace/anomaly": "workspace:*",
     "@workspace/api-zod": "workspace:*",
     "@workspace/cheese-recipes": "workspace:*",
     "@workspace/day-summary": "workspace:*",
@@ -43,7 +42,6 @@
     "@workspace/factory-constants": "workspace:*",
     "@workspace/field-check-contract": "workspace:*",
     "@workspace/freezer-pull": "workspace:*",
-    "@workspace/incident-cluster": "workspace:*",
     "@workspace/ingredient-catalog": "workspace:*",
     "@workspace/integrations-openai-ai-server": "workspace:*",
     "@workspace/inventory-math": "workspace:*",
@@ -55,7 +53,6 @@
     "@workspace/premix-import": "workspace:*",
     "@workspace/production-rules": "workspace:*",
     "@workspace/schedule-move": "workspace:*",
-    "@workspace/schedule-optimize": "workspace:*",
     "@workspace/spec-import": "workspace:*",
     "@workspace/spec-reconcile": "workspace:*",
     "@workspace/sync-contract": "workspace:*",

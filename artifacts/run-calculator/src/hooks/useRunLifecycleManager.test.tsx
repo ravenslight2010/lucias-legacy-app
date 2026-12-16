@@ -48,7 +48,7 @@ function setup(state: DayState) {
     isolatePendingRunPackagingProgress: vi.fn((_run: RunMeta, x: FormValues) => x), recordManualPackagingProgress: vi.fn(), persistManualPackagingProgress: vi.fn(),
     calcTotalTimeSec: vi.fn(() => 0), initialFinishTimestampRef: { current: 0 },
     summarizeCarriedInCases: vi.fn(() => 0), startRunAndQueueCompetingCompletions: vi.fn(({ runs }) => ({ runs, autoEnded: [] })),
-    todayStr: vi.fn(() => "2026-01-01"), reportRunInsightsAfterFinalize: vi.fn(async () => {}), getRunInsightsSignal: vi.fn(() => new AbortController().signal),
+    todayStr: vi.fn(() => "2026-01-01"),
     genId: vi.fn(() => "pause-1"), applyResumeToRun: vi.fn((x: RunMeta) => ({ ...x, pausedAt: undefined })),
     canChoosePauseTunnelPolicy: vi.fn(() => true), pauseDecisionRemainingMs: vi.fn(() => 10_000), shouldClosePauseDecision: vi.fn(() => false),
     schedulePush: spies.push, syncWritePending: vi.fn(() => syncPending.current),
@@ -432,28 +432,15 @@ describe("useRunLifecycleManager", () => {
     expect(deps.queueOperationalIntent).not.toHaveBeenCalled();
   });
 
-  it("reads the current insights controller signal when finalization launches", () => {
+  it("finalizes runs without launching background suggestions", () => {
     const { deps } = setup(day([run("a"), run("b", { startedAt: 20 })]));
-    const controllers = { current: new AbortController() };
-    deps.getRunInsightsSignal = vi.fn(() => controllers.current.signal);
     deps.startRunAndQueueCompetingCompletions.mockImplementation(({ runs }) => ({
       runs,
       autoEnded: [run("b", { startedAt: 20, endedAt: 30 })],
     }));
-    const { result, rerender } = renderHook(() => useRunLifecycleManager(deps));
-    const initial = controllers.current;
-    initial.abort();
-    controllers.current = new AbortController();
+    const { result } = renderHook(() => useRunLifecycleManager(deps));
     act(() => result.current.startRun());
-    expect(deps.reportRunInsightsAfterFinalize.mock.calls[0][2]).toBe(controllers.current.signal);
-
-    controllers.current.abort();
-    controllers.current = new AbortController();
-    deps.dayStateRef.current = day([run("a", { startedAt: 10 })]);
-    deps.currentRun = deps.dayStateRef.current.runs[0];
-    rerender();
-    act(() => result.current.endRun());
-    expect(deps.reportRunInsightsAfterFinalize.mock.calls.at(-1)?.[2]).toBe(controllers.current.signal);
+    expect(deps.startRunAndQueueCompetingCompletions).toHaveBeenCalled();
   });
 
   it("persists conservative pause tunnel policy before prompt and push", () => {

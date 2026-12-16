@@ -1,7 +1,5 @@
 import { Router, type IRouter } from "express";
 import { randomUUID } from "node:crypto";
-import { rateLimit } from "../middlewares/rateLimit";
-import { PostgresRateLimitStore } from "../middlewares/rateLimitStore";
 import { requireCapability } from "../middlewares/requireCapability";
 import { getStaffMember, listStaff } from "../lib/roles";
 import {
@@ -20,13 +18,6 @@ import {
   safeIncidentLogMetadata,
   validateReportBody,
 } from "./incidentsAi";
-import {
-  buildFallbackClusters,
-  CLUSTER_MIN_INCIDENTS,
-  DEFAULT_LOOKBACK_DAYS,
-  shapeIncidents,
-  validateClustersBody,
-} from "./aiIncidentClusters";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
@@ -47,13 +38,6 @@ const REPORT_RATE_MAX = 10;
 const reportRateStore =
   process.env.NODE_ENV === "production"
     ? new PostgresRateLimitStore(REPORT_RATE_WINDOW_MS)
-    : undefined;
-
-const CLUSTERS_RATE_WINDOW_MS = 60_000;
-const CLUSTERS_RATE_MAX = 10;
-const clustersRateStore =
-  process.env.NODE_ENV === "production"
-    ? new PostgresRateLimitStore(CLUSTERS_RATE_WINDOW_MS)
     : undefined;
 
 // POST /incidents — record an issue report or automatically captured crash for
@@ -135,74 +119,6 @@ router.post(
       workaround,
       recurrence,
       aiGenerated: false,
-    });
-  },
-);
-
-// Manager-only deterministic grouping across the incident log. The stable
-// Operations Insights route exposes only deterministic fields; the historical
-// /ai URL retains compatibility metadata. Advisory and read-only; groups are
-// keyed by platform and screen.
-router.post(
-  ["/operations-insights/incident-patterns", "/ai/incident-clusters"],
-  requireCapability("review-incidents"),
-  rateLimit({
-    windowMs: CLUSTERS_RATE_WINDOW_MS,
-    max: CLUSTERS_RATE_MAX,
-    keyGenerator: (req) =>
-      `operations-incident-patterns:${req.userId ?? req.ip ?? "unknown"}`,
-    store: clustersRateStore,
-  }),
-  async (req, res): Promise<void> => {
-    const validation = validateClustersBody(req.body);
-    if (!validation.ok) {
-      res.status(validation.status).json({ error: validation.error });
-      return;
-    }
-    const lookbackDays =
-      validation.data.lookbackDays && validation.data.lookbackDays > 0
-        ? validation.data.lookbackDays
-        : DEFAULT_LOOKBACK_DAYS;
-
-    const incidents = await listIncidents();
-    const { shaped } = shapeIncidents(incidents, lookbackDays, Date.now());
-    const shapedIds = new Set(shaped.map((item) => item.id));
-    const evidenceIncidents = incidents.filter((item) => shapedIds.has(item.id));
-    const evidence = {
-      windowDays: lookbackDays,
-      sampleCount: shaped.length,
-      platforms: [...new Set(evidenceIncidents.map((item) => item.appPlatform))].slice(0, 6),
-      builds: [...new Set(evidenceIncidents.map((item) => item.appVersion).filter((value): value is string => Boolean(value)))].slice(0, 8),
-      screens: [...new Set(shaped.map((item) => item.screen))].slice(0, 8),
-      confidence: shaped.length < 5 ? "limited" : shaped.length < 15 ? "moderate" : "strong",
-    };
-
-    // Too few to cluster — return an empty, honest deterministic result.
-    if (shaped.length < CLUSTER_MIN_INCIDENTS) {
-      res.json({
-        clusters: [],
-        totalIncidents: shaped.length,
-        note:
-          shaped.length === 0
-            ? "No incidents in the selected window yet."
-            : "Not enough incidents yet to find a pattern.",
-        generatedAt: Date.now(),
-        evidence,
-        ...(req.path.startsWith("/ai/")
-          ? { aiGenerated: false, aiStatus: "deterministic" as const }
-          : {}),
-      });
-      return;
-    }
-
-    res.json({
-      clusters: buildFallbackClusters(shaped),
-      totalIncidents: shaped.length,
-      generatedAt: Date.now(),
-      evidence,
-      ...(req.path.startsWith("/ai/")
-        ? { aiGenerated: false, aiStatus: "deterministic" as const }
-        : {}),
     });
   },
 );
