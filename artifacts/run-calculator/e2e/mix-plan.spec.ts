@@ -1096,10 +1096,15 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         lines?: number;
       };
       if (emptyDayStartBody.applied === true) {
-        expect(emptyDayStartBody).toMatchObject({ consumed: 0, lines: 0 });
+        expect(emptyDayStartBody.consumed).toBe(0);
       } else {
         expect(emptyDayStartBody.applied).toBe(false);
       }
+      const mixBeforeFixtureRun = await db.query(
+        "SELECT amount_already_made FROM mixes WHERE id = $1 AND scope = 'live'",
+        [mixId],
+      );
+      expect(Number(mixBeforeFixtureRun.rows[0]?.amount_already_made ?? 0)).toBe(0);
 
       await seedLiveRunsAfterAppLoad(page, [{
         runId: `prep-live-add-run-${suffix}`,

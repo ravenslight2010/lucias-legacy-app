@@ -2116,6 +2116,25 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       ).toBeVisible({
         timeout: 20_000,
       });
+      // The source page has adopted Start after its reload. Make the peer
+      // adopt the same server-owned lifecycle before editing the shared
+      // recipe; otherwise it can still treat the started run as pending.
+      await expect
+        .poll(() => serverRunHasStarted(peer, currentRunId), {
+          timeout: 20_000,
+          message: "Start did not reach canonical sync state for the peer",
+        })
+        .toBe(true);
+      await reloadAfterMasterBootstrap(peer);
+      await peer.getByTestId("tab-run").click();
+      await expect(peer.getByTestId("run-identity")).toHaveAttribute(
+        "data-run-id",
+        currentRunId,
+      );
+      await expect(
+        peer.getByRole("button", { name: /pause.?run/i }),
+      ).toBeVisible({ timeout: 20_000 });
+      await waitForSyncWritesToSettle(peer);
       await page.waitForTimeout(1_500);
       const startedSnapshot = await readIngredientDetail(page, currentRunId);
       const peerStartedSnapshot = await readIngredientDetail(
