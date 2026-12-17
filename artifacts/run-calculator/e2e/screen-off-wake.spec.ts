@@ -2954,8 +2954,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         })();
         visibleBatchClaimTasks.push(task);
       };
-      // Server ownership intentionally lasts 30 seconds, and foreground sync
-      // readiness can take another 10 seconds before the visible client claims.
+      page.on("response", recordVisibleBatchClaim);
+      // Server ownership lasts 30 seconds; foreground sync readiness can take
+      // another 10 seconds before the visible client claims the new boundary.
       const clientBatchClaim = page.waitForResponse(async (response) => {
         if (
           response.request().method() !== "POST"
@@ -2963,7 +2964,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           || response.status() !== 200
         ) return false;
         const claim = response.request().postDataJSON()?.claim as {
-          channel?: string; runId?: string; generation?: string;
+          channel?: string;
+          runId?: string;
+          generation?: string;
         } | undefined;
         if (
           claim?.channel !== "batch-consume"
@@ -2974,9 +2977,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         return body.outcome === "accepted";
       }, { timeout: 45_000 });
       void clientBatchClaim.catch(() => {});
-      page.on("response", recordVisibleBatchClaim);
+      await simulateWake(page);
       try {
-        await simulateWake(page);
         await expect(page.getByTestId("foreground-recovery-status"))
           .toHaveAttribute("data-foreground-recovery-state", "outcome", {
             timeout: 15_000,
