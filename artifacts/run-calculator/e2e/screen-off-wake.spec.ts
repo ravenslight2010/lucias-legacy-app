@@ -2696,6 +2696,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     const syncAckBeforeWake = await recoveryStatus.getAttribute(
       "data-foreground-sync-ack",
     );
+    await recoveryStatus.getByRole("button", {
+      name: "Dismiss",
+      exact: true,
+    }).click();
+    await expect(recoveryStatus).toBeHidden();
     await page.unroute("**/api/sync/today**");
 
     // The server continues authoritative tracking while the line is running
@@ -2809,6 +2814,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       entries?: Array<{
         channel?: string;
         dueAt?: number;
+        nextDueAt?: number;
       }>;
     } | undefined;
     nextBatchConsumption = currentSchedule?.entries?.find(
@@ -2894,27 +2900,145 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       // current-generation claim. Require its actual canonical acknowledgement,
       // rather than assuming the fixture worker owns every visible interval.
       expect(currentSchedule?.generation).toEqual(expect.any(String));
-      // Server ownership intentionally lasts 30 seconds, and foreground sync
-      // readiness can take another 10 seconds before the visible client claims.
-      const clientBatchClaim = page.waitForResponse(async (response) => {
+      const batchCadenceMs =
+        Number(nextBatchConsumption.nextDueAt) - Number(nextBatchConsumption.dueAt);
+      expect(batchCadenceMs, "server schedule omitted the batch cadence")
+        .toBeGreaterThan(0);
+      let expectedClientBatchDueAt = 0;
+      const visibleBatchClaimEvidence: Array<Record<string, unknown>> = [];
+      const visibleBatchClaimTasks: Promise<void>[] = [];
+      const recordVisibleBatchClaim = (response: Response) => {
+        const request = response.request();
         if (
-          response.request().method() !== "POST"
+          request.method() !== "POST"
           || new URL(response.url()).pathname !== "/api/sync/auto-track/claim"
-          || response.status() !== 200
-        ) return false;
-        const claim = response.request().postDataJSON()?.claim as {
-          channel?: string; runId?: string; generation?: string;
-        } | undefined;
-        if (
-          claim?.channel !== "batch-consume"
-          || claim.runId !== scheduleBase.runId
-          || claim.generation !== currentSchedule?.generation
-        ) return false;
-        const body = await response.json() as { outcome?: string };
-        return body.outcome === "accepted";
-      }, { timeout: 45_000 });
+        ) return;
+        let claim: {
+          channel?: string;
+          runId?: string;
+          generation?: string;
+          sequence?: number;
+          dueAt?: number;
+          nextDueAt?: number;
+        } = {};
+        try {
+          claim = (request.postDataJSON()?.claim ?? {}) as typeof claim;
+        } catch {}
+        if (claim.channel !== "batch-consume") return;
+        const task = (async () => {
+          try {
+            const body = await response.json() as {
+              outcome?: string;
+              code?: string;
+              state?: { generation?: string; sequence?: number; nextDueAt?: number };
+            };
+            visibleBatchClaimEvidence.push({
+              status: response.status(),
+              ...claim,
+              outcome: body.outcome,
+              code: body.code,
+              stateGeneration: body.state?.generation,
+              stateSequence: body.state?.sequence,
+              stateNextDueAt: body.state?.nextDueAt,
+            });
+          } catch {
+            visibleBatchClaimEvidence.push({ status: response.status(), ...claim });
+          }
+        })();
+        visibleBatchClaimTasks.push(task);
+      };
+      page.on("response", recordVisibleBatchClaim);
       await simulateWake(page);
-      await clientBatchClaim;
+      try {
+        await expect(page.getByTestId("foreground-recovery-status"))
+          .toHaveAttribute("data-foreground-recovery-state", "outcome", {
+            timeout: 15_000,
+          });
+        const wakeClockMs = await page.evaluate(() => Date.now());
+        expectedClientBatchDueAt = wakeClockMs + batchCadenceMs;
+        const clientBatchClaim = page.waitForResponse((response) => {
+          if (
+            response.request().method() !== "POST"
+            || new URL(response.url()).pathname !== "/api/sync/auto-track/claim"
+          ) return false;
+          const claim = response.request().postDataJSON()?.claim as {
+            channel?: string;
+          } | undefined;
+          return claim?.channel === "batch-consume";
+        }, { timeout: 20_000 });
+        // A successful wake rebases local tracking to one full cadence. Advance
+        // the fake client clock to that due point and beyond the server's
+        // 30-second ownership lease; wall-clock sleeps cannot expire this lease
+        // while the test Date proxy is fixed.
+        await mockDateNow(
+          page,
+          wakeClockMs + Math.max(batchCadenceMs, 30_000) + 1,
+          { tick: false },
+        );
+        const claimResponse = await clientBatchClaim;
+        await Promise.all(visibleBatchClaimTasks);
+        const claim = claimResponse.request().postDataJSON()?.claim as {
+          runId?: string;
+          generation?: string;
+          dueAt?: number;
+        } | undefined;
+        const body = await claimResponse.json() as { outcome?: string };
+        expect({
+          status: claimResponse.status(),
+          runId: claim?.runId,
+          generation: claim?.generation,
+          dueAt: claim?.dueAt,
+          outcome: body.outcome,
+        }, `visible batch claim was not accepted: ${JSON.stringify(visibleBatchClaimEvidence)}`)
+          .toMatchObject({
+            status: 200,
+            runId: scheduleBase.runId,
+            generation: currentSchedule?.generation,
+            outcome: "accepted",
+          });
+        expect(
+          claim?.dueAt,
+          `visible batch claim used a pre-wake deadline: ${JSON.stringify(visibleBatchClaimEvidence)}`,
+        ).toBeGreaterThanOrEqual(expectedClientBatchDueAt);
+      } catch (error) {
+        await Promise.allSettled(visibleBatchClaimTasks);
+        const recoveryDiagnostics = await page.evaluate(() => ({
+          hidden: document.hidden,
+          nowMs: Date.now(),
+          recoveryState: document.querySelector(
+            '[data-testid="foreground-recovery-status"]',
+          )?.getAttribute("data-foreground-recovery-state") ?? null,
+          recoveryText: document.querySelector(
+            '[data-testid="foreground-recovery-status"]',
+          )?.textContent?.trim().slice(0, 160) ?? null,
+          syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+            ?.getAttribute("aria-label") ?? null,
+        }));
+        await testInfo.attach("visible-batch-claim-diagnostics.json", {
+          body: JSON.stringify({
+            expectedClientBatchDueAt,
+            batchCadenceMs,
+            currentScheduleGeneration: currentSchedule?.generation,
+            cadenceAttempts,
+            claims: visibleBatchClaimEvidence,
+            recoveryDiagnostics,
+          }, null, 2),
+          contentType: "application/json",
+        }).catch(() => {});
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)}\n`
+          + `Visible batch claim diagnostics: ${JSON.stringify({
+            expectedClientBatchDueAt,
+            batchCadenceMs,
+            currentScheduleGeneration: currentSchedule?.generation,
+            cadenceAttempts,
+            claims: visibleBatchClaimEvidence,
+            recoveryDiagnostics,
+          })}`,
+        );
+      } finally {
+        page.off("response", recordVisibleBatchClaim);
+      }
       acceptedClientBatchClaims = 1;
       await simulateScreenOff(page);
     }
@@ -5447,11 +5571,34 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       - Number(beforeServerClaim.coordination?.sequence ?? 0);
     expect(beforeServerClaim.coordination?.generation).toBeTruthy();
     expect(afterServerClaim.coordination?.generation).toBe(beforeServerClaim.coordination?.generation);
-    const expectedCatchUpCases = caseIntervalsBetweenCanonicalArms(
-      Number(beforeServerClaim.coordination?.nextDueAt),
-      Number(afterServerClaim.coordination?.nextDueAt),
-      casePeriodMs,
+    // A paired manual correction can re-arm the server's private case timer
+    // after its correction hold. Count catch-up intervals from that effective
+    // server arm, not from the older client coordination deadline.
+    const serverRecoveryArmMs = Math.max(
+      Number(beforeServerClaim.coordination?.nextDueAt ?? 0),
+      Number(beforeServerClaim.book?.caseNextDueMs ?? 0),
     );
+    const armEvidence = {
+      coordinationDueAt: beforeServerClaim.coordination?.nextDueAt,
+      serverBookDueAt: beforeServerClaim.book?.caseNextDueMs,
+      serverRecoveryArmMs,
+      nextCoordinationDueAt: afterServerClaim.coordination?.nextDueAt,
+      casePeriodMs,
+      workerRecoveryAtMs,
+    };
+    let expectedCatchUpCases: number;
+    try {
+      expectedCatchUpCases = caseIntervalsBetweenCanonicalArms(
+        serverRecoveryArmMs,
+        Number(afterServerClaim.coordination?.nextDueAt),
+        casePeriodMs,
+      );
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\n`
+        + `Packaging recovery arm evidence: ${JSON.stringify(armEvidence)}`,
+      );
+    }
     expect(acceptedRecoveryClaims).toBeGreaterThan(0);
     expect(acceptedRecoveryClaims).toBeLessThanOrEqual(expectedCatchUpCases);
     const totalAfterRecovery = totalCases(afterServerClaim.progress);
