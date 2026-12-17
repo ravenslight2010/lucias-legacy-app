@@ -187,10 +187,13 @@ async function settleStartupRecoveryBeforeRunStart(page: Page): Promise<void> {
     page.getByText("Offline actions", { exact: true })
       .locator("xpath=following-sibling::strong[1]"),
   ).toHaveText("0 active", { timeout: 20_000 });
+  // A fresh account has no command receipt until its first lifecycle action.
+  // Pending writes and queued actions are already clear above; the Start flow
+  // below separately requires the resulting canonical baseline to be confirmed.
   await expect(
     page.getByText("Operational baseline", { exact: true })
       .locator("xpath=following-sibling::strong[1]"),
-  ).toContainText(/^Confirmed/);
+  ).toContainText(/^(Confirmed|No command receipt)(?:$| ·)/);
   await syncStatus.click();
 }
 
