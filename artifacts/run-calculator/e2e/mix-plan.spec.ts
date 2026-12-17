@@ -1073,7 +1073,31 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         perPizza: 0.5,
       });
 
-      await seedLiveRunBeforeAppLoad(page, {
+      await signUpAndDismissOnboarding(page, username, "TestPass123!");
+      await makeTestUserManager(username);
+
+      // The manager's first app mount consumes the day-start inventory pass.
+      // Let that idempotent pass see the blank bootstrap day before adding this
+      // fixture; otherwise the prep mix is correctly materialized as already
+      // made and this test no longer measures the live Pull For Prep amount.
+      const emptyDayStartPromise = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/inventory/consume-day-start",
+        { timeout: 20_000 },
+      );
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await page.locator('[data-testid="tab-run"]').waitFor({ state: "attached", timeout: 25_000 });
+      const emptyDayStartResponse = await emptyDayStartPromise;
+      expect(emptyDayStartResponse.ok()).toBe(true);
+      const emptyDayStartBody = await emptyDayStartResponse.json() as {
+        applied?: boolean;
+        consumed?: number;
+        lines?: number;
+      };
+      expect(emptyDayStartBody).toMatchObject({ applied: true, consumed: 0, lines: 0 });
+
+      await seedLiveRunsAfterAppLoad(page, [{
         runId: `prep-live-add-run-${suffix}`,
         brand: brand1,
         ingredient,
@@ -1081,14 +1105,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         casesNeeded: 100,
         pizzasPerCase: 8,
         casesPerLayer: 0,
-      });
-      await signUpAndDismissOnboarding(page, username, "TestPass123!");
-      await makeTestUserManager(username);
-      // The live Mix Plan reads the canonical server snapshot, so persist the
-      // seeded first run before re-entering the app after manager promotion.
-      await stampLocalFixtureForReload(page);
-      await page.goto("/", { waitUntil: "domcontentloaded" });
-      await page.locator('[data-testid="tab-run"]').waitFor({ state: "attached", timeout: 25_000 });
+      }]);
       await page.waitForTimeout(1_000);
 
       await goToMixes(page);
