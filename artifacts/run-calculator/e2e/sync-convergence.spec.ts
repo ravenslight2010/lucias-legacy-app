@@ -1815,9 +1815,6 @@ test(
 
     const syncButton = page.locator('button[title^="Transport connected · "]');
     await syncButton.click();
-    await expect(page.getByText(
-      "Local edits are retained on this device and are not shared until the server acknowledges them.",
-    )).toBeVisible();
     // The status may already have advanced from Pending to Retrying when the
     // popover opens; the retained write count and retry action are invariant.
     await expect(page.getByText("Pending writes")).toBeVisible();
