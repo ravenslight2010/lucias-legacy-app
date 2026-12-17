@@ -531,7 +531,7 @@ test("repairs scoped Data Health findings, preserves started runs, and guards un
     "Report unavailable from this API version",
   );
   await expect(page.getByTestId("source-reconciliation-status")).toContainText(
-    "Source-library evidence may be absent in this legacy archive",
+    "Source-library evidence may be absent from this legacy archive",
   );
   await expect(workspace).toContainText(`${fixture.brand} — ${fixture.safeFlavors[0]}`);
   await expect(workspace).toContainText("review only");
