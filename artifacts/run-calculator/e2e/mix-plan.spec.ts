@@ -1084,14 +1084,14 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         perPizza: 0.5,
       });
 
-      await signUpAndDismissOnboarding(page, username, "TestPass123!");
-      await makeTestUserManager(username);
       const emptyDayStartPromise = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
           new URL(response.url()).pathname === "/api/inventory/consume-day-start",
         { timeout: 20_000 },
       );
+      await signUpAndDismissOnboarding(page, username, "TestPass123!");
+      await makeTestUserManager(username);
       await dbSeedProfile(db, {
         brand: brand2,
         flavor: "",
@@ -1106,8 +1106,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         { timeout: 30_000 },
       );
 
-      // The manager's first app mount consumes the day-start inventory pass.
-      // Let that idempotent pass see the blank bootstrap day before adding this
+      // The first app mount consumes the day-start inventory pass. Let that
+      // idempotent pass see the blank bootstrap day before adding this
       // fixture; otherwise the prep mix is correctly materialized as already
       // made and this test no longer measures the live Pull For Prep amount.
       await page.goto("/", { waitUntil: "domcontentloaded" });
