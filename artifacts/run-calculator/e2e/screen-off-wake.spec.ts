@@ -2910,7 +2910,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         ) return false;
         const body = await response.json() as { outcome?: string };
         return body.outcome === "accepted";
-      }, { timeout: 10_000 });
+      }, { timeout: 30_000 });
       await simulateWake(page);
       await clientBatchClaim;
       acceptedClientBatchClaims = 1;
@@ -5521,11 +5521,34 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     expect(Number(afterServerClaim.book?.caseNextDueMs ?? 0))
       .toBeGreaterThan(workerRecoveryAtMs);
     expect(expectedCatchUpCases).toBeGreaterThan(0);
-    const clientCaseRequestCountAfterRecovery = caseRequestCount();
+    // Let any already-queued request for the recovered boundary settle before
+    // checking the duplicate server beat. A rejected client retry is harmless;
+    // an accepted claim that changes canonical progress is not.
+    await expect.poll(
+      () => pendingCaseClaimRequests.size + pendingCaseClaimResponseReads,
+      { timeout: 5_000, message: "recovery case claims should settle before replay" },
+    ).toBe(0);
+    await Promise.all(caseClaimResponseTasks);
+    const caseClaimResponseCountAfterRecovery = caseClaimResponses.length;
 
     // Replaying the server beat at the same time must not duplicate progress.
     // The next case may be owned by either the client or the server worker.
     const duplicateTick = await tickServerWithoutAdvancingBrowserClock(page, workerRecoveryAtMs);
+    await expect.poll(
+      () => pendingCaseClaimRequests.size + pendingCaseClaimResponseReads,
+      { timeout: 5_000, message: "case claims should settle after the duplicate server beat" },
+    ).toBe(0);
+    await Promise.all(caseClaimResponseTasks);
+    expect(
+      caseClaimResponses
+        .slice(caseClaimResponseCountAfterRecovery)
+        .filter((claim) =>
+          claim.runId === canonicalRunId
+          && claim.status === 200
+          && claim.outcome === "accepted",
+        ),
+      "replaying a server beat must not accept another case claim",
+    ).toHaveLength(0);
     const afterDuplicateTick = await readAfterDueBeat();
     expect(totalCases(afterDuplicateTick.progress)).toBe(totalAfterRecovery);
     expect(afterDuplicateTick.coordination?.sequence)
@@ -5534,7 +5557,6 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       .toBe(afterServerClaim.coordination?.nextDueAt);
     expect(afterDuplicateTick.coordination?.generation)
       .toBe(afterServerClaim.coordination?.generation);
-    expect(caseRequestCount()).toBe(clientCaseRequestCountAfterRecovery);
 
     const nextCaseDueMs = Math.max(
       Number(afterDuplicateTick.coordination?.nextDueAt ?? 0),

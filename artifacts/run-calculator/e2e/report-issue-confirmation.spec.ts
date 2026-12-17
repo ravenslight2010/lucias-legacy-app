@@ -163,7 +163,7 @@ test("manager reviews a staff issue report and retains the review after reload",
     });
     expect(denied.status()).toBe(403);
 
-    const description = "Synthetic report for manager review";
+    const description = `Synthetic report for manager review #${uniqueTestId("issue_review").slice(-8)}`;
     const submitted = await request.post(`${apiOrigin}/api/incidents`, {
       headers: staff.cookieHeader,
       data: {
@@ -187,8 +187,10 @@ test("manager reviews a staff issue report and retains the review after reload",
       .click();
     const queue = managerPage.getByTestId("manager-action-queue");
     await expect(queue).toBeVisible();
-    const reportText = queue.getByText(description, { exact: false });
-    const reportCard = reportText.locator("xpath=../../..");
+    const reportCard = queue
+      .locator('[data-testid^="manager-action-queue-item-"]')
+      .filter({ hasText: description });
+    await expect(reportCard).toHaveCount(1);
     await expect(reportCard).toBeVisible();
     await expect(reportCard).toContainText("Review reported issue");
     await reportCard.getByRole("button", { name: "Details", exact: true }).click();
@@ -220,10 +222,11 @@ test("manager reviews a staff issue report and retains the review after reload",
     const reloadedQueue = managerPage.getByTestId("manager-action-queue");
     await expect(reloadedQueue).toBeVisible();
     await reloadedQueue.getByLabel("Filter action status").selectOption("resolved");
-    const reloadedReport = reloadedQueue.getByText(description, { exact: false });
-    await expect(reloadedReport).toBeVisible();
-    await expect(reloadedReport.locator("xpath=../../.."))
-      .toContainText("Reviewed in Manager action queue");
+    const reloadedReport = reloadedQueue
+      .locator('[data-testid^="manager-action-queue-item-"]')
+      .filter({ hasText: description });
+    await expect(reloadedReport).toHaveCount(1);
+    await expect(reloadedReport).toContainText("Reviewed in Manager action queue");
   } finally {
     for (const context of contexts) {
       await context.close().catch(() => {});
@@ -231,8 +234,13 @@ test("manager reviews a staff issue report and retains the review after reload",
     if (db) {
       try {
         if (createdIncidentIds.size > 0) {
+          const ids = [...createdIncidentIds];
+          await db.query(
+            "DELETE FROM action_items WHERE category = 'incident' AND source_id = ANY($1::text[])",
+            [ids],
+          );
           await db.query("DELETE FROM incidents WHERE id = ANY($1::text[])", [
-            [...createdIncidentIds],
+            ids,
           ]);
         }
       } finally {

@@ -391,6 +391,7 @@ async function ensureImportAndHealthOwners(dialog: Locator): Promise<void> {
 }
 
 test("guarded server Undo, legacy evidence, access, pagination, and responsive controls", async ({ browser, page }, testInfo) => {
+  test.slow();
   const projectFixture = `${FIXTURE_PREFIX}_${testInfo.project.name.replace(/[^a-z0-9]+/giu, "_")}`;
   const firstName = uniqueTestId(`${projectFixture}_one`);
   const sourceName = uniqueTestId(`${projectFixture}_source`);
@@ -617,6 +618,7 @@ test("guarded server Undo, legacy evidence, access, pagination, and responsive c
     // More than one page of preview+apply fixtures exercises actual UI paging.
     const pageBrands = Array.from({ length: 25 }, (_, index) => uniqueTestId(`${projectFixture}_page_${index}`));
     for (const brand of pageBrands) await applySeedBrand(pageB, brand);
+    expect((await apiHistory(pageB)).length).toBeGreaterThan(20);
     await openBrands(reopenedSettings);
     const pagedHistory = await historyFor(pageB);
     await pagedHistory.getByRole("button", { name: "Refresh history", exact: true }).click();

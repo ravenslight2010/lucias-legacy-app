@@ -18,7 +18,7 @@ import {
 type QueueFilter = NonNullable<ListQcRecipeReviewsParams["status"]>;
 type FrozenDecision = { captureId: number; data: QcRecipeReviewDecisionInput };
 
-const panel = "rounded-xl border border-border/80 bg-card p-4 shadow-sm";
+const panel = "min-w-0 max-w-full rounded-xl border border-border/80 bg-card p-4 shadow-sm";
 const button = "inline-flex min-h-10 items-center justify-center rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-muted/60 disabled:opacity-50";
 const field = "min-h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground";
 
@@ -56,21 +56,21 @@ function StatusPill({ status }: { status: string }) {
 
 function SummaryValues({ value }: { value: unknown }) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return <p className="break-words text-xs">{value === undefined ? "—" : String(value)}</p>;
+    return <p className="min-w-0 break-words text-xs [overflow-wrap:anywhere]">{value === undefined ? "—" : String(value)}</p>;
   }
   const entries = Object.entries(value as Record<string, unknown>);
   if (!entries.length) return <p className="text-xs text-muted-foreground">No value recorded</p>;
   return (
-    <dl className="space-y-1">
+    <dl className="min-w-0 max-w-full space-y-1">
       {entries.map(([key, raw]) => {
         const wrapped = raw && typeof raw === "object" && !Array.isArray(raw) &&
           "value" in raw && "truncated" in raw
           ? raw as { value: unknown; truncated: boolean }
           : { value: raw, truncated: false };
         return (
-          <div key={key} className="grid min-w-0 grid-cols-[minmax(5rem,auto)_1fr] gap-2 text-xs">
-            <dt className="font-medium text-muted-foreground">{key}</dt>
-            <dd className="min-w-0 break-words">
+          <div key={key} className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2 text-xs">
+            <dt className="min-w-0 break-words font-medium text-muted-foreground [overflow-wrap:anywhere]">{key}</dt>
+            <dd className="min-w-0 break-words [overflow-wrap:anywhere]">
               {typeof wrapped.value === "string"
                 ? wrapped.value
                 : JSON.stringify(wrapped.value ?? null)}
@@ -174,10 +174,10 @@ export default function QcRecipeReview({ canManageQc }: { canManageQc: boolean }
   };
 
   return (
-    <section className="space-y-4" data-testid="qc-recipe-review">
+    <section className="min-w-0 max-w-full space-y-4" data-testid="qc-recipe-review">
       <div className={panel}>
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-base font-semibold">Shared recipe review status</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               Changes are applied before review and remain available for production. A QC decision does not undo a recipe.
@@ -195,7 +195,7 @@ export default function QcRecipeReview({ canManageQc }: { canManageQc: boolean }
           </p>
         ) : statusQuery.data?.items.length ? (
           <>
-            <ul className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <ul className="mt-4 grid min-w-0 max-w-full grid-cols-1 gap-2 sm:grid-cols-2">
               {statusQuery.data.items.map((item) => (
                 <li key={`${item.recipeType}:${item.recipeId}`} className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border/70 p-3">
                   <span className="min-w-0">
@@ -258,21 +258,21 @@ export default function QcRecipeReview({ canManageQc }: { canManageQc: boolean }
           ) : queueQuery.data ? (
             <>
               {queueQuery.data.items.length ? (
-                <ul className="mt-4 space-y-2">
+                <ul className="mt-4 min-w-0 max-w-full space-y-2">
                   {queueQuery.data.items.map((item) => (
                     <li key={item.captureId}>
                       <button
                         type="button"
-                        className={`flex min-h-12 w-full flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left hover:bg-muted/50 ${selectedCaptureId === item.captureId ? "border-primary" : "border-border/70"}`}
+                        className={`flex min-h-12 w-full min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left hover:bg-muted/50 ${selectedCaptureId === item.captureId ? "border-primary" : "border-border/70"}`}
                         aria-pressed={selectedCaptureId === item.captureId}
                         onClick={() => chooseItem(item)}
                         data-testid={`qc-recipe-review-item-${item.captureId}`}
                       >
-                        <span className="min-w-0">
-                          <span className="block break-words text-sm font-medium">
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-words text-sm font-medium [overflow-wrap:anywhere]">
                             {item.recipeName}{item.currentName && item.currentName !== item.recipeName ? ` → ${item.currentName}` : ""}
                           </span>
-                          <span className="block text-xs text-muted-foreground">
+                          <span className="block break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">
                             {item.recipeType} · ID {item.recipeId} · {timeLabel(item.createdAt)} · {item.actorId}
                           </span>
                         </span>
@@ -303,7 +303,7 @@ export default function QcRecipeReview({ canManageQc }: { canManageQc: boolean }
           ) : null}
 
           {selectedCaptureId !== null && (
-            <div className="mt-4 border-t border-border pt-4" data-testid="qc-recipe-review-detail">
+            <div className="mt-4 min-w-0 max-w-full border-t border-border pt-4" data-testid="qc-recipe-review-detail">
               {detailQuery.isLoading ? (
                 <p role="status" className="text-sm text-muted-foreground">Loading saved revision…</p>
               ) : detailQuery.isError ? (
@@ -312,17 +312,17 @@ export default function QcRecipeReview({ canManageQc }: { canManageQc: boolean }
                   <button type="button" className={button} onClick={() => void detailQuery.refetch()}>Retry</button>
                 </div>
               ) : detail ? (
-                <div className="space-y-4">
+                <div className="min-w-0 max-w-full space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h3 className="break-words text-sm font-semibold">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="break-words text-sm font-semibold [overflow-wrap:anywhere]">
                         {detail.recipeType} · {detail.recipeName}
                         {detail.currentName && detail.currentName !== detail.recipeName ? ` → ${detail.currentName}` : ""}
                       </h3>
                       <p className="mt-1 break-all font-mono text-[11px] text-muted-foreground">
                         Recipe ID {detail.recipeId} · revision hash {detail.resultHash}
                       </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
+                      <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                         Saved {timeLabel(detail.createdAt)} by {detail.actorId} · identity {detail.sourceState}
                       </p>
                     </div>
@@ -338,14 +338,14 @@ export default function QcRecipeReview({ canManageQc }: { canManageQc: boolean }
                       The recipe identity was deleted. This saved evidence is retained for history and cannot be decided as a current recipe.
                     </p>
                   )}
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-lg border border-border/70 p-3">
+                  <div className="grid min-w-0 max-w-full gap-3 sm:grid-cols-2">
+                    <div className="min-w-0 rounded-lg border border-border/70 p-3">
                       <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Changed fields</h4>
-                      <p className="break-words text-xs">{Array.isArray(detail.summary.changedFields) ? detail.summary.changedFields.join(", ") : "Details unavailable"}</p>
+                      <p className="min-w-0 break-words text-xs [overflow-wrap:anywhere]">{Array.isArray(detail.summary.changedFields) ? detail.summary.changedFields.join(", ") : "Details unavailable"}</p>
                     </div>
-                    <div className="rounded-lg border border-border/70 p-3">
+                    <div className="min-w-0 rounded-lg border border-border/70 p-3">
                       <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Summary limits</h4>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                         {typeof detail.summary.summaryLimitations === "string"
                           ? detail.summary.summaryLimitations
                           : "This is a bounded preview; omitted values are unknown."}
@@ -365,32 +365,32 @@ export default function QcRecipeReview({ canManageQc }: { canManageQc: boolean }
                     {detail.decisions.length ? (
                       <ol className="space-y-2">
                         {detail.decisions.map((decision) => (
-                          <li key={decision.id} className="flex flex-wrap items-start justify-between gap-2 text-xs">
-                            <span><strong className="capitalize">{decision.status}</strong> · {decision.actorId} · {timeLabel(decision.createdAt)}<span className="block break-words text-muted-foreground">{decision.reason}</span></span>
-                            <span className="font-mono text-muted-foreground">#{decision.id}</span>
+                          <li key={decision.id} className="flex min-w-0 flex-wrap items-start justify-between gap-2 text-xs">
+                            <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]"><strong className="capitalize">{decision.status}</strong> · {decision.actorId} · {timeLabel(decision.createdAt)}<span className="block break-words text-muted-foreground [overflow-wrap:anywhere]">{decision.reason}</span></span>
+                            <span className="max-w-full break-all font-mono text-muted-foreground">#{decision.id}</span>
                           </li>
                         ))}
                       </ol>
                     ) : <p className="text-xs text-muted-foreground">No QC decision has been recorded.</p>}
                   </div>
                   {detail.status !== "superseded" && detail.status !== "deleted" && (
-                    <div className="space-y-3 rounded-lg border border-border/70 p-3">
-                      <p className="text-xs text-muted-foreground">A decision records this revision only. Rejecting it does not change the saved recipe.</p>
-                      <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
-                        <label className="text-xs font-medium">
+                    <div className="min-w-0 space-y-3 rounded-lg border border-border/70 p-3">
+                      <p className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">A decision records this revision only. Rejecting it does not change the saved recipe.</p>
+                      <div className="grid min-w-0 gap-3 sm:grid-cols-[12rem_1fr]">
+                        <label className="min-w-0 text-xs font-medium">
                           Decision
                           <select className={`${field} mt-1`} value={decisionStatus} onChange={(event) => setDecisionStatus(event.target.value as "verified" | "rejected")} disabled={!!pendingDecision}>
                             <option value="verified">Verify this revision</option>
                             <option value="rejected">Reject this revision</option>
                           </select>
                         </label>
-                        <label className="text-xs font-medium">
+                        <label className="min-w-0 text-xs font-medium">
                           Reason
                           <textarea className={`${field} mt-1 min-h-20 py-2`} maxLength={1000} value={pendingDecision?.data.reason ?? reason} onChange={(event) => setReason(event.target.value)} disabled={!!pendingDecision} placeholder="Record why this exact revision was reviewed" />
                         </label>
                       </div>
                       {decisionError && (
-                        <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive" role="alert" data-testid="qc-recipe-review-error">
+                        <p className="min-w-0 break-words rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive [overflow-wrap:anywhere]" role="alert" data-testid="qc-recipe-review-error">
                           {decisionError}
                           {errorStatus(decisionMutation.error) === 409 && (
                             <button type="button" className={`${button} ml-2`} onClick={() => {
@@ -402,7 +402,7 @@ export default function QcRecipeReview({ canManageQc }: { canManageQc: boolean }
                           )}
                         </p>
                       )}
-                      {decisionNotice && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{decisionNotice}</p>}
+                      {decisionNotice && <p role="status" className="min-w-0 text-sm text-emerald-700 dark:text-emerald-300 [overflow-wrap:anywhere]">{decisionNotice}</p>}
                       <div className="flex flex-wrap gap-2">
                         <button type="button" className={button} disabled={decisionMutation.isPending || !reason.trim() && !pendingDecision} onClick={submitDecision} data-testid="button-save-recipe-qc-decision">
                           {decisionMutation.isPending ? "Saving…" : pendingDecision ? "Retry exact decision" : "Save decision"}
