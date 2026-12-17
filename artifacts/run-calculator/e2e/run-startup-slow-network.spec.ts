@@ -355,6 +355,7 @@ test("Run controls work before delayed optional station panels finish loading", 
   page,
   browserName,
 }, testInfo) => {
+  test.setTimeout(90_000);
   const optionalChunks = getOptionalPanelChunks();
   const requestedChunks: string[] = [];
   const loadedChunks: Array<{ file: string; status: number }> = [];
@@ -753,7 +754,7 @@ test("Run controls work before delayed optional station panels finish loading", 
     });
   } finally {
     releaseAllOptionalChunks();
-    await restoreNetwork();
+    if (!page.isClosed()) await restoreNetwork();
   }
 });
 

@@ -5720,8 +5720,12 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       finalCanonicalProgress.skidsCompleted * 48
         + finalCanonicalProgress.casesOnCurrentSkid,
     ).toBeGreaterThanOrEqual(48);
-    const lastClientAcknowledgedCases =
-      afterSecondClientClaim.progress?.casesOnCurrentSkid;
+    const lastClientAcknowledgedCases = await page.evaluate((runId) => {
+      const progress = JSON.parse(
+        localStorage.getItem("run-calc-packaging-progress") ?? "{}",
+      ) as Record<string, { casesOnCurrentSkid?: number }>;
+      return progress[runId]?.casesOnCurrentSkid;
+    }, canonicalRunId);
     expect(lastClientAcknowledgedCases).toEqual(expect.any(Number));
     if (typeof lastClientAcknowledgedCases !== "number") {
       throw new Error("the last client-acknowledged Packaging value was missing");

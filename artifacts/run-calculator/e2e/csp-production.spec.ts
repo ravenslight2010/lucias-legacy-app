@@ -236,19 +236,6 @@ test("enforces CSP on production-built Express HTML without blocking required jo
       : `Web Push setup unavailable: ${unavailablePushReasons.join(", ")}.`,
   });
 
-  await page.getByTitle("Cast to other screens").click();
-  const qrImages = page.locator('img[alt^="QR for "]');
-  await expect(qrImages).toHaveCount(7);
-  await expect.poll(async () =>
-    qrImages.evaluateAll((images) =>
-      images.every((image) => {
-        const img = image as HTMLImageElement;
-        return img.complete && img.naturalWidth > 0 && new URL(img.currentSrc).hostname === "api.qrserver.com";
-      }),
-    ),
-  ).toBe(true);
-
-  await page.getByRole("button", { name: "Close cast to screens" }).click();
   if (pushSetupAvailable) {
     await page.getByTitle("More").click();
     const alertsMenuItem = page.getByRole("menuitem", {

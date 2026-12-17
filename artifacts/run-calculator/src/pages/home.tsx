@@ -4279,7 +4279,7 @@ export default function Home() {
   // account alert preferences and local form errors.
   const [showManagerAttention, setShowManagerAttention] = useState(false);
   const [managerAttentionFocusDestination, setManagerAttentionFocusDestination] =
-    useState<"staff" | "quality" | null>(null);
+    useState<"staff" | "quality" | "summary" | null>(null);
   const managerAttentionTriggerRef = useRef<HTMLButtonElement>(null);
   // Floor Mode can be turned off entirely for users who don't want the big-number
   // monitor (manual launch + idle auto-activate both gated on this). The
@@ -6954,8 +6954,8 @@ export default function Home() {
       return;
     }
     if (item.kind === "incidents") {
-      setManagerAttentionFocusDestination("quality");
-      setActiveTab("quality");
+      setManagerAttentionFocusDestination("summary");
+      setActiveTab("summary");
       return;
     }
     if (item.kind === "recipe-setup") {

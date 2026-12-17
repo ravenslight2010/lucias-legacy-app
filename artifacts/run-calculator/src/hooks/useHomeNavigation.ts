@@ -39,7 +39,10 @@ function resetPageScroll(): void {
 
 function loadHashTab(): HomeTab | null {
   if (typeof window === "undefined") return null;
-  return window.location.hash === "#sync-diagnostics" ? "summary" : null;
+  const hash = window.location.hash;
+  return hash === "#sync-diagnostics" || hash === "#incidents" || hash.startsWith("#incidents/")
+    ? "summary"
+    : null;
 }
 
 function loadInitialTab(): HomeTab {

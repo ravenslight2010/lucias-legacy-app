@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { DEFAULT_VALUES, type DayState, type FormValues } from "../types";
 import { shouldResetLiveFormForSync } from "../syncStaleBaseRecovery";
 import { useHomeFormLifecycle } from "./useHomeFormLifecycle";
@@ -9,7 +9,10 @@ import { useHomeFormLifecycle } from "./useHomeFormLifecycle";
 const persistence = vi.hoisted(() => ({
   loadRunValues: vi.fn(), saveRunValues: vi.fn(), markRunValuesUpdated: vi.fn(),
 }));
-vi.mock("../adapters/browserRunPersistence", () => persistence);
+vi.mock("../adapters/browserRunPersistence", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../adapters/browserRunPersistence")>()),
+  ...persistence,
+}));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -29,9 +32,10 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
   const dayStateRef = { current: { runs: [{ id: "run-a", brand: "" }], currentIndex: 0 } as DayState };
   const result = renderHook(() => {
     const form = useForm<FormValues>({ defaultValues: initial });
+    const values = useWatch({ control: form.control });
     useHomeFormLifecycle({
       currentRunId: "run-a", persistenceScope: "pending-edit-test", dayStateRef, form,
-      values: form.watch(), fences: {
+      values, fences: {
         lastFormRunIdRef: { current: "run-a" }, formHandoffRef: { current: false },
       },
       lastLocalEditRef: editRef, resetFieldArrays: vi.fn(),
@@ -42,7 +46,12 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
     });
     return form;
   });
-  return { ...result, editRef, initial, adoptStored: (values: FormValues) => { stored = structuredClone(values); } };
+  return {
+    ...result,
+    editRef,
+    initial,
+    adoptStored: (values: FormValues) => { stored = structuredClone(values); },
+  };
 }
 
 it("protects a selected recipe from an old acknowledgement before the durable debounce", () => {

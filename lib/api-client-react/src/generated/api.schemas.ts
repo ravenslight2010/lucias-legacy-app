@@ -8192,3 +8192,7 @@ export interface DeleteDieLineDefaultsInput {
   /** Loaded updatedAt revisions keyed by die name. Required for each name that currently has a stored override. */
   revisions?: DeleteDieLineDefaultsInputRevisions;
 }
+
+// The generated React client also needs transport-facing aliases that Orval
+// does not emit in this file.
+export type * from "./api.schemas.transport";

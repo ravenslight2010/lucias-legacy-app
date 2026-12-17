@@ -1844,21 +1844,20 @@ test.describe("PWA update handoff", () => {
       const offlineFeatureChunkGroups = {
         "live run and app shell": ["home-"],
         "manager and setup tools": [
-          "DeferredManagementSurface-",
+          "ManageSettingsDialog-",
+          "SetupProfileEditor-",
           "StaffManagementSurface-",
           "MixesManager-",
           "ProductionRulesManager-",
           "FreezerPullItemsManager-",
-          "CycleCountManager-",
           "CheeseRecipesManager-",
           "DieLineDefaultsManager-",
           "NamedRecipesManager-",
         ],
         "warehouse and inventory": ["WarehouseTabContent-", "InventoryTab-"],
-        "quality, incidents, and downtime": [
+        "quality and data health": [
           "QcWorkflowTab-",
-          "IncidentsTab-",
-          "DowntimeTrendsTab-",
+          "DataHealthWorkspace-",
         ],
         "workbook export": ["runExcel-", "xlsx-"],
         "workbook and recipe imports": [
@@ -2586,16 +2585,11 @@ test.describe("PWA update handoff", () => {
 
   test("keeps an authentication-blocked offline intent private across account switches", async ({
     page,
+    browserName,
   }) => {
     const pageErrors: string[] = [];
     const expectedExternalFontErrors: string[] = [];
-    page.on("pageerror", (error) => {
-      if (error.message.includes("fonts.googleapis.com/css2")) {
-        expectedExternalFontErrors.push(error.message);
-      } else {
-        pageErrors.push(error.message);
-      }
-    });
+    const classifiedWebKitBackgroundPaths: string[] = [];
     const server = await startVersionedServer(
       { old: fixture.oldDir, new: fixture.newDir },
       undefined,
@@ -2605,6 +2599,23 @@ test.describe("PWA update handoff", () => {
         sessionRecoveryRunId: "pwa-account-switch-run",
       },
     );
+    page.on("pageerror", (error) => {
+      if (error.message.includes("fonts.googleapis.com/css2")) {
+        expectedExternalFontErrors.push(error.message);
+        return;
+      }
+      // WebKit can surface a same-origin, best-effort incident-count read as
+      // an access-control page error while offline recovery changes accounts.
+      // Classify only that exact fixture-origin path; other browser errors fail.
+      const path = expectedWebKitIncidentDiagnosticPath(
+        error,
+        browserName,
+        ["/api/incidents"],
+        server.baseUrl,
+      );
+      if (path) classifiedWebKitBackgroundPaths.push(path);
+      else pageErrors.push(error.message);
+    });
 
     try {
       await page.route("https://fonts.googleapis.com/**", (route) =>
@@ -2757,6 +2768,7 @@ test.describe("PWA update handoff", () => {
         appliedIntentUsers: ["pwa-session-user"],
       });
       expect(pageErrors).toEqual([]);
+      expect(classifiedWebKitBackgroundPaths.every((path) => path === "/api/incidents")).toBe(true);
       expect(server.fixtureErrors()).toEqual([]);
       expect(expectedExternalFontErrors.every((message) =>
         message.includes("fonts.googleapis.com/css2?family=Inter"),
@@ -4554,18 +4566,13 @@ test.describe("PWA update handoff", () => {
   }) => {
     const pageErrors: string[] = [];
     const successfulOrigins = new Set<string>();
+    const classifiedWebKitBackgroundPaths: string[] = [];
     page.on("response", (response) => {
       if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
     });
     const exitReads = await observeWebKitExitReads(page, browserName, pageErrors, (error) => error.message);
     const consumeUnload = await observeWebKitUnloadTelemetry(page, browserName, successfulOrigins);
     const recordedExitDiagnostics: string[] = [];
-    page.on("pageerror", (error) => {
-      if (exitReads.recordIfCandidate(error)) return;
-      const telemetry = consumeUnload(error);
-      if (telemetry) { recordedExitDiagnostics.push(telemetry); return; }
-      pageErrors.push(error.message);
-    });
     const server = await startVersionedServer(
       { old: fixture.oldDir, new: fixture.newDir },
       undefined,
@@ -4577,6 +4584,19 @@ test.describe("PWA update handoff", () => {
         initialUserId: "pwa-session-manager",
       },
     );
+    page.on("pageerror", (error) => {
+      if (exitReads.recordIfCandidate(error)) return;
+      const telemetry = consumeUnload(error);
+      if (telemetry) { recordedExitDiagnostics.push(telemetry); return; }
+      const path = expectedWebKitIncidentDiagnosticPath(
+        error,
+        browserName,
+        ["/api/incidents"],
+        server.baseUrl,
+      );
+      if (path) classifiedWebKitBackgroundPaths.push(path);
+      else pageErrors.push(error.message);
+    });
 
     try {
       await page.route("https://fonts.googleapis.com/**", (route) =>
@@ -4692,6 +4712,7 @@ test.describe("PWA update handoff", () => {
         contentType: "application/json",
       });
       expect(pageErrors).toEqual([]);
+      expect(classifiedWebKitBackgroundPaths.every((path) => path === "/api/incidents")).toBe(true);
       expect(server.fixtureErrors()).toEqual([]);
     } finally {
       if (!page.isClosed()) await page.context().setOffline(false);

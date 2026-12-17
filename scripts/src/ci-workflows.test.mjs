@@ -178,7 +178,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /actions\/cache\/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6\.1\.0/);
   assert.match(source, /actions\/cache\/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6\.1\.0/);
   assert.match(source, /Use Ubuntu feeds for browser dependency setup/);
-  assert.match(source, /packages\.microsoft\.com/);
+  assert.match(source, /^\s+if sudo grep -q "packages\.microsoft\.com" "\$source"; then$/m);
   assert.match(source, /hashFiles\('pnpm-lock\.yaml'\)/);
   assert.match(source, /Build publish assets required by full-browser startup coverage/);
   assert.match(source, /if: matrix\.config == 'ci' \|\| matrix\.config == 'webkit-ci'/);
