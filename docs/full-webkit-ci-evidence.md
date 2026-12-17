@@ -29,9 +29,21 @@ preserved; no case was excluded or weakened.
 | **All browser jobs** | **502** | — | **139m01s** | — | **142m43s** |
 
 The WebKit assignments use measured successful case durations, not inherited
-Chromium weights. Their deterministic shard counts are **50 / 66 / 50 / 85**;
-the cold test-time spread was 16.4–17.1 minutes, and the warm spread was
-17.6–19.9 minutes. Chromium remains assigned **103 / 9 / 75 / 64** cases.
+Chromium weights. The table's WebKit counts and times record the assignments
+used during the successful source runs: **50 / 66 / 50 / 85**; their cold
+test-time spread was 16.4–17.1 minutes, and the warm spread was 17.6–19.9
+minutes. Chromium remains assigned **103 / 9 / 75 / 64** cases.
+
+After those runs, the checked-in assignment was recalculated from all four
+successful WebKit reports in the warm run
+([run 49956456376](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/49956456376),
+revision `e2cb64d5a889a009481ec3465f3ad6035bbdd3f1`). The updated shard counts
+are **69 / 56 / 59 / 67**. Their estimated summed case durations are
+**1,075,153 / 1,075,434 / 1,075,426 / 1,074,763 ms**, spanning 1,074,763 to
+1,075,434 ms (a **671 ms / 0.06%** estimated spread). This is a recomputed
+case-time estimate, not a measured run using the new assignments; a later
+routine CI run will provide the actual shard wall-time comparison. The
+manifest's exact-once selection was validated against the 251-case contract.
 
 The cold run skipped browser-cache restore and installed/verified the required
 engine revisions. The warm run restored the exact compatible versioned cache
@@ -291,10 +303,17 @@ versions, mixed revisions and results without the pinned CI platform provenance.
 Only case identities, successful durations and public run provenance enter its
 output; it does not copy raw report configuration or fixture data.
 
-This tool is unit-tested but is **not yet activated** in the matrix. Complete
-successful native WebKit reports are required before replacing the provisional
-weights. Final native parity, calibrated assignments and cold/warm cost evidence
-remain pending.
+Recalibrate when the reviewed full-browser identity inventory changes
+(including file or title changes), the Playwright/WebKit revision changes, or
+the runner image, architecture, Node major, or worker policy changes. A
+code-only test edit does not itself require recalibration; use routine timing
+summaries to spot runtime drift. For a recalibration, dispatch
+`suite: webkit-calibration`, require four successful full-inventory reports
+from the same run and revision, then generate a candidate manifest with the
+existing tool. The measured-selection validator checks the complete inventory
+and installed Playwright version, and `check:e2e:ci-webkit-shards` must continue
+to prove every case is selected exactly once. The current refreshed manifest
+uses the successful warm-run reports linked above.
 
 Run [47730409637](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47730409637)
 passed all seven manager-queue journeys in **each** engine after the method-correct

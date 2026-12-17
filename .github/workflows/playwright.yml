@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: Calibration scope; routine CI always runs all lanes
+        description: Recalibrate after WebKit inventory, browser revision, or runner changes
         type: choice
         options: [all, full-browsers, webkit, webkit-calibration, full-browser-diagnostics, webkit-dialog-speed-diagnostic, baseline-repairs, manager-diagnostic, sync-diagnostic, pwa-diagnostic, visual-baselines]
         default: all
