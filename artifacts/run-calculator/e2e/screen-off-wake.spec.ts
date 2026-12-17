@@ -2953,25 +2953,35 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         })();
         visibleBatchClaimTasks.push(task);
       };
+      // Server ownership intentionally lasts 30 seconds, and foreground sync
+      // readiness can take another 10 seconds before the visible client claims.
+      const clientBatchClaim = page.waitForResponse(async (response) => {
+        if (
+          response.request().method() !== "POST"
+          || new URL(response.url()).pathname !== "/api/sync/auto-track/claim"
+          || response.status() !== 200
+        ) return false;
+        const claim = response.request().postDataJSON()?.claim as {
+          channel?: string; runId?: string; generation?: string;
+        } | undefined;
+        if (
+          claim?.channel !== "batch-consume"
+          || claim.runId !== scheduleBase.runId
+          || claim.generation !== currentSchedule?.generation
+        ) return false;
+        const body = await response.json() as { outcome?: string };
+        return body.outcome === "accepted";
+      }, { timeout: 45_000 });
+      void clientBatchClaim.catch(() => {});
       page.on("response", recordVisibleBatchClaim);
-      await simulateWake(page);
       try {
+        await simulateWake(page);
         await expect(page.getByTestId("foreground-recovery-status"))
           .toHaveAttribute("data-foreground-recovery-state", "outcome", {
             timeout: 15_000,
           });
         const wakeClockMs = await page.evaluate(() => Date.now());
         expectedClientBatchDueAt = wakeClockMs + batchCadenceMs;
-        const clientBatchClaim = page.waitForResponse((response) => {
-          if (
-            response.request().method() !== "POST"
-            || new URL(response.url()).pathname !== "/api/sync/auto-track/claim"
-          ) return false;
-          const claim = response.request().postDataJSON()?.claim as {
-            channel?: string;
-          } | undefined;
-          return claim?.channel === "batch-consume";
-        }, { timeout: 20_000 });
         // A successful wake rebases local tracking to one full cadence. Advance
         // the fake client clock to that due point and beyond the server's
         // 30-second ownership lease; wall-clock sleeps cannot expire this lease
