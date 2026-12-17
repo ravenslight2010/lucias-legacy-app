@@ -1084,14 +1084,14 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         perPizza: 0.5,
       });
 
+      await signUpAndDismissOnboarding(page, username, "TestPass123!");
+      await makeTestUserManager(username);
       const emptyDayStartPromise = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
           new URL(response.url()).pathname === "/api/inventory/consume-day-start",
         { timeout: 20_000 },
       );
-      await signUpAndDismissOnboarding(page, username, "TestPass123!");
-      await makeTestUserManager(username);
       await dbSeedProfile(db, {
         brand: brand2,
         flavor: "",
