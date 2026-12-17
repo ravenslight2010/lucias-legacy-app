@@ -2809,6 +2809,10 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
     password: PASSWORD,
     capabilities: DEFAULT_MANAGER_CAPABILITIES,
   });
+  await fixtures.seedFactoryDirectoryBrands(account, {
+    [activeBrand]: [activeFlavor],
+    [pendingBrand]: [pendingFlavor],
+  });
 
   const baseValues = {
     casesNeeded: 100,
