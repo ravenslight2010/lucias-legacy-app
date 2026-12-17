@@ -3008,6 +3008,12 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
   const freshPage = await freshContext.newPage();
   try {
     await signIn(freshPage, username);
+    const refreshedSession = (await freshContext.cookies()).find(
+      (cookie) => cookie.name === "rc_auth",
+    );
+    expect(refreshedSession?.value).toBeTruthy();
+    account.token = refreshedSession!.value;
+    account.cookieHeader = { Cookie: `rc_auth=${refreshedSession!.value}` };
     await freshPage.getByTestId("tab-run").click();
     await freshPage.getByRole("button", { name: "Select run 1" }).click();
     await expect(
