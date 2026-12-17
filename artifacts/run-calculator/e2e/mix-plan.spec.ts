@@ -1115,6 +1115,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       };
       if (emptyDayStartBody.applied === true) {
         expect(emptyDayStartBody.consumed).toBe(0);
+        expect(emptyDayStartBody.lines).toBe(0);
       } else {
         expect(emptyDayStartBody.applied).toBe(false);
       }
