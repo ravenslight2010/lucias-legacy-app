@@ -334,59 +334,6 @@ describe("GET /readyz optional AI capability", () => {
     expect(JSON.stringify(mocks.info.mock.calls)).not.toContain("test-");
   });
 
-  it("keeps core readiness healthy when the optional import-gold evaluator is enabled but unavailable", async () => {
-    const previousEnabled = process.env.IMPORT_GOLD_LOCAL_ENABLED;
-    const previousBaseUrl = process.env.IMPORT_GOLD_LOCAL_BASE_URL;
-    try {
-      setProviderEnv({});
-      process.env.IMPORT_GOLD_LOCAL_ENABLED = "true";
-      process.env.IMPORT_GOLD_LOCAL_BASE_URL = "http://127.0.0.1:1/v1";
-      const response = await diagnosticProbe();
-      const body = await response.json() as {
-        status: string;
-        checks: { database: string; dependencies: string };
-        capabilities: { ai: { status: string } };
-      };
-      expect(response.status).toBe(200);
-      expect(body.status).toBe("ok");
-      expect(body.checks.database).toBe("ok");
-      expect(body.checks.dependencies).toBe("warning");
-      expect(body.capabilities.ai.status).toBe("not_configured");
-    } finally {
-      if (previousEnabled === undefined) delete process.env.IMPORT_GOLD_LOCAL_ENABLED;
-      else process.env.IMPORT_GOLD_LOCAL_ENABLED = previousEnabled;
-      if (previousBaseUrl === undefined) delete process.env.IMPORT_GOLD_LOCAL_BASE_URL;
-      else process.env.IMPORT_GOLD_LOCAL_BASE_URL = previousBaseUrl;
-    }
-  });
-});
-
-describe("GET /readyz contention behavior", () => {
-  it.each([
-    { nodeEnv: "production", enabled: "1" },
-    { nodeEnv: "development", enabled: "1" },
-    { nodeEnv: "test", enabled: "0" },
-  ])("keeps disposable instrumentation disabled for $nodeEnv with flag $enabled", async ({
-    nodeEnv,
-    enabled,
-  }) => {
-    const previousNodeEnv = process.env.NODE_ENV;
-    const previousInstrumentation = process.env.API_LOAD_READINESS_INSTRUMENTATION;
-    try {
-      process.env.NODE_ENV = nodeEnv;
-      process.env.API_LOAD_READINESS_INSTRUMENTATION = enabled;
-      const response = await fetch(`${baseUrl}/readyz`);
-      expect(response.status).toBe(200);
-      expect([...response.headers.keys()].some((key) => key.startsWith("x-test-readiness-")))
-        .toBe(false);
-    } finally {
-      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
-      else process.env.NODE_ENV = previousNodeEnv;
-      if (previousInstrumentation === undefined) delete process.env.API_LOAD_READINESS_INSTRUMENTATION;
-      else process.env.API_LOAD_READINESS_INSTRUMENTATION = previousInstrumentation;
-    }
-  });
-
   it("coalesces shared reads while keeping core checks independent and surviving client cancellation", async () => {
     let releaseDiagnostics!: () => void;
     const diagnosticsGate = new Promise<void>((resolve) => {

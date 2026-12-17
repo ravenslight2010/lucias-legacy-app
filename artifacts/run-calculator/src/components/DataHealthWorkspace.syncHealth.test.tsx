@@ -15,7 +15,6 @@ vi.mock("../syncDiagnostics", () => ({
 
 vi.mock("../profileDataHealth", () => ({
   applyDataHealthRepairs: vi.fn(),
-  applyAiRetentionCleanup: vi.fn(),
   fetchDataHealthWorkspace: vi.fn(),
   undoProfileDataHealthRepair: vi.fn(),
 }));

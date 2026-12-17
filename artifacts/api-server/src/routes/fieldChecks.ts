@@ -1,16 +1,13 @@
 import { Router } from "express";
 import { rateLimit } from "../middlewares/rateLimit";
 import { PostgresRateLimitStore } from "../middlewares/rateLimitStore";
-import { requireCapability, requireManagerRole } from "../middlewares/requireCapability";
-import { getFieldCheckBuildIdentity } from "../lib/buildInfo";
+import { requireCapability } from "../middlewares/requireCapability";
 import {
   FIELD_CHECK_MAX_BATCH,
   buildFieldChecksReport,
   fieldCheckFiltersSchema,
-  hardwareConfirmationObservation,
   recordFieldCheckBatch,
   validateFieldCheckBatch,
-  validateHardwareConfirmation,
 } from "../lib/fieldChecks";
 
 const INGEST_WINDOW_MS = 60_000;
@@ -63,23 +60,6 @@ export function createFieldChecksRouter() {
         return;
       }
       res.json(await buildFieldChecksReport(Date.now(), filters.data));
-    },
-  );
-
-  router.post(
-    "/field-checks/hardware-confirmations",
-    requireCapability("review-incidents"),
-    requireManagerRole,
-    async (req, res): Promise<void> => {
-      const validation = validateHardwareConfirmation(req.body);
-      if (!validation.ok) {
-        res.status(400).json({ error: validation.error });
-        return;
-      }
-      const result = await recordFieldCheckBatch([
-        hardwareConfirmationObservation(validation.data, getFieldCheckBuildIdentity()),
-      ]);
-      res.status(201).json(result);
     },
   );
 

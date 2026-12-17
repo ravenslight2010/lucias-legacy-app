@@ -70,7 +70,6 @@ export default defineConfig({
     "csp-production.spec.ts",
     "docker-caddy-browser-smoke.spec.ts",
     "home-opening-measurement.spec.ts",
-    "import-gold-apply.spec.ts",
     "reduced-motion.spec.ts",
     "webkit-https.spec.ts",
     "recipe-picker-webkit.spec.ts",

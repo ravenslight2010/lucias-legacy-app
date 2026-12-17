@@ -872,7 +872,7 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
               <option key={i.id} value={i.id}>{i.name}</option>
             ))}
           </select>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
              <Input aria-label="Production units per inventory unit" inputMode="decimal" value={conversion} onChange={(e) => setConversion(e.target.value)} placeholder={`e.g. 20 ${item.unit} → lbs`} className="h-11 text-base sm:h-9 sm:text-sm" />
              <Input aria-label="Consumption priority" inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} type="number" min="0" className="h-11 text-base sm:h-9 sm:text-sm" />
           </div>

@@ -420,7 +420,7 @@ export const LiveDoughTabContent = memo(function LiveDoughTabContent() {
                     const spinSec = timing.batchProductionMs / 1000;
                     return (
                       <>
-                        <div className={doughSubTab !== "crusts" ? "grid grid-cols-2 gap-2" : ""}>
+                        <div className={doughSubTab !== "crusts" ? "grid grid-cols-1 gap-2 sm:grid-cols-2" : ""}>
                           <div>
                             <StepperField
                               control={form.control}
@@ -637,7 +637,7 @@ export const LiveDoughTabContent = memo(function LiveDoughTabContent() {
                             </div>
                           );
                         })() : (
-                        <div className="mt-2 grid grid-cols-2 gap-2">
+                        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                           <StepperField
                             control={form.control}
                             name="skidsCompleted"

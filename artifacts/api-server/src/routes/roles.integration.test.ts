@@ -93,7 +93,6 @@ let inventoryLocationsTable: DbModule["inventoryLocationsTable"];
 let inventoryLedgerTable: DbModule["inventoryLedgerTable"];
 let inventoryConsumedRunsTable: DbModule["inventoryConsumedRunsTable"];
 let inventorySettingsTable: DbModule["inventorySettingsTable"];
-let cycleCountSchedulesTable: DbModule["cycleCountSchedulesTable"];
 let ingredientsTable: DbModule["ingredientsTable"];
 let brandProfilesTable: DbModule["brandProfilesTable"];
 let dailySyncTable: DbModule["dailySyncTable"];
@@ -178,7 +177,6 @@ beforeAll(async () => {
   inventoryLedgerTable = dbMod.inventoryLedgerTable;
   inventoryConsumedRunsTable = dbMod.inventoryConsumedRunsTable;
   inventorySettingsTable = dbMod.inventorySettingsTable;
-  cycleCountSchedulesTable = dbMod.cycleCountSchedulesTable;
   ingredientsTable = dbMod.ingredientsTable;
   brandProfilesTable = dbMod.brandProfilesTable;
   dailySyncTable = dbMod.dailySyncTable;
@@ -235,7 +233,7 @@ async function resetRoleFixture(): Promise<void> {
   // ids reused across tests would otherwise inherit a prior test's revocation.
   clearUserValidityCache();
   await db.execute(
-    sql`TRUNCATE ${inventoryLedgerTable}, ${inventoryLotsTable}, ${inventoryLocationsTable}, ${inventoryConsumedRunsTable}, ${inventoryItemsTable}, ${inventorySettingsTable}, ${cycleCountSchedulesTable}, ${ingredientBatchWeightsTable}, ${qcWorkflowEventsTable}, ${completedRunHistoryTable}, ${dailySyncTable}, ${brandProfilesTable}, ${ingredientsTable}, ${passwordResetRequestsTable}, ${auditLogsTable}, ${userRolesTable}, ${usersTable}, ${rolesTable} RESTART IDENTITY CASCADE`,
+    sql`TRUNCATE ${inventoryLedgerTable}, ${inventoryLotsTable}, ${inventoryLocationsTable}, ${inventoryConsumedRunsTable}, ${inventoryItemsTable}, ${inventorySettingsTable}, ${ingredientBatchWeightsTable}, ${qcWorkflowEventsTable}, ${completedRunHistoryTable}, ${dailySyncTable}, ${brandProfilesTable}, ${ingredientsTable}, ${passwordResetRequestsTable}, ${auditLogsTable}, ${userRolesTable}, ${usersTable}, ${rolesTable} RESTART IDENTITY CASCADE`,
   );
   // Seed the role catalog (manager/operator builtins + editable starters) so the
   // capability middleware can resolve each user's role to a capability set. Plus
@@ -561,22 +559,6 @@ const ROUTES: GatedRoute[] = [
     capability: "manage-inventory",
     method: "DELETE",
     path: () => "/api/mixes",
-    body: { ids: [] },
-    okStatus: 200,
-  },
-  {
-    name: "POST /cycle-count-schedules",
-    capability: "manage-inventory",
-    method: "POST",
-    path: () => "/api/cycle-count-schedules",
-    body: { schedules: [] },
-    okStatus: 200,
-  },
-  {
-    name: "DELETE /cycle-count-schedules",
-    capability: "manage-inventory",
-    method: "DELETE",
-    path: () => "/api/cycle-count-schedules",
     body: { ids: [] },
     okStatus: 200,
   },
@@ -936,13 +918,6 @@ const ROUTES: GatedRoute[] = [
     capability: "manage-staff",
     method: "GET",
     path: () => "/api/profile-data/health-workspace",
-    okStatus: 200,
-  },
-  {
-    name: "POST /profile-data/ai-retention/apply",
-    capability: "manage-staff",
-    method: "POST",
-    path: () => "/api/profile-data/ai-retention/apply",
     okStatus: 200,
   },
   {
@@ -1806,23 +1781,8 @@ describe("approved Warehouse role-to-action matrix", () => {
       }),
     ]));
 
-    await db.insert(cycleCountSchedulesTable).values({
-      id: "warehouse-count-matrix",
-      section: "Freezer",
-      cadenceDays: 7,
-    });
-    const counted = await req(
-      WAREHOUSE,
-      "POST",
-      "/api/cycle-count-schedules/warehouse-count-matrix/mark-counted",
-      { today: "2030-10-15" },
-    );
-    expect(counted.status).toBe(200);
-
-    expect((await req(WAREHOUSE, "GET", "/api/cycle-count-schedules")).status).toBe(200);
     expect((await req(WAREHOUSE, "GET", "/api/sync/scheduled")).status).toBe(200);
 
-    expect((await req(WAREHOUSE, "POST", "/api/cycle-count-schedules", { schedules: [] })).status).toBe(403);
     expect((await req(WAREHOUSE, "POST", "/api/sync/schedule-move", {})).status).toBe(403);
     expect((await req(WAREHOUSE, "POST", "/api/inventory/items", {
       key: "ingredient:Warehouse New Item:lbs",
@@ -2258,47 +2218,6 @@ describe("GET /mixes read policy", () => {
   it("allows a capability-less operator to read (→ 200)", async () => {
     const res = await req(OPERATOR, "GET", "/api/mixes");
     expect(res.status).toBe(200);
-  });
-});
-
-// Cycle-count schedule config writes are manager-gated (covered in GATED_ROUTES),
-// but the LIST is intentionally readable by any signed-in user so the warehouse
-// "Time to Count" card renders for floor staff. These lock that read policy:
-// no token → 401, but a capability-less operator → 200.
-describe("GET /cycle-count-schedules read policy", () => {
-  it("rejects an unauthenticated read with 401", async () => {
-    const res = await req(null, "GET", "/api/cycle-count-schedules");
-    expect(res.status).toBe(401);
-  });
-
-  it("allows a capability-less operator to read (→ 200)", async () => {
-    const res = await req(OPERATOR, "GET", "/api/cycle-count-schedules");
-    expect(res.status).toBe(200);
-  });
-});
-
-// Marking a section counted is intentionally NOT manager-gated — floor staff
-// perform the counts — but it still requires a signed-in user. These lock that
-// policy: no token → 401; a capability-less operator is allowed past the gate
-// (an unknown id → 404, proving auth passed but no manager capability is
-// required).
-describe("POST /cycle-count-schedules/:id/mark-counted policy", () => {
-  it("rejects an unauthenticated mark-counted with 401", async () => {
-    const res = await req(
-      null,
-      "POST",
-      "/api/cycle-count-schedules/nope/mark-counted",
-    );
-    expect(res.status).toBe(401);
-  });
-
-  it("allows a capability-less operator past the gate (unknown id → 404)", async () => {
-    const res = await req(
-      OPERATOR,
-      "POST",
-      "/api/cycle-count-schedules/nope/mark-counted",
-    );
-    expect(res.status).toBe(404);
   });
 });
 

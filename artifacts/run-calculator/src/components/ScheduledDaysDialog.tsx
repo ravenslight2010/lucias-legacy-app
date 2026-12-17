@@ -639,7 +639,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                         {scheduleEditorBreaks.map((breakSlot, index) => (
                           <div key={breakSlot.slot} className="grid grid-cols-[auto_1fr] gap-2 items-center">
                             <span className="text-xs font-semibold text-muted-foreground">Break {breakSlot.slot}</span>
-                            <div className="grid grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                               <TouchSelect
                                 aria-label={`Break ${breakSlot.slot} placement`}
                                 value={!breakSlot.enabled ? "off" : breakSlot.mode}
@@ -789,7 +789,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                                 </button>
                               )}
                             </div>
-                            <div className="grid grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                               <div>
                                 <label className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1 block">Brand</label>
                                 <TouchSelect
@@ -895,7 +895,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                     {/* ── Dough & Crust ──────────────────────────────────────── */}
                     <section>
                       <h3 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3 pb-1 border-b border-border/30">Dough &amp; Crust</h3>
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         {([
                           ["targetDoughballWeight", "Target Ball Wt (oz)"],
                           ["casesPerSkid", "Cases / Skid"],
@@ -978,7 +978,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                     <section>
                       <h3 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3 pb-1 border-b border-border/30">Applicators &amp; Sauce</h3>
                       <div className="space-y-3">
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                           <div>
                             <label className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1 block">Sauce Oz / Pizza</label>
                             <input type="number" min="0" step="0.1" value={scheduleEditorRunValues[scheduleAdvancedRunId]?.sauceOzPerPizza || ""} onChange={e => updateAdvancedField(scheduleAdvancedRunId!, "sauceOzPerPizza", Number(e.target.value) || 0)} placeholder="0" className="w-full h-8 px-3 rounded-md bg-muted/40 border border-border/60 text-sm font-mono outline-none focus:border-primary/60 transition-colors" />
@@ -998,7 +998,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                               <option value="">— Type —</option>
                               {ingredientTypeOptions.map(t => <option key={t} value={t}>{t}</option>)}
                             </TouchSelect>
-                            <div className="grid grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                               <div>
                                 <label className="text-[10px] text-muted-foreground mb-0.5 block">Oz / Pizza</label>
                                 <input type="number" min="0" step="0.1" value={(scheduleEditorRunValues[scheduleAdvancedRunId]?.[`app${n}OzPerPizza` as keyof FormValues] as number) || ""}
@@ -1026,7 +1026,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                               <option value="">— Type —</option>
                               {pepTypes.map(p => <option key={p} value={p}>{p}</option>)}
                             </TouchSelect>
-                            <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                               <div>
                                 <label className="text-[10px] text-muted-foreground mb-0.5 block">Sticks</label>
                                 <input type="number" min="0" value={(scheduleEditorRunValues[scheduleAdvancedRunId]?.[`pep${n}Sticks` as keyof FormValues] as number) || ""}

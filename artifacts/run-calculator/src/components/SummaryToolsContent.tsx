@@ -51,7 +51,7 @@ export default memo(function SummaryToolsContent() {
                      )}
                     <ShiftHandoffDigest
                       onOpenSource={(source) => {
-                        if (source === "incidents") { setActiveTab("incidents"); return; }
+                        if (source === "incidents") { setActiveTab("summary"); return; }
                         if (source === "quality") { setActiveTab("quality"); return; }
                         if (source === "inventory") { setActiveTab("warehouse"); return; }
                         setManageCategory("audit");
@@ -87,7 +87,7 @@ export default memo(function SummaryToolsContent() {
                             setActiveTab("quality");
                           }}
                           onOpenIncidents={(range: OperationalReportDetailRange) => {
-                            setActiveTab("incidents");
+                            setActiveTab("summary");
                           }}
                           buildInput={(scope, date) =>
                             scope === "week"

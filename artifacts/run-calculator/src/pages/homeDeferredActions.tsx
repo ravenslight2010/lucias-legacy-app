@@ -132,7 +132,6 @@ export async function handleSpecImportConfirm(deps: HandleSpecImportConfirmDeps,
   acceptedNewMixIngredientNames: ReadonlySet<string> = new Set(),
   destructiveChangesAcknowledged = false,
   destructiveReviewSignature?: string,
-  _captureGoldCase = false,
 ) {
   const { canImportSpec, canManageInventory, cycleCountQc, dayStateRef, doughRecipesList, doughSubTab, finishSpecImportOutcome, form, lastLocalEditRef, mixedImportQueue, pushLocalDoughSauceToServer, reloadMasterData, resetFieldArrays, schedulePush, setDayState, setDoughSubTab, setSheetListSignal, setShowSpecImport, setSpecImportApplying, setSpecImportError, setSpecImportPrepared, setSpecImportRetryBlocked, setSpecImportRetryPending, setSpecImportReviewNotice, setSpecReconcileSignal, specImportBuffersRef, specImportOperationRef, specImportPrepared, specImportRetryPending, specImportSourceNamesRef } = deps;
   if (!specImportPrepared) return;
@@ -1280,7 +1279,6 @@ export async function handleCheeseImportConfirm(deps: HandleCheeseImportConfirmD
   newAliases: SpecImportAlias[],
   recipesToRemove: string[] = [],
   destructiveChangesAcknowledged = false,
-  _captureGoldCase = false,
 ) {
   const { canImportPremixOrCheese, cheeseImportOperationRef, cheeseImportPrepared, cycleCountQc, mixedImportQueue, noteChange, propagateCheeseRecipeUpdates, setCheeseImportApplying, setCheeseImportError, setCheeseImportPrepared, setSheetListSignal, setShowCheeseImport } = deps;
   if (!cheeseImportPrepared) return;
@@ -1614,7 +1612,6 @@ export async function handlePremixImportConfirm(deps: HandlePremixImportConfirmD
   newAliases: SpecImportAlias[],
   mixesToRemove: string[] = [],
   destructiveChangesAcknowledged = false,
-  _captureGoldCase = false,
 ) {
   const { canImportPremixOrCheese, cycleCountQc, mixedImportQueue, premixImportOperationRef, premixImportPrepared, setPremixImportApplying, setPremixImportError, setPremixImportPrepared, setSheetListSignal, setShowPremixImport } = deps;
   if (!premixImportPrepared) return;
@@ -3508,4 +3505,3 @@ export async function applyNamedPoolChange(deps: ApplyNamedPoolChangeDeps,
       : `${touched.length} saved setup${touched.length === 1 ? "" : "s"} refreshed to match.`,
   });
 }
-
