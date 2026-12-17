@@ -131,8 +131,15 @@ async function openRecipeSettings(
 }
 
 async function openSummary(page: Page): Promise<void> {
-  await page.getByRole("button", { name: /^More/ }).click();
-  await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
+  const summaryTools = page.getByTestId("summary-tools-header");
+  if (!(await summaryTools.isVisible().catch(() => false))) {
+    await page.getByRole("button", { name: /^More/ }).click();
+    await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
+  }
+  // Summary navigation is deferred until the floating menu finishes closing.
+  // The header confirms that transition completed before later clicks can be
+  // overwritten by a still-pending menu callback.
+  await expect(summaryTools).toBeVisible();
   await expect(page.getByTestId("day-timeline")).toBeVisible();
 }
 
