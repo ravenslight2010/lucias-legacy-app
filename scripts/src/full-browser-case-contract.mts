@@ -73,7 +73,7 @@ export const FULL_BROWSER_EXPECTED_CASE_IDENTITIES: readonly string[] = [
   "artifacts/run-calculator/e2e/freezer-surplus.spec.ts :: keeps Start, Packaging progress, End, and explicit-none receipts run-bound across five runs",
   "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › falls back to Run when the stored tab is invalid",
   "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › keeps the Inventory label after its supported menu path and reload",
-  "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › keeps the Warehouse label on its direct screen after hydration and reload",
+  "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › keeps the Warehouse tab selected after hydration and reload",
   "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › resets page scroll for a tab-backed More-menu destination",
   "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › restores a non-Run tab after reload",
   "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › unwinds tab history on browser back before leaving the app",

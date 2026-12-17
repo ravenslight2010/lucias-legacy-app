@@ -1,4 +1,5 @@
 import { Client } from "pg";
+import { randomUUID } from "node:crypto";
 import type {
   APIRequestContext,
   APIResponse,
@@ -223,9 +224,7 @@ export function requireDedicatedTestDatabase(operation: string): string {
 }
 
 export function uniqueTestId(prefix: string): string {
-  return `${prefix}_${Date.now().toString(36)}_${Math.random()
-    .toString(36)
-    .slice(2, 10)}`;
+  return `${prefix}_${randomUUID().replaceAll("-", "")}`;
 }
 
 export async function cleanupTestUsers(

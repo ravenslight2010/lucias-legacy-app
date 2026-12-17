@@ -35,7 +35,7 @@ export const LiveDoughTabContent = memo(function LiveDoughTabContent() {
   } = hx;
 
   const {
-    calc, calcSource, serverCalc, operationalSnapshotReceipt, nowTime, elapsedBatchSec,
+    calc, calcSource, serverCalc, operationalSnapshotReceipt, nowTime,
     showBatchDue, setShowBatchDue,
     autoTrackProgress, autoTrackSuggestion,
     fireAutoTrackNow, tickDueRefs, doughAutoSuppressUntilRef,

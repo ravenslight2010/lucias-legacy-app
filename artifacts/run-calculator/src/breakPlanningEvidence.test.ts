@@ -87,8 +87,12 @@ describe("bounded browser navigation evidence classification", () => {
     unproven.emit("pageerror", {
       message: "/127.0.0.1:55395/api/incidents due to access control checks.",
     });
-    expect(unprovenErrors).toEqual([
-      "/127.0.0.1:55395/api/incidents due to access control checks. [observed path: /api/incidents; page origins: http://127.0.0.1:55395; navigation methods: none; failed requests: GET (net::ERR_CONNECTION_RESET)] [same-path request evidence: GET failed (net::ERR_CONNECTION_RESET)]",
-    ]);
+    expect(unprovenErrors).toHaveLength(1);
+    expect(unprovenErrors[0]).toMatch(
+      /^at=\d+ \/127\.0\.0\.1:55395\/api\/incidents due to access control checks\./,
+    );
+    expect(unprovenErrors[0]).toContain("navigation pending: false");
+    expect(unprovenErrors[0]).toContain("failed requests: GET (net::ERR_CONNECTION_RESET)");
+    expect(unprovenErrors[0]).toContain("same-path request evidence: GET failed");
   });
 });

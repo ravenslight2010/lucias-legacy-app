@@ -9,12 +9,19 @@ export async function createSlowNetworkProxy(origins, {
   latencyMs = 400,
   bytesPerSecond = Math.round(500 * 1024 / 8),
 } = {}) {
-  const allowed = new Set(origins.map((origin) => {
+  const allowed = new Map(origins.map((origin) => {
     const url = new URL(origin);
     if (url.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
       throw new Error("Slow-network fixtures require explicitly allowed loopback HTTP origins.");
     }
-    return url.origin;
+    if (url.username || url.password) {
+      throw new Error("Slow-network fixtures cannot use origins with credentials.");
+    }
+    return [url.origin, {
+      hostname: url.hostname === "[::1]" ? "::1" : url.hostname,
+      port: url.port ? Number(url.port) : 80,
+      host: url.host,
+    }];
   }));
   if (!Number.isFinite(latencyMs) || latencyMs < 0 ||
       !Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) {
@@ -44,18 +51,23 @@ export async function createSlowNetworkProxy(origins, {
     setTimeout(resolve, enabled ? latencyMs / 2 : 0));
   const server = http.createServer(async (request, response) => {
     let target;
+    let upstreamOrigin;
     try {
       target = new URL(request.url);
-      if (!allowed.has(target.origin)) throw new Error("Origin not allowed");
+      upstreamOrigin = allowed.get(target.origin);
+      if (!upstreamOrigin) throw new Error("Origin not allowed");
     } catch {
       response.writeHead(403).end("Origin not allowed by isolated test proxy.");
       return;
     }
     await delay();
     if (request.destroyed || response.destroyed) return;
-    const upstream = http.request(target, {
+    const upstream = http.request({
+      hostname: upstreamOrigin.hostname,
+      port: upstreamOrigin.port,
+      path: `${target.pathname}${target.search}`,
       method: request.method,
-      headers: { ...request.headers, host: target.host },
+      headers: { ...request.headers, host: upstreamOrigin.host },
     }, async (received) => {
       await delay();
       if (response.destroyed) return received.destroy();

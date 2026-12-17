@@ -486,7 +486,7 @@ test("server-authoritative live controls converge across two accounts, stale/off
     // Issue the next control only after that client confirms its own baseline.
     await pageA.bringToFront();
     await expect(pageA.getByTestId("sync-status-button"))
-      .toHaveAttribute("title", "Sync connected");
+      .toHaveAttribute("title", "Transport connected · Confirmed");
     await expect(pageA.locator(
       '[data-testid="foreground-recovery-status"][data-foreground-recovery-state="recovering"]',
     )).toHaveCount(0);
@@ -666,7 +666,9 @@ test("server-authoritative live controls converge across two accounts, stale/off
     await a.context.setOffline(true);
     await pageA.getByRole("button", { name: /PAUSE RUN/i }).click();
     await pageA.getByTestId("sync-status-button").click();
-    await expect(pageA.getByText(/Your local change is retained on this device\. It is not shared until the server acknowledges it\./i))
+    await expect(pageA.getByText(
+      "Local edits are retained on this device and are not shared until the server acknowledges them.",
+    ))
       .toBeVisible();
     await expect(pageA.getByText("Offline actions", { exact: true })).toBeVisible();
     await expect(pageA.getByText("Offline actions", { exact: true })

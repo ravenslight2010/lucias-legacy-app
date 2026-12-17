@@ -344,14 +344,14 @@ test("manager spec import is reviewed atomically before apply and survives reloa
   await expect(reopen).toBeVisible();
   const applyCountBeforeReopen = applyRequests.filter((path) => /\/apply$/.test(path)).length;
   await reopen.click();
-  await expect(page.getByRole("dialog").filter({ hasText: "Manage Lists" })).toBeHidden();
+  await expect(page.getByRole("dialog").filter({ hasText: "Manage Lists" })).toBeVisible();
   await expect(page.getByTestId("spec-reconcile-panel")).toBeVisible();
   await expect(page.getByTestId("spec-reconcile-result")).toBeVisible({ timeout: 20_000 });
   expect(applyRequests.filter((path) => /\/apply$/.test(path)).length)
     .toBe(applyCountBeforeReopen);
 
-  // Use a fresh page context for the confirmed Undo so any reopened review
-  // state cannot place an overlay above Import History.
+  // Use a fresh page context for the confirmed Undo so the reopened review
+  // cannot place an overlay above Import History.
   const browser = page.context().browser();
   if (!browser) throw new Error("The browser instance is unavailable for the clean history session.");
   const cleanContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });

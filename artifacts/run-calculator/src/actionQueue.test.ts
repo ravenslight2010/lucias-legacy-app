@@ -3,7 +3,7 @@ import { actionQueueDestination } from "./actionQueue";
 
 describe("actionQueueDestination", () => {
   it.each([
-    ["incident", { kind: "tab", tab: "incidents" }],
+    ["incident", { kind: "tab", tab: "summary" }],
     ["sync", { kind: "tab", tab: "summary" }],
     ["import", { kind: "manage", category: "import" }],
     ["production-rule", { kind: "manage", category: "rules" }],

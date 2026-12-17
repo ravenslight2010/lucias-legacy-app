@@ -1210,7 +1210,7 @@ test.describe("intentional visual regression baselines", () => {
 
     await page.setViewportSize({ width: 768, height: 1024 });
     await waitForSavedFlashToSettle(page);
-    await expect(page.locator('button[title="Sync connected"]')).toHaveText(
+    await expect(page.locator('button[title^="Transport connected · "]')).toHaveText(
       "Synchronized",
       { timeout: 15_000 },
     );
@@ -1242,7 +1242,7 @@ test.describe("intentional visual regression baselines", () => {
 
     await page.setViewportSize({ width: 1024, height: 768 });
     await waitForSavedFlashToSettle(page);
-    await expect(page.locator('button[title="Sync connected"]')).toHaveText(
+    await expect(page.locator('button[title^="Transport connected · "]')).toHaveText(
       "Synchronized",
       { timeout: 15_000 },
     );

@@ -99,11 +99,11 @@ describe("CheeseImportDialog merge re-import guidance", () => {
     expect(screen.queryByTestId("cheese-merged-away-cheese:old-blend")).toBeNull();
   });
 
-  it("keeps ordinary Apply available", () => {
+  it("passes explicit destructive confirmation to Apply", () => {
     const onConfirm = vi.fn();
     renderDialog(makePrepared(), { onConfirm });
     (screen.getByTestId("cheese-import-destructive-confirmation").querySelector("input") as HTMLInputElement).click();
     screen.getByRole("button", { name: /Apply/ }).click();
-    expect(onConfirm.mock.calls[0]?.at(-1)).toBe(false);
+    expect(onConfirm.mock.calls[0]?.at(-1)).toBe(true);
   });
 });

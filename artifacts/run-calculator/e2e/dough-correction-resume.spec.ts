@@ -375,7 +375,7 @@ async function advanceServerToFirstTrayTick(page: Page): Promise<void> {
   expect(result.accepted, "first authoritative tray tick should be accepted").toBeGreaterThan(0);
 }
 
-async function advanceServerCaseWhileDoughPaused(page: Page, runId: string): Promise<void> {
+async function advanceServerCaseWhileDoughPaused(page: Page, runId: string): Promise<number> {
   const before = await readCanonicalCaseProgress(page, runId);
   expect(before?.casesCompleted, "read the canonical case count before its due tick").toEqual(expect.any(Number));
   expect(before?.caseCoordination?.nextDueAt, "read the next authoritative case boundary").toEqual(expect.any(Number));
@@ -414,6 +414,7 @@ async function advanceServerCaseWhileDoughPaused(page: Page, runId: string): Pro
     intervals: [100, 250, 500],
     message: "the authoritative packaging case tick should publish while Dough timers remain paused",
   }).toBeGreaterThan(before!.casesCompleted!);
+  return before!.casesCompleted!;
 }
 
 test.beforeEach(async () => {
@@ -601,6 +602,31 @@ test("manager Dough corrections resume without a catch-up write", async ({
     )
     .toMatchObject(correctedDough);
   const correctionAcceptedAt = Date.now();
+  let completedCasesBefore: number;
+  try {
+    // Trigger the authoritative case tick immediately after the canonical
+    // correction is adopted. The test server can advance the case clock, but
+    // the client pause still uses real time and must remain active.
+    completedCasesBefore = await advanceServerCaseWhileDoughPaused(page, runId);
+  } catch (error) {
+    const caseProgress = await readCanonicalCaseProgress(page, runId).catch(() => null);
+    const visibleProgress = await page.evaluate(() => ({
+      visibilityState: document.visibilityState,
+      casesOnCurrentSkid: document.querySelector('[data-testid="text-casesOnCurrentSkid"]')?.textContent?.trim() ?? null,
+      skidsCompleted: document.querySelector('[data-testid="text-skidsCompleted"]')?.textContent?.trim() ?? null,
+      doughTimerControls: localStorage.getItem("run-calculator:dough-timer-controls"),
+    })).catch(() => null);
+    await testInfo.attach("packaging-progress-diagnostics.json", {
+      body: JSON.stringify({
+        caseProgress,
+        visibleProgress,
+        recentClientSyncWrites: syncWrites.slice(-12),
+        recentTodaySyncResponses: todaySyncResponses.slice(-12),
+      }, null, 2),
+      contentType: "application/json",
+    });
+    throw error;
+  }
   // The pause is a real tray cadence, not just a transient render state.
   await page.waitForTimeout(500);
   await expect(page.getByTestId("dough-timers-paused-banner")).toBeVisible();
@@ -613,43 +639,18 @@ test("manager Dough corrections resume without a catch-up write", async ({
   const casesOnSkid = page.getByTestId("text-casesOnCurrentSkid");
   const skidsCompleted = page.getByTestId("text-skidsCompleted");
   await expect(casesOnSkid).toBeVisible();
-  const completedCasesBefore =
-    parseVisibleNumber(await skidsCompleted.textContent()) * 10
-    + parseVisibleNumber(await casesOnSkid.textContent());
-  try {
-    await advanceServerCaseWhileDoughPaused(page, runId);
-    await expect
-      .poll(
-        async () =>
-          parseVisibleNumber(await skidsCompleted.textContent()) * 10
-          + parseVisibleNumber(await casesOnSkid.textContent()),
-        {
-          timeout: 5_000,
-          intervals: [250, 500],
-          message: "Packaging case progress should continue during the Dough-only pause",
-        },
-      )
-      .toBeGreaterThan(completedCasesBefore);
-  } catch (error) {
-    const caseProgress = await readCanonicalCaseProgress(page, runId).catch(() => null);
-    const visibleProgress = await page.evaluate(() => ({
-      visibilityState: document.visibilityState,
-      casesOnCurrentSkid: document.querySelector('[data-testid="text-casesOnCurrentSkid"]')?.textContent?.trim() ?? null,
-      skidsCompleted: document.querySelector('[data-testid="text-skidsCompleted"]')?.textContent?.trim() ?? null,
-      doughTimerControls: localStorage.getItem("run-calculator:dough-timer-controls"),
-    })).catch(() => null);
-    await testInfo.attach("packaging-progress-diagnostics.json", {
-      body: JSON.stringify({
-        completedCasesBefore,
-        caseProgress,
-        visibleProgress,
-        recentClientSyncWrites: syncWrites.slice(-12),
-        recentTodaySyncResponses: todaySyncResponses.slice(-12),
-      }, null, 2),
-      contentType: "application/json",
-    });
-    throw error;
-  }
+  await expect
+    .poll(
+      async () =>
+        parseVisibleNumber(await skidsCompleted.textContent()) * 10
+        + parseVisibleNumber(await casesOnSkid.textContent()),
+      {
+        timeout: 5_000,
+        intervals: [100, 250, 500],
+        message: "Packaging should adopt its server case tick during the Dough-only pause",
+      },
+    )
+    .toBeGreaterThan(completedCasesBefore);
   await page.getByTestId("tab-dough").click();
 
   // Wait for the correction's one-tray pause. Expiry should re-arm the Dough
