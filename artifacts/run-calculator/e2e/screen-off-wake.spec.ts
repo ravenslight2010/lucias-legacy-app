@@ -2894,6 +2894,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       // current-generation claim. Require its actual canonical acknowledgement,
       // rather than assuming the fixture worker owns every visible interval.
       expect(currentSchedule?.generation).toEqual(expect.any(String));
+      // Server ownership intentionally lasts 30 seconds, and foreground sync
+      // readiness can take another 10 seconds before the visible client claims.
       const clientBatchClaim = page.waitForResponse(async (response) => {
         if (
           response.request().method() !== "POST"
@@ -2910,7 +2912,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         ) return false;
         const body = await response.json() as { outcome?: string };
         return body.outcome === "accepted";
-      }, { timeout: 30_000 });
+      }, { timeout: 45_000 });
       await simulateWake(page);
       await clientBatchClaim;
       acceptedClientBatchClaims = 1;
