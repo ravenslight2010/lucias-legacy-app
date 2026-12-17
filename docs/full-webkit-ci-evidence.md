@@ -1,79 +1,81 @@
 # Full-browser Playwright WebKit verification
 
-## Contract and isolation
+## Accepted cold- and warm-cache verification
 
-- Chromium and Playwright WebKit each select the same 248 CI identities:
-  247 release cases plus the explicitly CI-only completed-history archive case.
-- Each engine has four shards. Discovery guards compare the identity contract,
-  the release list, and the union of shard assignments. Missing, unexpected,
-  and duplicate cases fail the guard.
-- Each GitHub matrix job owns its own PostgreSQL service, API, web server,
-  accounts, sessions, reports, and failure artifacts.
-- Chromium coverage and assertion strength are preserved. Focused lanes retain
-  their journeys; broken shared fixtures and native-engine launch setup are
-  repaired rather than excluded.
-- These are Playwright WebKit engine results, **not physical iPhone/iPad
-  Safari evidence**.
+Both final runs used commit `e2cb64d5a889a009481ec3465f3ad6035bbdd3f1` and the
+same complete Chromium/WebKit contract:
 
-## Browser setup
+- [Cold browser-cache run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/49950361962)
+- [Warm exact-cache run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/49956456376)
 
-The runner is pinned to Ubuntu 24.04. Versioned browser-download cache keys are
-scoped by operating system, architecture, runner image, Node major, dependency
-lockfile, and engine group. Fallback restores keep all of those compatibility
-boundaries, so a WebKit lane cannot restore a Chromium-only cache.
-Playwright's installer always verifies revisions and installs host dependencies.
-Only browser download directories are cached; no database, account, session,
-or report state is cached.
+Chromium and Playwright WebKit each discovered the same **251 identities** and
+verified every identity appears exactly once across that engine's four shards.
+All 502 cases passed in each run. Both engines had zero failures, skips,
+retries, flaky cases, or runner errors. Chromium assertions and inventory were
+preserved; no case was excluded or weakened.
 
-The manually dispatched `cold_browser_cache` input bypasses restoration.
-Downloaded browser assets are saved immediately after a successful installer
-step, independently of later test failures. Repeat on the **same branch** to
-test warm restoration with fresh disposable data. GitHub does not expose one
-sibling task branch's caches to another sibling branch. Classify results from
-the actual matched-key/cache-hit output, not dispatch intent or a green restore
-step.
+| Engine/shard | Cases | Cold test time | Cold runner time | Warm test time | Warm runner time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium 1 | 103 | 23.8m | 25m14s | 24.0m | 25m41s |
+| Chromium 2 | 9 | 5.5m | 7m06s | 5.5m | 6m51s |
+| Chromium 3 | 75 | 16.8m | 18m28s | 15.4m | 16m58s |
+| Chromium 4 | 64 | 12.3m | 14m09s | 12.5m | 13m44s |
+| Playwright WebKit 1 | 50 | 17.0m | 18m52s | 17.6m | 19m30s |
+| Playwright WebKit 2 | 66 | 17.1m | 18m41s | 17.6m | 19m10s |
+| Playwright WebKit 3 | 50 | 16.4m | 17m55s | 17.6m | 19m21s |
+| Playwright WebKit 4 | 85 | 16.9m | 18m36s | 19.9m | 21m28s |
+| **Chromium total** | **251** | — | **64m57s** | — | **63m14s** |
+| **Playwright WebKit total** | **251** | — | **74m04s** | — | **79m29s** |
+| **All browser jobs** | **502** | — | **139m01s** | — | **142m43s** |
 
-Routine CI selects all 29 existing and new lanes. Manual `suite` choices can
-select `full-browsers` (all eight Chromium/WebKit full shards) or `webkit` (all
-four WebKit full shards) for bounded calibration. The selected engines still
-run their complete case inventory and unchanged assertions.
+The WebKit assignments use measured successful case durations, not inherited
+Chromium weights. Their deterministic shard counts are **50 / 66 / 50 / 85**;
+the cold test-time spread was 16.4–17.1 minutes, and the warm spread was
+17.6–19.9 minutes. Chromium remains assigned **103 / 9 / 75 / 64** cases.
 
-## Measurement status
+The cold run skipped browser-cache restore and installed/verified the required
+engine revisions. The warm run restored the exact compatible versioned cache
+for all eight jobs (`PLAYWRIGHT_CACHE_HIT: true`); matched keys were scoped by
+OS, architecture, runner image, Node major, lockfile, and engine. Browser
+assets alone are cached. Each shard keeps its own disposable PostgreSQL
+service, API, web server, accounts, sessions, reports, and failure artifacts.
+No mutable test data or report state is shared.
 
-The starting WebKit weights `19:3:14:14` are inherited from the existing
-Chromium Mix Plan partition. They are **not yet WebKit-calibrated**.
-Discovery assigns 102, 9, 74, and 63 cases respectively. Case counts are not
-duration estimates.
+Cold matrix wall time was 39m55s; warm matrix wall time was 42m08s. With the
+current four-job parallelism, comparing those observations with the longest
+Chromium runner job estimates roughly 15–16 minutes of added elapsed time per
+full matrix from the four WebKit shards. This is an estimate, not a controlled
+Chromium-only A/B. The WebKit jobs add 74m04s cold and 79m29s warm in summed
+runner time; these are runner-minute measurements, not a dollar-cost quote.
+The exact-cache path reduced aggregate browser restore/verification setup by
+about 37 runner-seconds in this sample, but that small saving did not reduce
+overall matrix time because job and test durations varied. One cold WebKit
+container-image pull retried and recovered; no browser job failed.
 
-Historical context only: the prior Chromium jobs in
-[the existing baseline run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47683114359)
-took 15m12s, 23m08s, 12m31s, and 13m54s including setup: 64m45s of
-runner time, with a longest shard of 23m08s. Its focused three-case WebKit lane
-took 3m14s; that is not a full-WebKit runtime baseline.
+Results are from **Playwright WebKit**, not physical iPhone or iPad Safari
+devices. Separate device validation remains separate.
 
-The first task-branch attempt was rejected before checkout because GitHub
-deprecated the pinned cache action. No browser tests ran and those jobs do not
-provide timing or reliability evidence. The retry uses the current
-SHA-pinned, MIT-licensed `actions/cache` v6.1.0 restore/save actions.
+## Browser setup and retained evidence
 
-[The cold-cache verification run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47703894527)
-collected the first comparable results. Completion still requires:
-
-1. All Chromium and full-WebKit cases actually attempted, without exclusions,
-   new skips, or weakened assertions.
-2. WebKit weights calibrated from successful measured case durations, with
-   the final assignment rechecked against discovery.
-3. A warm-cache run of the final matrix and reported reliability, added
-   wall-clock time, and summed runner time.
+The runner is pinned to Ubuntu 24.04. Cache fallback preserves the same
+compatibility boundaries as the exact key, so a WebKit lane cannot restore a
+Chromium-only cache. Playwright still verifies browser revisions and installs
+host dependencies on warm hits. The manually dispatched `cold_browser_cache`
+input bypasses browser restoration; a warm run uses the same branch and fresh
+disposable data.
 
 JSON and HTML reports, safe error context, and failure screenshots remain in
 per-lane GitHub artifacts for 14 days. Raw Playwright traces are not uploaded
 from either GitHub browser workflow because they can contain authenticated
-cookies; local debug runs retain their trace settings. Job summaries
-distinguish attempted coverage from skipped or never-started cases, include
-retry time, and identify cold, compatible-restored, and exact-hit caches. The
-summary's discovery command explicitly uses the list reporter so it cannot
-overwrite the actual JSON/HTML failure evidence.
+cookies. Job summaries distinguish attempted coverage from skips and
+never-started cases, include retries, and identify cold, compatible-restored,
+and exact-hit caches.
+
+## Historical diagnostics (superseded)
+
+The following entries record earlier repair attempts and are **not current
+status**. The accepted results above supersede their older case counts,
+pending-work statements, and runtime measurements.
 
 ## First cold-cache findings
 
