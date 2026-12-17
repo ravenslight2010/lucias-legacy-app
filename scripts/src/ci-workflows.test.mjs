@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { reducedMotionHarness } from "../../artifacts/run-calculator/e2e/reduced-motion-harness.mjs";
+import {
+  MIX_PLAN_SPEC,
+  planChromiumShardTests,
+} from "../../artifacts/run-calculator/scripts/chromium-shard-selection.mjs";
 import { REQUIRED_GATES } from "./automated-readiness.mjs";
 import { BROWSER_CI_LANES, browserCiMatrix } from "./browser-ci-matrix.mjs";
 
@@ -149,7 +153,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     });
     assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === `webkit-full-${n}`), {
       lane: `webkit-full-${n}`, config: "webkit-ci", shard: `${n}/4`, browsers: "webkit",
-      browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured",
+      browser_cache: "webkit", shard_strategy: "measured",
     });
   }
   assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === "compatibility"), {
@@ -183,12 +187,13 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /matrix\.browsers/);
   assert.match(source, /Verify complete Chromium shard inventory/);
   assert.match(source, /Verify complete Playwright WebKit shard inventory/);
-  assert.match(source, /PWTEST_SHARD_WEIGHTS: \$\{\{ matrix\.shard_weights \|\| '19:3:14:14' \}\}/);
+  assert.match(source, /node scripts\/chromium-shard-selection\.mjs "\$LANE_SHARD"/);
+  assert.doesNotMatch(source, /PWTEST_SHARD_WEIGHTS/);
   assert.match(source, /matrix\.lane == 'chromium-1'/);
   assert.match(source, /Select complete lanes for this run/);
   assert.match(source, /browser-ci-matrix\.mjs/);
-  assert.equal(BROWSER_CI_LANES.length, 34);
-  assert.equal(new Set(BROWSER_CI_LANES.map((lane) => lane.lane)).size, 34);
+  assert.equal(BROWSER_CI_LANES.length, 33);
+  assert.equal(new Set(BROWSER_CI_LANES.map((lane) => lane.lane)).size, 33);
   for (const lane of BROWSER_CI_LANES) {
     assert.ok(lane.browsers, `${lane.lane}: required engines must be explicit`);
     assert.ok(lane.browser_cache, `${lane.lane}: cache grouping must be explicit`);
@@ -269,6 +274,39 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(resultReporter, /Sum of test-attempt time/);
   assert.match(resultReporter, /Browser setup cache/);
   assert.match(resultReporter, /"--reporter=list"/);
+});
+
+test("Chromium shard selection spreads Mix Plan cases without changing other assignments", () => {
+  const mixPlan = Array.from({ length: 8 }, (_, index) =>
+    `${MIX_PLAN_SPEC} :: Mix Plan case ${index + 1}`,
+  );
+  const others = [
+    "artifacts/run-calculator/e2e/alpha.spec.ts :: alpha",
+    "artifacts/run-calculator/e2e/beta.spec.ts :: beta",
+    "artifacts/run-calculator/e2e/gamma.spec.ts :: gamma",
+    "artifacts/run-calculator/e2e/delta.spec.ts :: delta",
+  ];
+  const allTests = [...mixPlan, ...others];
+  const baseShards = [
+    [...mixPlan, others[0]],
+    [others[1]],
+    [others[2]],
+    [others[3]],
+  ];
+
+  const planned = planChromiumShardTests({ allTests, baseShards });
+  const mixPlanCounts = planned.map((shard) => shard.filter((identity) =>
+    identity.startsWith(`${MIX_PLAN_SPEC} :: `)).length);
+  assert.equal(mixPlanCounts.filter((count) => count > 0).length, 3);
+  assert.equal(mixPlanCounts.reduce((sum, count) => sum + count, 0), mixPlan.length);
+  for (let index = 0; index < baseShards.length; index += 1) {
+    assert.deepEqual(
+      planned[index].filter((identity) => !identity.startsWith(`${MIX_PLAN_SPEC} :: `)),
+      baseShards[index].filter((identity) => !identity.startsWith(`${MIX_PLAN_SPEC} :: `)),
+    );
+  }
+  assert.equal(planned.flat().length, allTests.length);
+  assert.deepEqual([...planned.flat()].sort(), [...allTests].sort());
 });
 
 test("bounded manual calibration retains every full-engine shard and routine CI retains all lanes", () => {
@@ -370,8 +408,8 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
   assert.ok(captures.every((lane) => lane.baseline_capture && !lane.shard));
   assert.ok(browserCiMatrix().include.every((lane) => !lane.baseline_capture));
   const repairs = browserCiMatrix("baseline-repairs").include;
-  assert.equal(repairs.length, 10);
-  assert.equal(repairs.filter((lane) => !lane.diagnostic_spec).length, 8);
+  assert.equal(repairs.length, 9);
+  assert.equal(repairs.filter((lane) => !lane.diagnostic_spec).length, 7);
   assert.ok(repairs.filter((lane) => !lane.diagnostic_spec)
     .every((lane) => BROWSER_CI_LANES.includes(lane) && !lane.shard));
   assert.deepEqual(repairs.filter((lane) => lane.diagnostic_spec).map((lane) => lane.config),

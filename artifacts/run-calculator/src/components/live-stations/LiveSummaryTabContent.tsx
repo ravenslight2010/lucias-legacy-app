@@ -39,7 +39,6 @@ import InventoryTabContent from "../../components/InventoryTabContent";
 import MixesTabContent from "../../components/MixesTabContent";
 import SetupContent from "../../components/SetupContent";
 import SummaryToolsContent from "../../components/SummaryToolsContent";
-import ScreenModeView from "../../components/ScreenModeView";
 import { ForegroundRecoveryStatus } from "../../components/ForegroundRecoveryStatus";
 import { VisibleTabScheduler } from "../../visibleTabScheduler";
 import { incrementFloorCaseCount } from "../../floorPackagingCorrection";
@@ -54,7 +53,6 @@ import {
   resolveForegroundStopIntent,
   type ForegroundStopIntent,
 } from "../../foregroundLifecycleIntent";
-import GlanceOverlay from "../../components/GlanceOverlay";
 import { useAccessibleDialogStack } from "../../components/useAccessibleDialog";
 import CompactRunStrip from "../../components/CompactRunStrip";
 import { ManualOverrideBanner, manualOverrideBannerShow } from "../../components/ManualOverrideBanner";
@@ -342,12 +340,6 @@ import {
 } from "../../dieDefaults";
 import { saveDieLineDefaults } from "../../dieLineDefaultsServer";
 import { DIE_LINE_DEFAULTS_QUERY_KEY } from "../../hooks/useDieLineDefaults";
-import RunInsightsCard from "../../components/RunInsightsCard";
-import {
-  reportRunInsightsAfterFinalize,
-  buildTunnelDieDefaultEntry,
-  type RunSuggestion,
-} from "../../runInsights";
 import {
   fetchServerDieTypes,
   pushDieTypesToServer,
@@ -374,7 +366,6 @@ import {
 } from "../../syncDiagnostics";
 import ProfileDataHealthCard from "../../components/ProfileDataHealthCard";
 import ProfileNameLinkCleanupCard from "../../components/ProfileNameLinkCleanupCard";
-import AiCorrectionsCard from "../../components/AiCorrectionsCard";
 import ManageRunsPanel from "../../components/ManageRunsPanel";
 import ReorderCard from "../../components/ReorderCard";
 import UseFirstCard from "../../components/UseFirstCard";
@@ -437,12 +428,6 @@ import {
 import { specMixDraftToMix } from "@workspace/premix-import";
 import { fetchMixes, saveMixes, deleteMixes } from "@/mixes";
 import { createSwipeState, updateSwipeAxis, resolveSwipe, isSwipeExcludedTarget, type SwipeState as SwipeGestureState } from "@/swipeGesture";
-import {
-  buildCycleCountDueList,
-  DEFAULT_CYCLE_COUNT_SECTIONS,
-} from "@workspace/cycle-count";
-import { useCycleCountSchedules } from "../../hooks/useCycleCountSchedules";
-import { markCycleCountCounted } from "../../cycleCount";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cachedProfileKeys } from "../../profileCache";
 import ChangePasswordCard from "../../components/ChangePasswordCard";
@@ -471,9 +456,6 @@ import OperationalReportPanel, { type OperationalReportDetailRange } from "../..
 import ManagerActionQueue from "../../components/ManagerActionQueue";
 import ShiftHandoffDigest from "../../components/ShiftHandoffDigest";
 import ReportIssueDialog from "../../components/ReportIssueDialog";
-import GetStartedDialog from "../../components/GetStartedDialog";
-import { useGetStartedOverview } from "@workspace/onboarding";
-import GuidedTour from "../../components/GuidedTour";
 import { moveEntries, relocateValues } from "@workspace/schedule-move";
 import { findScheduledRecipeIssues } from "@workspace/scheduled-recipe-check";
 import {
@@ -481,9 +463,6 @@ import {
   type RecipeFieldId,
   type RecipeSuggestionLike,
 } from "@workspace/recipe-apply";
-import { buildDaySummaryInput, buildWeekSummaryInput } from "../../aiSummary";
-import { buildAnomalyInput } from "../../aiAnomaly";
-import { buildScheduleInput } from "../../aiSchedule";
 import { BehindPaceAlertBanner } from "../../components/BehindPaceAlertBanner";
 import {
   findFirstUnreadyScheduledRun,
@@ -555,7 +534,6 @@ import {
 } from "../../homePerformance";
 import { syncRetryDelay } from "../../syncRetry";
 
-import { usePresentationCast } from "../../hooks/usePresentationCast";
 import {
   getAutoTrackTiming,
   suggestedDoughStaging,
@@ -587,7 +565,6 @@ import { HomeStationTabs } from "../../components/HomeStationTabs";
 import {
   DepartmentProvider,
   DeferredCheeseRecipesManager,
-  DeferredCycleCountManager,
   DeferredDieLineDefaultsManager,
   DeferredFreezerPullItemsManager,
   DeferredInventoryTab,
@@ -599,8 +576,6 @@ import {
   preloadManagementEditors,
   preloadStaffManagementSurface,
   ProductionLineDepartment,
-  QcDowntimeSurface,
-  QcIncidentsSurface,
   QcQualitySurface,
   WarehouseInventoryDepartment,
   preloadWarehouseInventorySurface,

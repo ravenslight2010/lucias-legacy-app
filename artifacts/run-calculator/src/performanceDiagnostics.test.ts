@@ -626,10 +626,6 @@ describe("calculator performance diagnostics", () => {
         instrumentDeliveryFailures: false,
       },
       {
-        path: "/api/field-checks/hardware-confirmations",
-        instrumentDeliveryFailures: false,
-      },
-      {
         path: "/api/incidents",
         instrumentDeliveryFailures: false,
       },

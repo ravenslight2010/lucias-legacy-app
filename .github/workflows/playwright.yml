@@ -79,9 +79,8 @@ jobs:
       INITIAL_MANAGER_ACCESS_CODE: ci-disposable-manager-code
       SESSION_SECRET: ci-only-disposable-session-key-not-for-production
       RAYON_NUM_THREADS: "1"
-      # Chromium retains its measured Mix Plan partition. Routine WebKit shards
-      # use their checked-in measured selection; calibration overrides it.
-      PWTEST_SHARD_WEIGHTS: ${{ matrix.shard_weights || '19:3:14:14' }}
+      # Chromium uses reviewed test lists to split the Mix Plan hotspot.
+      # WebKit uses its checked-in measured selection.
       CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'measured' }}
     steps:
       - name: Check out source
@@ -222,6 +221,10 @@ jobs:
                 # Capture the exit status before mapfile: process substitution
                 # would hide a failed manifest check and run unsharded instead.
                 selection="$(node scripts/webkit-shard-selection.mjs "$LANE_SHARD")"
+                mapfile -t shard_args <<< "$selection"
+                args+=("${shard_args[@]}")
+              elif [[ "$LANE_CONFIG" == "ci" ]]; then
+                selection="$(node scripts/chromium-shard-selection.mjs "$LANE_SHARD")"
                 mapfile -t shard_args <<< "$selection"
                 args+=("${shard_args[@]}")
               else

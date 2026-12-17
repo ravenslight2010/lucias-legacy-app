@@ -61,13 +61,6 @@ export const FIELD_CHECK_CATALOG = [
     observedBy: "browser" as const,
     evidence: "Client-observed elapsed request wait, allowlisted operation and outcome, HTTP status when received, browser-hidden transitions, release and device, and an optional client-reported server correlation reference. Elapsed wait is not server processing time.",
   },
-  { name: "touch-accuracy", label: "Touch accuracy", observedBy: "hardware" as const },
-  { name: "keyboard-clearance", label: "Keyboard clearance", observedBy: "hardware" as const },
-  { name: "orientation-layout", label: "Orientation layout", observedBy: "hardware" as const },
-  { name: "safe-area-clearance", label: "Safe-area and fixed-navigation clearance", observedBy: "hardware" as const },
-  { name: "camera-file-selection", label: "Camera and file selection", observedBy: "hardware" as const },
-  { name: "update-handoff", label: "Update handoff", observedBy: "hardware" as const },
-  { name: "process-kill-recovery", label: "OS process-kill recovery", observedBy: "hardware" as const },
 ] as const;
 
 type CheckName = (typeof FIELD_CHECK_CATALOG)[number]["name"];

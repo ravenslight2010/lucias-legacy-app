@@ -1,7 +1,6 @@
 import { memo } from "react";
 import { AlertTriangle, ChevronDown, Package, Settings } from "lucide-react";
 import { useSetupTabCtx } from "../contexts/SetupTabCtx";
-import RunInsightsCard from "./RunInsightsCard";
 import FillMissingPanel from "./FillMissingPanel";
 import { NumField } from "./NumField";
 import { detectAppSlotConflicts } from "@workspace/setup-math-check";
@@ -74,8 +73,6 @@ export default memo(function SetupContent() {
     currentRun,
     doughSubTab,
     commitMissingField,
-    applyRunSuggestion,
-    getRunSuggestionAcceptWarning,
   } = useSetupTabCtx();
   return (
     <>
@@ -91,17 +88,6 @@ export default memo(function SetupContent() {
                     ]}
                   />
                 </div>
-                {/* Run Insights: manager-only pattern-based setting suggestions
-                    from completed runs. One at a time; Accept applies, Dismiss
-                    suppresses. Renders nothing when there's nothing to show. */}
-                {isManager && (
-                  <RunInsightsCard
-                    brand={currentRun?.brand ?? ""}
-                    flavor={currentRun?.flavor ?? ""}
-                    onAccept={applyRunSuggestion}
-                    getAcceptWarning={getRunSuggestionAcceptWarning}
-                  />
-                )}
                 <div className="mb-4">
                   <FillMissingPanel
                     getRecord={() => ({

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as ts from "typescript/unstable/ast";
@@ -29,8 +29,9 @@ const coordinatorPath = path.join(
   import.meta.dirname,
   "sharedDiagnosticPersistence.ts",
 );
+const canonicalTempDirectory = realpathSync.native(tmpdir());
 const analysisFilePrefix = path.join(
-  tmpdir(),
+  canonicalTempDirectory,
   "shared-diagnostic-persistence.architecture-check",
 );
 const analysisVirtualFiles = new Map<string, string>();
@@ -38,18 +39,22 @@ let analysisFileSequence = 0;
 let previousAnalysisFilePath: string | undefined;
 let analysisApi: API | undefined;
 
+function canonicalPath(fileName: string): string {
+  return path.resolve(fileName).replaceAll("\\", "/").toLocaleLowerCase("en-US");
+}
+
 function withParsedSourceFile<T>(
   source: string,
   analyze: (sourceFile: ts.SourceFile) => T,
 ): T {
   const analysisFilePath = `${analysisFilePrefix}-${analysisFileSequence++}.ts`;
-  analysisVirtualFiles.set(analysisFilePath, source);
+  analysisVirtualFiles.set(canonicalPath(analysisFilePath), source);
   analysisApi ??= new API({
     fs: {
       fileExists: (fileName) =>
-        analysisVirtualFiles.has(fileName) ? true : undefined,
+        analysisVirtualFiles.has(canonicalPath(fileName)) ? true : undefined,
       readFile: (fileName) =>
-        analysisVirtualFiles.get(fileName),
+        analysisVirtualFiles.get(canonicalPath(fileName)),
     },
   });
 

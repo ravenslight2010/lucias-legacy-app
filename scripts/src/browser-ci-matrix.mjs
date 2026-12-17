@@ -4,13 +4,13 @@ import { pathToFileURL } from "node:url";
 // scopes never change the inventory of any selected full-browser shard.
 export const BROWSER_CI_LANES = [
   { lane: "chromium-1", config: "ci", shard: "1/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-1", config: "webkit-ci", shard: "1/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
+  { lane: "webkit-full-1", config: "webkit-ci", shard: "1/4", browsers: "webkit", browser_cache: "webkit", shard_strategy: "measured" },
   { lane: "chromium-2", config: "ci", shard: "2/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-2", config: "webkit-ci", shard: "2/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
+  { lane: "webkit-full-2", config: "webkit-ci", shard: "2/4", browsers: "webkit", browser_cache: "webkit", shard_strategy: "measured" },
   { lane: "chromium-3", config: "ci", shard: "3/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-3", config: "webkit-ci", shard: "3/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
+  { lane: "webkit-full-3", config: "webkit-ci", shard: "3/4", browsers: "webkit", browser_cache: "webkit", shard_strategy: "measured" },
   { lane: "chromium-4", config: "ci", shard: "4/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-4", config: "webkit-ci", shard: "4/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
+  { lane: "webkit-full-4", config: "webkit-ci", shard: "4/4", browsers: "webkit", browser_cache: "webkit", shard_strategy: "measured" },
   { lane: "android-phone-emulation", config: "phone", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
   { lane: "accessibility", config: "a11y", browsers: "chromium", browser_cache: "chromium" },
   { lane: "sync-recovery", config: "sync-convergence", browsers: "chromium", browser_cache: "chromium" },
@@ -33,7 +33,6 @@ export const BROWSER_CI_LANES = [
   { lane: "authority-webkit-tablet", config: "live-authority-continuation", authority: "webkit-tablet-portrait-full-remaining", browsers: "webkit", browser_cache: "webkit" },
   { lane: "authority-webkit-landscape", config: "live-authority-continuation", authority: "webkit-tablet-landscape-full-remaining", browsers: "webkit", browser_cache: "webkit" },
   { lane: "csp-security", config: "csp-production", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
-  { lane: "import-gold", config: "import-gold", browsers: "chromium", browser_cache: "chromium" },
   { lane: "home-opening", config: "home-opening-measurement", browsers: "chromium", browser_cache: "chromium" },
   { lane: "smoke", config: "smoke", browsers: "chromium", browser_cache: "chromium" },
   { lane: "field-checks", config: "field-checks", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
@@ -229,7 +228,7 @@ export function browserCiMatrix(scope = "all") {
   if (scope === "baseline-repairs") {
     const lanes = new Set([
       "android-phone-emulation", "pwa", "sync-recovery", "reduced-motion",
-      "live-authority", "authority-webkit-phone", "csp-security", "import-gold",
+      "live-authority", "authority-webkit-phone", "csp-security",
     ]);
     const diagnostics = ["ci", "webkit-ci"].map((config) => {
       const source = BROWSER_CI_LANES.find((lane) => lane.config === config);

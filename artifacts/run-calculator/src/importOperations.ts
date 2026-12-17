@@ -24,11 +24,6 @@ export type ImportOperationSourceEvidence = {
   parseVersion: string;
 };
 
-export type ImportGoldCapture = {
-  approvalId: number;
-  input: Record<string, unknown>;
-};
-
 export class ImportOperationError extends Error {
   constructor(
     message: string,
@@ -312,7 +307,6 @@ export async function applyImportOperation<T>(
     sourceLabel: string;
     changes: Record<string, unknown>;
     sourceEvidence?: ImportOperationSourceEvidence;
-    goldCapture?: ImportGoldCapture;
     expectedStateHash?: string;
     requestHash?: string;
   },

@@ -1607,19 +1607,13 @@ export type FieldCheckSummary = {
   label: string;
   status: "healthy" | "collecting" | "needs-review" | "unsupported";
   coverage: "never-observed" | "current" | "stale" | "no-success";
-  observedBy: "browser" | "hardware";
+  observedBy: "browser";
   evidence: string;
   expiresHours: number | null;
   lastSuccessfulAt: string | null;
   lastSuccessfulMetrics: Record<string, number> | null;
   lastObservedAt: string | null;
   lastReceiptDelayMs: number | null;
-  lastHardwareConfirmation: {
-    outcome: "success" | "failure" | "incomplete";
-    observedAt: string;
-    deviceCategory: string;
-    buildIdentity: FieldCheckBuildIdentity;
-  } | null;
   recentFailures: FieldCheckFailure[];
   failureCount: number;
   incompleteCount: number;
@@ -1645,21 +1639,6 @@ export const fetchFieldChecks = (filters: GetFieldChecksParams = {}) => {
   if (filters.deviceCategory !== undefined) query.set("deviceCategory", filters.deviceCategory);
   return api<FieldChecksReport>(`/field-checks${query.size ? `?${query}` : ""}`);
 };
-export const confirmHardwareFieldCheck = (body: {
-  checkName: "touch-accuracy" | "keyboard-clearance" | "orientation-layout" |
-    "safe-area-clearance" | "camera-file-selection" | "update-handoff" |
-    "process-kill-recovery";
-  checkVersion: "2026-09";
-  outcome: "success" | "failure" | "incomplete";
-  observedAt: string;
-  deviceCategory: "android-phone" | "android-tablet" | "ipad" | "iphone";
-}) => diagnosticIngestionApi<{ accepted: number; duplicate: number }>(
-  "hardwareConfirmations",
-  {
-    method: "POST",
-    body: JSON.stringify(body),
-  },
-);
 export const fetchUnreviewedIncidentCount = () =>
   api<{ count: number }>("/incidents/unreviewed-count");
 export const fetchActionableIncidentCount = () => api<{ count: number }>("/incidents/actionable-count");
@@ -1675,117 +1654,3 @@ export const markIncidentReviewed = (id: string) =>
   api<Incident>(`/incidents/${encodeURIComponent(id)}/review`, { method: "POST" });
 export const markIncidentResolved = (id: string) =>
   api<Incident>(`/incidents/${encodeURIComponent(id)}/resolve`, { method: "POST" });
-
-// Manager-only deterministic pattern grouping across the incident log.
-// Advisory and read-only: the server reads and groups the incidents itself.
-export type IncidentClusterSeverity = "low" | "medium" | "high";
-export type IncidentCluster = {
-  theme: string;
-  rootCauseHypothesis: string;
-  recommendedAction: string;
-  severity: IncidentClusterSeverity;
-  incidentIds: string[];
-  incidentCount: number;
-};
-export type IncidentClustersResult = {
-  clusters: IncidentCluster[];
-  totalIncidents: number;
-  note?: string;
-  generatedAt: number;
-  evidence: {
-    windowDays: number;
-    sampleCount: number;
-    platforms: string[];
-    builds: string[];
-    screens: string[];
-    confidence: "limited" | "moderate" | "strong";
-  };
-};
-export const requestIncidentClusters = (lookbackDays?: number) =>
-  api<IncidentClustersResult>("/operations-insights/incident-patterns", {
-    method: "POST",
-    body: JSON.stringify(lookbackDays ? { lookbackDays } : {}),
-  });
-
-// Operations Insights anomaly flags. Drift detection (downtime/yield/stoppages
-// vs. a per-product baseline) is deterministic server-side. Advisory and
-// read-only. Open to all staff.
-export type AnomalyMetric = "downtime" | "yield" | "stoppages";
-export type AnomalySeverity = "low" | "medium" | "high";
-export type AnomalyRunInput = {
-  brand: string;
-  flavor: string;
-  casesPlanned: number;
-  casesProduced: number;
-  downtimeMinutes: number;
-  stoppageCount: number;
-};
-export type Anomaly = {
-  runLabel: string;
-  brand: string;
-  flavor: string;
-  metric: AnomalyMetric;
-  observed: number;
-  baseline: number;
-  severity: AnomalySeverity;
-  baselineSamples: number;
-  description: string;
-};
-export type AnomalyResult = {
-  anomalies: Anomaly[];
-  checkedRuns: number;
-  baselineRuns: number;
-  summary: string;
-  note?: string;
-  generatedAt: number;
-};
-export const requestAnomalies = (
-  today: AnomalyRunInput[],
-  history: AnomalyRunInput[],
-) =>
-  api<AnomalyResult>("/operations-insights/anomalies", {
-    method: "POST",
-    body: JSON.stringify({ today, history }),
-  });
-
-// Operations Insights schedule ordering. The suggested run order (allergen runs end-of-day,
-// similar brand/die grouped to cut changeovers, factory sequence rules honored)
-// is computed deterministically server-side. Advisory and read-only — the
-// manager applies it through the normal move path. It is available to all
-// signed-in staff because calculating an order never invokes a model.
-// Free-form (see @workspace/allergen): "none" means no allergen; any other
-// lower-cased token is a real allergen, including custom ones imported from a
-// spec sheet. Kept as a string so custom allergens reach the scheduler's
-// end-of-day sequencing instead of being silently coerced to "none".
-export type ScheduleAllergen = string;
-export type ScheduleRunInput = {
-  id: string;
-  label: string;
-  brand: string;
-  flavor: string;
-  allergen: ScheduleAllergen;
-  dieType?: string;
-};
-export type ScheduleMetrics = {
-  allergenViolations: number;
-  ruleViolations: number;
-  changeovers: number;
-};
-export type ScheduleOptimizeResult = {
-  order: string[];
-  changed: boolean;
-  improved: boolean;
-  before: ScheduleMetrics;
-  after: ScheduleMetrics;
-  summary: string;
-  note?: string;
-  generatedAt: number;
-};
-export const requestScheduleOptimize = (
-  runs: ScheduleRunInput[],
-  rules?: unknown[],
-) =>
-  api<ScheduleOptimizeResult>("/operations-insights/schedule-order", {
-    method: "POST",
-    body: JSON.stringify({ runs, rules: rules ?? [] }),
-  });

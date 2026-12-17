@@ -11,5 +11,4 @@ export type FieldCheckSummaryObservedBy = typeof FieldCheckSummaryObservedBy[key
 
 export const FieldCheckSummaryObservedBy = {
   browser: 'browser',
-  hardware: 'hardware',
 } as const;

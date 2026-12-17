@@ -132,7 +132,6 @@ export async function handleSpecImportConfirm(deps: HandleSpecImportConfirmDeps,
   acceptedNewMixIngredientNames: ReadonlySet<string> = new Set(),
   destructiveChangesAcknowledged = false,
   destructiveReviewSignature?: string,
-  _captureGoldCase = false,
 ) {
   const { canImportSpec, canManageInventory, cycleCountQc, dayStateRef, doughRecipesList, doughSubTab, finishSpecImportOutcome, form, lastLocalEditRef, mixedImportQueue, pushLocalDoughSauceToServer, reloadMasterData, resetFieldArrays, schedulePush, setDayState, setDoughSubTab, setSheetListSignal, setShowSpecImport, setSpecImportApplying, setSpecImportError, setSpecImportPrepared, setSpecImportRetryBlocked, setSpecImportRetryPending, setSpecImportReviewNotice, setSpecReconcileSignal, specImportBuffersRef, specImportOperationRef, specImportPrepared, specImportRetryPending, specImportSourceNamesRef } = deps;
   if (!specImportPrepared) return;
@@ -181,7 +180,6 @@ export async function handleSpecImportConfirm(deps: HandleSpecImportConfirmDeps,
         forceUpdateProfileKeys,
         acceptedNewMixIngredientNames,
         operationId,
-        undefined, // Capture stays unavailable until a verified approval can be selected.
       );
     mixedImportQueue.outcome("spec", aliasSaveFailed || toCommit.note?.includes("could not be read") ? "partial" : "applied",
       "Server confirmed this import. Any Undo remains scoped to this operation in Import history.");
@@ -1280,7 +1278,6 @@ export async function handleCheeseImportConfirm(deps: HandleCheeseImportConfirmD
   newAliases: SpecImportAlias[],
   recipesToRemove: string[] = [],
   destructiveChangesAcknowledged = false,
-  _captureGoldCase = false,
 ) {
   const { canImportPremixOrCheese, cheeseImportOperationRef, cheeseImportPrepared, cycleCountQc, mixedImportQueue, noteChange, propagateCheeseRecipeUpdates, setCheeseImportApplying, setCheeseImportError, setCheeseImportPrepared, setSheetListSignal, setShowCheeseImport } = deps;
   if (!cheeseImportPrepared) return;
@@ -1313,7 +1310,6 @@ export async function handleCheeseImportConfirm(deps: HandleCheeseImportConfirmD
       newAliases,
       recipesToRemove,
       operationId,
-      undefined, // Never submit the former input-only capture payload.
     );
     if (commitStartedAt !== null && typeof performance !== "undefined")
       recordPerformance("import-cheese-commit", performance.now() - commitStartedAt, "api");
@@ -1614,7 +1610,6 @@ export async function handlePremixImportConfirm(deps: HandlePremixImportConfirmD
   newAliases: SpecImportAlias[],
   mixesToRemove: string[] = [],
   destructiveChangesAcknowledged = false,
-  _captureGoldCase = false,
 ) {
   const { canImportPremixOrCheese, cycleCountQc, mixedImportQueue, premixImportOperationRef, premixImportPrepared, setPremixImportApplying, setPremixImportError, setPremixImportPrepared, setSheetListSignal, setShowPremixImport } = deps;
   if (!premixImportPrepared) return;
@@ -1647,7 +1642,6 @@ export async function handlePremixImportConfirm(deps: HandlePremixImportConfirmD
       newAliases,
       mixesToRemove,
       operationId,
-      undefined, // Never submit the former input-only capture payload.
     );
     if (commitStartedAt !== null && typeof performance !== "undefined")
       recordPerformance("import-premix-commit", performance.now() - commitStartedAt, "api");
@@ -3508,4 +3502,3 @@ export async function applyNamedPoolChange(deps: ApplyNamedPoolChangeDeps,
       : `${touched.length} saved setup${touched.length === 1 ? "" : "s"} refreshed to match.`,
   });
 }
-

@@ -9,7 +9,7 @@ import { createContext, useContext } from "react";
 // home.tsx provides the value via <HomeCtx.Provider value={homeCtxValue}>.
 // All eight memo()-wrapped tab components (LiveRunTabContent, LiveDoughTabContent,
 // LiveFrontlineTabContent, LivePackagingTabContent, LiveSetupRecipesTabContent,
-// LiveStoppagesTabContent, LiveSummaryTabContent, GlanceOverlay) call
+// LiveStoppagesTabContent and LiveSummaryTabContent call
 // useHomeCtx() to read the full context bag.
 //
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

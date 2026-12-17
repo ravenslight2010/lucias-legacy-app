@@ -23,7 +23,6 @@ import {
   masterDataRepairFingerprint,
   type MasterDataHealthReport,
 } from "../lib/masterDataHealth";
-import { applyAiRetentionCleanup, buildAiRetentionReport, type AiRetentionReport } from "../lib/aiRetention";
 import { findRepairResult } from "../lib/repairResultsRepository";
 import { replaceFreezerAlertProjection } from "../lib/freezerAlertProjection";
 
@@ -126,7 +125,6 @@ export type DataHealthWorkspace = {
     id: string; actor: string; appliedAt: Date; undoneAt: Date | null; status: string;
     summary: { applied: number; skipped: number; failed: number; repairedRuns: number };
   }>;
-  aiRetention: AiRetentionReport;
 };
 
 export type DataHealthActor = {
@@ -147,6 +145,14 @@ export type ProfileDataHealthService = {
 };
 
 const router = Router();
+
+function dataHealthLogContext(req: Request): { event: string; correlationId?: string; scope: string } {
+  return {
+    event: "data_health",
+    correlationId: (req as Request & { correlationId?: string }).correlationId,
+    scope: currentScope(),
+  };
+}
 
 function record(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : {};
@@ -352,10 +358,9 @@ export async function dataHealthWorkspace(
   sequentialQueries = false,
 ): Promise<DataHealthWorkspace> {
   const scope = currentScope();
-  const [report, master, aiRetention] = await executeReadQueries([
+  const [report, master] = await executeReadQueries([
     () => profileDataHealthReport(executor, sequentialQueries),
     () => buildMasterDataHealthReport(executor, scope, new Date(), sequentialQueries),
-    () => buildAiRetentionReport(executor, new Date(), sequentialQueries),
   ] as const, sequentialQueries ? "sequential" : "parallel");
   const marker = await findRepairResult(executor, "profile-name-link-stub-purge-v1");
   const result = record(marker?.result);
@@ -511,7 +516,6 @@ export async function dataHealthWorkspace(
     ],
     summary,
     cleanupHistory,
-    aiRetention,
     importCoverage,
     repairBatches: batches.map((batch) => {
       const value = record(batch.summary);
@@ -530,21 +534,6 @@ function repairStillMatches(values: JsonRecord, updatedAtMs: number | null, repa
   const expectedName = String(repair.nextValues[fields.name] ?? "").trim();
   return hash({ updatedAt: updatedAtMs ?? 0, name: currentName, rows: currentRows, expectedName }) === repair.fingerprint;
 }
-
-router.post("/profile-data/ai-retention/apply", requireCapability("manage-staff"), async (req: Request, res: Response) => {
-  try {
-    const report = await applyAiRetentionCleanup();
-    req.log.info({
-      policyVersion: report.policyVersion,
-      scope: report.scope,
-      candidateCounts: report.candidates,
-    }, "AI retention cleanup completed");
-    res.json({ report });
-  } catch (err) {
-    req.log.error({ err }, "AI retention cleanup failed");
-    res.status(409).json({ error: "AI retention cleanup could not run within its bounded batch" });
-  }
-});
 
 export function createProfileDataHealthService(database: typeof db = db): ProfileDataHealthService {
   return {
@@ -883,8 +872,9 @@ router.get("/profile-data/health-check", requireCapability("manage-staff"), asyn
   try {
     res.json({ report: await dataHealthService.buildReport() });
   } catch (err) {
-    req.log.error({ err }, "failed to audit profile data health");
-    res.status(500).json({ error: "Failed to audit profile data health" });
+    const correlationId = (req as Request & { correlationId?: string }).correlationId;
+    req.log.error({ ...dataHealthLogContext(req), operation: "health_check", err }, "failed to audit profile data health");
+    res.status(500).json({ error: "Failed to audit profile data health", ...(correlationId ? { correlationId } : {}) });
   }
 });
 
@@ -892,8 +882,9 @@ router.get("/profile-data/health-workspace", requireCapability("manage-staff"), 
   try {
     res.json({ workspace: await dataHealthService.buildWorkspace() });
   } catch (err) {
-    req.log.error({ err }, "failed to load data health workspace");
-    res.status(500).json({ error: "Failed to load data health workspace" });
+    const correlationId = (req as Request & { correlationId?: string }).correlationId;
+    req.log.error({ ...dataHealthLogContext(req), operation: "health_workspace", err }, "failed to load data health workspace");
+    res.status(500).json({ error: "Failed to load data health workspace", ...(correlationId ? { correlationId } : {}) });
   }
 });
 
@@ -910,8 +901,9 @@ router.post("/profile-data/health-check/apply", requireCapability("manage-staff"
       userAgent: req.get("user-agent") ?? undefined,
     }));
   } catch (err) {
-    req.log.error({ err }, "failed to apply profile data health repairs");
-    res.status(500).json({ error: "Failed to apply profile data health repairs" });
+    const correlationId = (req as Request & { correlationId?: string }).correlationId;
+    req.log.error({ ...dataHealthLogContext(req), operation: "apply_repairs", err }, "failed to apply profile data health repairs");
+    res.status(500).json({ error: "Failed to apply profile data health repairs", ...(correlationId ? { correlationId } : {}) });
   }
 });
 
@@ -920,8 +912,9 @@ router.post("/profile-data/health-check/batches/:batchId/undo", requireCapabilit
     const result = await dataHealthService.undoRepairBatch(String(req.params.batchId));
     res.status(result.status).json(result.body);
   } catch (err) {
-    req.log.error({ err }, "failed to undo profile data health repairs");
-    res.status(500).json({ error: "Failed to undo profile data health repairs" });
+    const correlationId = (req as Request & { correlationId?: string }).correlationId;
+    req.log.error({ ...dataHealthLogContext(req), operation: "undo_repair_batch", err }, "failed to undo profile data health repairs");
+    res.status(500).json({ error: "Failed to undo profile data health repairs", ...(correlationId ? { correlationId } : {}) });
   }
 });
 

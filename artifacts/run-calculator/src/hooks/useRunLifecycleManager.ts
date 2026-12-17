@@ -82,8 +82,6 @@ export function useRunLifecycleManager(deps: {
     loadValues: (runId: string) => FormValues;
   }) => { runs: RunMeta[]; autoEnded: RunMeta[] };
   todayStr: () => string;
-  reportRunInsightsAfterFinalize: (runs: RunMeta[], allRuns: RunMeta[], signal: AbortSignal) => Promise<unknown>;
-  getRunInsightsSignal: () => AbortSignal;
   genId: () => string;
   applyResumeToRun: (run: RunMeta, now: number) => RunMeta | null;
   canChoosePauseTunnelPolicy: (pausedAt: number, now: number) => boolean;
@@ -548,7 +546,6 @@ export function useRunLifecycleManager(deps: {
     deps.setDayState(next);
     deps.saveDayState(next);
     deps.schedulePush(next, 0);
-    if (autoEnded.length) void deps.reportRunInsightsAfterFinalize(autoEnded, runs, deps.getRunInsightsSignal());
   });
   startRunRef.current = startRun;
 
@@ -915,7 +912,6 @@ export function useRunLifecycleManager(deps: {
     // End is terminal for this run. Retire a superseded same-run Pause/Resume
     // only after the deferred Stop has actually passed its safety fences.
     clearPendingControlForRun(activeRun.id);
-    void deps.reportRunInsightsAfterFinalize(runs.filter((run) => run.id === activeRun.id), runs, deps.getRunInsightsSignal());
     if (nextIndex !== index) {
       const nextRun = base.runs[nextIndex];
       const nextValues = deps.loadRunValues(nextRun.id);

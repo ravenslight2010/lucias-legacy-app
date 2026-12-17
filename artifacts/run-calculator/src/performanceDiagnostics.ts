@@ -86,10 +86,6 @@ export const DIAGNOSTIC_INGESTION_TRANSPORTS = {
     path: "/api/field-checks/observations",
     instrumentDeliveryFailures: false,
   },
-  hardwareConfirmations: {
-    path: "/api/field-checks/hardware-confirmations",
-    instrumentDeliveryFailures: false,
-  },
   incidents: {
     path: "/api/incidents",
     instrumentDeliveryFailures: false,
@@ -690,10 +686,9 @@ function isDiagnosticDelivery(input: RequestInfo | URL, init?: RequestInit): boo
   ).toUpperCase();
   if (method !== "POST") return false;
   try {
-    const path = new URL(requestInputUrl(input), window.location.origin).pathname;
-    return path === "/api/incidents" ||
-      path === "/api/field-checks/observations" ||
-      path === "/api/field-checks/hardware-confirmations";
+    const raw = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const path = new URL(raw, window.location.origin).pathname;
+    return path === "/api/incidents" || path === "/api/field-checks/observations";
   } catch {
     return false;
   }

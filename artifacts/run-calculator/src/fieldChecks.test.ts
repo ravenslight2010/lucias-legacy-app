@@ -118,13 +118,6 @@ describe("field-check observer", () => {
     stop();
   });
 
-  it("does not collect unsupported hardware checks", () => {
-    const stop = createFieldCheckObserver("test-build", TEST_SCOPE);
-    emitFieldCheckSignal("touch-accuracy", "success");
-    expect(window.dispatchEvent).toBeDefined();
-    expect(localStorage.getItem("run-calc-field-check-queue")).not.toContain("touch-accuracy");
-    stop();
-  });
 
   it("uses a browser event boundary for sync signals", () => {
     const listener = vi.fn();
@@ -186,12 +179,6 @@ describe("field-check observer", () => {
     stop();
   });
 
-  it("keeps visual and physical checks out of passive collection", () => {
-    expect(FIELD_CHECK_CATALOG.find((check) => check.name === "offline-queue-replay")?.observedBy).toBe("browser");
-    for (const name of ["orientation-layout", "safe-area-clearance", "camera-file-selection", "update-handoff"]) {
-      expect(FIELD_CHECK_CATALOG.find((check) => check.name === name)?.observedBy).toBe("hardware");
-    }
-  });
 
   it("reports bounded current-browser queue count and oldest age", () => {
     const now = Date.now();
