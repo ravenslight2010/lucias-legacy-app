@@ -287,7 +287,7 @@
           "durationMs": 4192
         },
         {
-          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › keeps the Warehouse label on its direct screen after hydration and reload",
+          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › keeps the Warehouse tab selected after hydration and reload",
           "durationMs": 4182
         },
         {
