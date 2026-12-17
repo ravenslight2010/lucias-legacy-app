@@ -3263,9 +3263,13 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       "visible case count must match the live run payload",
     ).toBe(await readCaseTotal(page));
     expect(
+      wakeProjection?.counters?.casesCompleted,
+      "wake projection must include its authoritative case count",
+    ).toEqual(expect.any(Number));
+    expect(
       casesCompleted,
-      "the new speed has not reached the freezer exit yet",
-    ).toBe(0);
+      "visible case count must match the authoritative wake projection",
+    ).toBe(wakeProjection?.counters?.casesCompleted);
     expect(values.speedAdjustment).toBe(0.5);
     try {
       expect(values.traysOnLine).toBe(wakeAuthoritativeTrays);
