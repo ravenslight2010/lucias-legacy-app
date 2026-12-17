@@ -22,12 +22,9 @@ import {
 
 const TEST_PASSPHRASE = "test-only-encryption-passphrase-32chars";
 const TEST_ACCESS_KEY_ID = "CI-ACCESS-KEY-0001";
-const TEST_S3_SECRET_ACCESS_KEY = [
-  "wJalrXUtnFEMI/",
-  "K7MDENG/bPxRfiCYEXAMPLEKEY",
-].join("");
-const TEST_DATABASE_PASSWORD = ["UltraSecretDbPass", "9876"].join("");
-const TEST_S3_SECRET = ["SuperSecretS3Key", "1234567890"].join("");
+const TEST_S3_SECRET_ACCESS_KEY = "local-s3-test-key";
+const TEST_DATABASE_PASSWORD = "local-db-pass";
+const TEST_S3_SECRET = "local-s3-key";
 
 async function startMockServer(handler) {
   const server = http.createServer(async (req, res) => {
