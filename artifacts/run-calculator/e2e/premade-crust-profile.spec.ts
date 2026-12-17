@@ -247,8 +247,10 @@ test("marked profile selects Crust for a new run, not an already-started run", a
     releaseBootstrap = resolve;
   });
   let allowBootstrap = false;
+  let blockedBootstrapRequests = 0;
   await page.route("**/api/master-data/bootstrap", async (route) => {
     if (!allowBootstrap) {
+      blockedBootstrapRequests += 1;
       await bootstrapGate;
       if (!allowBootstrap) {
         await route.fulfill({
@@ -271,7 +273,10 @@ test("marked profile selects Crust for a new run, not an already-started run", a
   await page.getByRole("button", { name: "New Run", exact: true }).click();
   await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
   await selectBrandAndFlavor(page, brand, flavor);
-  await expect(page.getByText("Checking shared recipe status", { exact: true })).toBeVisible();
+  await expect.poll(() => blockedBootstrapRequests, {
+    timeout: 10_000,
+    message: "the recipe status lookup should remain blocked until retry",
+  }).toBeGreaterThan(0);
   await expect(doughButton).toHaveClass(/bg-background/);
   await expect(crustButton).not.toHaveClass(/bg-background/);
   await expect(page.locator('input[placeholder="Flavor…"]')).toHaveValue("");

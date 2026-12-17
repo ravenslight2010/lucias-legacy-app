@@ -351,14 +351,25 @@ async function observeDoughTimerControlEvents(page: Page, runId: string): Promis
 
 async function advanceServerToFirstTrayTick(page: Page): Promise<void> {
   const today = new Date().toISOString().slice(0, 10);
-  const snapshotResponse = await page.request.get(`/api/sync/today?today=${today}`);
-  expect(snapshotResponse.ok(), "read the current authoritative tray schedule").toBe(true);
-  const snapshot = await snapshotResponse.json() as {
+  type Snapshot = {
     serverTime?: number;
     operationalProjection?: {
       due?: { entries?: Array<{ channel: string; dueAt: number }> };
     };
   };
+  let snapshot: Snapshot | undefined;
+  await expect.poll(async () => {
+    const response = await page.request.get(`/api/sync/today?today=${today}`);
+    if (!response.ok()) return null;
+    snapshot = await response.json() as Snapshot;
+    return snapshot.operationalProjection?.due?.entries
+      ?.find((entry) => entry.channel === "tray-consume")?.dueAt ?? null;
+  }, {
+    timeout: 15_000,
+    intervals: [100, 250, 500],
+    message: "authoritative tray-consume due time",
+  }).toEqual(expect.any(Number));
+  if (!snapshot) throw new Error("read the current authoritative tray schedule");
   const trayDueAt = snapshot.operationalProjection?.due?.entries
     ?.find((entry) => entry.channel === "tray-consume")?.dueAt;
   expect(Number.isFinite(trayDueAt), "authoritative tray-consume due time").toBe(true);

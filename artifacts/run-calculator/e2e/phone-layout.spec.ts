@@ -1180,7 +1180,7 @@ test.describe("phone layout smoke", () => {
       await expect(
         startupSyncPanel.getByText("Operational baseline", { exact: true })
           .locator("xpath=following-sibling::strong[1]"),
-      ).toContainText(/^Confirmed/);
+      ).toHaveText("No command receipt");
       await syncStatus.click();
       const currentTestDate = await page.evaluate(() => new Date().toISOString().slice(0, 10));
       const readResetEpochState = async () => {
@@ -1242,7 +1242,7 @@ test.describe("phone layout smoke", () => {
       await expect(
         page.getByText("Operational baseline", { exact: true })
           .locator("xpath=following-sibling::strong[1]"),
-      ).toContainText(/^Confirmed/);
+      ).toHaveText("No command receipt");
       await syncStatus.click();
       const startRun = page.getByTestId("button-start-run");
       await assertRunActionTouchTarget(

@@ -631,6 +631,7 @@ describe("profile data health check", () => {
     const report = await before.json() as { report: { safeRepairs: Array<{ id: string; recipeKind: string }>; findings: Array<{ status: string }> } };
     expect(report.report.safeRepairs).toHaveLength(1);
     expect(report.report.safeRepairs[0]?.recipeKind).toBe("sauce");
+    expect(report.report.safeRepairs[0]?.id).toMatch(/^[a-f0-9]{64}$/);
     expect(report.report.findings.map((item) => item.status)).toContain("missing-recipe");
     const [beforeProfile] = await db.select().from(brandProfilesTable);
     expect((beforeProfile.values as Record<string, unknown>).frontlineRecipeName).toBe("Mystic Pizza Sauce");

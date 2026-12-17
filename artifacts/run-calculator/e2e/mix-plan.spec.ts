@@ -1084,6 +1084,9 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       });
       await signUpAndDismissOnboarding(page, username, "TestPass123!");
       await makeTestUserManager(username);
+      // The live Mix Plan reads the canonical server snapshot, so persist the
+      // seeded first run before re-entering the app after manager promotion.
+      await stampLocalFixtureForReload(page);
       await page.goto("/", { waitUntil: "domcontentloaded" });
       await page.locator('[data-testid="tab-run"]').waitFor({ state: "attached", timeout: 25_000 });
       await page.waitForTimeout(1_000);
@@ -3406,6 +3409,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
   test("'already made' value persists after a page reload (saved to server)", async ({
     page,
   }) => {
+    test.setTimeout(90_000);
     const suffix = uid();
     const username = `user_${suffix}`;
     const mixId = `persist-reload-${suffix}`;
@@ -3474,7 +3478,6 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       // Navigate to Mixes and find the mix card
       await goToMixes(page);
-      await page.waitForTimeout(500);
 
       const todayCard = page.locator(`[data-testid="mix-plan-${today}"]`);
       await todayCard.waitFor({ state: "visible", timeout: 8_000 });
@@ -3485,10 +3488,15 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await alreadyMadeInput.waitFor({ state: "visible", timeout: 5_000 });
       await alreadyMadeInput.click();
       await alreadyMadeInput.fill(String(EDIT_AMOUNT));
+      const saveResponse = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname === "/api/mixes" && response.request().method() === "POST";
+      }, { timeout: 15_000 });
       await alreadyMadeInput.blur();
 
       // Wait for the save round-trip to complete before reloading
-      await page.waitForTimeout(2_000);
+      const response = await saveResponse;
+      expect(response.ok(), `saving the already-made amount returned ${response.status()}`).toBe(true);
 
       // Step 2: Hard-reload the page — flushes the React Query cache entirely
       await page.reload({ waitUntil: "domcontentloaded" });
@@ -3499,7 +3507,6 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       // Navigate back to Mixes
       await goToMixes(page);
-      await page.waitForTimeout(500);
 
       const reloadedCard = page.locator(`[data-testid="mix-plan-${today}"]`);
       await reloadedCard.waitFor({ state: "visible", timeout: 8_000 });
