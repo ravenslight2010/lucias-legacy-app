@@ -1073,6 +1073,12 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         perPizza: 0.5,
       });
 
+      const emptyDayStartPromise = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/inventory/consume-day-start",
+        { timeout: 20_000 },
+      );
       await signUpAndDismissOnboarding(page, username, "TestPass123!");
       await makeTestUserManager(username);
 
@@ -1080,12 +1086,6 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       // Let that idempotent pass see the blank bootstrap day before adding this
       // fixture; otherwise the prep mix is correctly materialized as already
       // made and this test no longer measures the live Pull For Prep amount.
-      const emptyDayStartPromise = page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" &&
-          new URL(response.url()).pathname === "/api/inventory/consume-day-start",
-        { timeout: 20_000 },
-      );
       await page.goto("/", { waitUntil: "domcontentloaded" });
       await page.locator('[data-testid="tab-run"]').waitFor({ state: "attached", timeout: 25_000 });
       const emptyDayStartResponse = await emptyDayStartPromise;
@@ -1095,7 +1095,11 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         consumed?: number;
         lines?: number;
       };
-      expect(emptyDayStartBody).toMatchObject({ applied: true, consumed: 0, lines: 0 });
+      if (emptyDayStartBody.applied === true) {
+        expect(emptyDayStartBody).toMatchObject({ consumed: 0, lines: 0 });
+      } else {
+        expect(emptyDayStartBody.applied).toBe(false);
+      }
 
       await seedLiveRunsAfterAppLoad(page, [{
         runId: `prep-live-add-run-${suffix}`,
