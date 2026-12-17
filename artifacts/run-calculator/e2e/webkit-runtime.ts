@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import type { LaunchOptions } from "@playwright/test";
 
 const NIX_LIBRARY_ATTRIBUTES = ["gcc.cc.lib", "libglvnd", "x264.lib"] as const;
 
@@ -57,11 +58,11 @@ function resolveGioModulePath(): string | undefined {
   );
 }
 
-export function webkitLaunchOptions():
-  | { executablePath: string; env: NodeJS.ProcessEnv }
-  | undefined {
+export function webkitLaunchOptions(): LaunchOptions {
   const nixLibraryPath = resolveNixLibraryPath();
-  if (!nixLibraryPath) return undefined;
+  // An undefined project option inherits the shared Chromium executable.
+  // Explicitly override it with Playwright's own engine defaults on CI hosts.
+  if (!nixLibraryPath) return {};
 
   const gioModulePath = resolveGioModulePath();
   const libraryPath = [

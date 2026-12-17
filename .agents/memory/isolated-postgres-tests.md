@@ -24,3 +24,13 @@ in a versioned directory reported by pg_config.
 **How to apply:** Resolve one complete server-tool directory before starting
 an isolated cluster, and use the same installation for startup and cleanup.
 Do not substitute the project's configured database when local tools are missing.
+
+Run a temporary server in a tracked foreground background-shell process, not
+as a detached daemon launched by a short-lived command.
+
+**Why:** this environment can terminate detached descendants when their
+launching shell exits, leaving a seemingly successful PostgreSQL startup dead
+before the browser server connects.
+
+**How to apply:** keep the server's shell alive for the test run and stop it
+afterward; a successful daemon-start message alone is not a readiness check.

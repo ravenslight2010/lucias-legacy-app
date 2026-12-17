@@ -408,6 +408,63 @@ export function attachServerOwnedAutoTrackClaim(
   };
 }
 
+/**
+ * Keep the server's wall-clock case arm and sequence aligned with an accepted
+ * case claim. The claim already advances canonical progress and its next due
+ * time; leaving private bookkeeping behind lets a later worker replay it.
+ */
+export function attachClientCaseClaimToServerBookkeeping(
+  data: Record<string, unknown>,
+  claim: Pick<AutoTrackClaim, "runId" | "channel" | "sequence" | "nextDueAt">,
+): Record<string, unknown> {
+  if (claim.channel !== "case") return data;
+  if (!Number.isSafeInteger(claim.sequence) || claim.sequence < 1) {
+    throw new Error("Accepted case claims require a positive sequence");
+  }
+  if (!finiteNumber(claim.nextDueAt) || claim.nextDueAt <= 0) {
+    throw new Error("Accepted case claims require a positive next due time");
+  }
+
+  const serverState = object(data.autoTrackServerState);
+  const wallClockBookkeeping = object(serverState.wallClockBookkeeping);
+  const priorRunBookkeeping = object(wallClockBookkeeping[claim.runId]);
+  const priorServerSequences = object(priorRunBookkeeping.serverSequences);
+  const values = object(object(data.runValues)[claim.runId]);
+  const casesPerSkid = Number(values.casesPerSkid);
+  const skidsCompleted = Number(values.skidsCompleted);
+  const casesOnCurrentSkid = Number(values.casesOnCurrentSkid);
+  const totalCases = skidsCompleted * casesPerSkid + casesOnCurrentSkid;
+  const nextRunBookkeeping = {
+    ...priorRunBookkeeping,
+    caseNextDueMs: claim.nextDueAt,
+    caseClaimRetry: false,
+    serverSequences: {
+      ...priorServerSequences,
+      case: claim.sequence,
+    },
+    ...(Number.isFinite(casesPerSkid)
+      && casesPerSkid > 0
+      && Number.isFinite(skidsCompleted)
+      && Number.isFinite(casesOnCurrentSkid)
+      && Number.isFinite(totalCases)
+      && totalCases >= 0
+      ? { lastExpectedCases: Math.floor(totalCases) }
+      : {}),
+  };
+
+  return {
+    ...data,
+    autoTrackServerState: {
+      ...serverState,
+      version: 1,
+      wallClockBookkeeping: {
+        ...wallClockBookkeeping,
+        [claim.runId]: nextRunBookkeeping,
+      },
+    },
+  };
+}
+
 export function applyAutoTrackClaim(
   stored: unknown,
   claim: AutoTrackClaim,

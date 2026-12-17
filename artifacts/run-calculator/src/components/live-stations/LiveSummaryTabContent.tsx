@@ -818,19 +818,37 @@ export const LiveSummaryTabContent = memo(function LiveSummaryTabContent() {
     [dayTimeline.runs],
   );
   const pendingHistoryUploads = pendingCompletedHistoryCount();
-  const [ingredientDetailRunId, setIngredientDetailRunId] = useState<string | null>(null);
-  const [, refreshIngredientDetail] = useState(0);
+  const [ingredientDetail, setIngredientDetail] = useState<{
+    run: RunMeta;
+    values: FormValues;
+    isToday: boolean;
+  } | null>(null);
+  const ingredientDetailRunId = ingredientDetail?.run.id ?? null;
   useEffect(() => {
     if (!ingredientDetailRunId) return;
     return subscribeRunValuesWrites((runId) => {
       if (runId === ingredientDetailRunId) {
-        refreshIngredientDetail((revision) => revision + 1);
+        setIngredientDetail((current) => {
+          if (current?.run.id !== runId) return current;
+          return {
+            ...current,
+            values: loadRunValues(runId) ?? current.values,
+          };
+        });
       }
     });
   }, [ingredientDetailRunId]);
+  const showTodayIngredientDetail = (run: RunMeta) => {
+    const isCurrentRun = run.id === currentRun.id;
+    const hasStarted = Boolean(run.startedAt || run.endedAt);
+    const values = isCurrentRun && !hasStarted
+      ? v
+      : loadRunValues(run.id) ?? runValuesById.get(run.id) ?? (isCurrentRun ? v : DEFAULT_VALUES);
+    setIngredientDetail({ run: { ...run }, values, isToday: true });
+  };
   useAutomaticUpdateReloadBlocker(
     "ingredient-detail-dialog",
-    Boolean(ingredientDetailRunId),
+    Boolean(ingredientDetail),
   );
   return (
     <>
@@ -1522,8 +1540,8 @@ export const LiveSummaryTabContent = memo(function LiveSummaryTabContent() {
                             )}
                             {/* Run card */}
                             {isCurrentRun
-                              ? SummaryCard({ run, isCurrent: true, onShowDetail: () => setIngredientDetailRunId(run.id) })
-                              : SummaryCard({ run, readOnly: isUpcoming ? false : undefined, onShowDetail: () => setIngredientDetailRunId(run.id) })
+                              ? SummaryCard({ run, isCurrent: true, onShowDetail: () => showTodayIngredientDetail(run) })
+                              : SummaryCard({ run, readOnly: isUpcoming ? false : undefined, onShowDetail: () => showTodayIngredientDetail(run) })
                             }
                           </div>
                         );
@@ -1594,7 +1612,11 @@ export const LiveSummaryTabContent = memo(function LiveSummaryTabContent() {
                                         run,
                                         readOnly: true,
                                         runVals: day.runValues[run.id] as FormValues | undefined,
-                                        onShowDetail: () => setIngredientDetailRunId(run.id),
+                                        onShowDetail: () => setIngredientDetail({
+                                          run: { ...run },
+                                          values: (day.runValues?.[run.id] ?? DEFAULT_VALUES) as FormValues,
+                                          isToday: false,
+                                        }),
                                       })}
                                       <ApplicatorEvidenceReview
                                         day={day}
@@ -1616,35 +1638,9 @@ export const LiveSummaryTabContent = memo(function LiveSummaryTabContent() {
                 })()}
     {/* Ingredient Detail dialog — state lives here to survive parent re-renders */}
     {(() => {
-      if (!ingredientDetailRunId) return null;
-      // Find the run's values from today or history
-      let detailRun: RunMeta | undefined;
-      let detailVals: FormValues | undefined;
-      const todayRun = dayState.runs.find((r: any) => r.id === ingredientDetailRunId);
-      if (todayRun) {
-        detailRun = todayRun;
-        const isCurrentRun = todayRun.id === currentRun.id;
-        const hasStarted = Boolean(todayRun.startedAt || todayRun.endedAt);
-        // A pending current run follows the active form. Once it has started,
-        // Ingredient Detail must use its durable snapshot instead: the active
-        // form may be overlaid with a newer shared recipe. For a non-selected
-        // run, read its durable snapshot when detail is rendered: the summary
-        // map may not yet reflect a just-acknowledged recipe write.
-        detailVals = isCurrentRun
-          ? hasStarted
-            ? loadRunValues(todayRun.id)
-            : v
-          : loadRunValues(todayRun.id);
-      } else {
-        for (const day of history) {
-          if (day.runValues?.[ingredientDetailRunId]) {
-            const hr = (day.runs as RunMeta[]).find((r: RunMeta) => r.id === ingredientDetailRunId);
-            if (hr) { detailRun = hr; detailVals = day.runValues[ingredientDetailRunId] as FormValues; }
-            break;
-          }
-        }
-      }
-      if (!detailRun || !detailVals) return null;
+      if (!ingredientDetail) return null;
+      const detailRun = ingredientDetail.run;
+      const detailVals = ingredientDetail.values;
       // Ingredient Detail must use the same effective recipe as today's
       // consumption math. Apply the day-state overlay directly here instead
       // of relying on the module-level mirror effect: opening the dialog in
@@ -1652,7 +1648,7 @@ export const LiveSummaryTabContent = memo(function LiveSummaryTabContent() {
       // Historical runs are intentionally left untouched by today's overlay.
       const dv = withTodaySubstitutions(
         detailVals,
-        Boolean(todayRun),
+        ingredientDetail.isToday,
         dayState.substitutions,
       );
       const ds = computeSummaryStatsShared(dv, DEFAULT_PEP_TYPES);
@@ -1663,8 +1659,20 @@ export const LiveSummaryTabContent = memo(function LiveSummaryTabContent() {
       const dName = (dv.doughRecipeName ?? "").trim() || "Dough";
       const pkgRows = aggregatePackagingNeeds([dv]);
       return (
-        <Dialog open={!!ingredientDetailRunId} onOpenChange={open => { if (!open) setIngredientDetailRunId(null); }}>
-          <DialogContent className="max-w-md max-h-[80vh] overflow-y-auto">
+        <Dialog open={!!ingredientDetail} onOpenChange={open => { if (!open) setIngredientDetail(null); }}>
+          <DialogContent
+            className="max-w-md max-h-[80vh] overflow-y-auto"
+            onKeyDownCapture={(event) => {
+              if (event.key !== "Escape") return;
+              event.preventDefault();
+              event.stopPropagation();
+              setIngredientDetail(null);
+            }}
+            onEscapeKeyDown={(event) => {
+              event.preventDefault();
+              setIngredientDetail(null);
+            }}
+          >
             <DialogHeader>
               <DialogTitle>Ingredient Detail — {runLabel(detailRun)}</DialogTitle>
             </DialogHeader>

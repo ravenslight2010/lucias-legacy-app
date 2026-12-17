@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import {
@@ -8,6 +9,9 @@ import {
 } from "./isolation";
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 
+const test = testForRoutedTransport([
+  "marked profile selects Crust for a new run, not an already-started run",
+]);
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const API_BASE = requireLocalFixtureApiOrigin(
@@ -38,46 +42,24 @@ async function signIn(page: Page, username: string): Promise<void> {
 
 async function writeDoughRecipe(
   page: Page,
+  account: Pick<AuthorizedTestAccount, "token">,
   recipe: { id: string; name: string; isPremadeCrust: boolean },
 ): Promise<void> {
-  const result = await page.evaluate(async (item) => {
-    const current = await fetch("/api/dough-recipes", { cache: "no-store" });
-    const epoch = current.headers.get("x-master-data-epoch");
-    if (!current.ok || !epoch) return { status: current.status, hasEpoch: Boolean(epoch) };
-    const snapshot = await current.json() as {
-      items?: Array<{ id: string; name: string; updatedAt?: string }>;
-    };
-    const existing = snapshot.items?.find((candidate) => candidate.id === item.id);
-    if (existing && existing.name !== item.name) {
-      return { status: 409, hasEpoch: true, error: "fixture_id_collision" };
-    }
-    const response = await fetch("/api/dough-recipes", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Master-Data-Epoch": epoch,
-      },
-      body: JSON.stringify({
-        items: [{
-          ...item,
-          ...(existing?.updatedAt ? { updatedAt: existing.updatedAt } : {}),
-          notes: "",
-          components: [{ ingredient: "Synthetic Dough Flour", lbs: 10 }],
-          enabled: true,
-          brand: "",
-          flavors: [],
-        }],
-      }),
-    });
-    const body = await response.json().catch(() => ({})) as { error?: unknown };
-    return {
-      status: response.status,
-      hasEpoch: true,
-      error: typeof body.error === "string" ? body.error : null,
-    };
-  }, recipe);
-  expect(result.hasEpoch, "dough recipe write uses the current master-data epoch").toBe(true);
-  expect(result.status, `dough recipe fixture write (${result.error ?? "no error code"})`).toBe(200);
+  const currentResponse = await page.request.get(`${API_BASE}/api/dough-recipes`, {
+    headers: { Cookie: `rc_auth=${account.token}` },
+  });
+  if (!currentResponse.ok()) {
+    throw new Error(`Fixture dough recipe read failed: HTTP ${currentResponse.status()}`);
+  }
+  const current = await currentResponse.json() as {
+    items?: Array<{ id: string; updatedAt?: string }>;
+  };
+  const existing = current.items?.find((item) => item.id === recipe.id);
+  await fixtures.seedNamedRecipe("dough", account, {
+    ...recipe,
+    ...(existing?.updatedAt ? { updatedAt: existing.updatedAt } : {}),
+    components: [{ ingredient: "Synthetic Dough Flour", lbs: 10 }],
+  });
 }
 
 async function writeDoughProfile(
@@ -214,7 +196,11 @@ test("marked profile selects Crust for a new run, not an already-started run", a
     },
   });
   await signIn(page, username);
-  await writeDoughRecipe(page, { id: recipeId, name: recipeName, isPremadeCrust: false });
+  await writeDoughRecipe(page, account, {
+    id: recipeId,
+    name: recipeName,
+    isPremadeCrust: false,
+  });
   await writeDoughProfile(account, brand, flavor, recipeName);
 
   // Reload so both the shared recipe and profile are adopted from the server.
@@ -248,7 +234,11 @@ test("marked profile selects Crust for a new run, not an already-started run", a
 
   // A later manager classification must not rewrite a production run that has
   // already started. Re-entering the app also exercises persisted run mode.
-  await writeDoughRecipe(page, { id: recipeId, name: recipeName, isPremadeCrust: true });
+  await writeDoughRecipe(page, account, {
+    id: recipeId,
+    name: recipeName,
+    isPremadeCrust: true,
+  });
   // Hold canonical master data across the reload. Profile selection must wait
   // for the manager-controlled recipe marker instead of silently defaulting
   // the new run to Dough while startup data is unavailable.

@@ -11,9 +11,15 @@ import {
   test,
   type Browser,
   type Page,
+  type Response as PlaywrightResponse,
   type TestInfo,
 } from "@playwright/test";
 import { Client } from "pg";
+import { captureFullPageEvidence } from "./full-page-evidence.mjs";
+import { observeWebKitResizeEvidence } from "./webkit-resize-observer-evidence";
+import {
+  trackPageErrorsWithReloadProof, verifyReloadDiagnostics,
+} from "./reload-diagnostic-proof.mjs";
 import {
   DEFAULT_MANAGER_CAPABILITIES,
   cleanupTestUsers,
@@ -26,6 +32,23 @@ import {
 } from "./onboarding";
 
 const PASSWORD = "TestPass123!";
+const reloadDiagnosticPaths = [
+  "/api/me", "/api/incidents",
+  "/api/merged-away",
+  "/api/run-templates",
+  "/api/factory-data",
+  "/api/applicator-batch-evidence",
+  { path: "/api/field-checks/observations", readPath: "/api/field-checks" },
+  "/api/brand-profiles", "/api/factory-data/operational",
+  "/api/master-data/bootstrap",
+  {
+    path: "/api/sync/operational-intents/cursor",
+    readPath: "/api/sync/operational-intents/cursor?after=200",
+  },
+  { path: "/api/sync/events", readPath: "/api/sync/today" },
+  "/api/sync/today",
+  "/api/die-types", "/api/supervisor-pin",
+];
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const testUsernames = new Set<string>();
 let fixtureId: number | null = null;
@@ -371,6 +394,7 @@ test.afterAll(async () => {
 
 test("loads the active view without hiding large queue history", async ({
   page,
+  browserName,
 }, testInfo: TestInfo) => {
   // Rendering and paging the intentionally large history fixture is a bounded
   // performance scenario, not a unit-sized interaction. Keep the timeout
@@ -380,7 +404,33 @@ test("loads the active view without hiding large queue history", async ({
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const cursorRequestEvidence: string[] = [];
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
+  const queueUrlDetail = (urlText: string) => {
+    try {
+      const url = new URL(urlText);
+      if (!url.pathname.endsWith("/api/manager-action-queue")) return null;
+      return `${url.pathname} queryKeys=${[...url.searchParams.keys()].sort().join(",") || "none"}`;
+    } catch {
+      return null;
+    }
+  };
+  page.on("request", (request) => {
+    const detail = queueUrlDetail(request.url());
+    if (detail) cursorRequestEvidence.push(`${request.method()} ${detail}`);
+  });
+  page.on("response", (response) => {
+    const detail = queueUrlDetail(response.url());
+    if (detail) cursorRequestEvidence.push(`${response.request().method()} ${detail} ${response.status()}`);
+  });
+  page.on("requestfailed", (request) => {
+    const detail = queueUrlDetail(request.url());
+    if (detail) {
+      cursorRequestEvidence.push(
+        `${request.method()} ${detail} failed: ${request.failure()?.errorText ?? "unknown"}`,
+      );
+    }
+  });
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -420,6 +470,10 @@ test("loads the active view without hiding large queue history", async ({
   const resolvedOption = page
     .getByLabel("Filter action status")
     .locator("option[value='resolved']");
+  await expect.poll(async () => {
+    const text = await resolvedOption.textContent();
+    return Number(text?.match(/\((\d+)\)\s*$/)?.[1] ?? 0);
+  }).toBeGreaterThanOrEqual(LARGE_HISTORY_COUNT);
   const resolvedOptionText = await resolvedOption.textContent();
   const resolvedOptionCount = Number(
     resolvedOptionText?.match(/\((\d+)\)\s*$/)?.[1],
@@ -470,18 +524,118 @@ test("loads the active view without hiding large queue history", async ({
     pageNumber < 10 && (await oldestHistoryItem.count()) === 0;
     pageNumber += 1
   ) {
-    const nextPageResponse = page.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return (
-        response.request().method() === "GET" &&
-        url.pathname.endsWith("/api/manager-action-queue") &&
-        url.searchParams.has("cursor")
-      );
+    const loadOlderHistoryButton = page.getByRole("button", {
+      name: "Load older history",
+      exact: true,
     });
-    await page
-      .getByRole("button", { name: "Load older history", exact: true })
-      .click();
-    await expect((await nextPageResponse).ok()).toBe(true);
+    if (browserName === "webkit") {
+      await loadOlderHistoryButton.evaluate((element) => {
+        element.scrollIntoView({
+          block: "center",
+          inline: "nearest",
+          behavior: "instant",
+        });
+      });
+      await expect
+        .poll(() =>
+          loadOlderHistoryButton.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const hitTarget = document.elementFromPoint(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2,
+            );
+            return hitTarget === element || element.contains(hitTarget);
+          }),
+        )
+        .toBe(true);
+    }
+    const buttonBox = await loadOlderHistoryButton.boundingBox();
+    expect(buttonBox).not.toBeNull();
+    if (!buttonBox) throw new Error("Load older history button is not visible.");
+    let cursorWaitError: unknown;
+    const nextPageResponse = page
+      .waitForResponse(
+        (response) => {
+          const url = new URL(response.url());
+          return (
+            response.request().method() === "GET" &&
+            url.pathname.endsWith("/api/manager-action-queue") &&
+            url.searchParams.has("cursor")
+          );
+        },
+        { timeout: 30_000 },
+      )
+      .catch((error: unknown) => {
+        cursorWaitError = error;
+        return null;
+      });
+    let cursorResponse: PlaywrightResponse;
+    try {
+      if (browserName === "webkit") {
+        const clickPoint = {
+          x: buttonBox.x + buttonBox.width / 2,
+          y: buttonBox.y + buttonBox.height / 2,
+        };
+        const clickTargetIsButton = await loadOlderHistoryButton.evaluate(
+          (element, point) => {
+            const hitTarget = document.elementFromPoint(point.x, point.y);
+            return hitTarget === element || element.contains(hitTarget);
+          },
+          clickPoint,
+        );
+        expect(clickTargetIsButton).toBe(true);
+        await page.mouse.click(clickPoint.x, clickPoint.y);
+      } else {
+        await loadOlderHistoryButton.click({ timeout: 30_000 });
+      }
+      const response = await nextPageResponse;
+      if (!response) {
+        throw cursorWaitError ?? new Error("Cursor response was not observed.");
+      }
+      cursorResponse = response;
+    } catch (error) {
+      let buttonState: unknown = "unavailable";
+      try {
+        buttonState = await page
+          .getByRole("button", { name: "Load older history", exact: true })
+          .evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const hitTarget = document.elementFromPoint(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2,
+            );
+            return {
+              connected: element.isConnected,
+              disabled: (element as HTMLButtonElement).disabled,
+              rect: {
+                x: rect.x,
+                y: rect.y,
+                width: rect.width,
+                height: rect.height,
+              },
+              pointerEvents: getComputedStyle(element).pointerEvents,
+              hitTargetTag: hitTarget?.tagName ?? null,
+              hitTargetRole: hitTarget?.getAttribute("role") ?? null,
+              hitTargetLabel: hitTarget?.getAttribute("aria-label") ?? null,
+              hitTargetIsButton:
+                hitTarget === element || element.contains(hitTarget),
+            };
+          });
+      } catch {
+        // Keep the original Playwright failure; diagnostics are best-effort.
+      }
+      await testInfo.attach("manager-queue-cursor-network-evidence.json", {
+        body: Buffer.from(JSON.stringify({
+          browser: testInfo.project.name,
+          events: cursorRequestEvidence,
+          button: buttonState,
+          data: "synthetic fixture; query values, request bodies, and credentials omitted",
+        }, null, 2)),
+        contentType: "application/json",
+      }).catch(() => {});
+      throw error;
+    }
+    await expect(cursorResponse.ok()).toBe(true);
     // The click starts an async cursor request. Do not issue the next click
     // while this one is disabled: on the final page the button is removed as
     // soon as item 1 mounts, which can strand a pending Playwright click.
@@ -505,6 +659,7 @@ test("loads the active view without hiding large queue history", async ({
   await page.screenshot({
     path: testInfo.outputPath("queue-large-history-all.png"),
   });
+  await verifyReloadDiagnostics(browserErrors, testInfo);
   expect(browserErrors).toEqual([]);
 });
 
@@ -519,8 +674,15 @@ test("shows a stale update error, then refreshes and safely retries", async ({
   const first = await firstContext.newPage();
   const second = await secondContext.newPage();
   const browserErrors: string[] = [];
+  const resizeEvidence: Array<{ page: string; evidence: string[] }> = [];
+  if (testInfo.project.use.browserName === "webkit") {
+    resizeEvidence.push(
+      { page: "first", evidence: await observeWebKitResizeEvidence(first) },
+      { page: "second", evidence: await observeWebKitResizeEvidence(second) },
+    );
+  }
   for (const page of [first, second]) {
-    page.on("pageerror", (error) => browserErrors.push(error.message));
+    trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
     page.on("response", (response) => {
       if (response.status() >= 500) {
         browserErrors.push(
@@ -668,6 +830,13 @@ test("shows a stale update error, then refreshes and safely retries", async ({
     } finally {
       await db.end().catch(() => {});
     }
+    await verifyReloadDiagnostics(browserErrors, testInfo);
+    if (resizeEvidence.some((record) => record.evidence.length > 0)) {
+      await testInfo.attach("webkit-resize-observer-evidence.json", {
+        body: JSON.stringify({ pages: resizeEvidence }, null, 2),
+        contentType: "application/json",
+      });
+    }
     expect(browserErrors).toEqual([]);
   } finally {
     await first.close();
@@ -683,7 +852,7 @@ test("opens a scoped sync queue item in the sync diagnostics workflow", async ({
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -726,13 +895,13 @@ test("opens a scoped sync queue item in the sync diagnostics workflow", async ({
   // workflow, rather than only updating the URL hash or invoking a callback.
   await expect(page).toHaveURL(/#sync-diagnostics$/);
   await expect(
-    page.locator('button[title="Sync connected"], button[title^="Sync:"]'),
+    page.locator('button[title^="Transport connected · "], button[title^="Sync:"]'),
   ).toBeVisible();
   // The source link selects the diagnostics workflow; the download action is
   // inside the status popover, so open that user-facing control before checking
   // its action rather than relying on hidden DOM content.
   await page
-    .locator('button[title="Sync connected"], button[title^="Sync:"]')
+    .locator('button[title^="Transport connected · "], button[title^="Sync:"]')
     .click();
   await expect(
     page.getByRole("button", { name: "Download sync diagnostics" }),
@@ -740,6 +909,7 @@ test("opens a scoped sync queue item in the sync diagnostics workflow", async ({
   await page.screenshot({
     path: testInfo.outputPath("queue-source-sync-workflow.png"),
   });
+  await verifyReloadDiagnostics(browserErrors, testInfo);
   expect(browserErrors).toEqual([]);
 });
 
@@ -749,7 +919,7 @@ test("keeps a completed sync merge in resolved review history", async ({
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -784,6 +954,7 @@ test("keeps a completed sync merge in resolved review history", async ({
   await page.screenshot({
     path: testInfo.outputPath("queue-resolved-sync-review.png"),
   });
+  await verifyReloadDiagnostics(browserErrors, testInfo);
   expect(browserErrors).toEqual([]);
 });
 
@@ -793,7 +964,7 @@ test("opens an incident queue item in the matching incident review surface", asy
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -830,11 +1001,41 @@ test("opens an incident queue item in the matching incident review surface", asy
   const incidentHeader = visibleQueue
     .getByText(`Incident source ${incidentFixtureId}`, { exact: true })
     .locator("xpath=../../..");
-  await incidentHeader.getByRole("link", { name: "Open source" }).click();
+  const incidentSourceLink = incidentHeader.getByRole("link", { name: "Open source" });
+  await incidentSourceLink.evaluate((anchor) => {
+    const evidence: Record<string, unknown> = {
+      href: anchor.getAttribute("href"),
+      clicked: false,
+      hashChange: false,
+    };
+    (window as unknown as Record<string, unknown>).__managerSourceNavigation = evidence;
+    anchor.addEventListener("click", (event) => {
+      evidence.clicked = true;
+      window.addEventListener("hashchange", () => {
+        evidence.hashChange = true;
+      }, { once: true });
+      window.setTimeout(() => {
+        evidence.defaultPrevented = event.defaultPrevented;
+        evidence.hashAfterClick = window.location.hash;
+      }, 0);
+    }, { capture: true, once: true });
+  });
+  await incidentSourceLink.click();
 
   // Assert the rendered review surface and the selected incident's content,
   // not merely the hash that the source link wrote.
-  await expect(page).toHaveURL(new RegExp(`#incidents/${incidentFixtureId}$`));
+  try {
+    await expect(page).toHaveURL(new RegExp(`#incidents/${incidentFixtureId}$`));
+  } catch (error) {
+    const evidence = await page.evaluate(() =>
+      (window as unknown as Record<string, unknown>).__managerSourceNavigation ?? null,
+    ).catch(() => null);
+    await testInfo.attach("incident-source-navigation-evidence.json", {
+      body: JSON.stringify({ url: page.url(), evidence }),
+      contentType: "application/json",
+    }).catch(() => {});
+    throw error;
+  }
   await expect(
     page.getByText("Reported issues", { exact: true }),
   ).toBeVisible();
@@ -874,16 +1075,18 @@ test("opens an incident queue item in the matching incident review surface", asy
       exact: true,
     }),
   ).toBeVisible();
+  await verifyReloadDiagnostics(browserErrors, testInfo);
   expect(browserErrors).toEqual([]);
 });
 
 test("keeps a direct sync diagnostics panel focused after reload", async ({
   page,
+  browserName,
 }, testInfo: TestInfo) => {
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -902,7 +1105,7 @@ test("keeps a direct sync diagnostics panel focused after reload", async ({
   // Use a new page in the authenticated context so this is a true direct
   // entry, rather than a hash-only navigation on the already-mounted shell.
   const directPage = await page.context().newPage();
-  directPage.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(directPage, browserErrors, testInfo, reloadDiagnosticPaths);
   directPage.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -955,10 +1158,8 @@ test("keeps a direct sync diagnostics panel focused after reload", async ({
       exact: true,
     }),
   ).toBeVisible();
-  await directPage.screenshot({
-    path: testInfo.outputPath("incident-direct-link-reload.png"),
-    fullPage: true,
-  });
+  await captureFullPageEvidence(directPage, testInfo, "incident-direct-link-reload.png", browserName);
+  await verifyReloadDiagnostics(browserErrors, testInfo);
   await directPage.close();
   expect(browserErrors).toEqual([]);
 });
@@ -969,7 +1170,7 @@ test("keeps a direct sync diagnostics link focused after reload", async ({
   const username = uniqueTestId("e2e_manager_sync_reload");
   testUsernames.add(username);
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, reloadDiagnosticPaths);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -986,7 +1187,7 @@ test("keeps a direct sync diagnostics link focused after reload", async ({
   // Use a new page in the authenticated context so this is a true direct
   // entry, rather than a hash-only navigation on the already-mounted shell.
   const directPage = await page.context().newPage();
-  directPage.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(directPage, browserErrors, testInfo, reloadDiagnosticPaths);
   directPage.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(
@@ -1003,11 +1204,11 @@ test("keeps a direct sync diagnostics link focused after reload", async ({
     await expect(directPage.getByTestId("summary-tools-header")).toBeVisible();
     await expect(
       directPage.locator(
-        'button[title="Sync connected"], button[title^="Sync:"]',
+        'button[title^="Transport connected · "], button[title^="Sync:"]',
       ),
     ).toBeVisible();
     await directPage
-      .locator('button[title="Sync connected"], button[title^="Sync:"]')
+      .locator('button[title^="Transport connected · "], button[title^="Sync:"]')
       .click();
     await expect(
       directPage.getByRole("button", { name: "Download sync diagnostics" }),
@@ -1018,11 +1219,11 @@ test("keeps a direct sync diagnostics link focused after reload", async ({
     await expect(directPage.getByTestId("summary-tools-header")).toBeVisible();
     await expect(
       directPage.locator(
-        'button[title="Sync connected"], button[title^="Sync:"]',
+        'button[title^="Transport connected · "], button[title^="Sync:"]',
       ),
     ).toBeVisible();
     await directPage
-      .locator('button[title="Sync connected"], button[title^="Sync:"]')
+      .locator('button[title^="Transport connected · "], button[title^="Sync:"]')
       .click();
     await expect(
       directPage.getByRole("button", { name: "Download sync diagnostics" }),
@@ -1033,6 +1234,7 @@ test("keeps a direct sync diagnostics link focused after reload", async ({
     await directPage.screenshot({
       path: testInfo.outputPath("sync-diagnostics-direct-link-reload.png"),
     });
+    await verifyReloadDiagnostics(browserErrors, testInfo);
     expect(browserErrors).toEqual([]);
   } finally {
     await directPage.close();

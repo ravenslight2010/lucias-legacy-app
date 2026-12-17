@@ -8,7 +8,7 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
-import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 
 const evidenceDir = resolve(process.cwd(), "../../.local/tasks/evidence/qc-slice-4-import-review");
 const viewports = [
@@ -58,6 +58,10 @@ function safeDiagnostic(value: string) {
 }
 
 test("authenticated managers review committed imports with stale conflict, retry, badge refresh, and persistence", async ({ browser, playwright, baseURL }, testInfo) => {
+  // This journey drives three authenticated browsers through four viewport
+  // sizes, two retries, and multiple reloads; WebKit needs a bounded allowance
+  // for the same complete assertions and screenshots.
+  test.setTimeout(120_000);
   const apiOrigin = requireLocalFixtureApiOrigin("QC import-review synthetic verification");
   const dbUrl = requireDedicatedTestDatabase("QC import-review synthetic verification");
   const fixtures = await AuthorizedBrowserFixtures.create(
@@ -79,6 +83,7 @@ test("authenticated managers review committed imports with stale conflict, retry
   const taskRouteStatuses: number[] = [];
   const contexts: Array<Awaited<ReturnType<typeof browser.newContext>>> = [];
   let persisted: { reviewEvents: number; rejected: boolean; verified: boolean; reasonsPersisted: boolean } | null = null;
+  let freshBootstrapRead: { status: number; json: boolean } | null = null;
   let fixtureCleanup = "not started";
 
   try {
@@ -177,12 +182,14 @@ test("authenticated managers review committed imports with stale conflict, retry
     const operatorPage = await operatorContext.newPage();
 
     for (const page of [page1, page2, operatorPage]) {
+      captureNavigationPageErrors(
+        page,
+        testInfo.project.name === "webkit",
+        unexpectedPageErrors,
+      );
       page.on("pageerror", (error) => {
         const entry = safeDiagnostic(`${error.name}: ${error.message}`);
         diagnostics.push(`pageerror: ${entry}`);
-        if (!isBackgroundWebKitNetworkDiagnostic(error, testInfo.project.name)) {
-          unexpectedPageErrors.push(entry);
-        }
       });
       page.on("console", (message) => {
         if (message.type() === "error") diagnostics.push(`console: ${safeDiagnostic(message.text())}`);
@@ -405,6 +412,14 @@ test("authenticated managers review committed imports with stale conflict, retry
     expect(persisted.rejected).toBe(true);
     expect(persisted.verified).toBe(true);
     expect(persisted.reasonsPersisted).toBe(true);
+    freshBootstrapRead = await operatorPage.evaluate(async () => {
+      const response = await fetch("/api/master-data/bootstrap", { cache: "no-store" });
+      return {
+        status: response.status,
+        json: response.headers.get("content-type")?.includes("application/json") ?? false,
+      };
+    });
+    expect(freshBootstrapRead).toEqual({ status: 200, json: true });
     expect(unexpectedPageErrors, "unexpected JavaScript/page errors").toEqual([]);
     expect(taskRouteFailures, "unexpected QC import review API failures").toEqual([]);
   } finally {
@@ -425,6 +440,7 @@ test("authenticated managers review committed imports with stale conflict, retry
       unexpectedPageErrors,
       diagnostics: diagnostics.map(safeDiagnostic),
       persisted,
+      freshBootstrapRead,
       fixtureCleanup,
       traces: "off",
       rawCredentialsOrTrace: "not retained",

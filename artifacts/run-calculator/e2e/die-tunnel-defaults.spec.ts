@@ -75,14 +75,14 @@ async function signUpAndDismissOnboarding(
 async function openRunForm(page: Page): Promise<void> {
   // Line settings are supervisor-gated. Fresh test users can unlock the
   // local supervisor mode with the documented default PIN.
-  const mode = page.getByRole("button", { name: /^(Operator|Supervisor)$/ });
+  const mode = page.getByRole("button", { name: "Enter supervisor mode", exact: true });
   await expect(mode).toBeVisible();
-  if ((await mode.innerText()).trim() === "Operator") {
-    await mode.click();
-    await page.getByRole("heading", { name: "Supervisor Access" }).waitFor({ state: "visible" });
-    await page.locator('input[type="password"]').fill("1234");
-    await page.getByRole("button", { name: "Unlock", exact: true }).click();
-  }
+  await mode.click();
+  await page.getByRole("heading", { name: "Supervisor Access" }).waitFor({ state: "visible" });
+  await page.locator('input[type="password"]').fill("1234");
+  await page.getByRole("button", { name: "Unlock", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Exit supervisor mode", exact: true }))
+    .toBeVisible();
 
   // Die selection and the line-setting inputs are part of the Run tab's
   // collapsed Line Setup section.
@@ -176,7 +176,8 @@ test.describe("run-form die defaults and split timer", () => {
     await page.getByRole("spinbutton", { name: "Cycle Speed (cyc/min)", exact: true }).fill("10");
     await page.getByRole("spinbutton", { name: "Speed Adjustment", exact: true }).fill("1");
     await page.getByRole("spinbutton", { name: "Freeze tunnel time (min)", exact: true }).fill("10");
-    await page.getByRole("spinbutton", { name: "Pizzas Per Case", exact: true }).fill("12");
+    const pizzasPerCase = page.getByRole("spinbutton", { name: "Pizzas Per Case", exact: true });
+    await pizzasPerCase.fill("12");
     await page.getByRole("spinbutton", { name: "Cases Per Skid", exact: true }).fill("10");
 
     const pressOven = page.getByLabel("Press / Oven transit (min)");
@@ -186,17 +187,77 @@ test.describe("run-form die defaults and split timer", () => {
     await frontline.blur();
     const runId = (await page.getByTestId("run-identity").getAttribute("data-run-id"))!;
     expect(runId).toBeTruthy();
-    await expect.poll(async () => {
-      const response = await page.request.get(`/api/sync/today?today=${localDate()}`);
-      if (!response.ok()) return false;
-      const saved = await response.json();
-      // Bind to the rendered owner, not server currentIndex or another
-      // project run with coincidentally equal settings.
-      const value = saved.runValues?.[runId];
-      if (!value || value.casesNeeded !== 50 || value.crustsPerCycle !== 2 ||
-        value.cycleSpeed !== 10 || value.pressOvenMin !== 0.1 || value.frontlineMin !== 0.1) return false;
-      return true;
-    }, { timeout: 20_000 }).toBe(true);
+    let lastServerEvidence: Record<string, unknown> | null = null;
+    try {
+      await expect.poll(async () => {
+        const response = await page.request.get(`/api/sync/today?today=${localDate()}`);
+        if (!response.ok()) {
+          lastServerEvidence = { status: response.status(), unavailable: true };
+          return false;
+        }
+        const saved = await response.json() as {
+          currentRunId?: string;
+          dayState?: { currentRunId?: string; runs?: Array<{ id?: string }> };
+          runValues?: Record<string, Record<string, unknown>>;
+        };
+        // Bind to the rendered owner, not server currentIndex or another
+        // project run with coincidentally equal settings.
+        const value = saved.runValues?.[runId];
+        lastServerEvidence = {
+          status: response.status(),
+          currentRunId: saved.currentRunId ?? saved.dayState?.currentRunId,
+          runIds: saved.dayState?.runs?.map((run) => run.id).filter(Boolean),
+          values: value ? {
+            casesNeeded: value.casesNeeded,
+            crustsPerCycle: value.crustsPerCycle,
+            cycleSpeed: value.cycleSpeed,
+            pizzasPerCase: value.pizzasPerCase,
+            pressOvenMin: value.pressOvenMin,
+            frontlineMin: value.frontlineMin,
+          } : null,
+        };
+        if (!value || value.casesNeeded !== 50 || value.crustsPerCycle !== 2 ||
+          value.cycleSpeed !== 10 || value.pizzasPerCase !== 12 ||
+          value.pressOvenMin !== 0.1 || value.frontlineMin !== 0.1) return false;
+        return true;
+      }, { timeout: 20_000 }).toBe(true);
+    } catch (error) {
+      const localEvidence = await page.evaluate((id) => {
+        const read = (key: string): Record<string, unknown> => {
+          try {
+            return JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;
+          } catch {
+            return {};
+          }
+        };
+        const day = read("run-calc-day");
+        const values = read(`run-calc-run-${id}`);
+        const selected = day.runs && Array.isArray(day.runs)
+          ? day.runs[Number(day.currentIndex)] as { id?: string } | undefined
+          : undefined;
+        const pick = (source: Record<string, unknown>) => ({
+          casesNeeded: source.casesNeeded,
+          crustsPerCycle: source.crustsPerCycle,
+          cycleSpeed: source.cycleSpeed,
+          pizzasPerCase: source.pizzasPerCase,
+          pressOvenMin: source.pressOvenMin,
+          frontlineMin: source.frontlineMin,
+        });
+        return {
+          requestedRunId: id,
+          selectedRunId: selected?.id,
+          localValues: pick(values),
+          syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+            ?.getAttribute("aria-label"),
+        };
+      }, runId);
+      await test.info().attach("die-tunnel-save-evidence.json", {
+        body: JSON.stringify({ lastServerEvidence, localEvidence }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
+    await expect(pizzasPerCase).toHaveValue("12");
     for (const viewport of [
       { width: 390, height: 844 },
       { width: 768, height: 1024 },
@@ -296,7 +357,7 @@ test.describe("run-form die defaults and split timer", () => {
     const secondTab = await peerContext.newPage();
     try {
       await secondTab.goto("/", { waitUntil: "domcontentloaded" });
-      await secondTab.locator('[title="Sync connected"]').waitFor({ state: "visible", timeout: 20_000 });
+      await secondTab.locator('[title^="Transport connected · "]').waitFor({ state: "visible", timeout: 20_000 });
       // Selection is device-local: a cold browser may initially select its
       // pending blank run. Select the same canonical run through normal UI.
       const peerResponse = await secondTab.request.get(`/api/sync/today?today=${today}`);

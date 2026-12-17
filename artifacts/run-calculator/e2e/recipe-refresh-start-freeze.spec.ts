@@ -4,6 +4,7 @@ import {
   type Locator,
   type Page,
   type Request,
+  type Response,
   type Route,
 } from "@playwright/test";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
@@ -57,6 +58,20 @@ async function openSettings(page: Page): Promise<Locator> {
   return dialog;
 }
 
+async function closeSettingsDialog(
+  page: Page,
+  dialog: Locator,
+  force = false,
+): Promise<void> {
+  const close = dialog.getByRole("button", { name: "Close settings" });
+  if (await close.isVisible().catch(() => false)) {
+    if (force) await close.click({ force: true });
+    else await close.click();
+  }
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".responsive-dialog-overlay")).toHaveCount(0);
+}
+
 async function openIngredientWeights(
   page: Page,
   ingredientName: string,
@@ -94,7 +109,10 @@ async function openRecipeSettings(
   page: Page,
   kind: "dough" | "sauce" | "mixes" | "cheese",
 ): Promise<Locator> {
-  const dialog = await openSettings(page);
+  const existingDialog = page.getByRole("dialog", { name: "Manage Lists & Settings" });
+  const dialog = await existingDialog.isVisible()
+    ? existingDialog
+    : await openSettings(page);
   const label =
     kind === "mixes"
       ? "Mix Recipes"
@@ -102,12 +120,28 @@ async function openRecipeSettings(
         ? "Cheese"
         : kind[0].toUpperCase() + kind.slice(1);
   await dialog.getByRole("button", { name: label, exact: true }).click();
+  const searchPlaceholder = {
+    dough: "Search dough recipes by name or ingredient…",
+    sauce: "Search sauce recipes by name or ingredient…",
+    mixes: "Search mixes by name, brand, or flavor…",
+    cheese: "Search cheese recipes by name, customer, or flavor…",
+  }[kind];
+  const search = dialog.getByPlaceholder(searchPlaceholder);
+  await expect(search).toBeVisible();
   return dialog;
 }
 
 async function openSummary(page: Page): Promise<void> {
-  await page.getByRole("button", { name: /^More/ }).click();
-  await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
+  const summaryTools = page.getByTestId("summary-tools-header");
+  if (!(await summaryTools.isVisible().catch(() => false))) {
+    await page.getByRole("button", { name: /^More/ }).click();
+    await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
+  }
+  // Summary navigation is deferred until the floating menu finishes closing.
+  // The header confirms that transition completed before later clicks can be
+  // overwritten by a still-pending menu callback.
+  await expect(summaryTools).toBeVisible();
+  await expect(page.getByTestId("day-timeline")).toBeVisible();
 }
 
 function responseContainsRecipeValue(
@@ -174,13 +208,11 @@ async function setRecipeBatchLbs(
   await input.blur();
   await saved;
   await expect(input).toBeEnabled({ timeout: 45_000 });
-  const closeSettings = dialog.getByRole("button", { name: "Close settings" });
   // Acknowledged recipe saves can trigger the settings surface to close while
   // the profile refresh is being applied. Closing an already-dismissed dialog
-  // is a no-op; otherwise use the normal user-facing close control.
-  if (await closeSettings.isVisible().catch(() => false)) {
-    await closeSettings.click({ force: true });
-  }
+  // is a no-op; otherwise use the normal close control and wait for its overlay
+  // to leave the DOM so the page can scroll again.
+  await closeSettingsDialog(page, dialog, true);
 }
 
 async function holdNextDelayedCompletion(
@@ -197,6 +229,7 @@ async function holdNextDelayedCompletion(
   let completedResolve!: () => void;
   let held = false;
   let released = false;
+  const routePattern = `**${requestPath}**`;
   const observed = new Promise<void>((resolve) => {
     observedResolve = resolve;
   });
@@ -220,10 +253,15 @@ async function holdNextDelayedCompletion(
       completedResolve();
       return;
     }
-    await route.fallback();
+    // The delayed-response helper owns this single endpoint. Send every
+    // unrelated request directly to the server so WebKit/Chromium data loads
+    // cannot remain pending behind this interception.
+    await route.continue();
   };
 
-  await page.route("**/api/**", handler);
+  // Route only the endpoint under test. Intercepting every API request can
+  // perturb unrelated WebKit navigation and settings-panel data loads.
+  await page.route(routePattern, handler);
 
   return {
     observed,
@@ -232,11 +270,11 @@ async function holdNextDelayedCompletion(
       released = true;
       releaseResolve();
       if (!held) {
-        await page.unroute("**/api/**", handler).catch(() => {});
+        await page.unroute(routePattern, handler).catch(() => {});
         return;
       }
       await completed;
-      await page.unroute("**/api/**", handler).catch(() => {});
+      await page.unroute(routePattern, handler).catch(() => {});
     },
   };
 }
@@ -267,11 +305,19 @@ async function waitForGateObserved(
   }
 }
 
-async function holdNextProfileRefresh(page: Page): Promise<{
+async function holdNextProfileRefresh(
+  page: Page,
+  matches?: (request: Request) => boolean,
+): Promise<{
   observed: Promise<void>;
   release: () => Promise<void>;
 }> {
-  return holdNextDelayedCompletion(page, "/api/brand-profiles", "GET");
+  return holdNextDelayedCompletion(
+    page,
+    "/api/brand-profiles",
+    "GET",
+    matches,
+  );
 }
 
 async function signIn(page: Page, username: string): Promise<void> {
@@ -379,9 +425,7 @@ async function setNamedRecipeLbs(
     ).toBe(200);
     await expect(input).toBeEnabled({ timeout: 45_000 });
   }
-  await dialog
-    .getByRole("button", { name: "Close settings" })
-    .click({ force: true });
+  await closeSettingsDialog(page, dialog, true);
 }
 
 async function setMixPerPizza(
@@ -416,9 +460,7 @@ async function setMixPerPizza(
   if (waitForSave) {
     await expect(input).toBeEnabled({ timeout: 45_000 });
   }
-  await dialog
-    .getByRole("button", { name: "Close settings" })
-    .click({ force: true });
+  await closeSettingsDialog(page, dialog, true);
 }
 
 async function primeRecipeSettings(
@@ -439,8 +481,24 @@ async function primeRecipeSettings(
   ).toBeVisible({
     timeout: 15_000,
   });
-  await dialog.getByRole("button", { name: "Close settings" }).click();
+  await closeSettingsDialog(page, dialog);
 }
+
+async function waitForSyncWritesToSettle(page: Page): Promise<void> {
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Confirmed",
+    { timeout: 25_000 },
+  );
+  await syncStatus.click();
+  await expect(
+    page.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 25_000 });
+  await syncStatus.click();
+}
+
 async function readIngredientDetail(
   page: Page,
   runId: string,
@@ -562,6 +620,65 @@ async function readBrowserNamedRecipeRowsAtLbs(
   });
 }
 
+async function readBrowserRecipeRows(
+  page: Page,
+  runId: string,
+  field: string,
+): Promise<Array<{ ingredient: string; lbs: number }> | null> {
+  return page.evaluate(({ storageKey, fieldName }) => {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const values = JSON.parse(raw) as Record<string, unknown>;
+    const rows = values[fieldName];
+    return Array.isArray(rows)
+      ? rows.map((row) => ({
+          ingredient: String((row as { ingredient?: unknown }).ingredient ?? ""),
+          lbs: Number((row as { lbs?: unknown }).lbs),
+        }))
+      : null;
+  }, {
+    storageKey: `run-calc-run-${runId}`,
+    fieldName: field,
+  });
+}
+
+type MixRunRecipeRow = { ingredient: string; lbs: number; ingredientId?: string };
+
+function normalizeMixRunRecipeRows(value: unknown): MixRunRecipeRow[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.map((value) => {
+    const row = value as {
+      ingredient?: unknown;
+      ingredientId?: unknown;
+      lbs?: unknown;
+    };
+    return {
+      ingredient: String(row.ingredient ?? ""),
+      lbs: Number(row.lbs),
+      ...(row.ingredientId === undefined
+        ? {}
+        : { ingredientId: typeof row.ingredientId === "string" ? row.ingredientId : "" }),
+    };
+  });
+}
+
+async function readBrowserMixRunRecipeRows(
+  page: Page,
+  runId: string,
+  field: string,
+): Promise<MixRunRecipeRow[] | null> {
+  const rows = await page.evaluate(({ storageKey, fieldName }) => {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const values = JSON.parse(raw) as Record<string, unknown>;
+    return values[fieldName] ?? null;
+  }, {
+    storageKey: `run-calc-run-${runId}`,
+    fieldName: field,
+  });
+  return normalizeMixRunRecipeRows(rows);
+}
+
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(stableJson).join(",")}]`;
@@ -584,13 +701,20 @@ function canonicalRunValue(serialized: string): string {
 async function reloadAfterMasterBootstrap(page: Page): Promise<void> {
   const masterReady = page.waitForResponse(
     (response) =>
-      response.url().includes("/api/master-data/bootstrap") && response.ok(),
+      response.url().includes("/api/master-data/bootstrap"),
     { timeout: 25_000 },
   );
-  await Promise.all([
+  const [, bootstrapResponse] = await Promise.all([
     page.reload({ waitUntil: "domcontentloaded" }),
     masterReady,
   ]);
+  // A browser revalidation can return 304 when it already holds the scoped
+  // immutable bootstrap body. Both a fresh 2xx and that valid cached response
+  // establish that the reload's master-data request completed.
+  expect(
+    bootstrapResponse.ok() || bootstrapResponse.status() === 304,
+    `Expected a successful master-data bootstrap or a valid 304 revalidation; received ${bootstrapResponse.status()}`,
+  ).toBe(true);
   await page
     .getByTestId("tab-run")
     .waitFor({ state: "attached", timeout: 25_000 });
@@ -1248,7 +1372,23 @@ test("a delayed learned batch weight reaches future pending runs but preserves s
   const batchWeight = page.getByTestId("input-app1BatchLbs");
   await expect(batchWeight).toHaveValue("5");
 
-  const refreshGate = await holdNextProfileRefresh(page);
+  // The settings surface can still have an unrelated profile-list read in
+  // flight; delay only a refresh that starts after the weight write is saved.
+  let batchWeightAcknowledged = false;
+  const markBatchWeightAcknowledged = (response: Response) => {
+    if (
+      response.url().includes("/api/ingredient-batch-weights") &&
+      response.request().method() === "POST" &&
+      response.status() === 200
+    ) {
+      batchWeightAcknowledged = true;
+    }
+  };
+  page.on("response", markBatchWeightAcknowledged);
+  const refreshGate = await holdNextProfileRefresh(
+    page,
+    () => batchWeightAcknowledged,
+  );
   try {
     const savedWeight = page.waitForResponse(
       (response) =>
@@ -1301,6 +1441,7 @@ test("a delayed learned batch weight reaches future pending runs but preserves s
       .toBe(9);
   } finally {
     await refreshGate.release();
+    page.off("response", markBatchWeightAcknowledged);
   }
 });
 
@@ -1623,9 +1764,22 @@ for (const scenario of sharedRecipeFreezeScenarios) {
           .getByTestId("tab-run")
           .waitFor({ state: "attached", timeout: 25_000 }),
       ]);
+      await Promise.all([page, peer].map((targetPage) =>
+        expect(targetPage.getByTestId("sync-status-button")).toHaveAttribute(
+          "title",
+          "Transport connected · Confirmed",
+          { timeout: 25_000 },
+        ),
+      ));
       await Promise.all([
         primeRecipeSettings(page, scenario.kind, recipeName),
         primeRecipeSettings(peer, scenario.kind, recipeName),
+      ]);
+      // Let each page acknowledge its initial canonical baseline before the
+      // recipe edit, so a delayed startup snapshot cannot overwrite the edit.
+      await Promise.all([
+        waitForSyncWritesToSettle(page),
+        waitForSyncWritesToSettle(peer),
       ]);
       const [pendingBefore, peerPendingBefore] = await Promise.all([
         readIngredientDetail(page, upcomingRunId),
@@ -1637,6 +1791,128 @@ for (const scenario of sharedRecipeFreezeScenarios) {
         page,
         upcomingRunId,
       );
+      const propagationEvidence: Array<Record<string, unknown>> = [];
+      const recordPropagationEvidence = (entry: Record<string, unknown>) => {
+        propagationEvidence.push(entry);
+        if (propagationEvidence.length > 80) propagationEvidence.shift();
+      };
+      const recipeRows = (value: unknown) => Array.isArray(value)
+        ? value.map((row) => {
+            const item = row as {
+              ingredient?: unknown;
+              lbs?: unknown;
+              perPizza?: unknown;
+            };
+            return {
+              ingredient: String(item.ingredient ?? ""),
+              lbs: Number(item.lbs ?? item.perPizza),
+            };
+          })
+        : null;
+      for (const [contextName, targetPage] of [
+        ["source", page],
+        ["peer", peer],
+      ] as const) {
+        targetPage.on("request", (request) => {
+          const url = new URL(request.url());
+          if (url.pathname !== "/api/sync/today" || request.method() !== "PUT") return;
+          try {
+            const body = request.postDataJSON() as {
+              payload?: {
+                runValues?: Record<string, Record<string, unknown>>;
+                runValuesUpdatedAt?: Record<string, number>;
+                baseSnapshotId?: string;
+                completeness?: string;
+              };
+            };
+            recordPropagationEvidence({
+              context: contextName,
+              kind: "sync-write-request",
+              baseSnapshotId: body.payload?.baseSnapshotId ?? null,
+              completeness: body.payload?.completeness ?? null,
+              runValuesUpdatedAt: body.payload?.runValuesUpdatedAt?.[upcomingRunId] ?? null,
+              rows: recipeRows(
+                body.payload?.runValues?.[upcomingRunId]?.app1CheeseRecipe,
+              ),
+            });
+          } catch {
+            recordPropagationEvidence({
+              context: contextName,
+              kind: "sync-write-request",
+              rows: null,
+            });
+          }
+        });
+        targetPage.on("response", (response) => {
+          const url = new URL(response.url());
+          const isRecipeSave =
+            contextName === "source"
+            && ["/api/cheese-recipes", "/api/mixes"].includes(url.pathname)
+            && response.request().method() === "POST";
+          const isMixSave = isRecipeSave && url.pathname === "/api/mixes";
+          const isSyncWrite =
+            url.pathname === "/api/sync/today"
+            && response.request().method() === "PUT";
+          if (!isRecipeSave && !isSyncWrite) return;
+          void response.json().then((body: unknown) => {
+            const payload = body as {
+              items?: Array<{
+                name?: string;
+                components?: Array<{
+                  ingredient?: string;
+                  lbs?: number;
+                  perPizza?: number;
+                }>;
+              }>;
+              data?: {
+                runValues?: Record<string, Record<string, unknown>>;
+                runValuesUpdatedAt?: Record<string, number>;
+              };
+              runValues?: Record<string, Record<string, unknown>>;
+              runValuesUpdatedAt?: Record<string, number>;
+              snapshotId?: string;
+              partialFallback?: boolean;
+            };
+            recordPropagationEvidence({
+              context: contextName,
+              kind: isMixSave
+                ? "mix-save-response"
+                : isRecipeSave
+                  ? "recipe-save-response"
+                  : "sync-write-response",
+              status: response.status(),
+              snapshotId: payload.snapshotId ?? null,
+              partialFallback: payload.partialFallback ?? null,
+              runValuesUpdatedAt:
+                (payload.data?.runValuesUpdatedAt ?? payload.runValuesUpdatedAt)
+                  ?.[upcomingRunId] ?? null,
+              recipeRows: isRecipeSave
+                ? recipeRows(
+                    payload.items?.find((item) => item.name === recipeName)
+                      ?.components,
+                  )
+                : undefined,
+              runRows: isSyncWrite
+                ? recipeRows(
+                    (payload.data?.runValues ?? payload.runValues)
+                      ?.[upcomingRunId]?.app1CheeseRecipe,
+                  )
+                : undefined,
+            });
+          }).catch(() => {
+            recordPropagationEvidence({
+              context: contextName,
+              kind: isMixSave
+                ? "mix-save-response"
+                : isRecipeSave
+                  ? "recipe-save-response"
+                  : "sync-write-response",
+              status: response.status(),
+              parseError: true,
+            });
+          });
+        });
+      }
       await scenario.edit(page, recipeName, scenario.firstLbs);
       const serverAfterFirstEdit = await expectServerRunValueChanged(
         page,
@@ -1675,6 +1951,125 @@ for (const scenario of sharedRecipeFreezeScenarios) {
             { cause: error },
           );
         }
+      } else if (scenario.kind === "cheese") {
+        const expectedRows = [{ ingredient: "Cheese", lbs: Number(scenario.firstLbs) }];
+        try {
+          await expect.poll(
+            () => readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
+            {
+              timeout: 20_000,
+              message: "the canonical pending run should adopt the saved cheese rows",
+            },
+          ).toEqual(expectedRows);
+        } catch (error) {
+          const [serverRows, sourceRows, peerRows] = await Promise.all([
+            readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
+            readBrowserRecipeRows(page, upcomingRunId, "app1CheeseRecipe"),
+            readBrowserRecipeRows(peer, upcomingRunId, "app1CheeseRecipe"),
+          ]);
+          const [sourceWrites, peerWrites] = await Promise.all([page, peer].map(
+            (targetPage) => targetPage.evaluate(() =>
+              (window as typeof window & {
+                __e2eRecipeRowWrites?: Array<{ at: number; rows: number[] | null }>;
+              }).__e2eRecipeRowWrites ?? [],
+            ),
+          ));
+          const cause = error instanceof Error ? error.message : String(error);
+          throw new Error(
+            `${cause}\nSanitized cheese refresh evidence: ${JSON.stringify({
+              serverRows,
+              sourceRows,
+              peerRows,
+              sourceWrites,
+              peerWrites,
+              propagationEvidence,
+            })}`,
+            { cause: error },
+          );
+        }
+        await expect.poll(
+          () => Promise.all([
+            readBrowserRecipeRows(page, upcomingRunId, "app1CheeseRecipe"),
+            readBrowserRecipeRows(peer, upcomingRunId, "app1CheeseRecipe"),
+          ]),
+          {
+            timeout: 20_000,
+            message: "both browsers should adopt the canonical cheese rows",
+          },
+        ).toEqual([expectedRows, expectedRows]);
+      } else if (scenario.kind === "mixes") {
+        const expectedRows = [
+          { ingredient: "Mix Ingredient A", lbs: Number(scenario.firstLbs) },
+          { ingredient: "Mix Ingredient B", lbs: 1 },
+        ];
+        try {
+          await expect
+            .poll(
+              async () => {
+                const rows = normalizeMixRunRecipeRows(
+                  await readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
+                );
+                return rows?.map(({ ingredient, lbs }) => ({ ingredient, lbs })) ?? null;
+              },
+              {
+                timeout: 20_000,
+                message: "the canonical pending run should adopt the saved mix rows",
+              },
+            )
+            .toEqual(expectedRows);
+        } catch (error) {
+          const browserSnapshots = await Promise.all([page, peer].map((targetPage) =>
+            targetPage.evaluate((runId) => {
+              const read = <T,>(key: string, fallback: T): T => {
+                try {
+                  return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback;
+                } catch {
+                  return fallback;
+                }
+              };
+              return {
+                day: read("run-calc-day", {}),
+                pendingValues: read(`run-calc-run-${runId}`, null),
+                recipeRowWrites: (
+                  window as typeof window & {
+                    __e2eRecipeRowWrites?: Array<{ at: number; rows: number[] | null }>;
+                  }
+                ).__e2eRecipeRowWrites ?? [],
+              };
+            }, upcomingRunId),
+          ));
+          const cause = error instanceof Error ? error.message : String(error);
+          throw new Error(
+            `${cause}\nSanitized mix propagation snapshots: ${JSON.stringify({
+              browserSnapshots,
+              propagationEvidence,
+            })}`,
+            { cause: error },
+          );
+        }
+        const canonicalMixRows = normalizeMixRunRecipeRows(
+          await readServerRunField(page, upcomingRunId, "app1CheeseRecipe"),
+        );
+        expect(canonicalMixRows?.map(({ ingredient, lbs }) => ({ ingredient, lbs })))
+          .toEqual(expectedRows);
+        expect(
+          canonicalMixRows?.every((row) =>
+            row.ingredientId === undefined || row.ingredientId.trim().length > 0,
+          ),
+          "canonical mix rows should retain valid optional ingredient identities",
+        ).toBe(true);
+        await expect
+          .poll(
+            () => Promise.all([
+              readBrowserMixRunRecipeRows(page, upcomingRunId, "app1CheeseRecipe"),
+              readBrowserMixRunRecipeRows(peer, upcomingRunId, "app1CheeseRecipe"),
+            ]),
+            {
+              timeout: 20_000,
+              message: "both browsers should adopt the exact canonical mix rows and identities",
+            },
+          )
+          .toEqual([canonicalMixRows, canonicalMixRows]);
       }
       const [pendingAfterFirstEdit, peerPendingAfterFirstEdit] =
         await Promise.all([
@@ -1684,12 +2079,23 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       expect(peerPendingAfterFirstEdit).toBe(pendingAfterFirstEdit);
 
       await page.getByTestId("tab-run").click();
-      const runOneSummary = page.getByText("Run 1 of 2", { exact: true });
-      if (!(await runOneSummary.isVisible())) {
+      await expect(page.getByTestId("tab-run")).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      const runIdentity = page.getByTestId("run-identity");
+      await expect(runIdentity).toBeVisible();
+      if (await runIdentity.getAttribute("data-run-id") !== currentRunId) {
         await page.getByRole("button", { name: "Select run 1", exact: true }).click();
       }
-      await expect(runOneSummary).toBeVisible();
+      await expect(runIdentity).toHaveAttribute("data-run-id", currentRunId);
+      // The acknowledged recipe refresh can enqueue dependent profile/run
+      // writes. Let the canonical save settle before Start so the lifecycle
+      // action does not race a save-driven run-card rerender.
+      await waitForSyncWritesToSettle(page);
       const startRun = page.getByTestId("button-start-run");
+      await expect(startRun).toBeVisible();
+      await expect(startRun).toBeEnabled();
       await startRun.click();
       await expect(startRun).toBeHidden({ timeout: 20_000 });
       await expect(
@@ -1799,9 +2205,44 @@ for (const scenario of sharedRecipeFreezeScenarios) {
 
   test(`${scenario.label} recipe refresh stays with its original run after a rapid switch`, async ({
     page,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 390, height: 844 });
+    const refreshNetworkEvidence: string[] = [];
+    page.on("request", (request) => {
+      try {
+        const url = new URL(request.url());
+        if (url.pathname === "/api/mixes" || url.pathname === "/api/brand-profiles") {
+          refreshNetworkEvidence.push(`${request.method()} ${url.pathname}`);
+        }
+      } catch {
+        // Ignore non-URL requests.
+      }
+    });
+    page.on("response", (response) => {
+      try {
+        const url = new URL(response.url());
+        if (url.pathname === "/api/mixes" || url.pathname === "/api/brand-profiles") {
+          refreshNetworkEvidence.push(
+            `${response.request().method()} ${url.pathname} ${response.status()}`,
+          );
+        }
+      } catch {
+        // Ignore non-URL responses.
+      }
+    });
+    page.on("requestfailed", (request) => {
+      try {
+        const url = new URL(request.url());
+        if (url.pathname === "/api/mixes" || url.pathname === "/api/brand-profiles") {
+          refreshNetworkEvidence.push(
+            `${request.method()} ${url.pathname} failed: ${request.failure()?.errorText ?? "unknown"}`,
+          );
+        }
+      } catch {
+        // Ignore non-URL requests.
+      }
+    });
 
     const username = uniqueTestId("e2e_batch_weight_sign_in");
 
@@ -1902,6 +2343,11 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       .getByTestId("tab-run")
       .waitFor({ state: "attached", timeout: 25_000 });
     await initialBrandProfilesLoad;
+    await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+      "title",
+      "Transport connected · Confirmed",
+      { timeout: 25_000 },
+    );
 
     const originalBefore = await readIngredientDetail(page, originalRunId);
     const switchedBefore = await readIngredientDetail(page, switchedRunId);
@@ -1909,6 +2355,20 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     const switchedServerBefore = canonicalRunValue(
       await readServerRunValue(page, switchedRunId),
     );
+    // Load the target recipe list before installing the delayed save route.
+    // The route holds only the write under test; the editor's initial GET must
+    // complete normally so the regression measures the switch/save race.
+    const recipeDialog = await openRecipeSettings(page, scenario.kind);
+    if (scenario.kind === "mixes") {
+      // Mixes are grouped under collapsed brand rows until the operator filters.
+      // Search for the fixture recipe before asserting that row is available.
+      await recipeDialog
+        .getByPlaceholder("Search mixes by name, brand, or flavor…")
+        .fill(recipeName);
+    }
+    await expect(
+      recipeDialog.getByRole("button", { name: new RegExp(recipeName) }),
+    ).toBeVisible({ timeout: 25_000 });
     let saveGate:
       { observed: Promise<void>; release: () => Promise<void> } | undefined;
     let refreshGate:
@@ -2002,6 +2462,14 @@ for (const scenario of sharedRecipeFreezeScenarios) {
         .toBe(switchedServerBefore);
       await expectIngredientDetailStable(page, switchedRunId, switchedBefore);
     } finally {
+      await testInfo.attach("recipe-refresh-network-evidence.json", {
+        body: Buffer.from(JSON.stringify({
+          browser: testInfo.project.name,
+          requests: refreshNetworkEvidence,
+          data: "synthetic fixture; request bodies and credentials omitted",
+        }, null, 2)),
+        contentType: "application/json",
+      }).catch(() => {});
       await refreshGate?.release();
       await saveGate?.release();
     }
@@ -2179,13 +2647,23 @@ test("remembered non-default pepperoni batch weights rehydrate in a peer without
     await expect(batchWeight).toHaveValue("0");
     const savedWeight = page.waitForResponse(
       (response) =>
-        response.url().includes("/api/brand-profiles") &&
-        response.request().method() === "POST" &&
-        response.ok(),
+        new URL(response.url()).pathname === "/api/ingredient-batch-weights" &&
+        response.request().method() === "POST",
     );
     await batchWeight.fill("14");
     await batchWeight.blur();
-    await savedWeight;
+    const savedWeightResponse = await savedWeight;
+    expect(savedWeightResponse.status(), "ingredient batch weight acknowledgement").toBe(200);
+    const savedWeights = await savedWeightResponse.json() as {
+      weights?: Array<{ name?: string; lbs?: number }>;
+    };
+    expect(
+      savedWeights.weights?.some((entry) =>
+        entry.name?.toLowerCase() === nonDefaultPep.toLowerCase()
+        && Number(entry.lbs) === 14,
+      ),
+      "the non-default ingredient batch weight is remembered server-side",
+    ).toBe(true);
 
     await expect
       .poll(() => readServerRunField(page, pendingRunId, "pep1BatchLbs"), {
@@ -2234,9 +2712,83 @@ test("remembered non-default pepperoni batch weights rehydrate in a peer without
 test("remembered plain ingredient batch weights survive a fresh sign-in", async ({
   browser,
   page,
-}) => {
+}, testInfo) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 390, height: 844 });
+  type ProfileApiEvidence = {
+    method: string;
+    status?: number;
+    requestProfiles?: Array<Record<string, unknown>>;
+    responseProfiles?: Array<Record<string, unknown>>;
+  };
+  const profileApiEvidence: ProfileApiEvidence[] = [];
+  let trackedProfileKeys = new Set<string>();
+  const summarizeProfileItems = (rawItems: unknown): Array<Record<string, unknown>> => {
+    if (!Array.isArray(rawItems)) return [];
+    return rawItems.flatMap((raw): Array<Record<string, unknown>> => {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+      const item = raw as Record<string, unknown>;
+      if (typeof item.key !== "string" || !trackedProfileKeys.has(item.key)) return [];
+      const values = item.values && typeof item.values === "object" && !Array.isArray(item.values)
+        ? item.values as Record<string, unknown>
+        : {};
+      return [{
+        key: item.key,
+        brand: item.brand,
+        flavor: item.flavor,
+        updatedAt: item.updatedAt,
+        force: item.force,
+        app1Type: values.app1Type,
+        app1BatchLbs: values.app1BatchLbs,
+      }];
+    });
+  };
+  const isBrandProfileRequest = (url: string) => {
+    try {
+      return new URL(url).pathname === "/api/brand-profiles";
+    } catch {
+      return false;
+    }
+  };
+  page.on("request", (request) => {
+    if (isBrandProfileRequest(request.url())) {
+      let requestProfiles: Array<Record<string, unknown>> | undefined;
+      if (request.method() === "POST") {
+        try {
+          const payload = request.postDataJSON() as { items?: unknown };
+          requestProfiles = summarizeProfileItems(payload.items);
+        } catch {
+          requestProfiles = [];
+        }
+      }
+      profileApiEvidence.push({
+        method: request.method(),
+        ...(requestProfiles ? { requestProfiles } : {}),
+      });
+    }
+  });
+  page.on("response", (response) => {
+    if (isBrandProfileRequest(response.url())) {
+      const method = response.request().method();
+      if (method === "POST") {
+        void response.json().then((payload: { items?: unknown }) => {
+          profileApiEvidence.push({
+            method,
+            status: response.status(),
+            responseProfiles: summarizeProfileItems(payload.items),
+          });
+        }).catch(() => {
+          profileApiEvidence.push({
+            method,
+            status: response.status(),
+            responseProfiles: [],
+          });
+        });
+      } else {
+        profileApiEvidence.push({ method, status: response.status() });
+      }
+    }
+  });
 
   const username = uniqueTestId("e2e_batch_weight_sign_in");
   const rememberedIngredient = `Remembered Ingredient ${uniqueTestId("ingredient")}`;
@@ -2245,6 +2797,10 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
   const pendingBrand = `Batch Weight Pending ${uniqueTestId("brand")}`;
   const activeFlavor = "Active Snapshot";
   const pendingFlavor = "Pending Snapshot";
+  trackedProfileKeys = new Set([
+    `${activeBrand.toLowerCase()}__${activeFlavor.toLowerCase()}`,
+    `${pendingBrand.toLowerCase()}__${pendingFlavor.toLowerCase()}`,
+  ]);
   const activeRunId = uniqueTestId("started-run");
   const pendingRunId = uniqueTestId("pending-run");
   const now = Date.now();
@@ -2353,17 +2909,34 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
   await page
     .getByTestId("tab-run")
     .waitFor({ state: "attached", timeout: 25_000 });
+  const identityResponse = await page.request.get("/api/me", {
+    headers: { "cache-control": "no-store" },
+  });
+  const managerIdentity = identityResponse.ok()
+    ? await identityResponse.json() as { capabilities?: string[] }
+    : null;
+  expect(managerIdentity?.capabilities).toContain("manage-profiles");
 
   await selectCanonicalFixtureRun(page, activeRunId);
   await page.getByRole("button", { name: /^More/ }).click();
   await page.getByRole("menuitem", { name: "Setup", exact: true }).click();
-  await page.getByRole("button", { name: "Sauce & Applicator Weights" }).click();
+  const sauceWeightsToggle = page.getByRole("button", { name: "Sauce & Applicator Weights" });
+  if (await sauceWeightsToggle.getAttribute("aria-expanded") !== "true") {
+    await sauceWeightsToggle.click();
+  }
+  await expect(sauceWeightsToggle).toHaveAttribute("aria-expanded", "true");
   await expect(
     page.getByTestId("input-app1BatchLbs"),
     "active profile batch weight did not hydrate",
   ).toHaveValue("5", { timeout: 25_000 });
-  await page.getByTestId("tab-run").click();
-  await page.getByTestId("button-start-run").click();
+  const runTab = page.getByTestId("tab-run");
+  await runTab.click();
+  await expect(runTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("run-identity")).toHaveAttribute("data-run-id", activeRunId);
+  const startRun = page.getByTestId("button-start-run");
+  await expect(startRun, "the active canonical run should remain startable after switching back from Setup")
+    .toBeVisible({ timeout: 25_000 });
+  await startRun.click();
   await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible();
 
   await page.getByRole("button", { name: "Select run 2" }).click();
@@ -2384,14 +2957,22 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
       timeout: 25_000,
     })
     .toBe(12);
-  await expect
-    .poll(
-      async () =>
-        (await readServerProfileValue(page, pendingBrand, pendingFlavor))
-          ?.app1BatchLbs,
-      { timeout: 25_000 },
-    )
-    .toBe(12);
+  try {
+    await expect
+      .poll(
+        async () =>
+          (await readServerProfileValue(page, pendingBrand, pendingFlavor))
+            ?.app1BatchLbs,
+        { timeout: 25_000 },
+      )
+      .toBe(12);
+  } catch (error) {
+    await testInfo.attach("batch-weight-profile-api-evidence.json", {
+      body: JSON.stringify(profileApiEvidence),
+      contentType: "application/json",
+    });
+    throw error;
+  }
   await expect
     .poll(() => readServerRunField(page, pendingRunId, "app1BatchLbs"), {
       timeout: 25_000,
@@ -2472,9 +3053,30 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
   browser,
   page,
   baseURL,
-}) => {
+}, testInfo) => {
   test.setTimeout(150_000);
   await page.setViewportSize({ width: 390, height: 844 });
+  const profileApiEvidence: Array<{ method: string; status?: number }> = [];
+  const isBrandProfileRequest = (url: string) => {
+    try {
+      return new URL(url).pathname === "/api/brand-profiles";
+    } catch {
+      return false;
+    }
+  };
+  page.on("request", (request) => {
+    if (isBrandProfileRequest(request.url())) {
+      profileApiEvidence.push({ method: request.method() });
+    }
+  });
+  page.on("response", (response) => {
+    if (isBrandProfileRequest(response.url())) {
+      profileApiEvidence.push({
+        method: response.request().method(),
+        status: response.status(),
+      });
+    }
+  });
 
   const ingredient = `Sync Topping ${uniqueTestId("ingredient")}`;
   const brand = `Weight Sync ${uniqueTestId("brand")}`;
@@ -2524,6 +3126,11 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
     capabilities: DEFAULT_MANAGER_CAPABILITIES,
   });
   await fixtures.assignManagerRole(account);
+  await fixtures.ensureFactoryListItem(
+    account,
+    "run-calc-applicator-types",
+    ingredient,
+  );
 
   await fixtures.seedFactoryDirectoryBrands(account, { [brand]: [flavor] });
   await fixtures.seedBrandProfile(account, {
@@ -2686,9 +3293,12 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
   const authenticatedIdentity = await page.request.get("/api/me", {
     failOnStatusCode: true,
   });
-  expect(
-    (await authenticatedIdentity.json() as { role?: string }).role,
-  ).toBe("manager");
+  const identity = await authenticatedIdentity.json() as {
+    role?: string;
+    capabilities?: string[];
+  };
+  expect(identity.role).toBe("manager");
+  expect(identity.capabilities).toContain("manage-profiles");
   await page.getByTestId("tab-run").click();
   // The tab and run count can appear before today's canonical run values have
   // been adopted. Weight propagation scans loaded runs, so wait for the
@@ -2910,13 +3520,21 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
       timeout: 25_000,
     })
     .toBe(14);
-  await expect
-    .poll(
-      async () =>
-        (await readServerProfileValue(page, brand, flavor))?.app1BatchLbs,
-      { timeout: 25_000 },
-    )
-    .toBe(14);
+  try {
+    await expect
+      .poll(
+        async () =>
+          (await readServerProfileValue(page, brand, flavor))?.app1BatchLbs,
+        { timeout: 25_000 },
+      )
+      .toBe(14);
+  } catch (error) {
+    await testInfo.attach("batch-weight-retry-profile-api-evidence.json", {
+      body: JSON.stringify(profileApiEvidence),
+      contentType: "application/json",
+    });
+    throw error;
+  }
   await expect
     .poll(() => readServerRunField(page, pendingRunId, "app1BatchLbs"), {
       timeout: 25_000,

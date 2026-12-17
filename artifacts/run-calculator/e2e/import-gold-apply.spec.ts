@@ -283,6 +283,7 @@ async function runSyntheticLocalScoringJourney(
       sourceLabel: "Synthetic local scoring fixture",
     }));
 
+    await expect(lab.getByRole("button", { name: "Score locally" })).toBeEnabled();
     const scoreResponsePromise = page.waitForResponse((response) =>
       response.url().endsWith("/api/import-gold/score"),
     );

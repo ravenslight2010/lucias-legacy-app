@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { observeWebKitResizeEvidence } from "./webkit-resize-observer-evidence";
@@ -9,6 +10,7 @@ import {
   uniqueTestId,
 } from "./isolation";
 
+const test = testForRoutedTransport();
 const API_BASE = process.env.PLAYWRIGHT_API_BASE_URL!;
 let fixtures: AuthorizedBrowserFixtures;
 
@@ -457,14 +459,38 @@ test("manager sees safe sync categories and performance sources from isolated AP
   expect(denied.status()).toBe(403);
   browserPhase = "restricted-manager-view";
   await page.context().addCookies([{ name: "rc_auth", value: restricted.token, url: API_BASE }]);
+  reloading = true;
   await page.reload();
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 30_000 });
   await expect(downloadButton).toHaveCount(0);
   await page.getByRole("button", { name: /^More/ }).click();
   await expect(page.getByRole("menuitem", { name: "Reported issues" })).toHaveCount(0);
+  const restrictedReads = await page.evaluate(async () => Promise.all(
+    ["/api/incidents", "/api/factory-data"].map(async (route) => {
+      const response = await fetch(route, { cache: "no-store" });
+      return {
+        route,
+        status: response.status,
+        json: response.headers.get("content-type")?.includes("application/json"),
+      };
+    }),
+  ));
+  expect(restrictedReads).toEqual([
+    { route: "/api/incidents", status: 403, json: true },
+    { route: "/api/factory-data", status: 200, json: true },
+  ]);
+  reloading = false;
   await testInfo.attach("native-resize-evidence.json", {
     body: JSON.stringify({ project: testInfo.project.name, evidence: resizeEvidence }),
     contentType: "application/json",
+  });
+  await testInfo.attach("bounded-reload-network-diagnostics", {
+    contentType: "application/json",
+    body: Buffer.from(JSON.stringify({
+      kind: "synthetic-isolated-browser-evidence",
+      diagnostics: reloadNetworkDiagnostics,
+      interpretation: "WebKit same-origin access-control messages are retained only during explicit reloads; fresh role-appropriate JSON reads are checked after each reload.",
+    })),
   });
   expect(uncaughtPageErrors).toEqual([]);
   const expectedErrorPhases = new Set([
@@ -473,12 +499,4 @@ test("manager sees safe sync categories and performance sources from isolated AP
     "restricted-manager-view",
   ]);
   expect(consoleErrorPhases.filter((phase) => !expectedErrorPhases.has(phase))).toEqual([]);
-  await testInfo.attach("bounded-reload-network-diagnostics", {
-    contentType: "application/json",
-    body: Buffer.from(JSON.stringify({
-      kind: "synthetic-isolated-browser-evidence",
-      diagnostics: reloadNetworkDiagnostics,
-      interpretation: "WPE network-console messages during explicit reloads; cause not established. Fresh successful reads of both routes were required after every manager reload.",
-    })),
-  });
 });

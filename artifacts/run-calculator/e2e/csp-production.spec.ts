@@ -158,7 +158,7 @@ test("enforces CSP on production-built Express HTML without blocking required jo
     signupCode: SIGNUP_CODE,
     onboarding: { visibilityTimeout: 5_000 },
   });
-  await expect(page.locator('[title="Sync connected"]')).toBeVisible();
+  await expect(page.locator('[title^="Transport connected · "]')).toBeVisible();
 
   const signOutResponse = page.waitForResponse(
     (response) =>
@@ -186,7 +186,7 @@ test("enforces CSP on production-built Express HTML without blocking required jo
   const syncRequest = await syncConnected;
   expect(new URL(syncRequest.url()).origin).toBe(origin);
   await page.getByTestId("tab-run").waitFor({ state: "attached" });
-  await expect(page.locator('[title="Sync connected"]')).toBeVisible();
+  await expect(page.locator('[title^="Transport connected · "]')).toBeVisible();
 
   const readServiceWorkerRegistration = () => page.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration();

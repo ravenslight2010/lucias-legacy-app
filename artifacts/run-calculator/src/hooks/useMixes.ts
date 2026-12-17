@@ -7,10 +7,10 @@ import type { Mix } from "@workspace/mixes";
 // (the GET endpoint is requireAuth, not manager-gated) because every app needs
 // the mixes to build the plan.
 //
-export function useMixes(): {
+export function useMixes(options?: { immediate?: boolean }): {
   items: Mix[];
   isLoading: boolean;
 } {
-  const { data, isLoading } = useMasterDataSlice("mixes");
+  const { data, isLoading } = useMasterDataSlice("mixes", options);
   return { items: data ?? [], isLoading };
 }

@@ -111,6 +111,9 @@ describe("SSE sync baseline gate", () => {
       resolve(process.cwd(), "src/hooks/useHomeFormLifecycle.ts"),
       "utf8",
     );
+    expect(source).toContain("const documentStartResetEpochRef = useRef(getStoredResetEpoch());");
+    expect(source).toContain("initialResetRequiresReload(msg.resetEpoch, documentStartResetEpochRef.current)");
+    expect(source).toContain("epoch > documentStartResetEpochRef.current");
     expect(source).toContain("initialSnapshot: msg.initial === true");
     expect(source).toContain("shouldAtomicallyAdoptFirstSnapshot");
     expect(source).toContain("hasLocalUserEdit: form.formState.isDirty");
@@ -165,6 +168,59 @@ describe("SSE sync baseline gate", () => {
     expect(source).toContain("applyResetWipe(epoch)");
     expect(source).not.toContain("checkDateRollover");
     expect(source).not.toContain("/api/sync/${newDate}");
+  });
+
+  it("does not send queued snapshots after reset adoption raises the sync barrier", () => {
+    const source = readFileSync(resolve(process.cwd(), "src/pages/home.tsx"), "utf8");
+    const resetCancellation = source.slice(
+      source.indexOf("function cancelPendingSyncWritesForReset"),
+      source.indexOf("function requestClientResetReload"),
+    );
+    const doFetch = source.slice(
+      source.indexOf("function doFetch("),
+      source.indexOf("function checkOperationalSnapshotRecovery"),
+    );
+    const canonicalPush = source.slice(
+      source.indexOf("async function pushTodayCanonical("),
+      source.indexOf("function doFetch("),
+    );
+    const payloadBuilder = source.slice(
+      source.indexOf("function buildSyncPayload("),
+      source.indexOf("// A short debounce keeps ordinary edits responsive"),
+    );
+    const scheduledPush = source.slice(
+      source.indexOf("function schedulePush("),
+      source.indexOf("function retryLatestSync("),
+    );
+    const retryLatestSync = source.slice(
+      source.indexOf("function retryLatestSync("),
+      source.indexOf("function checkOperationalSnapshotRecovery"),
+    );
+    const scheduledSend = source.slice(
+      source.indexOf("function doFetch("),
+      source.indexOf("function checkOperationalSnapshotRecovery"),
+    );
+
+    expect(resetCancellation).toContain("latestSyncPayloadRef.current = null;");
+    expect(resetCancellation).toContain("foregroundSyncBarrierRef.current = true;");
+    expect(doFetch).toContain('if (syncPhase === "resetting")');
+    expect(doFetch).toContain("if (foregroundSyncBarrierRef.current)");
+    expect(canonicalPush).toContain("const resetEpoch = payloadBuildFence?.resetEpoch ?? getStoredResetEpoch();");
+    expect(canonicalPush).toContain("const payloadBuildFence = syncPayloadBuildFenceRef.current.get(payload);");
+    expect(canonicalPush).toContain("const isCurrentDelivery = () =>");
+    expect(canonicalPush).toContain("signal: controller.signal");
+    expect(canonicalPush).toContain("consumeCanonicalSyncWriteResponse(res, true, isCurrentDelivery)");
+    expect(payloadBuilder).toContain("syncPayloadBuildFenceRef.current.set(payload");
+    expect(payloadBuilder).toContain("generation: syncPushGenerationRef.current");
+    expect(scheduledPush).toContain("const scheduledGeneration = syncPushGenerationRef.current;");
+    expect(scheduledPush).toContain("const scheduledResetEpoch = getStoredResetEpoch();");
+    expect(scheduledPush).toContain("scheduledResetEpoch !== getStoredResetEpoch()");
+    expect(scheduledPush).toContain("doFetch(payload, 3, sig, scheduledGeneration");
+    expect(retryLatestSync).toContain("payloadBuildFence.generation !== syncPushGenerationRef.current");
+    expect(retryLatestSync).toContain("payloadBuildFence.resetEpoch !== getStoredResetEpoch()");
+    expect(scheduledSend).toContain("const payloadBuildFence = syncPayloadBuildFenceRef.current.get(payload);");
+    expect(scheduledSend).toContain("payloadBuildFence.generation !== generation");
+    expect(scheduledSend).toContain("payloadBuildFence.resetEpoch !== getStoredResetEpoch()");
   });
 
   it("routes bounded configuration invalidations through canonical sources and recovers all families at a baseline", () => {
@@ -238,14 +294,18 @@ describe("SSE sync baseline gate", () => {
 
   it("coalesces ordinary edits quickly while keeping recovery pushes immediate", () => {
     const source = readFileSync(resolve(process.cwd(), "src/pages/home.tsx"), "utf8");
+    const schedulePush = source.slice(
+      source.indexOf("function schedulePush("),
+      source.indexOf("function retryLatestSync("),
+    );
     expect(source).toContain("const SYNC_EDIT_DEBOUNCE_MS = 120;");
     expect(source).toContain("function schedulePush(");
     expect(source).toContain("delay = SYNC_EDIT_DEBOUNCE_MS");
     expect(source).toContain('id: "periodic-sync-push"');
     expect(source).toContain('run: () => schedulePush(dayStateRef.current, 0, "periodic")');
-    expect(source).toMatch(
-      /pushTimerRef\.current = setTimeout\(\(\) => \{\s*if \(document\.hidden\) \{\s*foregroundPushPendingRef\.current = true;/,
-    );
+    expect(schedulePush).toContain("scheduledGeneration !== syncPushGenerationRef.current");
+    expect(schedulePush).toContain("if (document.hidden)");
+    expect(schedulePush).toContain("foregroundPushPendingRef.current = true;");
     expect(source).toContain("foregroundSyncBarrierRef.current");
     expect(source).toContain("const payload = buildSyncPayload(dayStateRef.current);");
     expect(source).toContain("syncMeta: { queuedAt: timing.queuedAtEpoch }");

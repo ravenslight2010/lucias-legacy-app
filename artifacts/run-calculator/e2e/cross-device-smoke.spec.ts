@@ -7,7 +7,7 @@
  * and individual failed-write regressions belong to their focused suites.
  */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test as baseTest, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
 import { cleanupTestUsers, requireIsolatedTestDatabase } from "./isolation";
@@ -19,6 +19,15 @@ import {
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const testUsernames = new Set<string>();
+
+// This journey injects a failed fetch through page.route(). A WebKit service
+// worker can satisfy that request before Playwright observes it; Chromium
+// retains its default service-worker behavior.
+const test = baseTest.extend({
+  serviceWorkers: async ({ browserName }, use) => {
+    await use(browserName === "webkit" ? "block" : "allow");
+  },
+});
 
 function uid(): string {
   return `e2e_matrix_${Math.random().toString(36).slice(2, 10)}`;
@@ -249,28 +258,34 @@ test("staff lifecycle recovers across desktop and phone layouts", async ({
   await expect.poll(async () => (await selectedRunId(page))).toBe(runId);
 
   let failedPull = false;
-  let failedPullResolve!: () => void;
-  const failedPullObserved = new Promise<void>((resolve) => {
-    failedPullResolve = resolve;
-  });
   await page.route("**/api/sync/today?*", async (route) => {
     if (route.request().method() === "GET" && !failedPull) {
       failedPull = true;
-      failedPullResolve();
       await route.abort("failed");
       return;
     }
     await route.continue();
   });
 
+  await page.bringToFront();
+  // The initial page-load focus can consume the scheduler's 500 ms wake
+  // coalescing window. Wait for that boundary before injecting the wake this
+  // scenario is intended to verify.
+  await page.waitForTimeout(550);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await failedPullObserved;
+  await expect.poll(() => failedPull, {
+    timeout: 25_000,
+    message: "the failed canonical pull should reach Playwright's route",
+  }).toBe(true);
   await page.unroute("**/api/sync/today?*");
   const recoveredPull = page.waitForResponse(
     (response) =>
       response.request().method() === "GET" &&
       response.url().includes("/api/sync/today"),
   );
+  // The foreground scheduler coalesces wake signals for 500 ms. Let the
+  // failed pull finish its recovery window before asking for a new attempt.
+  await page.waitForTimeout(550);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await recoveredPull;
   expect(failedPull).toBe(true);
@@ -280,7 +295,7 @@ test("staff lifecycle recovers across desktop and phone layouts", async ({
       (stop) => stop.type === "pause",
     ).length)
     .toBe(1);
-  await expect(page.locator('[title="Sync connected"]')).toBeVisible();
+  await expect(page.locator('[title^="Transport connected · "]')).toBeVisible();
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: /pause run/i })).toBeVisible({ timeout: 25_000 });
   await expect.poll(async () => (await selectedRunId(page))).toBe(runId);

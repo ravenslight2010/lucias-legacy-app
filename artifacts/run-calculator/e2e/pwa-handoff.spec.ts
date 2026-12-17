@@ -19,6 +19,7 @@
  */
 
 import { expect, test, type Page, type Request } from "@playwright/test";
+import { instrumentFixtureWorker } from "./pwa-worker-diagnostics.mjs";
 import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
 import { observeWebKitExitReads } from "./webkit-exit-reads";
 import { observeWebKitUnloadTelemetry } from "./webkit-unload-diagnostics";
@@ -129,7 +130,9 @@ async function stampBuild(buildDir: string, version: Version) {
   await writeFile(indexPath, stampedIndex);
   await writeFile(
     workerPath,
-    `${stampedWorker}\n// pwa-handoff-smoke:${version}\n`,
+    process.env.PWA_WORKER_DIAGNOSTICS === "1"
+      ? instrumentFixtureWorker(stampedWorker, version)
+      : `${stampedWorker}\nself.__PWA_SMOKE_BUILD = ${JSON.stringify(version)};\n// pwa-handoff-smoke:${version}\n`,
   );
 }
 
@@ -1506,6 +1509,10 @@ test.describe("PWA update handoff", () => {
       await other.goto(`${server.baseUrl}/sign-in`, { waitUntil: "domcontentloaded" });
       await other.getByLabel(/username/i).fill("unsaved-fixture");
       server.publish("new");
+      // A real manual update is requested in the foreground tab. Chromium can
+      // defer worker lifecycle notifications for the background document left
+      // behind by newPage(); keep the other tab's unsaved form intact.
+      await page.bringToFront();
       const check = page.getByRole("button", { name: "Check for updates", exact: true });
       await check.click();
       const update = page.getByRole("button", { name: "Update app", exact: true }).first();
@@ -1528,10 +1535,33 @@ test.describe("PWA update handoff", () => {
           return {
             active: registration?.active?.state, waiting: registration?.waiting?.state,
             installing: registration?.installing?.state,
+            visibility: document.visibilityState, focused: document.hasFocus(),
             events: JSON.parse(sessionStorage.getItem("run-calc:pwa-update-diagnostics:v1") ?? "[]"),
           };
         });
-        throw new Error(`Manual handoff not confirmed: ${JSON.stringify(diagnostic)}`);
+        // Read-only evidence after the assertion has already failed. Never
+        // retry activation here or turn a failed handoff into a passing test.
+        const workerEvidence = page.context().browser()?.browserType().name() === "chromium"
+          ? await Promise.all(page.context().serviceWorkers().map(async (worker) => Promise.race([
+            worker.evaluate(() => {
+              const scope = self as unknown as {
+                __PWA_SMOKE_BUILD?: string;
+                __PWA_WORKER_DIAGNOSTICS?: unknown;
+                registration: ServiceWorkerRegistration;
+              };
+              return {
+                build: scope.__PWA_SMOKE_BUILD ?? "unknown",
+                diagnostics: scope.__PWA_WORKER_DIAGNOSTICS,
+                active: scope.registration.active?.state,
+                waiting: scope.registration.waiting?.state,
+                installing: scope.registration.installing?.state,
+              };
+            }).catch(() => ({ unavailable: true })),
+            new Promise<{ unavailable: boolean }>((resolve) =>
+              setTimeout(() => resolve({ unavailable: true }), 500)),
+          ])))
+          : [];
+        throw new Error(`Manual handoff not confirmed: ${JSON.stringify({ ...diagnostic, workerEvidence })}`);
       }
       await openAppUpdateDialog(page);
       await expect(page.getByTestId("running-build")).toHaveText("pwa-new-build");
@@ -2519,8 +2549,8 @@ test.describe("PWA update handoff", () => {
       await page.locator("#password").fill("disposable-fixture");
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page.getByTestId("auth-screen")).toHaveCount(0);
-      await expect(page.locator('button[title^="Sync"]')).toBeVisible();
-      await page.locator('button[title^="Sync"]').click();
+      await expect(page.getByTestId("sync-status-button")).toBeVisible();
+      await page.getByTestId("sync-status-button").click();
       await expect(page.getByText("pause · Blocked")).toBeVisible();
       await expect(page.getByText("Sign in again, then choose Retry.")).toBeVisible();
       await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
@@ -2671,8 +2701,8 @@ test.describe("PWA update handoff", () => {
       await page.locator("#password").fill("disposable-fixture");
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page.getByTestId("auth-screen")).toHaveCount(0);
-      await expect(page.locator('button[title^="Sync"]')).toBeVisible();
-      await page.locator('button[title^="Sync"]').click();
+      await expect(page.getByTestId("sync-status-button")).toBeVisible();
+      await page.getByTestId("sync-status-button").click();
       await expect(page.getByText("Offline action queue")).toHaveCount(0);
       await page.waitForTimeout(500);
       expect(server.sessionRecoveryRequests()).toMatchObject({
@@ -2697,8 +2727,8 @@ test.describe("PWA update handoff", () => {
       await page.locator("#password").fill("disposable-fixture");
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page.getByTestId("auth-screen")).toHaveCount(0);
-      await expect(page.locator('button[title^="Sync"]')).toBeVisible();
-      await page.locator('button[title^="Sync"]').click();
+      await expect(page.getByTestId("sync-status-button")).toBeVisible();
+      await page.getByTestId("sync-status-button").click();
       await expect(page.getByText("pause · Blocked")).toBeVisible();
       await expect(page.getByText("Sign in again, then choose Retry.")).toBeVisible();
       await expect(page.getByText(`#${blockedIntentId.slice(-6)}`)).toBeVisible();
@@ -3111,7 +3141,7 @@ test.describe("PWA update handoff", () => {
         );
         return raw ? JSON.parse(raw) : null;
       }, blockedIntentId)).toEqual(blockedIntentBeforeReload);
-      await page.locator('button[title^="Sync"]').click();
+      await page.getByTestId("sync-status-button").click();
       await expect(page.getByText("pause · Blocked")).toBeVisible();
       await expect(page.getByText(
         "You do not have permission. Ask a manager, then Retry if access changes.",
@@ -3136,7 +3166,7 @@ test.describe("PWA update handoff", () => {
       await page.locator("#password").fill("disposable-fixture");
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page.getByTestId("auth-screen")).toHaveCount(0);
-      await expect(page.locator('button[title^="Sync"]')).toBeVisible();
+      await expect(page.getByTestId("sync-status-button")).toBeVisible();
       await page.waitForTimeout(500);
       expect(await page.evaluate((id) => {
         const raw = localStorage.getItem(
@@ -3153,7 +3183,7 @@ test.describe("PWA update handoff", () => {
         appliedIntentIds: [],
       });
 
-      await page.locator('button[title^="Sync"]').click();
+      await page.getByTestId("sync-status-button").click();
       await expect(page.getByText("pause · Blocked")).toBeVisible();
       await page.getByRole("button", { name: "Retry", exact: true }).click();
       await expect.poll(() => server.sessionRecoveryRequests().intentApplications).toBe(1);

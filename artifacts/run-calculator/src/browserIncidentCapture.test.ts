@@ -41,6 +41,23 @@ describe("browser incident capture", () => {
     uninstall();
   });
 
+  it("does not report an expected signed-out session rejection", () => {
+    const uninstall = installBrowserFailureCapture();
+    window.dispatchEvent(new CustomEvent("app:api-failure", {
+      detail: {
+        operationCategory: "authentication",
+        requestRoute: "authentication",
+        requestOutcome: "authentication_rejected",
+        elapsedMs: 4,
+        observedAt: "2026-12-09T08:00:00.000Z",
+        backgroundObserved: false,
+        connectivity: "online",
+      },
+    }));
+    expect(reportIncident).not.toHaveBeenCalled();
+    uninstall();
+  });
+
   it("captures API failures without retaining routes or response bodies", () => {
     const uninstall = installBrowserFailureCapture();
     window.dispatchEvent(new CustomEvent("app:api-failure", {

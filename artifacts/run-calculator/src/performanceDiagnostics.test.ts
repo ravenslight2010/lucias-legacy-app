@@ -213,6 +213,45 @@ describe("calculator performance diagnostics", () => {
     }
   });
 
+  it("classifies request and URL inputs across realms without relying on instanceof", async () => {
+    const previousWindowFetch = window.fetch;
+    const previousGlobalFetch = globalThis.fetch;
+    const nativeStub = vi.fn(async () => new Response("{}", { status: 500 }));
+    window.fetch = nativeStub as unknown as typeof fetch;
+    globalThis.fetch = window.fetch;
+    const uninstall = installApiRequestInstrumentation();
+    const listener = vi.fn();
+    window.addEventListener("app:api-failure", listener);
+    try {
+      const crossRealmRequest = {
+        url: "/api/sync/today?private=query",
+        method: "PUT",
+      } as unknown as RequestInfo;
+      await window.fetch(crossRealmRequest);
+      expect((listener.mock.calls[0]?.[0] as CustomEvent).detail).toMatchObject({
+        operationCategory: "sync",
+        requestRoute: "sync_today_write",
+        requestOutcome: "http_server_error",
+      });
+
+      const crossRealmUrl = {
+        href: "/api/inventory/items?private=query",
+      } as unknown as URL;
+      await window.fetch(crossRealmUrl);
+      expect((listener.mock.calls[1]?.[0] as CustomEvent).detail).toMatchObject({
+        operationCategory: "inventory",
+        requestOutcome: "http_server_error",
+      });
+      expect(JSON.stringify(listener.mock.calls.map(([event]) => (event as CustomEvent).detail)))
+        .not.toContain("private=query");
+    } finally {
+      uninstall();
+      window.removeEventListener("app:api-failure", listener);
+      window.fetch = previousWindowFetch;
+      globalThis.fetch = previousGlobalFetch;
+    }
+  });
+
   it("does not invent a server reference for a request that failed before a response", async () => {
     const listener = vi.fn();
     window.addEventListener("app:api-failure", listener);

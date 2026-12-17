@@ -7,7 +7,7 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
-import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 
 const evidenceDir = resolve(process.cwd(), "../../.local/tasks/evidence/qc-slice-4-import-review");
 const viewports = [
@@ -84,6 +84,12 @@ test("retained import QC reload and badge deltas", async ({ browser, playwright,
 
   const addCount = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
   const observePage = (page: Page) => {
+    captureNavigationPageErrors(
+      page,
+      testInfo.project.name === "webkit",
+      unexpectedPageErrors,
+      classifiedWebKitBackgroundPaths,
+    );
     page.on("response", (response) => {
       const status = response.status();
       if (status < 400 || status >= 600) return;
@@ -109,21 +115,6 @@ test("retained import QC reload and badge deltas", async ({ browser, playwright,
     page.on("console", (message) => {
       if (message.type() !== "error") return;
       consoleMessages.add(message.text().replace(/https?:\/\/[^\s]+/g, "[url redacted]").slice(0, 200));
-    });
-    page.on("pageerror", (error) => {
-      if (isBackgroundWebKitNetworkDiagnostic(error, testInfo.project.name)) {
-        const suffix = " due to access control checks.";
-        const protocol = error.name.slice("Fetch API cannot load ".length);
-        try {
-          const parsed = new URL(`${protocol}:/${error.message.slice(0, -suffix.length)}`);
-          classifiedWebKitBackgroundPaths.push(parsed.pathname);
-        } catch {
-          classifiedWebKitBackgroundPaths.push("classified background network diagnostic (path unavailable)");
-        }
-        return;
-      }
-      const sanitized = `${error.name}: ${error.message.replace(/https?:\/\/[^\s]+/g, "[url redacted]")}`.slice(0, 240);
-      unexpectedPageErrors.push(sanitized);
     });
   };
   const outputReport = resolve(evidenceDir, `${testInfo.project.name}-reload-badge-followup-retested.json`);

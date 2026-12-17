@@ -24,3 +24,24 @@ it("binds all bootstrap pools but never unrelated operational commands", () => {
   const operational = { method: "POST", body: "{}" };
   expect(prepareMasterDataEpochRequest("/api/sync/operational-intents", operational)).toBe(operational);
 });
+it("reads cross-realm Request and URL fields structurally", () => {
+  const crossRealmRequest = {
+    url: "/api/ingredients?private=query",
+    method: "GET",
+  } as unknown as RequestInfo;
+  masterDataEpochReadReceipt(crossRealmRequest)(receipt("7"));
+  expect(masterDataEpoch("ingredients")).toBe("7");
+
+  const crossRealmUrl = {
+    href: "/api/mixes?private=query",
+  } as unknown as URL;
+  masterDataEpochReadReceipt(crossRealmUrl)(receipt("8"));
+  expect(masterDataEpoch("mixes")).toBe("8");
+
+  const prepared = prepareMasterDataEpochRequest({
+    url: "/api/ingredients?private=query",
+    method: "POST",
+    headers: new Headers(),
+  } as unknown as RequestInfo);
+  expect(new Headers(prepared?.headers).get("x-master-data-epoch")).toBe("7");
+});

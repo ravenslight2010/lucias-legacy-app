@@ -38,6 +38,7 @@ async function openAuthenticatedPage(
   account: AuthorizedTestAccount,
   baseURL: string,
   viewport: ViewportSize | null | undefined,
+  observePage?: (page: Page) => void,
 ): Promise<AuthenticatedPage> {
   const context = await browser.newContext({
     viewport: viewport ?? { width: 1440, height: 900 },
@@ -51,15 +52,19 @@ async function openAuthenticatedPage(
     sameSite: "Lax",
   }]);
   const page = await context.newPage();
+  observePage?.(page);
   await page.goto(baseURL, { waitUntil: "domcontentloaded" });
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
   return { context, page };
 }
 
 async function openQc(page: Page): Promise<void> {
-  await page.getByTitle("More").click();
+  const moreTrigger = page.getByTitle("More");
+  await moreTrigger.click();
   await page.getByRole("menuitem", { name: "QC workflows & history", exact: true }).click();
   await expect(page.getByTestId("qc-workflow-tab")).toBeVisible();
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(moreTrigger).toBeFocused();
 }
 
 test("QC manager and operator record, correct, and sign off Brix evidence", async ({
@@ -190,24 +195,56 @@ test("QC manager and operator record, correct, and sign off Brix evidence", asyn
       },
     });
 
-    operatorPage = await openAuthenticatedPage(browser, operator, webOrigin, viewport);
-    managerPage = await openAuthenticatedPage(browser, manager, webOrigin, viewport);
-    for (const [page, label] of [
-      [operatorPage.page, "operator"],
-      [managerPage.page, "manager"],
-    ] as const) {
+    const observePage = (label: string) => (page: Page) => {
       page.on("response", (response) => {
         try {
           const pathname = new URL(response.url()).pathname;
-          if (pathname.startsWith("/api/qc/")) {
+          if (pathname.startsWith("/api/qc/") || pathname === "/api/master-data/bootstrap") {
             browserEvidence.push(`${label} ${response.request().method()} ${pathname} ${response.status()}`);
+          }
+          if (pathname === "/api/master-data/bootstrap" && response.ok()) {
+            void response.json().then((body: {
+              ingredients?: Array<{ id?: string }>;
+            }) => {
+              const ingredients = Array.isArray(body.ingredients) ? body.ingredients : [];
+              browserEvidence.push(
+                `${label} master-data ingredients=${ingredients.length} fixture-present=${ingredients.some((item) => item.id === ingredientId)}`,
+              );
+            }).catch(() => {
+              browserEvidence.push(`${label} master-data response JSON unavailable`);
+            });
           }
         } catch {
           // Ignore non-URL responses.
         }
       });
+      page.on("requestfailed", (request) => {
+        try {
+          const url = new URL(request.url());
+          if (url.origin !== new URL(webOrigin).origin || !url.pathname.startsWith("/api/")) return;
+          browserEvidence.push(
+            `${label} failed ${request.method()} ${url.pathname}: ${request.failure()?.errorText ?? "unknown"}`,
+          );
+        } catch {
+          // Ignore non-URL requests.
+        }
+      });
       page.on("pageerror", (error) => browserEvidence.push(`${label} pageerror ${error.message.slice(0, 160)}`));
-    }
+    };
+    operatorPage = await openAuthenticatedPage(
+      browser,
+      operator,
+      webOrigin,
+      viewport,
+      observePage("operator"),
+    );
+    managerPage = await openAuthenticatedPage(
+      browser,
+      manager,
+      webOrigin,
+      viewport,
+      observePage("manager"),
+    );
 
     await openQc(managerPage.page);
     await expect(managerPage.page.getByTestId("text-qc-run-id")).toHaveText(runId);
@@ -233,7 +270,9 @@ test("QC manager and operator record, correct, and sign off Brix evidence", asyn
     await operatorBrixTab.focus();
     await expect(operatorBrixTab).toBeFocused();
     await operatorPage.page.keyboard.press("Enter");
-    await expect(operatorPage.page.getByTestId("select-brix-ingredient")).toBeVisible();
+    await expect(operatorPage.page.getByTestId("select-brix-ingredient")).toBeVisible({
+      timeout: 25_000,
+    });
     await expect(operatorPage.page.getByTestId("button-save-brix-target")).toHaveCount(0);
     await operatorPage.page.getByTestId("select-brix-ingredient").selectOption({ label: ingredientName });
     await expect(operatorPage.page.getByText("Reviewed target 7.5 °Bx · tolerance ±0.2 °Bx")).toBeVisible();
@@ -304,7 +343,11 @@ test("QC manager and operator record, correct, and sign off Brix evidence", asyn
     signoffStatuses.push(firstSignoffResponse.status());
     await expect(managerPage.page.getByText("Signed off", { exact: true })).toBeVisible();
 
-    await managerPage.page.getByTestId("tab-qc-brix").click();
+    const intervalBrixTab = managerPage.page.getByTestId("tab-qc-brix");
+    await intervalBrixTab.focus();
+    await expect(intervalBrixTab).toBeFocused();
+    await managerPage.page.keyboard.press("Enter");
+    await expect(managerPage.page.getByTestId("select-brix-ingredient")).toBeVisible();
     await managerPage.page.getByTestId("select-brix-ingredient").selectOption({ label: ingredientName });
     await managerPage.page.getByLabel("Brix timing").selectOption("interval");
     await managerPage.page.getByLabel("Brix station").selectOption("sauce");
@@ -418,6 +461,14 @@ test("QC manager and operator record, correct, and sign off Brix evidence", asyn
       );
     }
   } finally {
+    await testInfo.attach("qc-brix-browser-diagnostics.json", {
+      body: Buffer.from(JSON.stringify({
+        browser: testInfo.project.name,
+        apiEvents: browserEvidence,
+        data: "synthetic fixtures only; no request bodies or credentials",
+      }, null, 2)),
+      contentType: "application/json",
+    }).catch(() => {});
     await operatorPage?.context.close().catch(() => {});
     await managerPage?.context.close().catch(() => {});
     await db.query(

@@ -8,7 +8,7 @@ import {
   shouldHealFormFromStored,
   shouldResetFormOnRunSwitch,
 } from "../domain/runSyncPolicy";
-import { loadRunValues, markRunValuesUpdated, saveRunValues } from "../adapters/browserRunPersistence";
+import { loadRunValues, markRunValuesUpdated, normalizeRunValuesSnapshot, saveRunValues } from "../adapters/browserRunPersistence";
 import { KeyedDurableWriter } from "../keyedDurableWriter";
 import { COMMAND_OWNED_VALUE_FIELDS } from "@workspace/sync-contract";
 
@@ -74,9 +74,12 @@ export function shouldAutosaveHomeForm(
     // Browser persistence omits those properties. Comparing the raw watch
     // object with its JSON round-trip would otherwise invent another edit on
     // every render, restamp the run and keep lifecycle commands waiting on sync.
+    // Compare the read-normalized representation too: a legacy alias or zero
+    // machine duration is already normalized by loadRunValues/buildPayload.
+    // Rewriting its equivalent raw form cannot change the canonical values.
     && !deepEqual(
-      ordinaryFormValues(stored),
-      ordinaryFormValues(incoming),
+      ordinaryFormValues(normalizeRunValuesSnapshot(stored)),
+      ordinaryFormValues(normalizeRunValuesSnapshot(incoming)),
     )
     && !isEmptyOverPopulated(incoming, stored);
 }
@@ -107,24 +110,43 @@ export function prepareHomeFormWrite(
       }
     });
   }
-  const catalogBackfillOnly = addedId && deepEqual(ordinaryFormValues(before), ordinaryFormValues(comparable));
-  // A delayed form save owns its actual field edits, not the entire old
-  // render. Preserve canonical recipe rows/counters that changed while this
-  // write waited, including when an operator edit accompanies ID enrichment.
-  let values = structuredClone(latest);
-  for (const field of new Set([...Object.keys(before), ...Object.keys(comparable)])) {
-    const key = field as keyof FormValues;
-    if (!COMMAND_OWNED_FORM_METADATA.has(field) && !deepEqual(before[key], comparable[key])) {
-      values = { ...values, [key]: structuredClone(submitted[key]) };
+  const beforeRecord = before as unknown as Record<string, unknown>;
+  const comparableRecord = comparable as unknown as Record<string, unknown>;
+  const latestRecord = JSON.parse(JSON.stringify(latest)) as Record<string, unknown>;
+  const submittedRecord = submitted as unknown as Record<string, unknown>;
+  const changedKeys = [...new Set([
+    ...Object.keys(beforeRecord),
+    ...Object.keys(comparableRecord),
+  ])].filter((key) =>
+    !COMMAND_OWNED_FORM_METADATA.has(key)
+    && !deepEqual(beforeRecord[key], comparableRecord[key])
+  );
+  const values = structuredClone(latest);
+  const valuesRecord = values as unknown as Record<string, unknown>;
+
+  // A delayed form callback can outlive a canonical update. Apply its genuine
+  // edits only when the latest durable value still matches its baseline.
+  for (const key of changedKeys) {
+    if (!deepEqual(beforeRecord[key], latestRecord[key])) continue;
+    if (Object.prototype.hasOwnProperty.call(comparableRecord, key)) {
+      valuesRecord[key] = structuredClone(submittedRecord[key]);
+    } else {
+      delete valuesRecord[key];
     }
   }
 
-  // A canonical recipe edit can land during the debounce. Add IDs only to
-  // rows that still match the captured baseline; never restore its quantities,
-  // names, order or run counters over a newer snapshot.
+  const catalogBackfillOnly =
+    addedId && deepEqual(ordinaryFormValues(before), ordinaryFormValues(comparable));
+
+  // Add catalog IDs only to rows that still match the captured baseline.
   for (const field of RECIPE_ROW_FIELDS) {
-    if (!Array.isArray(before[field]) || !Array.isArray(submitted[field]) || !Array.isArray(values[field])) continue;
-    if (before[field].length !== values[field].length) continue;
+    if (
+      !Array.isArray(before[field])
+      || !Array.isArray(submitted[field])
+      || !Array.isArray(values[field])
+      || before[field].length !== submitted[field].length
+      || before[field].length !== values[field].length
+    ) continue;
     submitted[field].forEach((row, index) => {
       const current = values[field][index];
       if (

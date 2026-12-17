@@ -8,10 +8,14 @@ export function caseIntervalsBetweenCanonicalArms(
   }
   const delta = afterDueAt - beforeDueAt;
   const intervals = Math.round(delta / periodMs);
+  const residualMs = delta - intervals * periodMs;
   // Epoch-millisecond arithmetic can lose sub-millisecond precision. This
   // tolerance cannot add a case; non-whole cadence advances remain failures.
-  if (Math.abs(delta - intervals * periodMs) > 1) {
-    throw new Error("Canonical case arm did not advance by whole cadence intervals");
+  if (Math.abs(residualMs) > 1) {
+    throw new Error(
+      `Canonical case arm did not advance by whole cadence intervals ` +
+      `(deltaMs=${delta}, periodMs=${periodMs}, nearestIntervals=${intervals}, residualMs=${residualMs})`,
+    );
   }
   return intervals;
 }

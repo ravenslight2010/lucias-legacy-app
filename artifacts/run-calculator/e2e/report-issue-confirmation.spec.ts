@@ -10,6 +10,11 @@ import {
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 import { signUpAndHandleOnboarding } from "./onboarding";
 
+// The retry test injects a request failure with page.route(). Keep a service
+// worker from handling the incident request before Playwright can observe it;
+// PWA behavior has dedicated coverage elsewhere.
+test.use({ serviceWorkers: "block" });
+
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const testUsernames = new Set<string>();

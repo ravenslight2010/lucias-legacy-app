@@ -35,7 +35,7 @@ export const LiveDoughTabContent = memo(function LiveDoughTabContent() {
   } = hx;
 
   const {
-    calc, nowTime, elapsedBatchSec,
+    calc, calcSource, serverCalc, operationalSnapshotReceipt, nowTime, elapsedBatchSec,
     showBatchDue, setShowBatchDue,
     autoTrackProgress, autoTrackSuggestion,
     fireAutoTrackNow, tickDueRefs, doughAutoSuppressUntilRef,
@@ -341,14 +341,34 @@ export const LiveDoughTabContent = memo(function LiveDoughTabContent() {
                           return (
                             <>
                               <div className="bg-muted/20 rounded-lg p-3 text-center">
-                                <p className="text-3xl font-mono font-bold text-primary tabular-nums" data-testid="output-batches-needed">{fmtNum(calc.batchesNeeded, 2)}</p>
+                                <p
+                                  className="text-3xl font-mono font-bold text-primary tabular-nums"
+                                  data-testid="output-batches-needed"
+                                  data-calc-source={calcSource ?? "local"}
+                                  data-calc-run-id={currentRunId}
+                                  data-calc-snapshot-id={operationalSnapshotReceipt?.snapshotId ?? ""}
+                                  data-calc-captured-at={operationalSnapshotReceipt?.capturedAt ?? ""}
+                                  data-server-calc-value={
+                                    serverCalc ? fmtNum(serverCalc.batchesNeeded, 2) : ""
+                                  }
+                                >{fmtNum(calc.batchesNeeded, 2)}</p>
                                 <p className="text-xs text-muted-foreground mt-0.5">Batches still to mix</p>
                                 {hasDoughOnHand && (
                                   <p className="text-xs text-muted-foreground/70 mt-0.5">{fmtNum(totalBatches, 2)} total − {fmtNum(onHandBatches, 2)} on hand</p>
                                 )}
                               </div>
                               <div className="bg-muted/20 rounded-lg p-3 text-center">
-                                <p className="text-3xl font-mono font-bold tabular-nums" data-testid="output-trays-needed">{fmtNum(calc.traysNeeded, 0)}</p>
+                                <p
+                                  className="text-3xl font-mono font-bold tabular-nums"
+                                  data-testid="output-trays-needed"
+                                  data-calc-source={calcSource ?? "local"}
+                                  data-calc-run-id={currentRunId}
+                                  data-calc-snapshot-id={operationalSnapshotReceipt?.snapshotId ?? ""}
+                                  data-calc-captured-at={operationalSnapshotReceipt?.capturedAt ?? ""}
+                                  data-server-calc-value={
+                                    serverCalc ? fmtNum(serverCalc.traysNeeded, 0) : ""
+                                  }
+                                >{fmtNum(calc.traysNeeded, 0)}</p>
                                 <p className="text-xs text-muted-foreground mt-0.5">Trays still needed</p>
                                 {hasDoughOnHand && (
                                   <p className="text-xs text-muted-foreground/70 mt-0.5">{fmtNum(totalTrays, 0)} total − {fmtNum(onHandTrays, 0)} on hand</p>

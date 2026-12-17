@@ -62,7 +62,7 @@ describe("Run Insights browser seed ownership", () => {
       },
     });
     expect(localStorage.getItem(`run-calc-run-${scenario.runId}`)).toBe("{}");
-    expect(localStorage.getItem("run-calc-purge-orphaned-profiles-v1")).toBe("1");
+    expect(localStorage.getItem("run-calc-purge-orphaned-profiles-v2")).toBe("1");
   });
 
   it("preserves acknowledged day and run bytes when the document reloads", () => {

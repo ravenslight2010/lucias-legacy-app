@@ -905,7 +905,7 @@ test.describe("accessibility smoke", () => {
 
   test("schedule calendar is labeled, keyboard operable, and free of obvious violations", async ({
     page,
-  }) => {
+  }, testInfo) => {
     await signUp(page);
     await page.getByRole("button", { name: "More" }).click();
     await page.getByRole("menuitem", { name: "Schedule", exact: true }).click();
@@ -924,6 +924,18 @@ test.describe("accessibility smoke", () => {
     await page.keyboard.press("Enter");
     const scheduleCalendar = page.locator('[data-slot="calendar"]');
     await expect(scheduleCalendar.getByRole("grid")).toBeVisible();
+    // Axe can sample WebKit's intermediate opacity while the schedule dialog
+    // and calendar popover are entering. Evaluate contrast after finite
+    // presentation animations settle, without excluding any accessibility rule.
+    await page.evaluate(async () => {
+      const animations = document.getAnimations().filter((animation) =>
+        animation.playState === "running"
+        && animation.effect?.getComputedTiming().endTime !== Infinity,
+      );
+      await Promise.all(animations.map((animation) =>
+        animation.finished.catch(() => undefined),
+      ));
+    });
     await scan(page, "schedule calendar", [], '[data-slot="calendar"]');
     const selectedDay = scheduleCalendar.locator('button[data-selected-single="true"]');
     await expect(selectedDay).toBeVisible();
@@ -939,7 +951,11 @@ test.describe("accessibility smoke", () => {
         && focused.matches('button[data-day]:not([disabled])')
         && focused.getAttribute("data-day") !== previousDate;
     }, selectedDate)).toBe(true);
-    await page.keyboard.press("Enter");
+    // WebKit does not synthesize native button activation from Return after
+    // DayPicker moves focus; Space is the standard activation key for a button.
+    await page.keyboard.press(
+      testInfo.project.name.endsWith("webkit") ? "Space" : "Enter",
+    );
     await expect(scheduleDateTrigger).not.toHaveAttribute(
       "data-date-value",
       initialDate ?? "",

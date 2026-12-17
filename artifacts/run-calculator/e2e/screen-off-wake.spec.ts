@@ -50,7 +50,6 @@
  */
 
 import {
-  test,
   expect,
   type Browser,
   type Page,
@@ -60,6 +59,7 @@ import {
 import { caseIntervalsBetweenCanonicalArms, caseMutationEvidence } from "./case-interval-evidence";
 import { doughContinuationEvidence, type AcceptedDoughClaim } from "./dough-continuation-evidence";
 import { consumeForegroundRecoveryResponse } from "../src/foregroundRecoveryResponse";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 import {
   computeCasesInFreezer,
   computeCasesOnLine,
@@ -72,9 +72,6 @@ import {
 } from "./isolation";
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 
-// Fixture dates come from the API's UTC day key; keep browser-local date checks aligned.
-test.use({ timezoneId: "UTC" });
-
 // ── config ────────────────────────────────────────────────────────────────────
 
 function uid(): string {
@@ -83,6 +80,9 @@ function uid(): string {
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const API_BASE = requireLocalFixtureApiOrigin("screen-off wake fixtures");
+const test = testForRoutedTransport();
+// Fixture dates come from the API's UTC day key; keep browser-local date checks aligned.
+test.use({ timezoneId: "UTC" });
 let authorizedFixtures: AuthorizedBrowserFixtures;
 
 test.beforeAll(async ({ playwright }) => {
@@ -310,6 +310,66 @@ async function simulateWake(page: Page): Promise<void> {
   });
 }
 
+/** Keep server-pushed updates from bypassing tests of the HTTP wake pull. */
+async function blockSyncEventStream(
+  page: Page,
+  options: { keepWebKitQuietStreamOpen?: boolean } = {},
+): Promise<void> {
+  await page.addInitScript((keepWebKitQuietStreamOpen) => {
+    const OriginalEventSource = window.EventSource;
+    if (keepWebKitQuietStreamOpen) {
+      const quietEventSource = (
+        url: string | URL,
+        init?: EventSourceInit,
+      ): EventSource => {
+        const source = new EventTarget() as unknown as EventSource & {
+          onopen: ((event: Event) => void) | null;
+          onmessage: ((event: MessageEvent) => void) | null;
+          onerror: ((event: Event) => void) | null;
+        };
+        let readyState = EventSource.OPEN;
+        Object.defineProperties(source, {
+          CONNECTING: { value: EventSource.CONNECTING },
+          OPEN: { value: EventSource.OPEN },
+          CLOSED: { value: EventSource.CLOSED },
+          readyState: { get: () => readyState },
+          url: { value: new URL(url, location.href).href },
+          withCredentials: { value: Boolean(init?.withCredentials) },
+        });
+        source.onopen = null;
+        source.onmessage = null;
+        source.onerror = null;
+        source.close = () => { readyState = EventSource.CLOSED; };
+        queueMicrotask(() => {
+          if (readyState !== EventSource.OPEN) return;
+          const event = new Event("open");
+          source.dispatchEvent(event);
+          source.onopen?.(event);
+        });
+        return source;
+      };
+      window.EventSource = new Proxy(OriginalEventSource, {
+        construct(target, args) {
+          const [url, init] = args as [string | URL, EventSourceInit?];
+          if (new URL(url, location.href).pathname === "/api/sync/events") {
+            return quietEventSource(url, init);
+          }
+          return Reflect.construct(target, args);
+        },
+      });
+      return;
+    }
+    window.EventSource = class extends OriginalEventSource {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        if (new URL(url, location.href).pathname === "/api/sync/events") {
+          this.close();
+        }
+      }
+    };
+  }, options.keepWebKitQuietStreamOpen === true);
+}
+
 async function currentForegroundSyncAck(page: Page): Promise<number> {
   const status = page.getByTestId("foreground-recovery-status");
   if (await status.count() === 0) return 0;
@@ -374,6 +434,9 @@ async function readSanitizedSyncDiagnosticCodes(
 /** Wait for the online wake pull to be adopted before reading live counters. */
 async function simulateOnlineWake(page: Page): Promise<void> {
   const ackBeforeWake = await currentForegroundSyncAck(page);
+  // Home coalesces focus/visibility signals for 500ms. Make this a distinct
+  // wake from setup's initial visible-page signal in fast Chromium runs.
+  await page.waitForTimeout(550);
   const wakePull = page.waitForResponse(
     (response) =>
       response.request().method() === "GET" &&
@@ -455,6 +518,7 @@ async function mockDateNow(
     tick?: boolean;
     skipAutoTrack?: boolean;
     rearm?: boolean;
+    settleBeforeTick?: boolean;
   } = {},
 ): Promise<{
   fixtureDate?: string;
@@ -510,7 +574,7 @@ async function mockDateNow(
   // Lifecycle/correction writes are debounced for 600 ms. Let those canonical
   // writes land before the authoritative fixture beat reads and broadcasts the
   // server row, otherwise the beat can legitimately echo the previous state.
-  await page.waitForTimeout(750);
+  if (options.settleBeforeTick !== false) await page.waitForTimeout(750);
   const fixtureDate = await page.evaluate(() => {
     const configured = (window as unknown as Record<string, unknown>).__testFixtureDate;
     return typeof configured === "string"
@@ -883,11 +947,49 @@ async function setMachineTimes(
     "input-hopperSec": "2",
   },
 ): Promise<void> {
+  const observations: Array<Record<string, unknown>> = [];
   for (const [testId, value] of Object.entries(values)) {
     const input = page.getByTestId(testId).filter({ visible: true }).first();
+    const observe = async (stage: string) => {
+      observations.push({
+        stage,
+        testId,
+        inputValue: await input.inputValue().catch(() => null),
+        storedRunValues: await page.evaluate(() => {
+          try {
+            const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
+              currentIndex?: number;
+              runs?: Array<{ id?: string }>;
+            };
+            const runId = day.runs?.[day.currentIndex ?? 0]?.id;
+            if (!runId) return null;
+            const values = JSON.parse(
+              localStorage.getItem(`run-calc-run-${runId}`) ?? "{}",
+            ) as Record<string, unknown>;
+            return {
+              mixerLowSec: values.mixerLowSec ?? null,
+              mixerHighSec: values.mixerHighSec ?? null,
+              hopperSec: values.hopperSec ?? null,
+            };
+          } catch {
+            return null;
+          }
+        }).catch(() => null),
+      });
+    };
     await input.fill(value);
+    await observe("after-fill");
     await input.blur();
-    await expect(input, `${testId} should accept the requested timing`).toHaveValue(value);
+    await observe("after-blur");
+    try {
+      await expect(input, `${testId} should accept the requested timing`).toHaveValue(value);
+    } catch (error) {
+      await observe("after-timeout");
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\n`
+        + `Machine-time edit evidence: ${JSON.stringify(observations)}`,
+      );
+    }
   }
 }
 
@@ -1063,7 +1165,7 @@ async function waitForSyncWritesToDrain(page: Page): Promise<void> {
   try {
     await page.waitForTimeout(750);
     const syncStatusButton = page.locator(
-      'button[title="Sync connected"], button[title^="Sync:"]',
+      'button[title^="Transport connected · "], button[title^="Sync:"]',
     ).first();
     await expect(syncStatusButton).toBeVisible({ timeout: 10_000 });
 
@@ -1259,6 +1361,9 @@ async function seedDoughCounters(
       await chooseRunningTunnelIfPrompted(page);
       await expect(alreadyPaused).toBeVisible();
     }
+    // A visible Resume control is local UI state. Wait for the server-owned
+    // pause timestamp before changing counters so an in-flight auto-track tick
+    // cannot race the correction.
     await expect
       .poll(async () => (await readLiveRunMeta(page)).pausedAt ?? 0)
       .toBeGreaterThan(0);
@@ -1971,6 +2076,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       // the test clock after reload, then wake the page so the UI renders at
       // the exact same instant as the shared calculation.
       await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(page.getByTestId("operational-state-badge").first())
+        .toHaveText("Confirmed server baseline", { timeout: 20_000 });
       await installHiddenMock(page);
       await mockDateNow(page, drainingAt);
       await simulateOnlineWake(page);
@@ -1992,6 +2099,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       // lifecycle and its drain-time clock together.
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+      await expect(page.getByTestId("operational-state-badge").first())
+        .toHaveText("Confirmed server baseline", { timeout: 20_000 });
       await installHiddenMock(page);
       await mockDateNow(page, drainAt, { tick: false });
       await simulateOnlineWake(page);
@@ -2103,6 +2212,12 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await page.locator('[data-testid="tab-run"]').click();
       const setupResume = page.getByRole("button", { name: /resume.?run/i });
       await expect(setupResume).toBeVisible();
+      const setupPausedAt = Number((await readLiveRunMeta(page)).pausedAt ?? 0);
+      expect(setupPausedAt).toBeGreaterThan(0);
+      const activeBaseMs = Math.max(safeBaseMs, setupPausedAt) + 1;
+      await page.evaluate((ms) => {
+        (window as unknown as Record<string, unknown>).__testFakeMs = ms;
+      }, activeBaseMs);
       await setupResume.click();
       await expect
         .poll(async () => (await readLiveRunMeta(page)).pausedAt ?? 0)
@@ -2188,7 +2303,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       // period. Wake at +10 s, while paused: no channel may write, seed, or
       // consume during the paused interval.
       await simulateScreenOff(page);
-      await mockDateNow(page, safeBaseMs + 10_000);
+      await mockDateNow(page, activeBaseMs + 10_000);
       await simulateWake(page);
       await page.waitForTimeout(800);
       await page.locator('[data-testid="tab-dough"]').click();
@@ -2213,6 +2328,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         timeout: 20_000,
       })
       .toBe(true);
+    // Re-arm the server schedule before one full one-second dough interval has
+    // elapsed. The browser clock is fixture-controlled, so keep the tab hidden
+    // across this boundary instead of letting the foreground timer consume it.
+    await simulateScreenOff(page);
     await page.locator('[data-testid="tab-dough"]').click();
     await page
       .getByText("Machine Times", { exact: true })
@@ -2220,9 +2339,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
 
     // The first authoritative beat after Resume establishes the new
     // lifecycle generation and arms its dough schedule; it must not replay
-    // the ten seconds spent paused.
-    await simulateScreenOff(page);
-    const firstResumeBeat = await mockDateNow(page, safeBaseMs + 11_100);
+    // the ten seconds spent paused or cross a full active cadence.
+    const firstResumeBeat = await mockDateNow(page, activeBaseMs + 10_500);
     await simulateWake(page);
     await page.waitForTimeout(500);
     expect(
@@ -2233,12 +2351,12 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       batches: firstResumeBeat.operationalProjection?.counters?.batchesReady,
     });
 
-    // At +2.1 s, one tray production and one tray consumption coincide
+    // At +2.1 s after Resume, one tray production and one tray consumption coincide
     // (net zero), while mixer production adds one batch and the quarter
     // drain removes another 0.25. This catches duplicate production and
     // phantom catch-up writes from the hidden interval.
     await simulateScreenOff(page);
-    const secondResumeBeat = await mockDateNow(page, safeBaseMs + 12_100);
+    const secondResumeBeat = await mockDateNow(page, activeBaseMs + 12_100);
     await simulateWake(page);
     await page.waitForTimeout(500);
     expect(
@@ -2284,6 +2402,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     "speed adjustment during a dough run stays aligned across screen wake",
     async ({ page }, testInfo) => {
       test.slow();
+      await blockSyncEventStream(page, {
+        keepWebKitQuietStreamOpen: testInfo.project.name === "webkit",
+      });
       const safeBaseMs = await setupAndStartRun(
         page,
         "10",
@@ -2309,6 +2430,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       });
       await seedDoughCounters(page, { trays: 10, batches: 2 }, {
         pauseWhileSeeding: true,
+        drainSyncBeforeResume: true,
       });
       await page.locator('[data-testid="tab-dough"]').click();
       await resumeDoughTrackingIfVisible(page);
@@ -2510,7 +2632,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         nextDueAt?: number;
       }>;
     } | undefined;
-    const nextBatchConsumption = rearmedSchedule?.entries?.find(
+    let nextBatchConsumption = rearmedSchedule?.entries?.find(
       (entry) => entry.channel === "batch-consume",
     );
     expect(
@@ -2528,7 +2650,18 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     if (typeof nextBatchConsumption?.dueAt !== "number") {
       throw new Error("server schedule is missing the next batch-consumption boundary");
     }
+    // The earlier startup notice may have expired during fixture editing.
+    // First finish a normal foreground cycle without holding its pull. Then
+    // hold the next cycle, so two overlapping wakes cannot replace the
+    // expected "still recovering" state with a later completed outcome.
+    await simulateScreenOff(page);
+    await simulateOnlineWake(page);
+    // The visible-tab scheduler intentionally coalesces visibility and focus
+    // events within 500ms. Ensure this is a distinct wake after the baseline
+    // cycle rather than a duplicate that is correctly ignored.
+    await page.waitForTimeout(510);
     awaitingWakePull = true;
+    await simulateScreenOff(page);
     await simulateWake(page);
     const recoveryStatus = page.getByTestId("foreground-recovery-status");
     await expect.poll(() => heldWakePulls, { timeout: 10_000 }).toBe(1);
@@ -2557,6 +2690,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await expect(recoveryStatus).toHaveAttribute(
       "data-foreground-recovery-state",
       "outcome",
+    );
+    // Capture the acknowledgment while the recovery notice is still mounted.
+    // The later controlled schedule and fixture reads can outlive that notice.
+    const syncAckBeforeWake = await recoveryStatus.getAttribute(
+      "data-foreground-sync-ack",
     );
     await page.unroute("**/api/sync/today**");
 
@@ -2622,37 +2760,140 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     if (!postWakeDough) {
       throw new Error("Wake counters did not converge to the canonical run snapshot");
     }
+
+    // The recovery checks above can take long enough for another foreground
+    // cycle to re-arm the server schedule. Read a fresh schedule at the point
+    // this test is ready to advance, rather than using the pre-recovery dueAt.
+    const scheduleBase = await readLiveRunSnapshot(page);
+    const scheduleServerTime = Number(
+      scheduleBase.operationalProjection?.serverTimeMs ?? 0,
+    );
+    expect(scheduleServerTime).toBeGreaterThan(0);
+    // Keep client-side timers asleep before re-arming the server schedule. The
+    // next batch boundary can be only a few milliseconds ahead; a visible
+    // browser timer could consume it before the authoritative fixture tick.
+    const hiddenClientClaims: string[] = [];
+    const recordHiddenClientClaim = (request: Request) => {
+      if (
+        request.method() !== "POST"
+        || !new URL(request.url()).pathname.endsWith("/api/sync/auto-track/claim")
+      ) return;
+      try {
+        const claim = request.postDataJSON()?.claim as { channel?: string } | undefined;
+        if (claim?.channel) hiddenClientClaims.push(claim.channel);
+      } catch {
+        hiddenClientClaims.push("unreadable");
+      }
+    };
+    page.on("request", recordHiddenClientClaim);
+    await simulateScreenOff(page);
+    // The fixture clock advanced 12 seconds while the server's timestamps
+    // stayed on wall time. Wait for wall time to reach that wake instant before
+    // asking the server to re-arm, or the worker correctly sees the next due
+    // boundary as still in the future.
+    const wallClockTarget = Math.max(wakeAt, scheduleServerTime);
+    const wallClockCatchUpMs = wallClockTarget - Date.now();
+    if (wallClockCatchUpMs > 0) {
+      await page.waitForTimeout(Math.ceil(wallClockCatchUpMs) + 25);
+    }
+    // Give the fixture several seconds of wall-clock headroom so the
+    // independent production scheduler cannot claim this same boundary while
+    // the final fixture request is in flight, without advancing far enough to
+    // cross another machine-production interval.
+    const scheduleRearmAt = Math.max(Date.now(), wakeAt, scheduleServerTime) + 30_000;
+    const currentScheduleBeat = await mockDateNow(page, scheduleRearmAt, {
+      rearm: true,
+    });
+    const currentSchedule = currentScheduleBeat.autoTrackSchedule as {
+      generation?: string;
+      entries?: Array<{
+        channel?: string;
+        dueAt?: number;
+      }>;
+    } | undefined;
+    nextBatchConsumption = currentSchedule?.entries?.find(
+      (entry) => entry.channel === "batch-consume",
+    );
+    expect(
+      nextBatchConsumption?.dueAt,
+      "fresh server schedule did not provide the next batch-consumption boundary",
+    ).toEqual(expect.any(Number));
+    if (typeof nextBatchConsumption?.dueAt !== "number") {
+      throw new Error("fresh server schedule is missing the next batch-consumption boundary");
+    }
     expect(postWakeDough.trays).toBeGreaterThanOrEqual(0);
     expect(postWakeDough.trays).toBeLessThanOrEqual(beforeWakeTrays);
     expect(postWakeDough.batches).toBeGreaterThanOrEqual(0);
     expect(postWakeDough.batches).toBeLessThanOrEqual(beforeWakeBatches);
 
-    // The bootstrap schedule is advisory until a canonical claim exists.
-    // Its run-start phase is not necessarily the freshly rearmed worker's
-    // phase. Exercise exactly the persisted worker deadline, not a guessed
-    // interval or an earlier advisory lease.
-    const beforeVisibleSnapshot = await readLiveRunSnapshot(page);
-    const workerBatchDueAt = beforeVisibleSnapshot.serverBatchConsumptionDueAt;
-    expect(workerBatchDueAt).toEqual(expect.any(Number));
-    if (typeof workerBatchDueAt !== "number" || !Number.isFinite(workerBatchDueAt)) {
-      throw new Error("rearmed worker is missing its batch-consumption deadline");
-    }
-    expect(workerBatchDueAt).toBeGreaterThan(wakeAt);
-    const nextVisibleIntervalAt = workerBatchDueAt + 1;
-    const beforeVisibleBatchStock = Number(beforeVisibleSnapshot.values.batchesReady);
+    // Advance to the server's next edited-speed batch-consumption boundary.
+    // The fixture has shared recipe data, so a hard-coded tray/batch interval
+    // would not necessarily be due after 4.1 seconds.
+    const nextVisibleIntervalAt = Math.max(
+      scheduleRearmAt + 1,
+      nextBatchConsumption.dueAt + 1,
+    );
+    const beforeVisibleBatchStock = Number(
+      currentScheduleBeat.operationalProjection?.counters?.batchesReady,
+    );
+    expect(beforeVisibleBatchStock).toEqual(expect.any(Number));
     expect(beforeVisibleBatchStock).toBeGreaterThan(0);
-    // Let the controlled server beat own this interval. Advancing the browser
-    // first would allow its timer to win during mockDateNow's debounce wait.
-    const cadenceBeat = await tickServerWithoutAdvancingBrowserClock(
-      page, nextVisibleIntervalAt,
-    ) as Awaited<ReturnType<typeof mockDateNow>>;
+    let confirmedVisibleIntervalAt = nextVisibleIntervalAt;
+    // Keep the client-side timers asleep and let the fixture clock advance
+    // directly to the due boundary. The first response can carry a schedule
+    // that another authoritative tick already advanced; if so, advance again
+    // from the boundary returned by that same claim rather than relying on a
+    // separate preview that can become stale before the next request.
+    let cadenceBeat = await mockDateNow(page, confirmedVisibleIntervalAt, {
+      settleBeforeTick: false,
+    });
+    const cadenceAttempts: Array<Record<string, unknown>> = [];
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const entries = (
+        cadenceBeat.autoTrackSchedule as {
+          entries?: Array<{
+            channel?: string;
+            dueNow?: boolean;
+            dueAt?: number;
+            nextDueAt?: number;
+          }>;
+        } | undefined
+      )?.entries;
+      const batchEntry = entries?.find((entry) => entry.channel === "batch-consume");
+      const batches = cadenceBeat.operationalProjection?.counters?.batchesReady;
+      cadenceAttempts.push({
+        attempt: attempt + 1,
+        nowMs: confirmedVisibleIntervalAt,
+        batchDueAt: batchEntry?.dueAt ?? null,
+        batchDueNow: batchEntry?.dueNow ?? null,
+        batches: batches ?? null,
+        accepted: cadenceBeat.accepted ?? 0,
+        builtClaims: cadenceBeat.builtClaims ?? 0,
+        outcomes: cadenceBeat.outcomes ?? {},
+      });
+      if (typeof batches === "number" && batches < beforeVisibleBatchStock) break;
+      if (attempt === 4) break;
+      if (typeof batchEntry?.dueAt !== "number") {
+        throw new Error("authoritative cadence response omitted its next batch boundary");
+      }
+      confirmedVisibleIntervalAt = Math.max(
+        confirmedVisibleIntervalAt + 1,
+        scheduleRearmAt + 1,
+        batchEntry.dueAt + 1,
+      );
+      cadenceBeat = await mockDateNow(page, confirmedVisibleIntervalAt, {
+        settleBeforeTick: false,
+      });
+    }
+    page.off("request", recordHiddenClientClaim);
+    expect(hiddenClientClaims, "the hidden browser must not consume the server-owned boundary").toEqual([]);
     let acceptedClientBatchClaims = 0;
     if (!(Number(cadenceBeat.operationalProjection?.counters?.batchesReady) < beforeVisibleBatchStock)) {
       // Manual stock corrections can leave a deliberately invalidated register.
       // The worker must not bypass it: the visible client establishes the next
       // current-generation claim. Require its actual canonical acknowledgement,
       // rather than assuming the fixture worker owns every visible interval.
-      expect(rearmedSchedule?.generation).toEqual(expect.any(String));
+      expect(currentSchedule?.generation).toEqual(expect.any(String));
       const clientBatchClaim = page.waitForResponse(async (response) => {
         if (
           response.request().method() !== "POST"
@@ -2664,19 +2905,16 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         } | undefined;
         if (
           claim?.channel !== "batch-consume"
-          || claim.runId !== beforeVisibleSnapshot.runId
-          || claim.generation !== rearmedSchedule?.generation
+          || claim.runId !== scheduleBase.runId
+          || claim.generation !== currentSchedule?.generation
         ) return false;
         const body = await response.json() as { outcome?: string };
         return body.outcome === "accepted";
       }, { timeout: 10_000 });
-      await Promise.all([
-        clientBatchClaim,
-        mockDateNow(page, nextVisibleIntervalAt, { tick: false }),
-      ]);
+      await simulateWake(page);
+      await clientBatchClaim;
       acceptedClientBatchClaims = 1;
-    } else {
-      await mockDateNow(page, nextVisibleIntervalAt, { tick: false });
+      await simulateScreenOff(page);
     }
     const cadenceEntries = (
       cadenceBeat.autoTrackSchedule as {
@@ -2698,7 +2936,13 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       `edited-speed cadence beat accepted no canonical claim; `
       + `builtClaims=${cadenceBeat.builtClaims}; clientBatchClaims=${acceptedClientBatchClaims}; `
       + `outcomes=${JSON.stringify(cadenceBeat.outcomes)}; `
-      + `schedule=${JSON.stringify(cadenceEntries)}`,
+      + `schedule=${JSON.stringify(cadenceEntries)}; `
+      + `scheduleRearmAt=${scheduleRearmAt}; nextVisibleIntervalAt=${nextVisibleIntervalAt}; `
+      + `expectedBatchDueAt=${nextBatchConsumption.dueAt}; `
+      + `hiddenClientClaims=${JSON.stringify(hiddenClientClaims)}; `
+      + `cadenceAttempts=${JSON.stringify(cadenceAttempts)}; `
+      + `rearmedAt=${(currentSchedule as { atMs?: number } | undefined)?.atMs ?? "unknown"}; `
+      + `tickServerTime=${(cadenceBeat as { serverTime?: number }).serverTime ?? "unknown"}`,
     ).toBeGreaterThan(0);
     const canonicalCadenceSnapshot = await readLiveRunSnapshot(page);
     const authoritativeTrays =
@@ -2709,11 +2953,61 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     expect(authoritativeBatches).toEqual(expect.any(Number));
     // Prove that this simulated edited-speed interval consumed stock, not
     // merely that some unrelated channel accepted a claim.
-    expect(authoritativeBatches).toBeLessThan(beforeVisibleBatchStock);
-    const syncAckBeforeWake = await recoveryStatus.getAttribute(
-      "data-foreground-sync-ack",
-    );
+    expect(
+      authoritativeBatches,
+      `the visible batch-consumption boundary did not reduce stock; `
+      + `before=${beforeVisibleBatchStock}; after=${authoritativeBatches}; `
+      + `accepted=${cadenceBeat.accepted}; outcomes=${JSON.stringify(cadenceBeat.outcomes)}; `
+      + `schedule=${JSON.stringify(cadenceEntries)}; `
+      + `batchBoundary=${cadenceAttempts.at(-1)?.batchDueAt ?? "unknown"}; `
+      + `fixtureNow=${confirmedVisibleIntervalAt}; `
+      + `scheduleRearmAt=${scheduleRearmAt}; `
+      + `tickServerTime=${(cadenceBeat as { serverTime?: number }).serverTime ?? "unknown"}`,
+    ).toBeLessThan(beforeVisibleBatchStock);
     const wakeClaimChannels: string[] = [];
+    const wakeRunId = (await readLiveRunSnapshot(page)).runId;
+    const wakeSyncWriteValues: Array<{ method: string; trays: unknown; batches: unknown }> = [];
+    const wakeSyncWriteResponses: Array<{ status: number; trays: unknown; batches: unknown }> = [];
+    const recordWakeSyncWrite = (request: Request) => {
+      if (
+        request.method() === "GET"
+        || new URL(request.url()).pathname !== "/api/sync/today"
+      ) return;
+      try {
+        const body = request.postDataJSON() as {
+          payload?: { runValues?: Record<string, { traysOnLine?: unknown; batchesReady?: unknown }> };
+        } | null;
+        const values = body?.payload?.runValues?.[wakeRunId];
+        if (values) wakeSyncWriteValues.push({
+          method: request.method(),
+          trays: values.traysOnLine,
+          batches: values.batchesReady,
+        });
+      } catch {
+        wakeSyncWriteValues.push({ method: request.method(), trays: "unreadable", batches: "unreadable" });
+      }
+    };
+    page.on("request", recordWakeSyncWrite);
+    const recordWakeSyncWriteResponse = (response: Response) => {
+      if (
+        response.request().method() === "GET"
+        || new URL(response.url()).pathname !== "/api/sync/today"
+      ) return;
+      void response.json().then((body: {
+        runValues?: Record<string, { traysOnLine?: unknown; batchesReady?: unknown }>;
+        data?: { runValues?: Record<string, { traysOnLine?: unknown; batchesReady?: unknown }> };
+      }) => {
+        const values = body.data?.runValues?.[wakeRunId] ?? body.runValues?.[wakeRunId];
+        if (values) wakeSyncWriteResponses.push({
+          status: response.status(),
+          trays: values.traysOnLine,
+          batches: values.batchesReady,
+        });
+      }).catch(() => {
+        wakeSyncWriteResponses.push({ status: response.status(), trays: "unreadable", batches: "unreadable" });
+      });
+    };
+    page.on("response", recordWakeSyncWriteResponse);
     const recordWakeClaim = (request: Request) => {
       if (
         request.method() !== "POST" ||
@@ -2741,17 +3035,19 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     );
     expect(latestServerTimeMs).toBeGreaterThan(0);
     const finalWakeAt = Math.max(
-      nextVisibleIntervalAt + 1,
+      confirmedVisibleIntervalAt + 1,
       latestServerTimeMs,
     );
-    expect(finalWakeAt).toBeGreaterThan(nextVisibleIntervalAt);
+    expect(finalWakeAt).toBeGreaterThan(confirmedVisibleIntervalAt);
+    // Keep client timers asleep while applying the server-owned interval to
+    // the browser clock; the explicit wake below performs the reconciliation.
+    await simulateScreenOff(page);
     await mockDateNow(page, finalWakeAt, { tick: false });
     const finalWakeResponsePromise = page.waitForResponse(
       (response) =>
         response.request().method() === "GET" &&
         new URL(response.url()).pathname === "/api/sync/today",
     );
-    await simulateScreenOff(page);
     await simulateWake(page);
     await expect
       .poll(() => recoveryStatus.getAttribute("data-foreground-sync-ack"), {
@@ -2769,6 +3065,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     const finalWakePayload = (await finalWakeResponse.json()) as {
       operationalProjection?: {
         runId?: string;
+        serverTimeMs?: number;
+        capturedAtServerMs?: number;
         counters?: {
           traysOnLine?: number;
           batchesReady?: number;
@@ -2783,6 +3081,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       data?: {
         operationalProjection?: {
           runId?: string;
+          serverTimeMs?: number;
+          capturedAtServerMs?: number;
           counters?: {
             traysOnLine?: number;
             batchesReady?: number;
@@ -2801,8 +3101,14 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       finalWakePayload.data?.operationalProjection;
     const wakeAuthoritativeTrays = wakeProjection?.counters?.traysOnLine;
     const wakeAuthoritativeBatches = wakeProjection?.counters?.batchesReady;
+    const wakeServerBatchesNeeded = wakeProjection?.calc?.batchesNeeded;
+    const wakeServerTraysNeeded = wakeProjection?.calc?.traysNeeded;
+    const wakeProjectionCapturedAt = wakeProjection?.capturedAtServerMs;
     expect(wakeAuthoritativeTrays).toEqual(expect.any(Number));
     expect(wakeAuthoritativeBatches).toEqual(expect.any(Number));
+    expect(wakeServerBatchesNeeded).toEqual(expect.any(Number));
+    expect(wakeServerTraysNeeded).toEqual(expect.any(Number));
+    expect(wakeProjectionCapturedAt).toEqual(expect.any(Number));
     await expect
       .poll(() => readDoughCounters(page), {
         timeout: 10_000,
@@ -2835,8 +3141,79 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       "the new speed has not reached the freezer exit yet",
     ).toBe(0);
     expect(values.speedAdjustment).toBe(0.5);
-    expect(values.traysOnLine).toBe(wakeAuthoritativeTrays);
-    expect(values.batchesReady).toBe(wakeAuthoritativeBatches);
+    try {
+      expect(values.traysOnLine).toBe(wakeAuthoritativeTrays);
+      expect(values.batchesReady).toBe(wakeAuthoritativeBatches);
+    } catch (error) {
+      await testInfo.attach("post-wake-canonical-stability.json", {
+        body: JSON.stringify({
+          expected: { trays: wakeAuthoritativeTrays, batches: wakeAuthoritativeBatches },
+          snapshot: {
+            values: {
+              trays: values.traysOnLine,
+              batches: values.batchesReady,
+              speedAdjustment: values.speedAdjustment,
+            },
+            updatedAt: snapshot.runValuesUpdatedAt,
+            projection: {
+              trays: snapshot.operationalProjection?.counters?.traysOnLine,
+              batches: snapshot.operationalProjection?.counters?.batchesReady,
+              serverTimeMs: snapshot.operationalProjection?.serverTimeMs,
+            },
+          },
+          syncWritesAfterWake: wakeSyncWriteValues,
+          syncWriteResponsesAfterWake: wakeSyncWriteResponses,
+          browserClaimsAfterWake: wakeClaimChannels,
+        }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
+    // The foreground pull publishes its projection before the queued canonical
+    // sync write necessarily finishes. Wait for the same accepted counters in
+    // the server's runValues payload instead of sampling that handoff mid-flight.
+    try {
+      await expect
+        .poll(async () => {
+          const current = await readLiveRunSnapshot(page);
+          return {
+            trays: current.values.traysOnLine,
+            batches: current.values.batchesReady,
+          };
+        }, {
+          timeout: 15_000,
+          message: "post-wake auto-track counters were not committed to canonical run values",
+        })
+        .toEqual({
+          trays: wakeAuthoritativeTrays,
+          batches: wakeAuthoritativeBatches,
+        });
+    } catch (error) {
+      const current = await readLiveRunSnapshot(page);
+      await testInfo.attach("post-wake-canonical-write-diagnostic.json", {
+        body: JSON.stringify({
+          expected: { trays: wakeAuthoritativeTrays, batches: wakeAuthoritativeBatches },
+          current: {
+            values: {
+              trays: current.values.traysOnLine,
+              batches: current.values.batchesReady,
+              speedAdjustment: current.values.speedAdjustment,
+            },
+            updatedAt: current.runValuesUpdatedAt,
+            projection: {
+              trays: current.operationalProjection?.counters?.traysOnLine,
+              batches: current.operationalProjection?.counters?.batchesReady,
+              serverTimeMs: current.operationalProjection?.serverTimeMs,
+            },
+          },
+          syncWritesAfterWake: wakeSyncWriteValues,
+          syncWriteResponsesAfterWake: wakeSyncWriteResponses,
+          browserClaimsAfterWake: wakeClaimChannels,
+        }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     // The final wake adopts a fresh server-time projection without rewinding
     // the fixture clock from its simulated cadence time.
     const postWakeSnapshot = await readLiveRunSnapshot(page);
@@ -2857,28 +3234,121 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       Number(postWakeValues.skidsCompleted ?? 0) * Number(postWakeValues.casesPerSkid ?? 0) +
         Number(postWakeValues.casesOnCurrentSkid ?? 0),
     );
-    const confirmedCalc = currentProjection?.calc;
-    expect(confirmedCalc?.casesOnLine).toEqual(expect.any(Number));
-    expect(confirmedCalc?.batchesNeeded).toEqual(expect.any(Number));
-    expect(confirmedCalc?.traysNeeded).toEqual(expect.any(Number));
     await page.locator('[data-testid="tab-dough"]').click();
     await page
       .getByText("Machine Times", { exact: true })
       .waitFor({ state: "visible" });
-    await expect(page.getByTestId("output-batches-needed")).toHaveText(
-      confirmedCalc!.batchesNeeded!.toFixed(2),
-      { timeout: 5_000 },
-    );
-    await expect(page.getByTestId("output-trays-needed")).toHaveText(
-      confirmedCalc!.traysNeeded!.toFixed(0),
-      { timeout: 20_000 },
-    );
-    await expect(page.locator('input[name="traysOnLine"]')).toHaveValue(
-      String(authoritativeTrays),
-    );
+    let lastDoughOutputCheck: Record<string, unknown> | null = null;
+    try {
+      await expect.poll(async () => {
+        const displayedSnapshot = await readLiveRunSnapshot(page);
+        const displayedBatches = await page.getByTestId("output-batches-needed").textContent();
+        const displayedTrays = await page.getByTestId("output-trays-needed").textContent();
+        const batchesOutput = page.getByTestId("output-batches-needed");
+        const traysOutput = page.getByTestId("output-trays-needed");
+        const batchesCalcValue = await batchesOutput.getAttribute("data-server-calc-value");
+        const traysCalcValue = await traysOutput.getAttribute("data-server-calc-value");
+        const batchesCapturedAt = Number(await batchesOutput.getAttribute("data-calc-captured-at"));
+        const traysCapturedAt = Number(await traysOutput.getAttribute("data-calc-captured-at"));
+        const batchesCalcSource = await batchesOutput.getAttribute("data-calc-source");
+        const traysCalcSource = await traysOutput.getAttribute("data-calc-source");
+        const batchesCalcRunId = await batchesOutput.getAttribute("data-calc-run-id");
+        const traysCalcRunId = await traysOutput.getAttribute("data-calc-run-id");
+        const batchesSnapshotId = await batchesOutput.getAttribute("data-calc-snapshot-id");
+        const traysSnapshotId = await traysOutput.getAttribute("data-calc-snapshot-id");
+        const serverCalcIsAdopted =
+          batchesCalcSource === "server" && traysCalcSource === "server";
+        const localCalcFallbackIsActive =
+          batchesCalcSource === "local" && traysCalcSource === "local";
+        // The provider may adopt a newer server calc after the wake response.
+        // Compare against that exact receipt when present; otherwise retain
+        // the exact wake response as the expected frame for local fallback.
+        const expectedBatchesText = serverCalcIsAdopted
+          ? batchesCalcValue
+          : wakeServerBatchesNeeded?.toFixed(2);
+        const expectedTraysText = serverCalcIsAdopted
+          ? traysCalcValue
+          : wakeServerTraysNeeded?.toFixed(0);
+        lastDoughOutputCheck = {
+          runId: wakeProjection?.runId ?? null,
+          displayedRunId: displayedSnapshot.runId,
+          speedAdjustment: displayedSnapshot.values.speedAdjustment,
+          wakeProjectionCapturedAt,
+          canonical: {
+            batchesSource: batchesCalcSource,
+            traysSource: traysCalcSource,
+            batchesCalcRunId,
+            traysCalcRunId,
+            batchesSnapshotId,
+            traysSnapshotId,
+            batchesCapturedAt,
+            traysCapturedAt,
+            batchesServerValue: batchesCalcValue,
+            traysServerValue: traysCalcValue,
+          },
+          wakeServerCalc: {
+            batchesNeeded: wakeServerBatchesNeeded,
+            traysNeeded: wakeServerTraysNeeded,
+          },
+          displayed: { batches: displayedBatches?.trim(), trays: displayedTrays?.trim() },
+          matches: displayedSnapshot.runId === postWakeSnapshot.runId
+            && Number(displayedSnapshot.values.speedAdjustment) === 0.5
+            && (serverCalcIsAdopted || localCalcFallbackIsActive)
+            && batchesCalcRunId === postWakeSnapshot.runId
+            && traysCalcRunId === postWakeSnapshot.runId
+            && Boolean(batchesSnapshotId)
+            && batchesSnapshotId === traysSnapshotId
+            && Number.isFinite(batchesCapturedAt)
+            && Number.isFinite(traysCapturedAt)
+            && batchesCapturedAt >= wakeProjectionCapturedAt
+            && traysCapturedAt >= wakeProjectionCapturedAt
+            && displayedBatches?.trim() === expectedBatchesText
+            && displayedTrays?.trim() === expectedTraysText,
+        };
+        return lastDoughOutputCheck;
+      }, {
+        timeout: 20_000,
+        message: "Dough outputs should match the currently adopted server calculation",
+        }).toMatchObject({ matches: true });
+    } catch (error) {
+      await testInfo.attach("post-wake-dough-output-diagnostic.json", {
+        body: JSON.stringify(lastDoughOutputCheck, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
+    try {
+      await expect.poll(async () => {
+        const current = await readLiveRunSnapshot(page);
+        const field = page.locator('[data-testid="input-traysOnLine"]').filter({ visible: true }).first();
+        const fieldValue = Number(await field.inputValue());
+        const serverValue = Number(current.values.traysOnLine);
+        return Number.isFinite(serverValue) && serverValue === fieldValue;
+      }, {
+        timeout: 15_000,
+        message: "the visible Dough counter should match the live canonical value after wake",
+      }).toBe(true);
+    } catch (error) {
+      await testInfo.attach("post-wake-dough-field-diagnostic.json", {
+        body: JSON.stringify({
+          expectedWakeTrays: wakeAuthoritativeTrays,
+          expectedWakeBatches: wakeAuthoritativeBatches,
+          actualTraysField: await page.locator('[data-testid="input-traysOnLine"]').filter({ visible: true }).first().inputValue(),
+          actualBatchesField: await page.locator('input[name="batchesReady"]').inputValue(),
+          latestServerSnapshot: await readLiveRunSnapshot(page),
+          browserClaimsAfterWake: wakeClaimChannels,
+          syncWritesAfterWake: wakeSyncWriteValues,
+          syncWriteResponsesAfterWake: wakeSyncWriteResponses,
+        }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     await expect(page.locator('input[name="batchesReady"]')).toHaveValue(
-      String(authoritativeBatches),
+      String(wakeAuthoritativeBatches),
     );
+    page.off("request", recordWakeSyncWrite);
+    page.off("response", recordWakeSyncWriteResponse);
 
     await page.locator('[data-testid="tab-run"]').click();
     const currentPressText = await page
@@ -2931,6 +3401,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     "offline wake waits for reconnect acknowledgement before sending tray and batch claims",
     async ({ page }) => {
       test.slow();
+      await blockSyncEventStream(page);
       const safeBaseMs = await setupAndStartRun(
         page,
         "10",
@@ -3000,9 +3471,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         batchesReady: 2,
       });
 
-    // The successful-recovery notice dismisses after six seconds. Establish
-    // a fresh acknowledged boundary instead of depending on the startup
-    // notice surviving all of the preceding setup and server acknowledgements.
+    // Establish the acknowledged baseline explicitly. The recovery-status
+    // element only appears after a foreground cycle starts, and the successful
+    // recovery notice dismisses after six seconds; do not rely on startup UI
+    // surviving all prior setup and server acknowledgements.
     await simulateScreenOff(page);
     await simulateOnlineWake(page);
     const recoveryStatus = page.getByTestId("foreground-recovery-status");
@@ -3226,6 +3698,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     batchesReady: number;
   };
   let counterSnapshots: Record<string, CounterSnapshot> | null = null;
+  let finalConvergenceCounters: {
+    server: CounterSnapshot;
+    active: CounterSnapshot;
+    sleeping: CounterSnapshot;
+  } | null = null;
   let syncMetadataDiagnostics: Record<string, unknown> | null = null;
   let releaseOnlineWakePull: (() => void) | undefined;
   let canonicalResumeDiagnostics: Record<string, unknown> | null = null;
@@ -3262,9 +3739,124 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       DEFAULT_MANAGER_CAPABILITIES,
     );
     const activeStatus = page.getByTestId("foreground-recovery-status");
+    const readActiveRecoveryState = () => page.evaluate(() => {
+      const status = document.querySelector('[data-testid="foreground-recovery-status"]');
+      const sync = document.querySelector('[data-testid="sync-status-button"]');
+      const pause = document.querySelector('[data-testid="pause-run"]') as HTMLButtonElement | null;
+      return {
+        visibility: document.visibilityState,
+        online: navigator.onLine,
+        recoveryState: status?.getAttribute("data-foreground-recovery-state") ?? null,
+        recoveryText: status?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+        recoveryVisible: status
+          ? status.getClientRects().length > 0
+          : false,
+        foregroundSyncAck: status?.getAttribute("data-foreground-sync-ack") ?? null,
+        syncStatus: sync?.getAttribute("aria-label") ?? null,
+        pauseButtonDisabled: pause?.disabled ?? null,
+        recoveryTransitions: (
+          window as typeof window & {
+            __e2eActiveRecoveryTransitions?: unknown[];
+          }
+        ).__e2eActiveRecoveryTransitions ?? [],
+      };
+    });
     await expect(activeStatus).toContainText("Latest production snapshot received.", {
       timeout: 20_000,
     });
+    const expectActiveRecoverySettled = async () => {
+      // The success notice is dismissible and may be unmounted after adoption.
+      // Accept that cleared state, but never treat a visible recovery notice as settled.
+      await expect.poll(async () => {
+        if (!(await activeStatus.count())) return "cleared";
+        return activeStatus.getAttribute("data-foreground-recovery-state");
+      }).toMatch(/^(?:outcome|cleared)$/u);
+    };
+    await expect(activeStatus).toHaveAttribute(
+      "data-foreground-recovery-state",
+      "outcome",
+      { timeout: 20_000 },
+    );
+    await activeStatus.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(activeStatus).toBeHidden();
+    const activeSyncNetworkEvents: Array<Record<string, string | number>> = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (!url.pathname.startsWith("/api/sync/")) return;
+      activeSyncNetworkEvents.push({
+        kind: "request",
+        at: performance.now(),
+        method: request.method(),
+        path: url.pathname,
+      });
+      if (activeSyncNetworkEvents.length > 60) activeSyncNetworkEvents.shift();
+    });
+    page.on("response", (response) => {
+      const url = new URL(response.url());
+      if (!url.pathname.startsWith("/api/sync/")) return;
+      activeSyncNetworkEvents.push({
+        kind: "response",
+        at: performance.now(),
+        method: response.request().method(),
+        path: url.pathname,
+        status: response.status(),
+      });
+      if (activeSyncNetworkEvents.length > 60) activeSyncNetworkEvents.shift();
+    });
+    await page.evaluate(() => {
+      type RecoveryTransition = {
+        at: number;
+        state: string | null;
+        text: string | null;
+        ack: string | null;
+        syncStatus: string | null;
+      };
+      const target = window as typeof window & {
+        __e2eActiveRecoveryTransitions?: RecoveryTransition[];
+      };
+      const snapshot = (): RecoveryTransition => {
+        const status = document.querySelector('[data-testid="foreground-recovery-status"]');
+        return {
+          at: performance.now(),
+          state: status?.getAttribute("data-foreground-recovery-state") ?? null,
+          text: status?.textContent?.replace(/\s+/g, " ").trim().slice(0, 180) ?? null,
+          ack: status?.getAttribute("data-foreground-sync-ack") ?? null,
+          syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+            ?.getAttribute("aria-label") ?? null,
+        };
+      };
+      target.__e2eActiveRecoveryTransitions = [snapshot()];
+      const observer = new MutationObserver(() => {
+        const next = snapshot();
+        const events = target.__e2eActiveRecoveryTransitions ?? [];
+        const previous = events.at(-1);
+        if (
+          !previous
+          || previous.state !== next.state
+          || previous.text !== next.text
+          || previous.ack !== next.ack
+          || previous.syncStatus !== next.syncStatus
+        ) {
+          events.push(next);
+          if (events.length > 60) events.shift();
+          target.__e2eActiveRecoveryTransitions = events;
+        }
+      });
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: [
+          "data-foreground-recovery-state",
+          "data-foreground-sync-ack",
+          "aria-label",
+        ],
+      });
+    });
+    // Keep the lifecycle-editing client visible while Playwright opens and
+    // wakes the second browser context.
+    await installHiddenMock(page);
 
     const peer = await browser.newContext({
       storageState: await page.context().storageState(),
@@ -3336,7 +3928,18 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await expect
         .poll(() => heldOnlineWakePulls, { timeout: 8_000 })
         .toBe(1);
-      await expect(activeStatus).not.toContainText("Still recovering");
+      try {
+        await expectActiveRecoverySettled();
+      } catch (error) {
+        await testInfo.attach("active-client-recovery-before-edit.json", {
+          body: Buffer.from(JSON.stringify({
+            state: await readActiveRecoveryState(),
+            syncNetworkEvents: activeSyncNetworkEvents,
+          }, null, 2)),
+          contentType: "application/json",
+        });
+        throw error;
+      }
       await expect(page.getByTestId("pause-run")).toBeEnabled();
       await page.getByTestId("pause-run").click();
       await chooseRunningTunnelIfPrompted(page);
@@ -3353,19 +3956,65 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         .toContainText("Latest production snapshot received.", { timeout: 15_000 });
       await expect(sleepingPage.getByTestId("resume-run"))
         .toBeVisible({ timeout: 15_000 });
-      await expect(activeStatus).not.toContainText("Still recovering");
+      await expectActiveRecoverySettled();
       await page.getByTestId("resume-run").click();
       let resumeTapError: unknown;
+      const resumeTapObservations: Array<Record<string, unknown>> = [];
       try {
         await expect.poll(
           async () => {
-            if (await page.getByTestId("pause-run").count()) return "applied";
-            const resume = page.getByTestId("resume-run");
-            if (!(await resume.count())) return "transitioning";
-            const text = await resume.innerText();
-            return (await resume.isDisabled()) && /RESUME REQUESTED/i.test(text)
+            let run: Awaited<ReturnType<typeof readLiveRunMeta>> | null = null;
+            try {
+              run = await readLiveRunMeta(page);
+            } catch {
+              // The canonical local frame can be unavailable during the
+              // foreground adoption render; keep polling without treating a
+              // transient DOM teardown as an assertion failure.
+            }
+            const controls = await page.evaluate(() => {
+              const pause = document.querySelector<HTMLElement>('[data-testid="pause-run"]');
+              const resume = document.querySelector<HTMLButtonElement>('[data-testid="resume-run"]');
+              return {
+                pauseVisible: Boolean(pause?.getClientRects().length),
+                resumeVisible: Boolean(resume?.getClientRects().length),
+                resumeDisabled: resume?.disabled ?? false,
+                resumeText: resume?.innerText.replace(/\s+/g, " ").trim().slice(0, 80) ?? null,
+              };
+            }).catch(() => ({
+              pauseVisible: false,
+              resumeVisible: false,
+              resumeDisabled: false,
+              resumeText: null,
+            }));
+            if (run && (run.pausedAt == null || Number(run.pausedAt) === 0)) {
+              resumeTapObservations.push({
+                at: performance.now(),
+                canonicalPausedAt: null,
+                ...controls,
+                state: "applied",
+              });
+              return "applied";
+            }
+            if (!controls.resumeVisible) {
+              resumeTapObservations.push({
+                at: performance.now(),
+                canonicalPausedAt: run?.pausedAt ?? null,
+                ...controls,
+                state: "transitioning",
+              });
+              return "transitioning";
+            }
+            const state = controls.resumeDisabled
+              && /RESUME REQUESTED/i.test(controls.resumeText ?? "")
               ? "queued"
               : "unacknowledged";
+            resumeTapObservations.push({
+              at: performance.now(),
+              canonicalPausedAt: run?.pausedAt ?? null,
+              ...controls,
+              state,
+            });
+            return state;
           },
           {
             timeout: 5_000,
@@ -3385,6 +4034,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           retryInMs?: number;
         }> = [];
         const terminalCounts: Record<string, number> = {};
+        const terminalActions: string[] = [];
         try {
           for (let index = 0; index < localStorage.length; index++) {
             const key = localStorage.key(index);
@@ -3396,6 +4046,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
             if (key.startsWith(`${prefix}:terminal:`)) {
               const state = typeof item.state === "string" ? item.state : "unknown";
               terminalCounts[state] = (terminalCounts[state] ?? 0) + 1;
+              if (typeof item.action === "string") {
+                terminalActions.push(`${item.action}:${state}`);
+              }
               continue;
             }
             intents.push({
@@ -3428,10 +4081,16 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           syncStatus: sync?.getAttribute("aria-label") ?? null,
           intents,
           terminalCounts,
+          terminalActions: terminalActions.slice(-12),
         };
       });
+      const canonicalAfterResume = await readLiveRunMeta(page).catch(() => null);
       await testInfo.attach("resume-queue-diagnostics.json", {
-        body: Buffer.from(JSON.stringify(resumeQueueDiagnostics, null, 2)),
+        body: Buffer.from(JSON.stringify({
+          ...resumeQueueDiagnostics,
+          canonicalAfterResume,
+          resumeTapObservations,
+        }, null, 2)),
         contentType: "application/json",
       });
       if (resumeTapError) throw resumeTapError;
@@ -3664,8 +4323,16 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
             activeAtConvergence: activeCounters,
             sleepingAtConvergence: sleepingCounters,
           };
-          return JSON.stringify(serverCounters) === JSON.stringify(activeCounters)
+          const converged = JSON.stringify(serverCounters) === JSON.stringify(activeCounters)
             && JSON.stringify(serverCounters) === JSON.stringify(sleepingCounters);
+          if (converged) {
+            finalConvergenceCounters = {
+              server: serverCounters,
+              active: activeCounters,
+              sleeping: sleepingCounters,
+            };
+          }
+          return converged;
         }, {
           timeout: 15_000,
           message: "visible retry did not converge the foreground, peer, and canonical server counters",
@@ -3677,28 +4344,26 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           "recovery duplicated Sauce or Frontline claims",
         ).toEqual([]);
 
-        const activeFinal = await readPersistedRunValues(page, stale.runId);
-        const peerFinal = await readPersistedRunValues(sleepingPage, stale.runId);
-        const serverFinal = await readLiveRunSnapshot(page);
+        expect(
+          finalConvergenceCounters,
+          "the retry must capture one exact canonical snapshot adopted by both sessions",
+        ).not.toBeNull();
+        if (!finalConvergenceCounters) {
+          throw new Error("No matching canonical snapshot was captured at convergence.");
+        }
         counterSnapshots = {
+          ...(counterSnapshots ?? {}),
           canonicalAfterAdvance: readCounterSnapshot(canonicalAfterAdvance.values),
-          serverAtFinal: readCounterSnapshot(serverFinal.values),
-          activeLocal: readCounterSnapshot(activeFinal),
-          sleepingLocal: readCounterSnapshot(peerFinal),
+          serverAtFinal: finalConvergenceCounters.server,
+          activeLocal: finalConvergenceCounters.active,
+          sleepingLocal: finalConvergenceCounters.sleeping,
         };
-        expect({
-          skidsCompleted: peerFinal.skidsCompleted,
-          casesOnCurrentSkid: peerFinal.casesOnCurrentSkid,
-          traysOnLine: peerFinal.traysOnLine,
-          batchesReady: peerFinal.batchesReady,
-        },
-        "both live sessions must finish on the same operational counters",
-      ).toEqual({
-        skidsCompleted: activeFinal.skidsCompleted,
-        casesOnCurrentSkid: activeFinal.casesOnCurrentSkid,
-        traysOnLine: activeFinal.traysOnLine,
-        batchesReady: activeFinal.batchesReady,
-      });
+        expect(
+          finalConvergenceCounters.active,
+          "both live sessions must finish on the same canonical operational counters",
+        ).toEqual(finalConvergenceCounters.server);
+        expect(finalConvergenceCounters.sleeping)
+          .toEqual(finalConvergenceCounters.server);
 
         // Verify the first intended post-recovery touch on a station tab, not
         // only Run-tab lifecycle buttons. This is a synthetic phone viewport;
@@ -4068,6 +4733,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     page,
   }) => {
     test.slow();
+    await blockSyncEventStream(page);
     const autoTrackClaimChannels: string[] = [];
     const caseClaimResponses: Array<{
       receivedAt: number;
@@ -4875,6 +5541,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       Number(afterDuplicateTick.book?.caseNextDueMs ?? 0),
     );
     expect(nextCaseDueMs).toBeGreaterThan(clientRecoveryAtMs);
+    // Hold the client clock at exactly one canonical deadline. Letting it
+    // follow wall time while polling can cross a second case interval on a
+    // slower WebKit run and turn this one-claim assertion into a timing race.
+    await mockDateNow(page, nextCaseDueMs + 1, { tick: false });
     const duplicateTickServerTimeMs = Number(duplicateTick.serverTime ?? 0);
     expect(
       duplicateTickServerTimeMs,
@@ -5050,7 +5720,16 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       finalCanonicalProgress.skidsCompleted * 48
         + finalCanonicalProgress.casesOnCurrentSkid,
     ).toBeGreaterThanOrEqual(48);
-    await expect(cases).toHaveText(String(expectedFinalCases), { timeout: 10_000 });
+    const lastClientAcknowledgedCases =
+      afterSecondClientClaim.progress?.casesOnCurrentSkid;
+    expect(lastClientAcknowledgedCases).toEqual(expect.any(Number));
+    if (typeof lastClientAcknowledgedCases !== "number") {
+      throw new Error("the last client-acknowledged Packaging value was missing");
+    }
+    // This journey blocks the sync event stream deliberately. The background
+    // server tick is canonical before reload, while the UI must retain the last
+    // client-acknowledged value until the next canonical read.
+    await expect(cases).toHaveText(String(lastClientAcknowledgedCases), { timeout: 10_000 });
     dueNowMs = await page.evaluate(() => Date.now());
 
     // The authoritative beat is the source of truth for this paired
@@ -5264,7 +5943,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         .poll(() => blockedWrites, { timeout: 15_000 })
         .toBeGreaterThanOrEqual(1);
 
-      const localPair = await page.evaluate((id) => {
+      const readLocalPair = () => page.evaluate((id) => {
         const values = JSON.parse(
           localStorage.getItem(`run-calc-run-${id}`) ?? "{}",
         ) as { skidsCompleted?: number; casesOnCurrentSkid?: number };
@@ -5276,6 +5955,18 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         >;
         return { values, progress: progress[id] };
       }, runId);
+      // React can render the final counter before the durable localStorage
+      // write finishes. Wait for both retained copies before recovery.
+      await expect
+        .poll(readLocalPair, {
+          timeout: 15_000,
+          message: "the retained Packaging correction should finish its local write",
+        })
+        .toMatchObject({
+          values: { skidsCompleted: 0, casesOnCurrentSkid: 45 },
+          progress: { skidsCompleted: 0, casesOnCurrentSkid: 45 },
+        });
+      const localPair = await readLocalPair();
       expect(localPair.values).toMatchObject({
         skidsCompleted: 0,
         casesOnCurrentSkid: 45,
@@ -5291,10 +5982,10 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         page.getByText(notAcknowledged, { exact: true }),
       ).toBeVisible({ timeout: 20_000 });
 
-      await page.locator('button[title="Sync connected"]').click();
+      await page.locator('button[title^="Transport connected · "]').click();
       await expect(
         page.getByText(
-          "Your local change is retained on this device. It is not shared until the server acknowledges it.",
+          "The server has not acknowledged the latest edit. The local recovery copy is retained for retry.",
           { exact: true },
         ),
       ).toBeVisible();

@@ -152,6 +152,11 @@ function storeRegistrationRejectionMarker(rejected: boolean): void {
 export async function getWebPushStatus(): Promise<WebPushStatus> {
   const support = browserPushSupport();
   if (support.error) return support.error;
+  if (!navigator.serviceWorker.controller) {
+    // On an uncontrolled first document, WebKit registration discovery can
+    // stall the page. The explicit Enable action still performs the lookup.
+    return { state: "available", subscription: null };
+  }
   try {
     const registration = await activePushRegistration();
     const subscription = await registration.pushManager.getSubscription();
@@ -173,6 +178,24 @@ export async function getWebPushStatus(): Promise<WebPushStatus> {
   } catch {
     return { state: "error", error: "The service worker could not be prepared for alerts." };
   }
+}
+
+/** Reads only synchronous browser capability and app-owned local markers. */
+export function getInitialWebPushStatus(): WebPushStatus {
+  const support = browserPushSupport();
+  if (support.error) return support.error;
+  const subscriptionId = storedSubscriptionId();
+  if (hasRegistrationRejectionMarker()) {
+    return {
+      state: "error",
+      error: "The server rejected this device’s saved notification subscription.",
+      subscriptionId,
+      registrationRejected: true,
+      subscriptionWasExisting: Boolean(subscriptionId),
+    };
+  }
+  if (subscriptionId) return { state: "enabled", subscriptionId };
+  return { state: "available", subscription: null };
 }
 
 export async function enableWebPush(vapidPublicKey: string): Promise<WebPushStatus> {

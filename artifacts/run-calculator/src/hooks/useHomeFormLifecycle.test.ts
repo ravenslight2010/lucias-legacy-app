@@ -39,6 +39,17 @@ describe("Home form lifecycle fences", () => {
     expect(shouldAutosaveHomeForm(persisted, watched, "run-a", "run-a", false)).toBe(false);
   });
 
+  it("does not repeatedly stamp a watch value equivalent to the persisted normalization", () => {
+    const stored = { ...DEFAULT_VALUES, casesNeeded: 20 };
+    const watched = { ...stored, mixerLowSec: 0 };
+    const before = structuredClone(watched);
+    expect(shouldAutosaveHomeForm(stored, watched, "run-a", "run-a", false)).toBe(false);
+    expect(watched).toEqual(before);
+    expect(shouldAutosaveHomeForm(stored, {
+      ...watched, mixerLowSec: stored.mixerLowSec + 1,
+    }, "run-a", "run-a", false)).toBe(true);
+  });
+
   it("compares optional recipe properties using the actual persistence representation", () => {
     const watched = {
       ...DEFAULT_VALUES,
@@ -169,6 +180,70 @@ describe("catalog backfill versus shared recipe edits", () => {
     expect(write.catalogBackfillOnly).toBe(true);
     expect(write.values.casesOnCurrentSkid).toBe(7);
     expect(write.values.app1CheeseRecipe[0].ingredientId).toBe("catalog-id");
+  });
+
+  it("keeps a newer canonical recipe when a delayed form callback has stale rows", () => {
+    const baseline = {
+      ...DEFAULT_VALUES,
+      app1CheeseRecipe: [{ ingredient: "Cheese", lbs: 10 }],
+    };
+    const submitted = {
+      ...baseline,
+      casesNeeded: baseline.casesNeeded + 1,
+      app1CheeseRecipe: [{
+        ingredient: "Cheese",
+        lbs: 10,
+        ingredientId: "catalog-id",
+      }],
+    };
+    const latest = {
+      ...baseline,
+      app1CheeseRecipe: [{ ingredient: "Cheese", lbs: 20 }],
+    };
+
+    const write = prepareHomeFormWrite(baseline, submitted, latest);
+
+    expect(write.catalogBackfillOnly).toBe(false);
+    expect(write.values.casesNeeded).toBe(submitted.casesNeeded);
+    expect(write.values.app1CheeseRecipe).toEqual(latest.app1CheeseRecipe);
+  });
+
+  it("does not let a delayed same-field edit replace a newer canonical value", () => {
+    const baseline = {
+      ...DEFAULT_VALUES,
+      app1CheeseRecipe: [{ ingredient: "Cheese", lbs: 10 }],
+    };
+    const submitted = {
+      ...baseline,
+      app1CheeseRecipe: [{ ingredient: "Cheese", lbs: 15 }],
+    };
+    const latest = {
+      ...baseline,
+      app1CheeseRecipe: [{ ingredient: "Cheese", lbs: 20 }],
+    };
+
+    expect(prepareHomeFormWrite(baseline, submitted, latest)).toEqual({
+      values: latest,
+      catalogBackfillOnly: false,
+    });
+  });
+
+  it("keeps a local edit when the canonical snapshot changed another field", () => {
+    const baseline = {
+      ...DEFAULT_VALUES,
+      casesNeeded: 100,
+      app1CheeseRecipe: [{ ingredient: "Cheese", lbs: 10 }],
+    };
+    const submitted = { ...baseline, casesNeeded: 101 };
+    const latest = {
+      ...baseline,
+      app1CheeseRecipe: [{ ingredient: "Cheese", lbs: 20 }],
+    };
+
+    const write = prepareHomeFormWrite(baseline, submitted, latest);
+
+    expect(write.values.casesNeeded).toBe(101);
+    expect(write.values.app1CheeseRecipe).toEqual(latest.app1CheeseRecipe);
   });
 
   it.each([

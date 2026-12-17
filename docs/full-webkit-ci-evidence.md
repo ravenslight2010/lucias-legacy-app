@@ -1,0 +1,380 @@
+# Full-browser Playwright WebKit verification
+
+## Accepted cold- and warm-cache verification
+
+Both final runs used commit `e2cb64d5a889a009481ec3465f3ad6035bbdd3f1` and the
+same complete Chromium/WebKit contract:
+
+- [Cold browser-cache run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/49950361962)
+- [Warm exact-cache run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/49956456376)
+
+Chromium and Playwright WebKit each discovered the same **251 identities** and
+verified every identity appears exactly once across that engine's four shards.
+All 502 cases passed in each run. Both engines had zero failures, skips,
+retries, flaky cases, or runner errors. Chromium assertions and inventory were
+preserved; no case was excluded or weakened.
+
+| Engine/shard | Cases | Cold test time | Cold runner time | Warm test time | Warm runner time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium 1 | 103 | 23.8m | 25m14s | 24.0m | 25m41s |
+| Chromium 2 | 9 | 5.5m | 7m06s | 5.5m | 6m51s |
+| Chromium 3 | 75 | 16.8m | 18m28s | 15.4m | 16m58s |
+| Chromium 4 | 64 | 12.3m | 14m09s | 12.5m | 13m44s |
+| Playwright WebKit 1 | 50 | 17.0m | 18m52s | 17.6m | 19m30s |
+| Playwright WebKit 2 | 66 | 17.1m | 18m41s | 17.6m | 19m10s |
+| Playwright WebKit 3 | 50 | 16.4m | 17m55s | 17.6m | 19m21s |
+| Playwright WebKit 4 | 85 | 16.9m | 18m36s | 19.9m | 21m28s |
+| **Chromium total** | **251** | — | **64m57s** | — | **63m14s** |
+| **Playwright WebKit total** | **251** | — | **74m04s** | — | **79m29s** |
+| **All browser jobs** | **502** | — | **139m01s** | — | **142m43s** |
+
+The WebKit assignments use measured successful case durations, not inherited
+Chromium weights. Their deterministic shard counts are **50 / 66 / 50 / 85**;
+the cold test-time spread was 16.4–17.1 minutes, and the warm spread was
+17.6–19.9 minutes. Chromium remains assigned **103 / 9 / 75 / 64** cases.
+
+The cold run skipped browser-cache restore and installed/verified the required
+engine revisions. The warm run restored the exact compatible versioned cache
+for all eight jobs (`PLAYWRIGHT_CACHE_HIT: true`); matched keys were scoped by
+OS, architecture, runner image, Node major, lockfile, and engine. Browser
+assets alone are cached. Each shard keeps its own disposable PostgreSQL
+service, API, web server, accounts, sessions, reports, and failure artifacts.
+No mutable test data or report state is shared.
+
+Cold matrix wall time was 39m55s; warm matrix wall time was 42m08s. With the
+current four-job parallelism, comparing those observations with the longest
+Chromium runner job estimates roughly 15–16 minutes of added elapsed time per
+full matrix from the four WebKit shards. This is an estimate, not a controlled
+Chromium-only A/B. The WebKit jobs add 74m04s cold and 79m29s warm in summed
+runner time; these are runner-minute measurements, not a dollar-cost quote.
+The exact-cache path reduced aggregate browser restore/verification setup by
+about 37 runner-seconds in this sample, but that small saving did not reduce
+overall matrix time because job and test durations varied. One cold WebKit
+container-image pull retried and recovered; no browser job failed.
+
+Results are from **Playwright WebKit**, not physical iPhone or iPad Safari
+devices. Separate device validation remains separate.
+
+## Browser setup and retained evidence
+
+The runner is pinned to Ubuntu 24.04. Cache fallback preserves the same
+compatibility boundaries as the exact key, so a WebKit lane cannot restore a
+Chromium-only cache. Playwright still verifies browser revisions and installs
+host dependencies on warm hits. The manually dispatched `cold_browser_cache`
+input bypasses browser restoration; a warm run uses the same branch and fresh
+disposable data.
+
+JSON and HTML reports, safe error context, and failure screenshots remain in
+per-lane GitHub artifacts for 14 days. Raw Playwright traces are not uploaded
+from either GitHub browser workflow because they can contain authenticated
+cookies. Job summaries distinguish attempted coverage from skips and
+never-started cases, include retries, and identify cold, compatible-restored,
+and exact-hit caches.
+
+## Historical diagnostics (superseded)
+
+The following entries record earlier repair attempts and are **not current
+status**. The accepted results above supersede their older case counts,
+pending-work statements, and runtime measurements.
+
+## First cold-cache findings
+
+- Chromium shard 2 passed 9/9 cases without skips or retries; browser-test wall
+  time was 321.148 seconds.
+- Chromium shard 1 completed 102 cases: 99 passed and 3 failed (break-planning
+  estimate, completed-history archive, and Data Health undo); test wall time
+  was approximately 24.4 minutes.
+- Chromium shard 3 reported failures in multi-device reset recovery and the
+  narrow-phone update dialog. Chromium shard 4 reported wake/recovery and
+  stale-base convergence failures, plus absent screenshot references. These
+  results are not a clean baseline for accepting parity or runtime budgets.
+- WebKit shard 2 attempted all 9 cases: 7 passed and 2 failed, with no skips or
+  retries; browser-test wall time was 336.380 seconds.
+- Both WebKit failures expected an injected first-save 503 for Mix Plan, but
+  the trace recorded a real successful POST to the API instead. The fixture
+  blocks service workers for these WebKit transport-fault cases so `page.route`
+  owns the injected response. Chromium's configured worker policy, all
+  assertions, and PWA handoff worker coverage are preserved.
+- [The bounded verification run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47706645499)
+  verified that correction: WebKit shard 2 passed 9/9, including both previously
+  failing retry cases, without skips or retries. This run also had a cache miss:
+  its new sibling branch could not see the cold run's branch-scoped cache.
+  It is **not** warm-cache timing evidence.
+- WebKit shard 1 completed all 102 cases: 79 passed and 23 failed, with test
+  wall time approximately 31.8 minutes. Further synthetic-response cases
+  bypassed their mocks; a test called Chromium-only CDP; WebKit's accessibility
+  scan found insufficient dark-mode warning contrast. Reload-related
+  diagnostics, a screenshot exceeding WebKit's dimension limit, and additional
+  user-flow failures also require investigation. These are not accepted parity
+  or final cost measurements.
+
+### Completed cold full-engine jobs
+
+These measurements include failed cases and inherited never-started cases.
+They describe the diagnostic run, **not accepted or balanced CI performance**.
+Runner time is measured from GitHub job start to completion, excluding queue
+time; test-step time comes from the `Run isolated browser lane` timestamps.
+
+| Engine/shard | Passed | Failed | Skipped / not run | Test step | Runner time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium 1 | 99 | 3 | 0 | 24m26s | 26m11s |
+| Chromium 2 | 9 | 0 | 0 | 5m22s | 6m52s |
+| Chromium 3 | 56 | 2 | 16 | 14m33s | 16m07s |
+| Chromium 4 | 53 | 8 | 2 | 13m23s | 14m43s |
+| Playwright WebKit 1 | 79 | 23 | 0 | 31m51s | 33m47s |
+| Playwright WebKit 2 | 7 | 2 | 0 | 5m38s | 6m59s |
+| Playwright WebKit 3 | 46 | 12 | 16 | 26m04s | 27m27s |
+| Playwright WebKit 4 | 36 | 23 | 4 | 20m19s | 21m51s |
+
+Chromium attempted 230/248 cases (217 passed, 13 failed). Playwright WebKit
+attempted 228/248 (168 passed, 60 failed). The four full-WebKit jobs added
+90m04s of runner time; the Chromium jobs used 63m53s. The longest WebKit job
+was 33m47s versus Chromium's 26m11s, excluding queue contention. This is not
+an A/B measurement of whole-workflow completion time or a dollar-cost quote.
+Many failing durations and the inherited unbalanced partition make these
+numbers unsuitable for accepting the final cost.
+
+The two live-status recovery cases run in both full-browser projects as well as
+the phone project. The 15 WebKit skips in this failed diagnostic run were
+never-started cases after earlier failures in serial groups, not project-gated
+cases. A complete attempted-coverage result still requires a green run with no
+failure cascades and no weakened assertions.
+
+### Confirmed same-branch warm-cache path
+
+[The same-branch full-WebKit verification](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47708892926)
+restored the exact versioned browser key; the logs explicitly show the cache
+hit and restored key. The installer still checked browser revisions and
+installed runner dependencies.
+
+WebKit shard 2 passed all 9 assigned cases with zero failures, skips, retries,
+or runner errors. JSON browser wall time was 357.278 seconds; total runner
+time was 7m19s. The browser setup steps took 3 seconds to restore plus 26
+seconds to install/check dependencies, versus the cold job's 34-second
+installation and 2-second save. These are single observations, not a proven
+cache speedup: despite the shorter setup, this warm shard's total runner time
+was 20 seconds longer than its cold counterpart.
+
+The other full shards were still running when this result was recorded.
+Complete warm coverage, final calibrated weights, a green Chromium baseline,
+and acceptable matrix cost remain unverified.
+
+## Compatibility corrections awaiting verification
+
+- Use the same narrow transport fixture for the demonstrated rejected-response
+  tests in audit exports, freezer surplus, manager counts, enrichment outage,
+  ignore undo, photographed imports, profile-bootstrap holds, and field-check
+  diagnostics. It only blocks workers for WebKit cases using synthetic
+  responses; the full-inventory PWA cases still use actual workers.
+- Preserve Chromium's original CDP throttle and budgets. WebKit's slow-3G
+  measurement uses a loopback-only streaming HTTP proxy with 400 ms latency and
+  shared 500 Kbps upload/download rates. Unit checks cover aggregate concurrent
+  throughput, upload and latency, raw response preservation, live SSE delivery,
+  and refusal of unapproved origins. No network-budget assertion was changed.
+- Correct the parser warning's light/dark text colors rather than filtering
+  its accessibility violation.
+- Preserve oversized WebKit diagnostic screenshots as complete bounded tiles
+  with a coordinate manifest, rather than truncating the image or allowing
+  WebKit's 32767-pixel limit to prevent later assertions. Chromium screenshots
+  and ordinary-size WebKit screenshots retain their original behavior.
+  This helper's unit checks pass; it was added after the warm dispatch and
+  still needs an actual WebKit execution.
+
+## Approved shared-baseline repairs
+
+The existing Chromium failures are being repaired in this task before final
+parity or runtime acceptance:
+
+- Data Health used an optional source-reconciliation report unconditionally,
+  crashing against the archived API that does not implement it. The workspace
+  now explicitly says that report is unavailable and unverified, without
+  inventing a clean result. Existing independent findings and repair/undo
+  behavior remain available. The full original repair/undo browser journey
+  and six component tests pass locally.
+- The phone update journey now uses the current menu entry instead of a
+  retired selector. Its viewport, navigation, focus, and occlusion assertions
+  remain intact.
+- Both phone recovery journeys now actually execute in each full-browser
+  project instead of being skipped by their old focused-project-name gate.
+  Their evidence identifies the actual Playwright engine, not a physical phone.
+- Non-Nix WebKit launch options explicitly replace inherited Chromium options.
+  The phone lane installs both engines because it contains WebKit projects.
+- A same-scope SSE restart could invalidate a current foreground recovery
+  owner, leaving the UI recovering after a successful canonical read.
+  Stream restarts preserve that owner and its write fence; explicit connection
+  changes and reset generations still invalidate obsolete owners. The
+  previously failing freezer-drain/reload journey and 77 related unit tests
+  pass locally without extending deadlines.
+- An offline-wake fixture establishes a fresh acknowledged foreground cycle
+  instead of expecting an expired startup notice to remain visible. Its
+  original reconnect/claim assertions pass locally.
+- Completed-history reads remain real API reads but are bounded to the
+  fixture's date. This avoids deleting protected facility-wide history or
+  assuming other tests never finalized a run.
+- CSP API requests inherit the disposable CA through Node's startup trust
+  setting; TLS verification stays enabled. The production-built desktop
+  Chromium CSP journey passes locally.
+
+Manual `baseline-repairs` dispatch selects eight existing focused lanes plus
+two isolated manager-reload diagnostic jobs. Those two single-file jobs are
+not full-browser coverage and cannot satisfy the full-inventory report guard.
+Manual `visual-baselines` dispatch captures candidate images in both engines
+on the pinned runner for review. It never runs by default or contributes a
+full-browser coverage claim. Final cold/warm parity and duration calibration
+are still pending.
+
+### Follow-up to the focused baseline run
+
+Run [47721254213](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47721254213)
+passed reduced-motion checks, reached 30 passing phone cases, and exposed
+additional baseline failures; it was not an accepted parity run.
+
+- The public update fallback overlapped a sign-in input at short viewport
+  heights. It now flows with the page at those heights; the narrow-landscape
+  and keyboard-reduced phone cases both pass locally.
+- The unavailable-scorer fixture was actually unconfigured, so the UI correctly
+  withheld its score button. The isolated non-live configuration now targets
+  a deliberately unreachable loopback provider and assigns the required
+  manager role. The original safe-error and persistence journey passes locally.
+- The PWA configuration now preserves inherited browser environment variables
+  when native WebKit needs no special launch options.
+- WebKit's CSP lane still rejected the test certificate after Node trusted it.
+  A Linux GitHub Actions-only opt-in installs and removes the disposable public
+  CA in the runner's system trust store. Certificate verification is not disabled.
+- Reload-time native WebKit network-console diagnostics are retained separately
+  only for exact known same-origin paths during document navigation. Each such
+  read resource must subsequently pass a fresh credentialed browser JSON read;
+  otherwise the test fails. POST-only telemetry is never replayed: it uses an
+  explicitly configured authorized report/session read instead. Genuine
+  JavaScript errors, Chromium errors, other origins,
+  normal-operation diagnostics and HTTP failures retain their original checks.
+- Sync fixtures now use complete canonical defaults where an exact no-op is
+  required, and the fifth desktop latency sample has its actual final expected
+  value. The stale-base fixture holds client HTTP reads as well as SSE until its
+  real stale write is intercepted; server API-context checks remain live.
+
+These changes still require native CI verification. Local Chromium uses a
+different installed revision and is not a substitute for either pinned CI
+Chromium or Playwright WebKit. Candidate visual references remain unaccepted.
+
+Run [47726063770](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47726063770)
+subsequently passed the phone, reduced-motion, Import Gold, CSP and isolated
+Chromium manager-queue lanes. The manager lane completed all seven Chromium
+journeys. The CSP lane passed both engines while retaining strict certificate
+verification. This was still a failed diagnostic run, not a final parity run:
+sync passed 71 cases with one failed timeout-fixture assertion, while PWA passed
+119 with three manual-activation failures. The added WebKit manager probe used
+GET against a POST-only telemetry endpoint; its authorized read counterpart
+is now explicit instead of replaying the write or accepting a 404.
+
+The next repair batch also addresses:
+
+- Future SSE reconnects could bypass the latency fixture's deliberately delayed
+  HTTP read. The fixture now holds both existing and future sync streams during
+  its HTTP-only wake phase, keeping the original stale-display assertion.
+- The visual WebKit trace showed 120 sync writes with identical canonical run
+  values and changing edit stamps. Autosave now compares the same normalized
+  representation used by persistence, rather than repeatedly saving equivalent
+  raw form values. Existing blank-run protection and genuine-edit checks remain.
+- Foregrounding the requesting tab and experimentally rechecking worker
+  activation did not resolve the remaining PWA manual-handoff failures.
+  The unsuccessful product change was removed; the original activation
+  deadline and assertions remain. Further worker-state evidence is required.
+
+### Duration calibration tooling
+
+`artifacts/run-calculator/scripts/webkit-shard-calibration.mjs` prepares a
+deterministic longest-processing-time assignment. It keeps serial files intact
+and splits only the already parallel, independently seeded Mix Plan cases.
+It rejects missing or duplicate identities, failures, skips, retries, mixed
+versions, mixed revisions and results without the pinned CI platform provenance.
+Only case identities, successful durations and public run provenance enter its
+output; it does not copy raw report configuration or fixture data.
+
+This tool is unit-tested but is **not yet activated** in the matrix. Complete
+successful native WebKit reports are required before replacing the provisional
+weights. Final native parity, calibrated assignments and cold/warm cost evidence
+remain pending.
+
+Run [47730409637](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47730409637)
+passed all seven manager-queue journeys in **each** engine after the method-correct
+read proof. The visual candidate run
+[47730413193](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47730413193)
+passed all three Chromium cases and WebKit's desktop and phone cases. WebKit
+still failed the original Saved-fade assertion after the tablet portrait resize:
+its trace contained 131 successful sync PUTs, with late requests changing only
+edit/queue timestamps. This is not accepted visual parity; the remaining resize
+write loop is being investigated without masking Saved or relaxing its checks.
+
+The measured-selection consumer now shares the same manifest validation and
+exact test-list arguments between execution, inventory verification and result
+reporting. Its 38 orchestration/unit checks pass. A real Playwright discovery
+probe also selected all 248 identities exactly once using four **synthetic**
+duration-based lists. That checks selection mechanics only, not timing,
+reliability or calibrated CI cost. The matrix still uses provisional weights.
+
+The visual probe
+[47731890575](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47731890575)
+localized the loop: raw persisted values alternated only
+`sauceStockInitialized: false/true`. A stale first sauce-stock claim returned
+an older canonical snapshot **omitting** that false flag; the client incorrectly
+used its local-only initialization branch for that server response. New
+conflict/stale regression cases both failed before the fix. Server-claimed
+omission now remains uninitialized, while genuinely unclaimed local application
+still initializes its own register. All 119 focused auto-track, form, domain
+and blank-template tests and the application type check pass.
+
+The seven Chromium references were visually reviewed against two native CI
+captures before acceptance. After the root fix, candidate run
+[47733110673](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47733110673)
+passed both baseline-candidate lanes; all seven WebKit references have now been
+reviewed against the latest Chromium captures. The separate 122-case PWA suite
+continues to expose five PWA and old-state failures. A new
+`pwa-diagnostic` manual scope isolates the confirmed manual two-build journey
+and captures bounded, read-only service-worker lifetime evidence; ordinary PWA
+coverage continues to use the original uninstrumented worker.
+
+Native run [47736429307](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47736429307)
+confirmed that the installing worker's manual `SKIP_WAITING` message handler
+left its own `waitUntil` promise pending until the 15-second activation timeout.
+The worker recorded two `skipWaiting` calls, but only the install-time promise
+settled; the message event remained alive while activation stayed in `installed`.
+An experiment separated the message event from the pending promise and removed
+the install-time automatic request, but neither change resolved the native
+activation stall:
+run [47738238154](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47738238154)
+still had one failing phone-Chromium case. The unsupported product change was
+reverted. A newer focused diagnostic
+[run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47743880809)
+confirmed that the install-time `skipWaiting()` promise settled, while the
+manual message handler's `waitUntil(skipWaiting())` remained pending and the
+new worker stayed installed. Removing that `waitUntil` did not activate the
+worker in the next focused
+[run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47744484437),
+so the unproven handler change was reverted. The 248-case PWA journeys remain
+unchanged; this manual two-build handoff issue is outside that inventory and
+needs separate diagnosis.
+The same run isolated the three affected cases to desktop Chromium, phone
+Chromium and tablet-portrait Chromium. The next diagnostic scope selects just
+those projects rather than spending CI time on twelve already-passing variants.
+
+Native manager reload proof in run
+[47736429500](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47736429500)
+passed its Chromium lane but found that two WebKit tests report a same-origin
+`/api/merged-away` read during reload. This is a real public GET route; manager
+diagnostics now include it in their fresh-read proof instead of treating it as
+an unexplained browser error. Its next run surfaced the same case for the public
+`/api/run-templates` GET, which is now included as well. The follow-up
+[manager diagnostic](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47740667610)
+passed all seven journeys in Chromium and all seven in WebKit.
+
+The same repair batch found two deterministic fixture races. The live-authority
+case now re-pauses Dough tracking before its stale-snapshot comparison, so an
+automatic timer tick cannot change the expected tray count mid-test. The latency
+case now holds a retry behind the intentionally timed-out GET, so concurrent
+foreground wake requests cannot return the newer value before the pending
+recovery state is observed. Both updated scenarios pass locally in the desktop
+Chromium project. The live-authority lane also now passes all eight native
+projects in run
+[47739946013](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47739946013);
+the sync-recovery lane is still running.

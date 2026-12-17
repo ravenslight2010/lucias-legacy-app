@@ -13,10 +13,13 @@
  * is creation/removal of the isolated authenticated test user.
  */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 import { Client } from "pg";
 import { cleanupTestUsers, requireIsolatedTestDatabase, uniqueTestId } from "./isolation";
 import { dismissOnboardingIfPresent, signUpAndHandleOnboarding } from "./onboarding";
+
+const test = testForRoutedTransport();
 
 const PASSWORD = "AiOutageReview123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";

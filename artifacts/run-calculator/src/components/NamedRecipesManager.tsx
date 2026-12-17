@@ -71,7 +71,7 @@ export default function NamedRecipesManager({
   ) => Promise<void>;
 }) {
   const qc = useQueryClient();
-  const { items, isLoading } = useNamedRecipes(kind);
+  const { items, isLoading } = useNamedRecipes(kind, { immediate: true });
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [openRecipes, setOpenRecipes] = useState<Set<string>>(new Set());

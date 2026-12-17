@@ -20,3 +20,5 @@ For analyzing synthetic TypeScript source with the TypeScript 7 API, provide it 
 **Why:** The API caches source files across snapshots, and a changed virtual file at the same path did not reliably refresh the AST in the architecture test.
 
 **How to apply:** In tests that analyze source strings, back the API with `fileExists` and `readFile` callbacks, open unique temporary paths, and close prior files as snapshots advance.
+
+When invoking `tsc` with explicit source filenames in a directory containing `tsconfig.json`, TypeScript 7 reports TS5112 unless `--ignoreConfig` is supplied. **Why:** the CLI no longer silently mixes project settings with an explicit file list. **How to apply:** add `--ignoreConfig` to ad hoc file-level checks; keep normal project checks on their configured `tsconfig`.

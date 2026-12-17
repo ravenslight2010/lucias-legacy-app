@@ -7,10 +7,10 @@ import type { CheeseRecipe } from "@workspace/cheese-recipes";
 // the floor without a manual refresh. Open to everyone signed in (the GET
 // endpoint is requireAuth, not manager-gated). Mirrors useMixes.
 //
-export function useCheeseRecipes(): {
+export function useCheeseRecipes(options?: { immediate?: boolean }): {
   items: CheeseRecipe[];
   isLoading: boolean;
 } {
-  const { data, isLoading } = useMasterDataSlice("cheeseRecipes");
+  const { data, isLoading } = useMasterDataSlice("cheeseRecipes", options);
   return { items: data ?? [], isLoading };
 }

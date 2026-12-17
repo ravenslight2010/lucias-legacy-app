@@ -8,6 +8,7 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 
 const evidenceDir = resolve(process.cwd(), "../../.local/tasks/evidence/qc-slice-6-planning");
 
@@ -88,7 +89,11 @@ test("QC staff read the canonical upcoming schedule and refresh after an externa
     days: string | null;
   }> = [];
   const pageErrors: string[] = [];
-  page.on("pageerror", (error) => pageErrors.push(`${error.name}: ${error.message}`.slice(0, 240)));
+  captureNavigationPageErrors(
+    page,
+    testInfo.project.name === "webkit",
+    pageErrors,
+  );
   page.on("response", (response) => {
     const url = new URL(response.url());
     if (url.pathname === "/api/qc/planning") {

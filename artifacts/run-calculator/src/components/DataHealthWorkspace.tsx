@@ -185,10 +185,10 @@ export default function DataHealthWorkspace({ onNavigate }: Props) {
   const sourceStatusClass = !sourceReconciliation
     ? "bg-muted text-muted-foreground"
     : sourceReconciliation.status === "clean"
-    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-    : sourceReconciliation.status === "warning"
-      ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-      : "bg-destructive/10 text-destructive";
+      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+      : sourceReconciliation.status === "warning"
+        ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+        : "bg-destructive/10 text-destructive";
 
   return (
     <Card data-testid="data-health-workspace">
@@ -510,28 +510,34 @@ export default function DataHealthWorkspace({ onNavigate }: Props) {
               aria-live="polite"
               className="rounded border border-border/70 bg-muted/20 p-2.5 text-xs"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="font-medium">Authoritative source reconciliation</p>
-                  <p className="text-muted-foreground">
-                    {sourceReconciliation
-                      ? `Report ${sourceReconciliation.report.sha256.slice(0, 12)} · captured ${new Date(sourceReconciliation.report.snapshot.capturedAt).toLocaleDateString()}`
-                      : "Source-library evidence is not included in this legacy archive; no report is available to verify."}
-                  </p>
-                </div>
-                <span className={`rounded px-2 py-1 text-[10px] font-semibold ${sourceStatusClass}`}>
-                  {sourceStatusLabel} · {sourceReconciliation?.freshness ?? "unavailable"}
-                </span>
-              </div>
-              {sourceReconciliation && (
+              {sourceReconciliation ? (
                 <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-medium">Authoritative source reconciliation</p>
+                      <p className="text-muted-foreground">
+                        Report {sourceReconciliation.report.sha256.slice(0, 12)} · captured{" "}
+                        {new Date(sourceReconciliation.report.snapshot.capturedAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <span className={`rounded px-2 py-1 text-[10px] font-semibold ${sourceStatusClass}`}>
+                      {sourceStatusLabel} · {sourceReconciliation.freshness}
+                    </span>
+                  </div>
                   <p className="mt-1 break-all text-[11px] text-muted-foreground">
-                    {sourceReconciliation.report.path} · verified {new Date(sourceReconciliation.checkedAt).toLocaleString()}
+                    {sourceReconciliation.report.path} · verified{" "}
+                    {new Date(sourceReconciliation.checkedAt).toLocaleString()}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
-                    <span className="rounded bg-muted px-1.5 py-0.5">{sourceReconciliation.report.automaticProposals} approved proposals</span>
-                    <span className="rounded bg-muted px-1.5 py-0.5">{sourceReconciliation.report.stubs} protected-stub candidates</span>
-                    <span className="rounded bg-muted px-1.5 py-0.5">{sourceReconciliation.summary.protectedHistoryReferences} protected history links</span>
+                    <span className="rounded bg-muted px-1.5 py-0.5">
+                      {sourceReconciliation.report.automaticProposals} approved proposals
+                    </span>
+                    <span className="rounded bg-muted px-1.5 py-0.5">
+                      {sourceReconciliation.report.stubs} protected-stub candidates
+                    </span>
+                    <span className="rounded bg-muted px-1.5 py-0.5">
+                      {sourceReconciliation.summary.protectedHistoryReferences} protected history links
+                    </span>
                     {sourceReconciliation.summary.omittedFindings > 0 && (
                       <span className="rounded bg-muted px-1.5 py-0.5">
                         {sourceReconciliation.summary.omittedFindings} additional findings summarized
@@ -539,8 +545,20 @@ export default function DataHealthWorkspace({ onNavigate }: Props) {
                     )}
                   </div>
                   {!sourceReconciliation.heal.markerValid && (
-                    <p className="mt-2 text-[11px] text-destructive">The approved source heal marker is missing or invalid. Findings are review-only until the release verification is restored.</p>
+                    <p className="mt-2 text-[11px] text-destructive">
+                      The approved source heal marker is missing or invalid. Findings are review-only until the release verification is restored.
+                    </p>
                   )}
+                </>
+              ) : (
+                <>
+                  <p className="font-medium">Authoritative source reconciliation</p>
+                  <p className="mt-1 text-destructive">
+                    Report unavailable from this API version. Source-library evidence may be absent from this legacy archive, so reconciliation has not been verified.
+                  </p>
+                  <p className="mt-1 text-muted-foreground">
+                    No source-heal result or clean status is inferred. The independent data-health findings below remain available.
+                  </p>
                 </>
               )}
             </div>

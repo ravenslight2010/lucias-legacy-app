@@ -1,4 +1,6 @@
-import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
+
 import { Client } from "pg";
 import {
   AuthorizedBrowserFixtures,
@@ -9,6 +11,7 @@ import {
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 import { assertRecipePickerContract } from "./recipe-picker-contract";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
+const test = testForRoutedTransport();
 const API_BASE = requireLocalFixtureApiOrigin("manager attention fixtures");
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";

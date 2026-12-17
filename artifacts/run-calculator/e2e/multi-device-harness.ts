@@ -78,6 +78,7 @@ export class MultiDeviceSession {
     devices: DeviceDefinition[] = DEFAULT_DEVICES,
     options: {
       beforeNavigate?: (page: Page, device: DeviceName) => void | Promise<void>;
+      serviceWorkers?: "allow" | "block";
     } = {},
   ): Promise<MultiDeviceSession> {
     if (devices.length !== 2) {
@@ -110,6 +111,7 @@ export class MultiDeviceSession {
         viewport: definition.viewport,
         isMobile: definition.isMobile,
         deviceScaleFactor: definition.deviceScaleFactor,
+        serviceWorkers: options.serviceWorkers,
       });
       const page = await context.newPage();
       contexts[definition.name] = context;

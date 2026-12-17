@@ -19,7 +19,9 @@ export function seedRunInsightsBrowserState({
   const initializedKey = `e2e-run-insights-seeded:${runId}`;
   if (sessionStorage.getItem(initializedKey) === "1") return;
 
-  localStorage.setItem("run-calc-purge-orphaned-profiles-v1", "1");
+  // Keep this version aligned with storage.ts: the synthetic brand is not in
+  // the factory directory and must survive startup's orphan-profile cleanup.
+  localStorage.setItem("run-calc-purge-orphaned-profiles-v2", "1");
   localStorage.setItem("run-calc-day", JSON.stringify({
     runs: [{ id: runId, brand, flavor, seeded: false }],
     currentIndex: 0,

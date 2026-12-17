@@ -9,12 +9,14 @@ import {
 // on a developer's machine or accidentally calling a real provider.
 const localServers = releaseBrowserWebServers();
 const webServers = Array.isArray(localServers) ? localServers : localServers ? [localServers] : [];
-const isolatedScorerEnvironment = process.env.IMPORT_GOLD_LOCAL_LIVE === "true"
-  ? {}
-  : {
+const isolatedScorerEnvironment =
+  process.env.RELEASE_BROWSER_LOCAL_SERVERS === "1"
+    && process.env.IMPORT_GOLD_LOCAL_LIVE !== "true"
+    ? {
       IMPORT_GOLD_LOCAL_ENABLED: "true",
       IMPORT_GOLD_LOCAL_BASE_URL: "http://127.0.0.1:1/v1",
-    };
+    }
+    : {};
 
 export default defineConfig({
   webServer: webServers.map((server) => ({

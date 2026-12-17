@@ -11,7 +11,7 @@ import {
   dismissOnboardingIfPresent,
   signUpAndHandleOnboarding,
 } from "./onboarding";
-import { cancelledDocumentMessage } from "./breakPlanningEvidence";
+import { cancelledDocumentMessage, captureNavigationPageErrors } from "./breakPlanningEvidence";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -37,9 +37,13 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
   const apiConsoleErrors: string[] = [];
   const expectedNavigationCancellations: string[] = [];
   const expectedWebKitNavigationMessages: string[] = [];
+  const cancelledRequests = new Map<string, {
+    count: number;
+    lastAt: number;
+    path: string;
+  }>();
   const inFlight = new Set<Request>();
   const navigationRequests = new WeakSet<Request>();
-  const navigationPaths = new Set<string>();
   const successfulOrigins = new Set<string>();
   let enabled = false;
   let expectedNavigation = false;
@@ -58,14 +62,25 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
     source: string,
     unexpectedErrors: string[],
   ): void => {
+    const matchingCancellation = [...cancelledRequests].find(([urlPath, evidence]) =>
+      evidence.count > 0
+      && Date.now() - evidence.lastAt <= 1_000
+      && text.includes(urlPath));
     const cancelledPath = cancelledDocumentMessage({
       webkit: isWebKit,
       text,
       successfulOrigins,
-      navigationPaths,
+      navigationPaths: matchingCancellation
+        ? new Set([matchingCancellation[1].path])
+        : new Set(),
       duringReload: expectedNavigation,
     });
-    if (cancelledPath) {
+    if (cancelledPath && (matchingCancellation || expectedNavigation)) {
+      if (matchingCancellation) {
+        const [key, evidence] = matchingCancellation;
+        if (evidence.count === 1) cancelledRequests.delete(key);
+        else cancelledRequests.set(key, { ...evidence, count: evidence.count - 1 });
+      }
       expectedWebKitNavigationMessages.push(`${source}: ${cancelledPath}`);
     } else {
       unexpectedErrors.push(text);
@@ -80,7 +95,6 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
     if (expectedNavigation) navigationRequests.add(request);
     const url = apiUrl(request.url());
     if (!url) return;
-    if (expectedNavigation) navigationPaths.add(url.pathname);
     if (request.method() === "OPTIONS") {
       preflightRequests.push(`${request.method()} ${url.origin}${url.pathname}`);
     }
@@ -103,11 +117,26 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
     const url = apiUrl(request.url());
     if (!url) return;
     const entry = `${request.method()} ${url.origin}${url.pathname} (${request.failure()?.errorText ?? "unknown"})`;
+    const failure = request.failure()?.errorText;
+    if (
+      failure === "Load request cancelled"
+      || failure === "net::ERR_ABORTED"
+    ) {
+      if (request.method() === "GET" || navigationRequests.has(request)) {
+        const key = `${url.origin}${url.pathname}`;
+        const previous = cancelledRequests.get(key);
+        cancelledRequests.set(key, {
+          count: (previous?.count ?? 0) + 1,
+          lastAt: Date.now(),
+          path: url.pathname,
+        });
+      }
+    }
     if (
       navigationRequests.has(request)
       && (
-        request.failure()?.errorText === "Load request cancelled"
-        || request.failure()?.errorText === "net::ERR_ABORTED"
+        failure === "Load request cancelled"
+        || failure === "net::ERR_ABORTED"
       )
     ) {
       expectedNavigationCancellations.push(entry);
@@ -139,11 +168,8 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
     start: () => { enabled = true; },
     markExpectedNavigation: (expected) => {
       if (expected) {
-        navigationPaths.clear();
         for (const request of inFlight) {
           navigationRequests.add(request);
-          const url = apiUrl(request.url());
-          if (url) navigationPaths.add(url.pathname);
         }
       }
       expectedNavigation = expected;
@@ -151,17 +177,81 @@ function captureManagerApiNetwork(page: Page, isWebKit: boolean): {
   };
 }
 
-async function openMore(page: Page): Promise<void> {
+async function openMore(page: Page, nextItem: string): Promise<void> {
   const menu = page.getByRole("menu");
-  if (await menu.isVisible().catch(() => false)) {
-    await expect(menu).toBeHidden({ timeout: 5_000 });
+  await expect(menu).toBeHidden({ timeout: 5_000 });
+  // Radix animates menu exit. A hidden-but-mounted previous menu can still
+  // own pointer/focus cleanup while the next header trigger is clicked.
+  await expect(menu).toHaveCount(0, { timeout: 5_000 });
+  const trigger = page.getByTitle("More");
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toBeEnabled();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  const clickTracker = await page.evaluateHandle(() => ({
+    count: 0,
+    events: [] as string[],
+    observer: null as MutationObserver | null,
+  }));
+  await trigger.evaluate((element, tracker) => {
+    for (const type of ["pointerdown", "pointerup", "click", "focus", "blur", "keydown"]) {
+      element.addEventListener(type, (event) => {
+        const key = event instanceof KeyboardEvent ? `:${event.key}` : "";
+        tracker.events.push(`${type}${key}`);
+      }, { capture: true });
+    }
+    tracker.observer = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.attributeName) {
+          tracker.events.push(
+            `${record.attributeName}=${element.getAttribute(record.attributeName)}`,
+          );
+        }
+      }
+    });
+    tracker.observer.observe(element, {
+      attributes: true,
+      attributeFilter: ["aria-expanded", "data-state"],
+    });
+    element.addEventListener(
+      "click",
+      () => { tracker.count += 1; },
+      { capture: true, once: true },
+    );
+  }, clickTracker);
+  await trigger.click();
+  try {
+    await expect(trigger, `More should report open before selecting ${nextItem}`)
+      .toHaveAttribute("aria-expanded", "true");
+    await expect(menu, `More should open before selecting ${nextItem}`).toBeVisible();
+  } catch (error) {
+    const triggerState = await trigger.evaluate((element) => ({
+      expanded: element.getAttribute("aria-expanded"),
+      state: element.getAttribute("data-state"),
+      connected: element.isConnected,
+    })).catch(() => null);
+    const panelHeading = await page.locator('[role="tabpanel"] h1, [role="tabpanel"] h2')
+      .allTextContents().catch(() => []);
+    const clickCount = await clickTracker.evaluate((tracker) => tracker.count)
+      .catch(() => null);
+    const triggerEvents = await clickTracker.evaluate((tracker) => tracker.events)
+      .catch(() => []);
+    await clickTracker.dispose();
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)}\n`
+      + `More trigger state before ${nextItem}: ${JSON.stringify({
+        triggerState,
+        panelHeading,
+        clickCount,
+        triggerEvents,
+      })}`,
+    );
   }
-  await page.getByTitle("More").click();
-  await expect(menu).toBeVisible();
+  await clickTracker.evaluate((tracker) => tracker.observer?.disconnect());
+  await clickTracker.dispose();
 }
 
 async function openMoreItem(page: Page, label: string): Promise<void> {
-  await openMore(page);
+  await openMore(page, label);
   await page.getByRole("menuitem", { name: label, exact: true }).click();
 }
 
@@ -265,13 +355,21 @@ test.afterAll(async () => {
 
 test("Home opens each deferred panel in the selected browser and viewport", async ({
   page,
-}) => {
+}, testInfo) => {
   const username = uniqueTestId("e2e_home_deferred");
   const pageErrors: string[] = [];
+  const pageErrorStacks: string[] = [];
   const failedScriptRequests: string[] = [];
   const scriptRequests: string[] = [];
   testUsernames.add(username);
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  captureNavigationPageErrors(
+    page,
+    testInfo.project.name.endsWith("webkit"),
+    pageErrors,
+  );
+  page.on("pageerror", (error) => {
+    pageErrorStacks.push((error.stack ?? error.message).slice(0, 1_000));
+  });
   page.on("request", (request) => {
     if (request.resourceType() === "script") {
       scriptRequests.push(new URL(request.url()).pathname);
@@ -505,7 +603,12 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
     settingsDialog.getByText("Cycle-Count Schedules", { exact: true }),
   );
   await settingsDialog.getByRole("button", { name: "Staff", exact: true }).click();
-  await expect(settingsDialog.getByTestId("button-factory-reset")).toBeVisible();
+  await expect(
+    settingsDialog.getByRole("button", { name: "Create invite", exact: true }),
+  ).toBeVisible();
+  await expect(
+    settingsDialog.getByRole("button", { name: "New role", exact: true }),
+  ).toBeVisible();
   await settingsDialog.getByRole("button", {
     name: "Data Health & Audit",
     exact: true,
@@ -568,16 +671,35 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
   );
 
   // Cast displays are also opened through the supported screen query route.
-  // The authenticated browser session is retained across this navigation.
+  // Keep the interactive run page alive in the shared authenticated context;
+  // a full navigation here can cancel its background sync request.
   const screenUrl = new URL(page.url());
   screenUrl.search = "?screen=dashboard";
   screenUrl.hash = "";
-  await page.goto(screenUrl.toString(), { waitUntil: "domcontentloaded" });
-  await expect(page.getByText("Production Dashboard", { exact: true })).toBeVisible({
-    timeout: 20_000,
+  const dashboardPage = await page.context().newPage();
+  const dashboardPageErrors: string[] = [];
+  const dashboardPageErrorStacks: string[] = [];
+  dashboardPage.on("pageerror", (error) => {
+    dashboardPageErrors.push(error.message);
+    dashboardPageErrorStacks.push((error.stack ?? error.message).slice(0, 1_000));
   });
+  try {
+    await dashboardPage.goto(screenUrl.toString(), { waitUntil: "domcontentloaded" });
+    await expect(dashboardPage.getByText("Production Dashboard", { exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
+    expect(
+      dashboardPageErrors,
+      `Dashboard page error stacks: ${JSON.stringify(dashboardPageErrorStacks)}`,
+    ).toEqual([]);
+  } finally {
+    await dashboardPage.close();
+  }
 
-  expect(pageErrors).toEqual([]);
+  expect(
+    pageErrors,
+    `Home page error stacks: ${JSON.stringify(pageErrorStacks)}`,
+  ).toEqual([]);
   expect(failedScriptRequests).toEqual([]);
 });
 
@@ -586,6 +708,12 @@ test("manager removes saved copies repeatedly without touching pending or active
 }, testInfo) => {
   const username = uniqueTestId("e2e_saved_copy_removal");
   const fixtureId = uniqueTestId("savedcopy");
+  const firstFixtureDate = new Date(Date.now() + 10 * 365 * 24 * 60 * 60 * 1000);
+  const historyDates = Array.from({ length: 4 }, (_, index) => {
+    const date = new Date(firstFixtureDate);
+    date.setUTCDate(date.getUTCDate() + index);
+    return date.toISOString().slice(0, 10);
+  });
   const {
     pageErrors,
     responseStatuses: apiResponseStatuses,
@@ -608,6 +736,21 @@ test("manager removes saved copies repeatedly without touching pending or active
   });
   expect(signupResponse.status()).toBe(201);
   await promoteToManager(username);
+  const historyWindow = `/api/completed-history?from=${historyDates[0]}&to=${historyDates[historyDates.length - 1]}`;
+  const existingHistory = await page.request.get(historyWindow);
+  expect(existingHistory.ok(), "fixture history window should be readable").toBe(true);
+  const existingHistoryBody = await existingHistory.json() as {
+    history?: Array<{ date?: string }>;
+  };
+  expect(existingHistoryBody.history ?? [], "fixture dates must not overlap canonical facility history")
+    .toHaveLength(0);
+  await page.route("**/api/completed-history**", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const url = new URL(route.request().url());
+    url.searchParams.set("from", historyDates[0]);
+    url.searchParams.set("to", historyDates[historyDates.length - 1]);
+    await route.continue({ url: url.href });
+  });
   startApiCapture();
   // Initial document/bootstrap requests need the same bounded cancellation
   // tracking as the explicit reloads below. Close it before any run action.
@@ -620,6 +763,28 @@ test("manager removes saved copies repeatedly without touching pending or active
     "active",
   );
   await expect(page.getByTestId("button-start-run")).toBeEnabled();
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute(
+    "title",
+    "Transport connected · Confirmed",
+    { timeout: 25_000 },
+  );
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Confirmed",
+    { timeout: 25_000 },
+  );
+  await syncStatus.click();
+  const syncPanel = page.locator("div.absolute.top-9");
+  await expect(
+    syncPanel.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 25_000 });
+  await expect(
+    syncPanel.getByText("Offline actions", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0 active", { timeout: 25_000 });
+  await syncStatus.click();
   markExpectedNavigation(false);
   await page.getByTestId("button-start-run").click();
   await expect(page.getByRole("button", { name: /PAUSE RUN/ })).toBeVisible();
@@ -637,7 +802,6 @@ test("manager removes saved copies repeatedly without touching pending or active
     g: 1,
   }]);
   const historyKey = "run-calc-history";
-  const historyDates = ["2026-02-11", "2026-02-12", "2026-02-13", "2026-02-14"];
   const history = historyDates.map((date, index) => ({
     date,
     runs: [],
@@ -689,8 +853,15 @@ test("manager removes saved copies repeatedly without touching pending or active
   await expect(factoryReview).toBeVisible();
   await expect(sharedReview).toBeVisible();
   markExpectedNavigation(false);
-  await factoryReview.locator("summary").click();
-  await sharedReview.locator("summary").click();
+  for (const panel of [factoryReview, sharedReview]) {
+    const section = panel.locator("details");
+    await expect(section).toHaveCount(1);
+    const isOpen = await section.evaluate((element) =>
+      (element as HTMLDetailsElement).open,
+    );
+    if (!isOpen) await section.locator("summary").click();
+    await expect(section).toHaveAttribute("open", "");
+  }
   await expect(factoryReview).toContainText("4 saved facility-list edits need review");
   await expect(sharedReview).toContainText("4 saved local items to review");
   await expect(factoryReview.getByRole("button", { name: "Removal unavailable" })).toBeDisabled();
@@ -703,6 +874,21 @@ test("manager removes saved copies repeatedly without touching pending or active
     if (!run?.id) throw new Error("Synthetic active run has no stable identity");
     return { date: state.date as string, runId: run.id as string };
   });
+  await expect.poll(async () => {
+    const response = await page.request.get(
+      `/api/sync/today?today=${encodeURIComponent(activeRunBeforeRemoval.date)}`,
+    );
+    if (!response.ok()) return null;
+    const body = await response.json() as {
+      dayState?: { runs?: Array<{ id: string; startedAt?: number }> };
+    };
+    return body.dayState?.runs?.find((run) =>
+      run.id === activeRunBeforeRemoval.runId
+    )?.startedAt ?? null;
+  }, {
+    timeout: 20_000,
+    message: "The active run must be canonical before saved-copy cleanup and reload.",
+  }).toBeGreaterThan(0);
   const preservedBefore = await page.evaluate(({ queueKey, unrelatedKey, outboxKey }) => ({
     activeRecovery: localStorage.getItem("run-calc-day"),
     pendingQueue: localStorage.getItem(queueKey),
@@ -766,6 +952,11 @@ test("manager removes saved copies repeatedly without touching pending or active
     } else {
       await removeButton.click();
     }
+    const sourceKey = `run-calc-fkv-legacy-review:unowned:${item.key}`;
+    await expect.poll(
+      () => page.evaluate((key) => localStorage.getItem(key), sourceKey),
+      { message: `the reviewed ${item.label} copy is removed from local storage` },
+    ).toBeNull();
     await expect(factoryReview.getByRole("status")).toContainText(
       "Saved copy removed from this device.",
     );
@@ -848,7 +1039,10 @@ test("manager removes saved copies repeatedly without touching pending or active
   ).toEqual([]);
   expect(
     pageErrors,
-    "the signed-in manager page should not report access-control failures",
+    `the signed-in manager page should not report access-control failures; `
+      + `API responses=${JSON.stringify(apiResponseStatuses)}; `
+      + `failed API requests=${JSON.stringify(failedApiRequests)}; `
+      + `expected navigation cancellations=${JSON.stringify(expectedNavigationCancellations)}`,
   ).toEqual([]);
   expect(apiConsoleErrors, "manager API calls should not log access-control errors").toEqual([]);
   markExpectedNavigation(true);
@@ -1067,6 +1261,19 @@ test(acknowledgment === "valid"
       }
     });
 
+    const reconnectBrowser = async () => {
+      await page.context().setOffline(true);
+      await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+      await page.context().setOffline(false);
+      await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+      if (testInfo.project.name === "webkit") {
+        // Playwright WebKit changes navigator.onLine without reliably emitting
+        // the browser's online event. Mirror Safari's event so the app's
+        // reconnect handler is exercised deterministically.
+        await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      }
+    };
+
     try {
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(page.getByTestId("tab-run")).toHaveAttribute(
@@ -1122,11 +1329,10 @@ test(acknowledgment === "valid"
         [anotherOutboxKey]: anotherOutbox,
       });
 
-      // Keep the browser on the same page and let its real online event retry
-      // the retained command; no reload or new edit is used to trigger delivery.
+      // Keep the browser on the same page and retry the retained command after
+      // reconnect; no reload or new edit is used to trigger delivery.
       offline = false;
-      await page.context().setOffline(true);
-      await page.context().setOffline(false);
+      await reconnectBrowser();
 
       if (acknowledgment !== "valid") {
         await expect.poll(() => independentAttempts).toBe(1);
@@ -1145,8 +1351,7 @@ test(acknowledgment === "valid"
         // Retry on a later reconnect with exactly its original stamp/payload.
         rejectFirst = false;
         successfulAcknowledgments = 0;
-        await page.context().setOffline(true);
-        await page.context().setOffline(false);
+        await reconnectBrowser();
       }
       await expect.poll(() => successfulAcknowledgments, {
         message: "exactly one successful facility-data acknowledgment is expected",

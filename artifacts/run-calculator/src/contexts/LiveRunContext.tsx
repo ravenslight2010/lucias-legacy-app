@@ -71,6 +71,8 @@ export type { Calc } from "@workspace/live-calc";
 export interface LiveRunContextValue {
   nowTime: Date;
   calc: Calc;
+  calcSource?: "server" | "local";
+  serverCalc?: Calc | null;
   screenSyncStatus: ScreenSyncStatus;
   liveFreezerMin: number;
   elapsedBatchSec: number;
@@ -748,7 +750,9 @@ export function LiveRunProvider({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const value = useMemo<LiveRunContextValue>(
     () => ({
-      nowTime, calc: operationalCalc, screenSyncStatus, liveFreezerMin, elapsedBatchSec, linePhases, currentRunDowntimeMs,
+      nowTime, calc: operationalCalc, calcSource: adoptServerCalc ? "server" : "local",
+      serverCalc: operationalServerCalc,
+      screenSyncStatus, liveFreezerMin, elapsedBatchSec, linePhases, currentRunDowntimeMs,
       casesPct, casesFreezerPct, casesPctWithFreezer,
       currentBatchNum, secUntilNextBatch, totalBatchesNeeded,
       showBatchDue, setShowBatchDue,
@@ -771,7 +775,8 @@ export function LiveRunProvider({
       showPaceAlert, setShowPaceAlert, paceAlertMsg,
     }),
     [
-      nowTime, operationalCalc, screenSyncStatus, liveFreezerMin, elapsedBatchSec, linePhases, currentRunDowntimeMs,
+      nowTime, operationalCalc, operationalServerCalc, adoptServerCalc, screenSyncStatus,
+      liveFreezerMin, elapsedBatchSec, linePhases, currentRunDowntimeMs,
       casesPct, casesFreezerPct, casesPctWithFreezer,
       currentBatchNum, secUntilNextBatch, totalBatchesNeeded,
       showBatchDue, setShowBatchDue,
