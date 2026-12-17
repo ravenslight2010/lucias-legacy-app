@@ -26,13 +26,43 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.lanes.outputs.matrix }}
+      cold-browser-smoke: ${{ steps.cold-browser-smoke.outputs.run }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
+      - name: Detect browser toolchain or runner changes
+        id: cold-browser-smoke
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$EVENT_NAME" != "pull_request" && "$EVENT_NAME" != "push" ]]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+          if grep -Eq '^(pnpm-lock\.yaml|package\.json|pnpm-workspace\.yaml|\.nvmrc|\.github/workflows/playwright\.yml|artifacts/run-calculator/package\.json|artifacts/run-calculator/playwright[^/]*\.config\.ts)$' <<< "$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+        shell: bash
       - name: Check browser orchestration and streaming throttle
         run: node --test scripts/src/ci-workflows.test.mjs scripts/src/ci-browser-report.test.mjs scripts/src/slow-network-proxy.test.mjs scripts/src/full-page-evidence.test.mjs scripts/src/reload-diagnostic-proof.test.mjs scripts/src/webkit-shard-calibration.test.mjs scripts/src/webkit-shard-selection.test.mjs scripts/src/pwa-worker-diagnostics.test.mjs
       - name: Select complete lanes for this run
@@ -40,6 +70,77 @@ jobs:
         env:
           BROWSER_SUITE: ${{ inputs.suite || 'all' }}
         run: node scripts/src/browser-ci-matrix.mjs >> "$GITHUB_OUTPUT"
+        shell: bash
+  cold-browser-setup:
+    needs: browser-matrix
+    if: needs.browser-matrix.outputs.cold-browser-smoke == 'true'
+    name: Cold Chromium and WebKit setup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Do not read or write the full-matrix cache. This path starts empty even
+      # if the runner image later begins shipping a Playwright browser cache.
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-cold-browsers
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.26.1
+          run_install: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+        shell: bash
+      - name: Use Ubuntu feeds for browser dependency setup
+        run: |
+          shopt -s nullglob
+          for source in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            if sudo grep -q "packages.microsoft.com" "$source"; then
+              sudo mv "$source" "$source.disabled"
+            fi
+          done
+        shell: bash
+      - name: Prepare empty Playwright browser directory
+        run: |
+          rm -rf "$PLAYWRIGHT_BROWSERS_PATH"
+          mkdir -p "$PLAYWRIGHT_BROWSERS_PATH"
+        shell: bash
+      - name: Install both engines without a restored browser cache
+        id: browser-install
+        run: pnpm --filter @workspace/run-calculator exec playwright install --with-deps chromium webkit
+        shell: bash
+      - name: Verify Chromium and WebKit launch
+        id: browser-launch
+        working-directory: artifacts/run-calculator
+        run: pnpm run check:e2e:browser-install
+        shell: bash
+      - name: Report cold browser setup result
+        if: always()
+        env:
+          INSTALL_OUTCOME: ${{ steps.browser-install.outcome }}
+          LAUNCH_OUTCOME: ${{ steps.browser-launch.outcome }}
+        run: |
+          if [[ "$INSTALL_OUTCOME" == "success" && "$LAUNCH_OUTCOME" == "success" ]]; then
+            result="PASS"
+          else
+            result="FAIL"
+          fi
+          {
+            echo "## Cold browser setup: $result"
+            echo
+            echo "- Browser-cache restore: disabled"
+            echo "- Browser cache path: fresh runner-local directory"
+            echo "- Chromium and WebKit installation: $INSTALL_OUTCOME"
+            echo "- Chromium and WebKit launch verification: $LAUNCH_OUTCOME"
+          } >> "$GITHUB_STEP_SUMMARY"
+          [[ "$result" == "PASS" ]]
         shell: bash
   browser-regressions:
     needs: browser-matrix

@@ -81,6 +81,53 @@ test("Firefox runs the isolated authenticated lifecycle and reconnect scenarios"
   assert.match(config, /retries: 0/);
 });
 
+test("toolchain changes run an isolated cold Chromium and WebKit setup smoke", () => {
+  const source = read("playwright.yml");
+  const detection = source.slice(
+    source.indexOf("Detect browser toolchain or runner changes"),
+    source.indexOf("Check browser orchestration and streaming throttle"),
+  );
+  assert.match(detection, /git diff --name-only/);
+  assert.match(detection, /EVENT_NAME" == "schedule"/);
+  for (const input of [
+    "pnpm-lock\\.yaml",
+    "package\\.json",
+    "pnpm-workspace\\.yaml",
+    "\\.nvmrc",
+    "\\.github/workflows/playwright\\.yml",
+    "artifacts/run-calculator/package\\.json",
+    "artifacts/run-calculator/playwright",
+  ]) assert.ok(detection.includes(input), `missing cold-smoke trigger path ${input}`);
+
+  const smoke = source.slice(
+    source.indexOf("  cold-browser-setup:"),
+    source.indexOf("  browser-regressions:"),
+  );
+  assert.match(smoke, /needs: browser-matrix/);
+  assert.match(smoke, /cold-browser-smoke == 'true'/);
+  assert.match(smoke, /runs-on: ubuntu-24\.04/);
+  assert.match(smoke, /timeout-minutes: 20/);
+  assert.match(smoke, /PLAYWRIGHT_BROWSERS_PATH: \$\{\{ runner\.temp \}\}\/playwright-cold-browsers/);
+  assert.match(smoke, /rm -rf "\$PLAYWRIGHT_BROWSERS_PATH"/);
+  assert.match(smoke, /playwright install --with-deps chromium webkit/);
+  assert.match(smoke, /pnpm run check:e2e:browser-install/);
+  assert.match(smoke, /Cold browser setup: \$result/);
+  assert.doesNotMatch(smoke, /actions\/cache\/restore/);
+  assert.doesNotMatch(smoke, /actions\/cache\/save/);
+
+  const packageJson = JSON.parse(readFileSync(new URL(
+    "../../artifacts/run-calculator/package.json", import.meta.url,
+  ), "utf8"));
+  assert.equal(packageJson.scripts["check:e2e:browser-install"], "node scripts/check-browser-install.mjs");
+  const launcher = readFileSync(new URL(
+    "../../artifacts/run-calculator/scripts/check-browser-install.mjs", import.meta.url,
+  ), "utf8");
+  assert.match(launcher, /\["Chromium", chromium\]/);
+  assert.match(launcher, /\["WebKit", webkit\]/);
+  assert.match(launcher, /engine\.launch\(\{ headless: true \}\)/);
+  assert.match(launcher, /browser\.version\(\)/);
+});
+
 test("earlier responsive, focus, peer-recovery and runtime-error ports run automatically", () => {
   assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === "legacy-transfer"), {
     lane: "legacy-transfer", config: "legacy-transfer", browsers: "chromium", browser_cache: "chromium",
