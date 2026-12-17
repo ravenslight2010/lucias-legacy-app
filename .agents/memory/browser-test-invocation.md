@@ -50,3 +50,15 @@ Viewport screenshots are safer than full-page captures for dynamically sized sch
 **Why:** A full-page capture during a schedule-move regression emitted an uncaught WebKit `ResizeObserver` loop error that the test correctly reported.
 
 **How to apply:** Keep viewport captures for state evidence in this flow; do not suppress the browser error or weaken the page-error assertion.
+
+After a floating menu queues navigation for its close animation, wait for a
+destination-only marker before interacting with the new tab. If the destination
+is already active, do not queue the same navigation again.
+
+**Why:** A destination panel can already be visible while a duplicate
+`requestAnimationFrame` navigation is still pending; that callback can
+overwrite a later tab click and make unrelated dialog interactions flaky.
+
+**How to apply:** Browser helpers should first recognize an already-active
+destination, then wait on content that appears only after the deferred
+navigation finishes before proceeding.

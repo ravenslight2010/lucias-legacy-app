@@ -4,6 +4,7 @@ import {
   type Locator,
   type Page,
   type Request,
+  type Response,
   type Route,
 } from "@playwright/test";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
@@ -304,11 +305,19 @@ async function waitForGateObserved(
   }
 }
 
-async function holdNextProfileRefresh(page: Page): Promise<{
+async function holdNextProfileRefresh(
+  page: Page,
+  matches?: (request: Request) => boolean,
+): Promise<{
   observed: Promise<void>;
   release: () => Promise<void>;
 }> {
-  return holdNextDelayedCompletion(page, "/api/brand-profiles", "GET");
+  return holdNextDelayedCompletion(
+    page,
+    "/api/brand-profiles",
+    "GET",
+    matches,
+  );
 }
 
 async function signIn(page: Page, username: string): Promise<void> {
@@ -1363,7 +1372,23 @@ test("a delayed learned batch weight reaches future pending runs but preserves s
   const batchWeight = page.getByTestId("input-app1BatchLbs");
   await expect(batchWeight).toHaveValue("5");
 
-  const refreshGate = await holdNextProfileRefresh(page);
+  // The settings surface can still have an unrelated profile-list read in
+  // flight; delay only a refresh that starts after the weight write is saved.
+  let batchWeightAcknowledged = false;
+  const markBatchWeightAcknowledged = (response: Response) => {
+    if (
+      response.url().includes("/api/ingredient-batch-weights") &&
+      response.request().method() === "POST" &&
+      response.status() === 200
+    ) {
+      batchWeightAcknowledged = true;
+    }
+  };
+  page.on("response", markBatchWeightAcknowledged);
+  const refreshGate = await holdNextProfileRefresh(
+    page,
+    () => batchWeightAcknowledged,
+  );
   try {
     const savedWeight = page.waitForResponse(
       (response) =>
@@ -1416,6 +1441,7 @@ test("a delayed learned batch weight reaches future pending runs but preserves s
       .toBe(9);
   } finally {
     await refreshGate.release();
+    page.off("response", markBatchWeightAcknowledged);
   }
 });
 
