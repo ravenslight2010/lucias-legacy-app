@@ -2,32 +2,54 @@
 import { createContext, runInContext } from "node:vm";
 import type { Page } from "@playwright/test";
 import { expect, it, vi } from "vitest";
-import { installManualFetchGate, releaseManualFetchGate } from "../../e2e/operationalRecoveryFixtures";
+import {
+  installManualFetchGate,
+  releaseAndCaptureManualFetchGate,
+} from "../../e2e/operationalRecoveryFixtures";
 
-it("hands the original response to the app before awaiting the diagnostic clone's body", async () => {
+it("captures the matching response body without cloning a page-side stream", async () => {
   const body = { code: "section_changed", outcome: "conflict" };
-  let consumed!: (value: typeof body) => void;
-  const appConsumed = new Promise<typeof body>((resolve) => { consumed = resolve; });
   const response = new Response(JSON.stringify(body), { status: 409 });
-  vi.spyOn(response, "clone").mockReturnValue({
-    // Model a tee whose diagnostic branch cannot finish until the app reads
-    // the original. The observer must not deadlock that read.
-    json: () => appConsumed,
-  } as Response);
+  const clone = vi.spyOn(response, "clone");
   vi.spyOn(response, "json").mockImplementation(async () => {
-    consumed(body);
     return body;
   });
-  const original = vi.fn().mockResolvedValue(response);
+  const observedResponse = {
+    request: () => ({
+      method: () => "POST",
+      postDataJSON: () => ({ id: "held" }),
+    }),
+    url: () => "https://fixture.test/api/sync/manual-section",
+    status: () => 409,
+    ok: () => false,
+    json: vi.fn(async () => body),
+  };
+  let responsePredicate: ((candidate: typeof observedResponse) => boolean) | undefined;
+  let resolveObservedResponse!: (candidate: typeof observedResponse) => void;
+  const original = vi.fn().mockImplementation(async () => {
+    expect(responsePredicate?.(observedResponse)).toBe(true);
+    resolveObservedResponse(observedResponse);
+    return response;
+  });
   const window = {
     fetch: original, location: { href: "https://fixture.test/" },
-    __continuationManualGate: undefined as undefined | {
-      request?: unknown; result?: { response: { status: number; json: unknown } };
-    },
+    __continuationManualGate: undefined as undefined | { request?: unknown },
   };
   const context = createContext({ window, Request, URL, Error });
   const page = {
     evaluate: async (fn: () => unknown) => runInContext(`(${fn.toString()})()`, context),
+    waitForFunction: async (fn: () => unknown) => {
+      await vi.waitFor(() => expect(runInContext(`(${fn.toString()})()`, context)).toBeTruthy(), {
+        timeout: 1_000,
+        interval: 5,
+      });
+    },
+    waitForResponse: vi.fn((predicate: (candidate: typeof observedResponse) => boolean) => {
+      responsePredicate = predicate;
+      return new Promise<typeof observedResponse>((resolve) => {
+        resolveObservedResponse = resolve;
+      });
+    }),
   } as unknown as Page;
   await installManualFetchGate(page);
   const input = "https://fixture.test/api/sync/manual-section";
@@ -35,21 +57,15 @@ it("hands the original response to the app before awaiting the diagnostic clone'
     method: "POST",
     body: JSON.stringify({ id: "held", runId: "run-a", section: "packaging" }),
   };
-  let returned: Response | undefined;
-  const request = window.fetch(input, init).then((value: Response) => { returned = value; return value; });
-  try {
-    await vi.waitFor(() => expect(window.__continuationManualGate?.request).toBeDefined());
-    expect(original).not.toHaveBeenCalled();
-    await releaseManualFetchGate(page);
-    await vi.waitFor(() => expect(returned).toBe(response), { timeout: 150, interval: 5 });
-    expect(original).toHaveBeenCalledExactlyOnceWith(input, init);
-    expect(await (await request).json()).toEqual(body);
-    await vi.waitFor(() => expect(window.__continuationManualGate?.result).toMatchObject({
-      request: { id: "held", runId: "run-a", section: "packaging", method: "POST" },
-      response: { status: 409, json: body },
-    }));
-  } finally {
-    consumed(body);
-    await request;
-  }
+  const request = window.fetch(input, init);
+  const resultPromise = releaseAndCaptureManualFetchGate(page);
+  expect(original).not.toHaveBeenCalled();
+  const result = await resultPromise;
+  expect(original).toHaveBeenCalledExactlyOnceWith(input, init);
+  expect(await (await request).json()).toEqual(body);
+  expect(clone).not.toHaveBeenCalled();
+  expect(result).toMatchObject({
+    request: { id: "held", runId: "run-a", section: "packaging", method: "POST" },
+    response: { status: 409, json: body },
+  });
 });
