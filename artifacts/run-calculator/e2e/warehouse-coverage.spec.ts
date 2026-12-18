@@ -121,6 +121,8 @@ async function openInventory(page: Page, expectCoverage = true): Promise<void> {
 }
 
 async function seedRun(page: Page, runId: string): Promise<void> {
+  await page.waitForLoadState("domcontentloaded");
+  await expect(page).toHaveURL(/\/(?:#.*)?$/);
   const date = localDate();
   const seededAt = Date.now();
   const values = {
@@ -144,6 +146,9 @@ async function seedRun(page: Page, runId: string): Promise<void> {
           brand: "Warehouse E2E",
           flavor: "Coverage",
           casesNeeded: 1,
+          startedAt: seededAt,
+          autoTrackDisabled: true,
+          metaUpdatedAt: seededAt,
         }],
         currentIndex: 0,
         resetAt: 0,
@@ -166,6 +171,9 @@ async function seedRun(page: Page, runId: string): Promise<void> {
             brand: "Warehouse E2E",
             flavor: "Coverage",
             casesNeeded: 1,
+            startedAt: seededAt,
+            autoTrackDisabled: true,
+            metaUpdatedAt: seededAt,
           }],
           runValues: { [id]: values },
           runValuesUpdatedAt: { [id]: seededAt },
@@ -176,6 +184,8 @@ async function seedRun(page: Page, runId: string): Promise<void> {
     },
     { id: runId, date, seededAt, values },
   );
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
 }
 
 type SwitchoverFixture = {
