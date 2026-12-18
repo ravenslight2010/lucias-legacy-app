@@ -113,13 +113,19 @@ async function openRecipeSettings(
   const dialog = await existingDialog.isVisible()
     ? existingDialog
     : await openSettings(page);
+  await dialog.getByRole("button", { name: "Recipes", exact: true }).click();
+  await expect(
+    dialog.getByRole("button", { name: "Recipes", exact: true }),
+  ).toHaveClass(/bg-primary text-primary-foreground/);
   const label =
     kind === "mixes"
       ? "Mix Recipes"
       : kind === "cheese"
         ? "Cheese"
         : kind[0].toUpperCase() + kind.slice(1);
-  await dialog.getByRole("button", { name: label, exact: true }).click();
+  const recipeTab = dialog.getByRole("button", { name: label, exact: true });
+  await recipeTab.click();
+  await expect(recipeTab).toHaveClass(/bg-primary\/15/);
   const searchPlaceholder = {
     dough: "Search dough recipes by name or ingredient…",
     sauce: "Search sauce recipes by name or ingredient…",
@@ -1700,7 +1706,7 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     const runValueStorageKey = `run-calc-run-${upcomingRunId}`;
     await Promise.all([page, peer].map((targetPage) =>
       targetPage.addInitScript((storageKey) => {
-        const writes: Array<{ at: number; rows: number[] | null }> = [];
+        const writes: Array<{ at: number; field: string | null; rows: number[] | null }> = [];
         Object.defineProperty(window, "__e2eRecipeRowWrites", {
           configurable: true,
           value: writes,
@@ -1710,13 +1716,23 @@ for (const scenario of sharedRecipeFreezeScenarios) {
           if (key === storageKey) {
             try {
               const parsed = JSON.parse(value) as {
+                app1CheeseRecipe?: Array<{ lbs?: unknown }>;
                 frontlineRecipe?: Array<{ lbs?: unknown }>;
               };
+              const field = Array.isArray(parsed.app1CheeseRecipe)
+                ? "app1CheeseRecipe"
+                : Array.isArray(parsed.frontlineRecipe)
+                  ? "frontlineRecipe"
+                  : null;
+              const rows = field === "app1CheeseRecipe"
+                ? parsed.app1CheeseRecipe
+                : field === "frontlineRecipe"
+                  ? parsed.frontlineRecipe
+                  : null;
               writes.push({
                 at: Date.now(),
-                rows: Array.isArray(parsed.frontlineRecipe)
-                  ? parsed.frontlineRecipe.map((row) => Number(row.lbs))
-                  : null,
+                field,
+                rows: rows?.map((row) => Number(row.lbs)) ?? null,
               });
               if (writes.length > 12) writes.shift();
             } catch {
@@ -1941,7 +1957,11 @@ for (const scenario of sharedRecipeFreezeScenarios) {
           const [sourceWrites, peerWrites] = await Promise.all([page, peer].map(
             (targetPage) => targetPage.evaluate(() =>
               (window as typeof window & {
-                __e2eRecipeRowWrites?: Array<{ at: number; rows: number[] | null }>;
+                __e2eRecipeRowWrites?: Array<{
+                  at: number;
+                  field: string | null;
+                  rows: number[] | null;
+                }>;
               }).__e2eRecipeRowWrites ?? [],
             ),
           ));
@@ -2032,7 +2052,11 @@ for (const scenario of sharedRecipeFreezeScenarios) {
                 pendingValues: read(`run-calc-run-${runId}`, null),
                 recipeRowWrites: (
                   window as typeof window & {
-                    __e2eRecipeRowWrites?: Array<{ at: number; rows: number[] | null }>;
+                    __e2eRecipeRowWrites?: Array<{
+                      at: number;
+                      field: string | null;
+                      rows: number[] | null;
+                    }>;
                   }
                 ).__e2eRecipeRowWrites ?? [],
               };

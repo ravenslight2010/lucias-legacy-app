@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VALUES } from "../types";
-import { prepareHomeFormWrite, shouldAutosaveHomeForm } from "./useHomeFormLifecycle";
+import {
+  prepareHomeFormWrite,
+  rebaseProfileAutosaveValues,
+  shouldAutosaveHomeForm,
+} from "./useHomeFormLifecycle";
 
 describe("Home form lifecycle fences", () => {
   it("rejects watch emissions until the form is settled for the selected run", () => {
@@ -226,6 +230,54 @@ describe("catalog backfill versus shared recipe edits", () => {
       values: latest,
       catalogBackfillOnly: false,
     });
+  });
+
+  it("keeps a newer shared recipe when a delayed run autosave carries stale rows", () => {
+    const baseline = {
+      ...DEFAULT_VALUES,
+      app1CheeseRecipeName: "Shared Mix",
+      app1CheeseRecipe: [{ ingredient: "Mix Ingredient", lbs: 1 }],
+      casesNeeded: 40,
+    };
+    const submitted = {
+      ...baseline,
+      casesNeeded: 41,
+    };
+    const latestProfile = {
+      ...baseline,
+      app1CheeseRecipe: [{ ingredient: "Mix Ingredient", lbs: 2 }],
+      casesNeeded: 99,
+    };
+
+    const rebased = rebaseProfileAutosaveValues(
+      submitted,
+      latestProfile,
+      baseline,
+    );
+
+    expect(rebased.app1CheeseRecipe).toEqual(latestProfile.app1CheeseRecipe);
+    expect(rebased.casesNeeded).toBe(41);
+  });
+
+  it("keeps a genuine same-field edit made after the profile baseline", () => {
+    const baseline = {
+      ...DEFAULT_VALUES,
+      app1CheeseRecipeName: "Shared Mix",
+      app1CheeseRecipe: [{ ingredient: "Mix Ingredient", lbs: 1 }],
+    };
+    const submitted = {
+      ...baseline,
+      app1CheeseRecipe: [{ ingredient: "Mix Ingredient", lbs: 1.5 }],
+    };
+    const latestProfile = {
+      ...baseline,
+      app1CheeseRecipe: [{ ingredient: "Mix Ingredient", lbs: 2 }],
+    };
+
+    expect(
+      rebaseProfileAutosaveValues(submitted, latestProfile, baseline)
+        .app1CheeseRecipe,
+    ).toEqual(submitted.app1CheeseRecipe);
   });
 
   it("keeps a local edit when the canonical snapshot changed another field", () => {

@@ -3555,6 +3555,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       });
       await seedDoughCounters(page, { trays: 10, batches: 2 }, {
         pauseWhileSeeding: true,
+        drainSyncBeforeResume: true,
       });
       await page.locator('[data-testid="tab-run"]').click();
       const lineSetupDetails = page.locator("details").filter({
@@ -4636,8 +4637,14 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // scenario starts the second device, so Device A's Stop is an ordinary
     // lifecycle action rather than part of test setup.
     const recoveryStatus = page.getByTestId("foreground-recovery-status");
-    await expect(recoveryStatus).toContainText(
-      "Latest production snapshot received.",
+    await expect(recoveryStatus).toHaveAttribute(
+      "data-foreground-recovery-state",
+      "outcome",
+      { timeout: 20_000 },
+    );
+    await expect(recoveryStatus).toHaveAttribute(
+      "data-foreground-sync-ack",
+      /^[1-9]\d*$/,
       { timeout: 20_000 },
     );
     // This scenario exercises manager-only profile/factory APIs. Other
