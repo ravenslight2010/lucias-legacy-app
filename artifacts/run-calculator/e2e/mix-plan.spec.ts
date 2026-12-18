@@ -1197,6 +1197,42 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await addBrandOption.click();
       await expect(brandInput).toHaveValue(brand2);
 
+      // Let the selected profile's run values reach the canonical snapshot
+      // before editing cases, so a delayed profile application cannot reset
+      // the operator's newer target.
+      await expect.poll(async () => {
+        const canonicalResponse = await page.request.get(
+          `/api/sync/today?today=${today}`,
+          { headers: { "cache-control": "no-cache" } },
+        );
+        if (!canonicalResponse.ok()) {
+          throw new Error(`canonical run read returned HTTP ${canonicalResponse.status()}`);
+        }
+        const canonical = await canonicalResponse.json() as {
+          dayState?: { runs?: Array<{ id?: string; brand?: string }> };
+          runValues?: Record<string, Record<string, unknown>>;
+        };
+        const currentRun = canonical.dayState?.runs?.find(
+          (run) => run.id === secondRunId,
+        );
+        const values = canonical.runValues?.[secondRunId ?? ""];
+        return {
+          brand: currentRun?.brand,
+          values: {
+            pep1Type: values?.pep1Type,
+            pep1OzPerPizza: values?.pep1OzPerPizza,
+            pizzasPerCase: values?.pizzasPerCase,
+          },
+        };
+      }, { timeout: 20_000 }).toMatchObject({
+        brand: brand2,
+        values: {
+          pep1Type: ingredient,
+          pep1OzPerPizza: 1,
+          pizzasPerCase: 8,
+        },
+      });
+
       const casesNeededInput = page.getByTestId("input-casesNeeded");
       await casesNeededInput.fill("25");
       await casesNeededInput.blur();

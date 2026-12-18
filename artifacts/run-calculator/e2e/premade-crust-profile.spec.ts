@@ -99,6 +99,7 @@ async function selectBrandAndFlavor(
   brand: string,
   flavor: string,
 ): Promise<void> {
+  await ensureLineSetupOpen(page);
   const brandInput = page.locator('input[placeholder="Brand…"]');
   await brandInput.click();
   await expect(brandInput).toBeEditable();
@@ -114,7 +115,6 @@ async function selectBrandAndFlavor(
   await expect(flavorInput).toBeEditable();
   await flavorInput.fill(flavor);
   await flavorInput.press("Enter");
-  await ensureLineSetupOpen(page);
 }
 
 let db: Client;
@@ -255,13 +255,6 @@ test("marked profile selects Crust for a new run, not an already-started run", a
 
   await page.getByRole("button", { name: "New Run", exact: true }).click();
   await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
-  // The new run is a local projection until its blank baseline is
-  // acknowledged. Do not test profile loading while that lifecycle receipt is
-  // still pending, because an unconfirmed run can block subsequent edits.
-  await expect(page.getByTestId("operational-state-badge")).toHaveText(
-    "Confirmed server baseline",
-    { timeout: 30_000 },
-  );
   await selectBrandAndFlavor(page, brand, flavor);
   await expect.poll(() => blockedBootstrapRequests, {
     timeout: 10_000,

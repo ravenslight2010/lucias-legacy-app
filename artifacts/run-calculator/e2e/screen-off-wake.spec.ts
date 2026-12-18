@@ -2342,14 +2342,17 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // the ten seconds spent paused or cross a full active cadence.
     const firstResumeBeat = await mockDateNow(page, activeBaseMs + 10_500);
     await simulateWake(page);
-    await page.waitForTimeout(500);
-    expect(
-      await readDoughCounters(page),
-      "first resumed beat should only re-arm the authoritative schedule",
-    ).toEqual({
+    const expectedFirstResume = {
       trays: firstResumeBeat.operationalProjection?.counters?.traysOnLine,
       batches: firstResumeBeat.operationalProjection?.counters?.batchesReady,
-    });
+    };
+    await expect.poll(
+      () => readDoughCounters(page),
+      {
+        timeout: 5_000,
+        message: "first resumed beat should adopt the authoritative schedule",
+      },
+    ).toEqual(expectedFirstResume);
 
     // At +2.1 s after Resume, one tray production and one tray consumption coincide
     // (net zero), while mixer production adds one batch and the quarter
@@ -2358,14 +2361,17 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await simulateScreenOff(page);
     const secondResumeBeat = await mockDateNow(page, activeBaseMs + 12_100);
     await simulateWake(page);
-    await page.waitForTimeout(500);
-    expect(
-      await readDoughCounters(page),
-      "second resumed boundary should pair tray writes and add one mixer batch",
-    ).toEqual({
+    const expectedSecondResume = {
       trays: secondResumeBeat.operationalProjection?.counters?.traysOnLine,
       batches: secondResumeBeat.operationalProjection?.counters?.batchesReady,
-    });
+    };
+    await expect.poll(
+      () => readDoughCounters(page),
+      {
+        timeout: 5_000,
+        message: "second resumed boundary should pair tray writes and add one mixer batch",
+      },
+    ).toEqual(expectedSecondResume);
     // Replaying the same visibility event at the same mocked instant must
     // not duplicate any of the writes just observed.
     await simulateWake(page);
