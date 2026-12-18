@@ -11,6 +11,7 @@ import {
 import { loadRunValues, markRunValuesUpdated, normalizeRunValuesSnapshot, saveRunValues } from "../adapters/browserRunPersistence";
 import { KeyedDurableWriter } from "../keyedDurableWriter";
 import { COMMAND_OWNED_VALUE_FIELDS } from "@workspace/sync-contract";
+import { loadProfile, mergeProfileIntoOpenFormPreservingConcurrentEdits } from "../storage";
 
 // These noneditable protocol fields belong to acknowledged commands/claims,
 // never to the ordinary form autosave. A partial canonical counter refresh can
@@ -159,6 +160,21 @@ export function prepareHomeFormWrite(
     });
   }
   return { values, catalogBackfillOnly };
+}
+
+/** Keep newer shared profile values when a delayed run autosave carries stale fields. */
+export function rebaseProfileAutosaveValues(
+  submitted: FormValues,
+  latestProfile: FormValues | null,
+  baseline: FormValues,
+): FormValues {
+  return latestProfile
+    ? mergeProfileIntoOpenFormPreservingConcurrentEdits(
+      submitted,
+      latestProfile,
+      baseline,
+    )
+    : submitted;
 }
 
 export function clearSeededFlagForAutosave(
@@ -400,7 +416,13 @@ export function useHomeFormLifecycle({
         !latestRun.pausedAt &&
         !latestRun.endedAt;
       if (!write.catalogBackfillOnly && canManageProfiles && canWriteSharedProfile && (capturedRun.brand || capturedRun.flavor)) {
-        if (saveProfileForRun(capturedRun.brand, capturedRun.flavor, write.values)) {
+        const latestProfile = loadProfile(capturedRun.brand, capturedRun.flavor);
+        const profileValues = rebaseProfileAutosaveValues(
+          write.values,
+          latestProfile,
+          capturedBaseline,
+        );
+        if (saveProfileForRun(capturedRun.brand, capturedRun.flavor, profileValues)) {
           void propagateProfileToPendingRuns(capturedRun.brand, capturedRun.flavor);
         }
       }
