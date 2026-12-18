@@ -101,36 +101,19 @@ async function selectBrandAndFlavor(
 ): Promise<void> {
   const brandInput = page.locator('input[placeholder="Brand…"]');
   await brandInput.click();
-  const brandOption = page.getByRole("button", { name: brand, exact: true });
-  if (await brandOption.isVisible().catch(() => false)) {
-    await brandOption.click();
-  } else {
-    await expect(brandInput).toBeEditable();
-    await brandInput.fill(brand);
-    const addBrandOption = page.getByRole("button", { name: `Add "${brand}"`, exact: true });
-    if (await addBrandOption.isVisible().catch(() => false)) {
-      await addBrandOption.click();
-    } else {
-      await brandInput.press("Enter");
-    }
-  }
+  await expect(brandInput).toBeEditable();
+  // The brand menu is backed by live-synced lists and can re-render while the
+  // pointer is targeting an option. Enter selects an existing brand through
+  // the same app handler without depending on a transient menu node.
+  await brandInput.fill(brand);
+  await brandInput.press("Enter");
   await expect(brandInput).toHaveValue(brand);
 
   const flavorInput = page.locator('input[placeholder="Flavor…"]');
   await flavorInput.click();
-  const flavorOption = page.getByRole("button", { name: flavor, exact: true });
-  if (await flavorOption.isVisible().catch(() => false)) {
-    await flavorOption.click();
-  } else {
-    await expect(flavorInput).toBeEditable();
-    await flavorInput.fill(flavor);
-    const addFlavorOption = page.getByRole("button", { name: `Add "${flavor}"`, exact: true });
-    if (await addFlavorOption.isVisible().catch(() => false)) {
-      await addFlavorOption.click();
-    } else {
-      await flavorInput.press("Enter");
-    }
-  }
+  await expect(flavorInput).toBeEditable();
+  await flavorInput.fill(flavor);
+  await flavorInput.press("Enter");
   await ensureLineSetupOpen(page);
 }
 
