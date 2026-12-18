@@ -4585,6 +4585,7 @@ test.describe("PWA update handoff", () => {
     const offlineCandidates = new Map<string, number>();
     const inFlightReads = new Set<Request>();
     let intentionalOffline = false;
+    let offlineDiagnosticWindowUntil = 0;
     page.on("response", (response) => {
       if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
     });
@@ -4608,7 +4609,11 @@ test.describe("PWA update handoff", () => {
     };
     page.on("request", (request) => {
       const url = new URL(request.url());
-      if (url.origin !== fixtureOrigin || !offlineBackgroundReads.has(url.pathname)) return;
+      if (
+        request.method() !== "GET"
+        || url.origin !== fixtureOrigin
+        || !offlineBackgroundReads.has(url.pathname)
+      ) return;
       inFlightReads.add(request);
       if (intentionalOffline) addOfflineCandidate(url.pathname);
     });
@@ -4633,9 +4638,11 @@ test.describe("PWA update handoff", () => {
           server.baseUrl,
         );
         const remaining = offlinePath ? offlineCandidates.get(offlinePath) ?? 0 : 0;
-        if (offlinePath && remaining > 0) {
+        const withinOfflineWindow = intentionalOffline
+          || Date.now() <= offlineDiagnosticWindowUntil;
+        if (offlinePath && withinOfflineWindow) {
           if (remaining === 1) offlineCandidates.delete(offlinePath);
-          else offlineCandidates.set(offlinePath, remaining - 1);
+          else if (remaining > 1) offlineCandidates.set(offlinePath, remaining - 1);
           classifiedOfflineBackgroundPaths.push(offlinePath);
         } else {
           pageErrors.push(error.message);
@@ -4662,7 +4669,11 @@ test.describe("PWA update handoff", () => {
       intentionalOffline = true;
       for (const request of inFlightReads) {
         const url = new URL(request.url());
-        if (url.origin === fixtureOrigin && offlineBackgroundReads.has(url.pathname)) {
+        if (
+          request.method() === "GET"
+          && url.origin === fixtureOrigin
+          && offlineBackgroundReads.has(url.pathname)
+        ) {
           addOfflineCandidate(url.pathname);
         }
       }
@@ -4691,6 +4702,9 @@ test.describe("PWA update handoff", () => {
       });
       await page.context().setOffline(false);
       intentionalOffline = false;
+      // WebKit may deliver a CORS-style diagnostic after the offline request
+      // fails, even when it emitted no corresponding Playwright request event.
+      offlineDiagnosticWindowUntil = Date.now() + 2_000;
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
       await expect.poll(() => server.fieldCheckRequests().filter((request) =>
         request.status === 503,
@@ -4776,6 +4790,7 @@ test.describe("PWA update handoff", () => {
       expect(server.fixtureErrors()).toEqual([]);
     } finally {
       intentionalOffline = false;
+      offlineDiagnosticWindowUntil = Date.now() + 2_000;
       if (!page.isClosed()) await page.context().setOffline(false);
       await server.close();
     }

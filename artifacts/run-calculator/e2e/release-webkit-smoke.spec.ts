@@ -39,6 +39,7 @@ const backgroundNetworkDiagnostics = new WeakMap<Page, string[]>();
 const resizeObserverEvidence = new WeakMap<Page, string[]>();
 const offlineNetworkCapture = new WeakMap<Page, {
   active: boolean;
+  recentOfflineUntilMs: number;
   candidates: Map<string, number>;
   inFlight: Set<Request>;
 }>();
@@ -54,11 +55,22 @@ function changeOfflineCapture(page: Page, active: boolean): void {
   const capture = offlineNetworkCapture.get(page);
   if (!capture) throw new Error("WebKit offline diagnostic capture was not initialized");
   capture.active = active;
-  if (!active) return;
+  if (!active) {
+    // WebKit can report an access-control diagnostic shortly after the
+    // intentional offline transition, sometimes without a matching request
+    // event. Keep this exact-read window brief and scoped to this fixture.
+    capture.recentOfflineUntilMs = Date.now() + 2_000;
+    return;
+  }
+  capture.recentOfflineUntilMs = 0;
   const pageOrigin = new URL(page.url()).origin;
   for (const request of capture.inFlight) {
     const url = new URL(request.url());
-    if (url.origin === pageOrigin && OFFLINE_BACKGROUND_READS.has(url.pathname)) {
+    if (
+      request.method() === "GET"
+      && url.origin === pageOrigin
+      && OFFLINE_BACKGROUND_READS.has(url.pathname)
+    ) {
       capture.candidates.set(url.pathname, (capture.candidates.get(url.pathname) ?? 0) + 1);
     }
   }
@@ -79,9 +91,11 @@ function consumeOfflineBackgroundDiagnostic(
     const capture = offlineNetworkCapture.get(page);
     const pageOrigin = new URL(page.url()).origin;
     const remaining = capture?.candidates.get(url.pathname) ?? 0;
-    if (url.origin !== pageOrigin || remaining < 1) return null;
+    const withinOfflineWindow = capture?.active
+      || Date.now() <= (capture?.recentOfflineUntilMs ?? 0);
+    if (url.origin !== pageOrigin || !withinOfflineWindow) return null;
     if (remaining === 1) capture?.candidates.delete(url.pathname);
-    else capture?.candidates.set(url.pathname, remaining - 1);
+    else if (remaining > 1) capture?.candidates.set(url.pathname, remaining - 1);
     return url.pathname;
   } catch {
     return null;
@@ -94,7 +108,12 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
   const errors: string[] = [];
   const diagnostics: string[] = [];
   const inFlight = new Set<Request>();
-  const capture = { active: false, candidates: new Map<string, number>(), inFlight };
+  const capture = {
+    active: false,
+    recentOfflineUntilMs: 0,
+    candidates: new Map<string, number>(),
+    inFlight,
+  };
   offlineNetworkCapture.set(page, capture);
   const navigationPaths = new Set<string>();
   const successfulOrigins = new Set<string>();
@@ -113,6 +132,7 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
     if (requestPath.startsWith("/api/")) inFlight.add(request);
     if (
       capture.active
+      && request.method() === "GET"
       && requestOrigin === new URL(page.url()).origin
       && OFFLINE_BACKGROUND_READS.has(requestPath)
     ) {
