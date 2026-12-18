@@ -122,35 +122,65 @@ async function openInventory(page: Page, expectCoverage = true): Promise<void> {
 async function seedRun(page: Page, runId: string): Promise<void> {
   await page.waitForLoadState("domcontentloaded");
   await expect(page).toHaveURL(/\/(?:#.*)?$/);
+  const date = localDate();
+  const startedAt = Date.now();
+  const values = {
+    casesNeeded: 1,
+    pizzasPerCase: 10,
+    app1Type: fixture.ingredientName,
+    app1OzPerPizza: 1,
+  };
+  await authorizedFixtures.seedCanonicalTodaySnapshot({
+    token: managerToken,
+    senderId: uniqueTestId("warehouse-coverage-seed"),
+    date,
+    payload: {
+      syncVersion: 1,
+      completeness: "complete",
+      dayState: {
+        date,
+        runs: [{
+          id: runId,
+          brand: "Warehouse E2E",
+          flavor: "Coverage",
+          casesNeeded: 1,
+          startedAt,
+          autoTrackDisabled: true,
+          metaUpdatedAt: startedAt,
+        }],
+        currentIndex: 0,
+        resetAt: 0,
+      },
+      runValues: { [runId]: values },
+      runValuesUpdatedAt: { [runId]: startedAt },
+    },
+  });
   await page.addInitScript(
-    ({ id, ingredientName }) => {
+    ({ id, date, startedAt, values }) => {
       if (sessionStorage.getItem("warehouse-coverage-seed-applied") === "1") return;
       sessionStorage.setItem("warehouse-coverage-seed-applied", "1");
-      const now = new Date();
-      const date = [
-        now.getFullYear(),
-        String(now.getMonth() + 1).padStart(2, "0"),
-        String(now.getDate()).padStart(2, "0"),
-      ].join("-");
-      const values = {
-        casesNeeded: 1,
-        pizzasPerCase: 10,
-        app1Type: ingredientName,
-        app1OzPerPizza: 1,
-      };
       localStorage.setItem(`run-calc-run-${id}`, JSON.stringify(values));
       localStorage.setItem(
         "run-calc-day",
         JSON.stringify({
           date,
-          runs: [{ id, brand: "Warehouse E2E", flavor: "Coverage", casesNeeded: 1 }],
+          runs: [{
+            id,
+            brand: "Warehouse E2E",
+            flavor: "Coverage",
+            casesNeeded: 1,
+            startedAt,
+            autoTrackDisabled: true,
+            metaUpdatedAt: startedAt,
+          }],
           runValues: { [id]: values },
+          runValuesUpdatedAt: { [id]: startedAt },
           currentIndex: 0,
           resetAt: 0,
         }),
       );
     },
-    { id: runId, ingredientName: fixture.ingredientName },
+    { id: runId, date, startedAt, values },
   );
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
