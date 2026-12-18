@@ -1240,10 +1240,10 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         exact: true,
       });
       await expect(addBrandOption).toBeVisible();
-      const brandSelectionWrite = waitForTodaySyncWrite(page);
+      const brandWrite = waitForTodaySyncWrite(page);
       await addBrandOption.click();
-      await brandSelectionWrite;
       await expect(brandInput).toHaveValue(brand2);
+      await brandWrite;
 
       // Let the selected profile's run values reach the canonical snapshot
       // before editing cases, so a delayed profile application cannot reset
@@ -1282,10 +1282,10 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       });
 
       const casesNeededInput = page.getByTestId("input-casesNeeded");
-      const casesNeededWrite = waitForTodaySyncWrite(page);
+      const casesWrite = waitForTodaySyncWrite(page);
       await casesNeededInput.fill("25");
       await casesNeededInput.blur();
-      await casesNeededWrite;
+      await casesWrite;
 
       await expect.poll(async () => {
         const canonicalResponse = await page.request.get(
