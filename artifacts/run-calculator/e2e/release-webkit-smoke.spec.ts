@@ -18,6 +18,7 @@ import {
 } from "./isolation";
 import { dismissOnboardingIfPresent, signUpAndHandleOnboarding } from "./onboarding";
 import { cancelledDocumentMessage } from "./breakPlanningEvidence";
+import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
 import { observeWebKitUnloadTelemetry } from "./webkit-unload-diagnostics";
 import { observeWebKitResizeEvidence } from "./webkit-resize-observer-evidence";
 import { observeWebKitExitReads } from "./webkit-exit-reads";
@@ -36,8 +37,56 @@ const testUsernames = new Set<string>();
 const runtimeErrors = new WeakMap<Page, string[]>();
 const backgroundNetworkDiagnostics = new WeakMap<Page, string[]>();
 const resizeObserverEvidence = new WeakMap<Page, string[]>();
+const offlineNetworkCapture = new WeakMap<Page, {
+  active: boolean;
+  candidates: Map<string, number>;
+  inFlight: Set<Request>;
+}>();
+const OFFLINE_BACKGROUND_READS = new Set([
+  "/api/applicator-batch-evidence",
+  "/api/factory-data/operational",
+  "/api/master-data/bootstrap",
+]);
 const exitReadEvidence = new WeakMap<Page, Awaited<ReturnType<typeof observeWebKitExitReads>>>();
 let authorizedFixtures: AuthorizedBrowserFixtures | undefined;
+
+function changeOfflineCapture(page: Page, active: boolean): void {
+  const capture = offlineNetworkCapture.get(page);
+  if (!capture) throw new Error("WebKit offline diagnostic capture was not initialized");
+  capture.active = active;
+  if (!active) return;
+  const pageOrigin = new URL(page.url()).origin;
+  for (const request of capture.inFlight) {
+    const url = new URL(request.url());
+    if (url.origin === pageOrigin && OFFLINE_BACKGROUND_READS.has(url.pathname)) {
+      capture.candidates.set(url.pathname, (capture.candidates.get(url.pathname) ?? 0) + 1);
+    }
+  }
+}
+
+function consumeOfflineBackgroundDiagnostic(
+  page: Page,
+  error: Error,
+  browserName: string,
+): string | null {
+  if (!isBackgroundWebKitNetworkDiagnostic(error, browserName, [...OFFLINE_BACKGROUND_READS])) {
+    return null;
+  }
+  const suffix = " due to access control checks.";
+  const protocol = error.name.slice("Fetch API cannot load ".length);
+  try {
+    const url = new URL(`${protocol}:/${error.message.slice(0, -suffix.length)}`);
+    const capture = offlineNetworkCapture.get(page);
+    const pageOrigin = new URL(page.url()).origin;
+    const remaining = capture?.candidates.get(url.pathname) ?? 0;
+    if (url.origin !== pageOrigin || remaining < 1) return null;
+    if (remaining === 1) capture?.candidates.delete(url.pathname);
+    else capture?.candidates.set(url.pathname, remaining - 1);
+    return url.pathname;
+  } catch {
+    return null;
+  }
+}
 
 // The shared fixture in the earlier transfer failed journeys on uncaught
 // exceptions. Apply the same rule to these real legacy browser contracts.
@@ -45,6 +94,8 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
   const errors: string[] = [];
   const diagnostics: string[] = [];
   const inFlight = new Set<Request>();
+  const capture = { active: false, candidates: new Map<string, number>(), inFlight };
+  offlineNetworkCapture.set(page, capture);
   const navigationPaths = new Set<string>();
   const successfulOrigins = new Set<string>();
   let consumeUnloadDiagnostic: (error: Error) => string | null = () => null;
@@ -59,7 +110,16 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
       navigationAt = Date.now();
       for (const pending of inFlight) navigationPaths.add(new URL(pending.url()).pathname);
     }
-    if (new URL(request.url()).pathname.startsWith("/api/")) inFlight.add(request);
+    const requestPath = new URL(request.url()).pathname;
+    const requestOrigin = new URL(request.url()).origin;
+    if (requestPath.startsWith("/api/")) inFlight.add(request);
+    if (
+      capture.active
+      && requestOrigin === new URL(page.url()).origin
+      && OFFLINE_BACKGROUND_READS.has(requestPath)
+    ) {
+      capture.candidates.set(requestPath, (capture.candidates.get(requestPath) ?? 0) + 1);
+    }
   });
   page.on("requestfinished", (request) => inFlight.delete(request));
   page.on("requestfailed", (request) => inFlight.delete(request));
@@ -88,7 +148,14 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
       navigationPaths.delete(cancelledPath);
       diagnostics.push(`cancelled old-document diagnostic: ${cancelledPath}`);
     }
-    else if (!exitReads.recordIfCandidate(error)) errors.push(text);
+    else {
+      const offlinePath = consumeOfflineBackgroundDiagnostic(page, error, browserName);
+      if (offlinePath) {
+        diagnostics.push(`offline background read: ${offlinePath}`);
+        return;
+      }
+    }
+    if (!cancelledPath && !exitReads.recordIfCandidate(error)) errors.push(text);
   });
   consumeUnloadDiagnostic = await observeWebKitUnloadTelemetry(page, browserName, successfulOrigins);
   if (browserName === "webkit" && testInfo.title === "manager can preview an authoritative operational report") {
@@ -566,6 +633,7 @@ test("earlier transfer: reconnect adopts peer values without stale autosave over
   const appUrl = page.url();
   const cookie = (await context.cookies(appUrl)).find((value) => value.name === "rc_auth");
   expect(cookie).toBeTruthy();
+  changeOfflineCapture(page, true);
   await context.setOffline(true);
   const stamp = Date.now() + 1000;
   try {
@@ -584,6 +652,7 @@ test("earlier transfer: reconnect adopts peer values without stale autosave over
     });
   } finally {
     await context.setOffline(false);
+    changeOfflineCapture(page, false);
   }
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(page.getByTestId("input-casesNeeded")).toHaveValue("47", { timeout: 25_000 });
