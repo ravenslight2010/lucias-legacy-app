@@ -118,6 +118,7 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
   const navigationPaths = new Set<string>();
   const successfulOrigins = new Set<string>();
   let consumeUnloadDiagnostic: (error: Error) => string | null = () => null;
+  let navigationAt = -Infinity;
   const exitReads = await observeWebKitExitReads(page, browserName, errors);
   exitReadEvidence.set(page, exitReads);
   runtimeErrors.set(page, errors);
@@ -125,6 +126,7 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
   page.on("request", (request) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
       navigationPaths.clear();
+      navigationAt = Date.now();
       for (const pending of inFlight) navigationPaths.add(new URL(pending.url()).pathname);
     }
     const requestPath = new URL(request.url()).pathname;
@@ -155,13 +157,13 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
     // navigation, on an origin with successful responses. Uncorrelated online
     // failures and real exceptions still fail, and lifecycle/save assertions
     // independently verify their canonical responses.
-    const cancelledPath = cancelledDocumentMessage({
+    const cancelledPath = Date.now() - navigationAt <= 2_000 ? cancelledDocumentMessage({
       webkit: browserName === "webkit",
       text,
       successfulOrigins,
       navigationPaths,
       duringReload: false,
-    });
+    }) : undefined;
     if (cancelledPath) {
       navigationPaths.delete(cancelledPath);
       diagnostics.push(`cancelled old-document diagnostic: ${cancelledPath}`);
@@ -288,10 +290,6 @@ async function seedPendingRun(page: Page): Promise<string> {
   if (!authCookie) {
     throw new Error("WebKit canonical run fixture requires an authenticated session.");
   }
-  // The mounted app can still have allow-listed background reads in flight.
-  // Record those before going offline and navigating away so WebKit's delayed
-  // rejection is attributed to the fixture's deliberate old-document teardown.
-  changeOfflineCapture(page, true);
   await context.setOffline(true);
   try {
     await page.evaluate(() => {
@@ -356,7 +354,6 @@ async function seedPendingRun(page: Page): Promise<string> {
     }
   } finally {
     await context.setOffline(false);
-    changeOfflineCapture(page, false);
   }
   await page.addInitScript(() => {
     if (window.location.origin === "null") return;
