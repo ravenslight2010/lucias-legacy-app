@@ -4568,6 +4568,15 @@ test.describe("PWA update handoff", () => {
     const pageErrors: string[] = [];
     const successfulOrigins = new Set<string>();
     const classifiedWebKitBackgroundPaths: string[] = [];
+    const classifiedOfflineBackgroundPaths: string[] = [];
+    const offlineBackgroundReads = new Set([
+      "/api/applicator-batch-evidence",
+      "/api/factory-data",
+      "/api/master-data/bootstrap",
+    ]);
+    const offlineCandidates = new Map<string, number>();
+    const inFlightReads = new Set<Request>();
+    let intentionalOffline = false;
     page.on("response", (response) => {
       if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
     });
@@ -4585,6 +4594,18 @@ test.describe("PWA update handoff", () => {
         initialUserId: "pwa-session-manager",
       },
     );
+    const fixtureOrigin = new URL(server.baseUrl).origin;
+    const addOfflineCandidate = (pathname: string) => {
+      offlineCandidates.set(pathname, (offlineCandidates.get(pathname) ?? 0) + 1);
+    };
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.origin !== fixtureOrigin || !offlineBackgroundReads.has(url.pathname)) return;
+      inFlightReads.add(request);
+      if (intentionalOffline) addOfflineCandidate(url.pathname);
+    });
+    page.on("requestfinished", (request) => inFlightReads.delete(request));
+    page.on("requestfailed", (request) => inFlightReads.delete(request));
     page.on("pageerror", (error) => {
       if (exitReads.recordIfCandidate(error)) return;
       const telemetry = consumeUnload(error);
@@ -4596,7 +4617,22 @@ test.describe("PWA update handoff", () => {
         server.baseUrl,
       );
       if (path) classifiedWebKitBackgroundPaths.push(path);
-      else pageErrors.push(error.message);
+      else {
+        const offlinePath = expectedWebKitIncidentDiagnosticPath(
+          error,
+          browserName,
+          [...offlineBackgroundReads],
+          server.baseUrl,
+        );
+        const remaining = offlinePath ? offlineCandidates.get(offlinePath) ?? 0 : 0;
+        if (offlinePath && remaining > 0) {
+          if (remaining === 1) offlineCandidates.delete(offlinePath);
+          else offlineCandidates.set(offlinePath, remaining - 1);
+          classifiedOfflineBackgroundPaths.push(offlinePath);
+        } else {
+          pageErrors.push(error.message);
+        }
+      }
     });
 
     try {
@@ -4615,6 +4651,13 @@ test.describe("PWA update handoff", () => {
       await expect.poll(() => server.fieldCheckObservations().length).toBeGreaterThan(0);
 
       server.failNextFieldCheckObservations();
+      intentionalOffline = true;
+      for (const request of inFlightReads) {
+        const url = new URL(request.url());
+        if (url.origin === fixtureOrigin && offlineBackgroundReads.has(url.pathname)) {
+          addOfflineCandidate(url.pathname);
+        }
+      }
       await page.context().setOffline(true);
       await page.evaluate(() => window.dispatchEvent(new CustomEvent(
         "calculator-field-check-signal",
@@ -4639,6 +4682,7 @@ test.describe("PWA update handoff", () => {
         originScope: "live:pwa-session-manager",
       });
       await page.context().setOffline(false);
+      intentionalOffline = false;
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
       await expect.poll(() => server.fieldCheckRequests().filter((request) =>
         request.status === 503,
@@ -4712,10 +4756,18 @@ test.describe("PWA update handoff", () => {
         body: JSON.stringify({ recordedExitDiagnostics, reads: exitReads.summary() }),
         contentType: "application/json",
       });
+      await test.info().attach("offline-background-network-diagnostics.json", {
+        body: JSON.stringify({ paths: classifiedOfflineBackgroundPaths }),
+        contentType: "application/json",
+      });
       expect(pageErrors).toEqual([]);
       expect(classifiedWebKitBackgroundPaths.every((path) => path === "/api/incidents")).toBe(true);
+      expect(classifiedOfflineBackgroundPaths.every((path) =>
+        offlineBackgroundReads.has(path),
+      )).toBe(true);
       expect(server.fixtureErrors()).toEqual([]);
     } finally {
+      intentionalOffline = false;
       if (!page.isClosed()) await page.context().setOffline(false);
       await server.close();
     }

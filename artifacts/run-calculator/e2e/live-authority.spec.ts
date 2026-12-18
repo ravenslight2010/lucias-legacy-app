@@ -676,6 +676,10 @@ test("server-authoritative live controls converge across two accounts, stale/off
       await pageA.getByTestId("tab-run").waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
     }
     await reconnectAtSessionBoundary(a);
+    // The desktop cached reload can miss Playwright's network-transition event
+    // while Home is still mounting; replay the browser signal after the page is
+    // ready so the foreground recovery owner adopts canonical state.
+    await pageA.evaluate(() => window.dispatchEvent(new Event("online")));
     // The successful foreground-recovery notice auto-dismisses after six
     // seconds. Capture and acknowledge it before the peer's canonical poll can
     // consume that window on slower desktop CI runners.
