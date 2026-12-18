@@ -123,7 +123,7 @@ async function seedRun(page: Page, runId: string): Promise<void> {
   await page.waitForLoadState("domcontentloaded");
   await expect(page).toHaveURL(/\/(?:#.*)?$/);
   const date = localDate();
-  const startedAt = Date.now();
+  const seededAt = Date.now();
   const values = {
     casesNeeded: 1,
     pizzasPerCase: 10,
@@ -144,19 +144,16 @@ async function seedRun(page: Page, runId: string): Promise<void> {
           brand: "Warehouse E2E",
           flavor: "Coverage",
           casesNeeded: 1,
-          startedAt,
-          autoTrackDisabled: true,
-          metaUpdatedAt: startedAt,
         }],
         currentIndex: 0,
         resetAt: 0,
       },
       runValues: { [runId]: values },
-      runValuesUpdatedAt: { [runId]: startedAt },
+      runValuesUpdatedAt: { [runId]: seededAt },
     },
   });
   await page.addInitScript(
-    ({ id, date, startedAt, values }) => {
+    ({ id, date, seededAt, values }) => {
       if (sessionStorage.getItem("warehouse-coverage-seed-applied") === "1") return;
       sessionStorage.setItem("warehouse-coverage-seed-applied", "1");
       localStorage.setItem(`run-calc-run-${id}`, JSON.stringify(values));
@@ -169,18 +166,15 @@ async function seedRun(page: Page, runId: string): Promise<void> {
             brand: "Warehouse E2E",
             flavor: "Coverage",
             casesNeeded: 1,
-            startedAt,
-            autoTrackDisabled: true,
-            metaUpdatedAt: startedAt,
           }],
           runValues: { [id]: values },
-          runValuesUpdatedAt: { [id]: startedAt },
+          runValuesUpdatedAt: { [id]: seededAt },
           currentIndex: 0,
           resetAt: 0,
         }),
       );
     },
-    { id: runId, date, startedAt, values },
+    { id: runId, date, seededAt, values },
   );
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
