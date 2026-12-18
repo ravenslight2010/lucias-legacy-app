@@ -2057,8 +2057,13 @@ test.describe("PWA update handoff", () => {
       await page.goto("about:blank");
       await page.goto(server.baseUrl, { waitUntil: "domcontentloaded" });
       await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+      // A service-worker controller can arrive before the authenticated Home
+      // startup finishes. Keep connectivity available until the active run is
+      // restored, then verify the same run remains usable offline.
+      const stopRunButton = page.getByRole("button", { name: "STOP RUN" });
+      await expect(stopRunButton).toBeVisible({ timeout: 20_000 });
       await page.context().setOffline(true);
-      await expect(page.getByRole("button", { name: "STOP RUN" })).toBeVisible();
+      await expect(stopRunButton).toBeVisible();
       await page.goto("about:blank");
       await page.goto(server.baseUrl, { waitUntil: "domcontentloaded" });
       await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "old");
