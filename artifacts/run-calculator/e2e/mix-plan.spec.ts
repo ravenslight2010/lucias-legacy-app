@@ -1157,32 +1157,55 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await brandInput.waitFor({ state: "visible", timeout: 10_000 });
       await brandInput.click();
       await brandInput.fill(brand2);
-      await brandInput.press("Enter");
-      await waitForTodaySyncWrite(page);
+      const addBrandOption = page.getByRole("button", {
+        name: `Add "${brand2}"`,
+        exact: true,
+      });
+      await expect(addBrandOption).toBeVisible();
+      const brandWrite = waitForTodaySyncWrite(page);
+      await addBrandOption.click();
+      await expect(brandInput).toHaveValue(brand2);
+      await brandWrite;
 
       const casesNeededInput = page.getByTestId("input-casesNeeded");
+      const casesWrite = waitForTodaySyncWrite(page);
       await casesNeededInput.fill("25");
       await casesNeededInput.blur();
-      await waitForTodaySyncWrite(page);
+      await casesWrite;
 
-      const canonicalResponse = await page.request.get(
-        `/api/sync/today?today=${today}`,
-        { headers: { "cache-control": "no-cache" } },
-      );
-      expect(canonicalResponse.ok()).toBe(true);
-      const canonical = await canonicalResponse.json() as {
-        dayState?: { currentIndex?: number; runs?: Array<{ id?: string; brand?: string }> };
-        runValues?: Record<string, Record<string, unknown>>;
-      };
-      const currentRun = canonical.dayState?.runs?.[
-        canonical.dayState.currentIndex ?? 0
-      ];
-      expect(currentRun?.brand).toBe(brand2);
-      expect(canonical.runValues?.[currentRun?.id ?? ""]).toMatchObject({
-        pep1Type: ingredient,
-        pep1OzPerPizza: 1,
-        casesNeeded: 25,
-        pizzasPerCase: 8,
+      await expect.poll(async () => {
+        const canonicalResponse = await page.request.get(
+          `/api/sync/today?today=${today}`,
+          { headers: { "cache-control": "no-cache" } },
+        );
+        if (!canonicalResponse.ok()) {
+          throw new Error(`canonical run read returned HTTP ${canonicalResponse.status()}`);
+        }
+        const canonical = await canonicalResponse.json() as {
+          dayState?: { currentIndex?: number; runs?: Array<{ id?: string; brand?: string }> };
+          runValues?: Record<string, Record<string, unknown>>;
+        };
+        const currentRun = canonical.dayState?.runs?.[
+          canonical.dayState.currentIndex ?? 0
+        ];
+        const values = canonical.runValues?.[currentRun?.id ?? ""];
+        return {
+          brand: currentRun?.brand,
+          values: {
+            pep1Type: values?.pep1Type,
+            pep1OzPerPizza: values?.pep1OzPerPizza,
+            casesNeeded: values?.casesNeeded,
+            pizzasPerCase: values?.pizzasPerCase,
+          },
+        };
+      }, { timeout: 15_000 }).toMatchObject({
+        brand: brand2,
+        values: {
+          pep1Type: ingredient,
+          pep1OzPerPizza: 1,
+          casesNeeded: 25,
+          pizzasPerCase: 8,
+        },
       });
 
       await goToMixes(page);
