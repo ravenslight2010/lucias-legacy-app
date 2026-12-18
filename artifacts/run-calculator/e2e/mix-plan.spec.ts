@@ -1206,17 +1206,15 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
           throw new Error(`canonical run read returned HTTP ${response.status()}`);
         }
         const canonical = await response.json() as {
-          dayState?: { currentIndex?: number; runs?: Array<{ id?: string }> };
+          dayState?: { runs?: Array<{ id?: string }> };
         };
         const runs = canonical.dayState?.runs ?? [];
         return {
           containsNewRun: runs.some((run) => run.id === secondRunId),
-          currentRunId: runs[canonical.dayState?.currentIndex ?? 0]?.id ?? null,
           runCount: runs.length,
         };
       }, { timeout: 20_000 }).toMatchObject({
         containsNewRun: true,
-        currentRunId: secondRunId,
         runCount: 2,
       });
       await waitForCurrentRun(page, secondRunId!);
