@@ -1830,6 +1830,10 @@ test.describe("PWA update handoff", () => {
     const server = await startVersionedServer({
       old: fixture.oldDir,
       new: fixture.newDir,
+    }, undefined, {
+      sessionRecovery: true,
+      sessionRecoveryRunId: "pwa-offline-start-run",
+      completeHomeFixture: true,
     });
 
     try {
@@ -1919,7 +1923,11 @@ test.describe("PWA update handoff", () => {
           stagedItems: {},
         }));
       });
+      const initialHomeResponse = page.waitForResponse((response) =>
+        new URL(response.url()).pathname === "/api/sync/today" && response.status() === 200,
+      );
       await page.goto(server.baseUrl, { waitUntil: "domcontentloaded" });
+      await initialHomeResponse;
       await expect(page.getByRole("button", { name: "STOP RUN" })).toBeVisible();
       const installContract = await page.evaluate(async () => {
         const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
