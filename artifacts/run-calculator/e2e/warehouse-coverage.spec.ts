@@ -18,6 +18,7 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { captureNavigationPageErrors } from "./breakPlanningEvidence";
+import { DEFAULT_VALUES } from "../src/types";
 import {
   trackPageErrorsWithReloadProof,
   verifyReloadDiagnostics,
@@ -123,6 +124,7 @@ async function seedRun(page: Page, runId: string): Promise<void> {
   const date = localDate();
   const seededAt = Date.now();
   const values = {
+    ...DEFAULT_VALUES,
     casesNeeded: 1,
     pizzasPerCase: 10,
     app1Type: fixture.ingredientName,

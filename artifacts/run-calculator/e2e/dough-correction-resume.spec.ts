@@ -407,7 +407,10 @@ async function advanceServerCaseWhileDoughPaused(page: Page, runId: string): Pro
   expect(control?.pausedAt, "Dough-only pause must be active before the case tick").toBeGreaterThan(0);
 
   const today = new Date().toISOString().slice(0, 10);
-  const nowMs = Math.max(Date.now() + 1, Math.ceil(before!.caseCoordination!.nextDueAt!) + 1);
+  // Use the authoritative next due boundary as the deterministic test clock.
+  // Wall-clock time can pass the short Dough pause while the browser waits for
+  // canonical correction evidence, even though the due boundary was inside it.
+  const nowMs = Math.ceil(before!.caseCoordination!.nextDueAt!) + 1;
   expect(nowMs, "the authoritative case boundary must fall inside the Dough-only pause")
     .toBeLessThan(control!.resumeAt!);
   const tick = await page.request.post(`/api/sync/e2e/auto-track-tick?today=${today}`, {
