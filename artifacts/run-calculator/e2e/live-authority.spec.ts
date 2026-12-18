@@ -676,6 +676,17 @@ test("server-authoritative live controls converge across two accounts, stale/off
       await pageA.getByTestId("tab-run").waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
     }
     await reconnectAtSessionBoundary(a);
+    // The successful foreground-recovery notice auto-dismisses after six
+    // seconds. Capture and acknowledge it before the peer's canonical poll can
+    // consume that window on slower desktop CI runners.
+    const recoveryNotice = pageA.getByTestId("foreground-recovery-status");
+    await expect(recoveryNotice).toHaveAttribute(
+      "data-foreground-recovery-state",
+      "outcome",
+      { timeout: 15_000 },
+    );
+    await recoveryNotice.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(recoveryNotice).toBeHidden();
     await expect.poll(async () => (await canonical(pageB, date)).dayState.runs[0]?.pausedAt, {
       timeout: 30_000,
     }).toBeTruthy();
@@ -683,13 +694,8 @@ test("server-authoritative live controls converge across two accounts, stale/off
     const afterReconnect = await canonical(pageB, date);
     expect(afterReconnect.dayState.runs[0]?.pausedAt).toBeTruthy();
     // A peer seeing the Pause receipt does not mean A has finished adopting
-    // it. Settle A's own queues and recovery notice before the next independent
-    // pointer action; dismissing that notice otherwise moves Resume mid-click.
+    // it. Settle A's own queues before the next independent pointer action.
     await waitForSettledRunWrites(pageA);
-    const recoveryNotice = pageA.getByTestId("foreground-recovery-status");
-    await expect(recoveryNotice).toHaveAttribute("data-foreground-recovery-state", "outcome");
-    await recoveryNotice.getByRole("button", { name: "Dismiss", exact: true }).click();
-    await expect(recoveryNotice).toBeHidden();
     const resumeAfterReconnect = pageA.waitForResponse((response) => {
       if (response.request().method() !== "POST"
         || new URL(response.url()).pathname !== "/api/sync/operational-intents") return false;

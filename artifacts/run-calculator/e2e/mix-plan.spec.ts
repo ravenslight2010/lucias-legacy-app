@@ -167,6 +167,16 @@ async function goToMixes(page: Page): Promise<void> {
     .waitFor({ state: "visible", timeout: 8_000 });
 }
 
+async function waitForTodaySyncWrite(page: Page): Promise<void> {
+  const response = await page.waitForResponse(
+    (candidate) =>
+      candidate.request().method() === "PUT" &&
+      new URL(candidate.url()).pathname === "/api/sync/today",
+    { timeout: 20_000 },
+  );
+  expect(response.ok(), `today sync write returned HTTP ${response.status()}`).toBe(true);
+}
+
 async function waitForTodayMixPlanCard(page: Page, today: string): Promise<Locator> {
   const card = page.locator(`[data-testid="mix-plan-${today}"]`);
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -1081,6 +1091,13 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       );
       await signUpAndDismissOnboarding(page, username, "TestPass123!");
       await makeTestUserManager(username);
+      await dbSeedProfile(db, {
+        brand: brand2,
+        flavor: "",
+        ingredient,
+        runOz: 1,
+        pizzasPerCase: 8,
+      });
 
       // The manager's first app mount consumes the day-start inventory pass.
       // Let that idempotent pass see the blank bootstrap day before adding this
@@ -1132,42 +1149,41 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await page.locator('[data-testid="tab-run"]').click();
       const newRunBtn = page.getByRole("button", { name: /new run/i });
       await newRunBtn.waitFor({ state: "visible", timeout: 8_000 });
+      const newRunWrite = waitForTodaySyncWrite(page);
       await newRunBtn.click();
-      await page.waitForTimeout(600);
+      await newRunWrite;
 
       const brandInput = page.locator('input[placeholder="Brand…"]').first();
       await brandInput.waitFor({ state: "visible", timeout: 10_000 });
       await brandInput.click();
       await brandInput.fill(brand2);
       await brandInput.press("Enter");
+      await waitForTodaySyncWrite(page);
 
-      // Leave the new run first: switching away saves the live form, so doing
-      // this in the opposite order would overwrite the direct fixture values
-      // with the compact form's defaults.
-      await page.getByRole("button", { name: /^Prev\b/i }).click();
-      await page.waitForTimeout(300);
+      const casesNeededInput = page.getByTestId("input-casesNeeded");
+      await casesNeededInput.fill("25");
+      await casesNeededInput.blur();
+      await waitForTodaySyncWrite(page);
 
-      // The Run tab's compact view does not render the applicator editor.
-      // Persist the new run's ingredient fields, then switch back so the
-      // normal run-switch path hydrates them into the open form.
-      await page.evaluate(({ ingredient }) => {
-        const dayKey = "run-calc-day";
-        const rawDay = localStorage.getItem(dayKey);
-        if (!rawDay) return;
-        const day = JSON.parse(rawDay) as { runs?: Array<{ id: string }> };
-        const run = day.runs?.[day.runs.length - 1];
-        if (!run) return;
-        localStorage.setItem(`run-calc-run-${run.id}`, JSON.stringify({
-          pep1Type: ingredient,
-          pep1OzPerPizza: 1,
-          casesNeeded: 25,
-          pizzasPerCase: 8,
-          casesPerLayer: 0,
-        }));
-      }, { ingredient });
-      await stampLocalFixtureForReload(page);
-      await page.getByRole("button", { name: /next/i }).click();
-      await page.waitForTimeout(1_000);
+      const canonicalResponse = await page.request.get(
+        `/api/sync/today?today=${today}`,
+        { headers: { "cache-control": "no-cache" } },
+      );
+      expect(canonicalResponse.ok()).toBe(true);
+      const canonical = await canonicalResponse.json() as {
+        dayState?: { currentIndex?: number; runs?: Array<{ id?: string; brand?: string }> };
+        runValues?: Record<string, Record<string, unknown>>;
+      };
+      const currentRun = canonical.dayState?.runs?.[
+        canonical.dayState.currentIndex ?? 0
+      ];
+      expect(currentRun?.brand).toBe(brand2);
+      expect(canonical.runValues?.[currentRun?.id ?? ""]).toMatchObject({
+        pep1Type: ingredient,
+        pep1OzPerPizza: 1,
+        casesNeeded: 25,
+        pizzasPerCase: 8,
+      });
 
       await goToMixes(page);
       await todayCard.waitFor({ state: "visible", timeout: 8_000 });
@@ -1177,6 +1193,10 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await expect(ingredientRow).not.toContainText(firstPullLbs.toFixed(2));
     } finally {
       await db.query("DELETE FROM mixes WHERE id = $1", [mixId]).catch(() => {});
+      await db.query(
+        "DELETE FROM brand_profiles WHERE key = $1 AND scope = 'live'",
+        [`${brand2.toLowerCase().trim()}__`],
+      ).catch(() => {});
       await db.query("DELETE FROM users WHERE username = $1", [username]).catch(() => {});
     }
   });

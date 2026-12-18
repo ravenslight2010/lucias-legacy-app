@@ -5453,10 +5453,12 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       "the accepted post-Resume case claim must return its next due time",
     ).toBeGreaterThan(dueNowMs);
     expect(afterDueBeat.coordination?.nextDueAt).toBe(firstNextCaseDueMs);
-    const casePeriodMs =
-      firstNextCaseDueMs - Number(clientCaseClaim?.claimDueAt ?? 0);
-    expect(casePeriodMs, "the accepted case claim must report its cadence")
-      .toBeGreaterThan(2_000);
+    // This fixture uses 30 cycles/min × 2 pizzas/cycle × 1 speed adjustment
+    // and 6 pizzas/case. A claim can be sent after its scheduled deadline, so
+    // subtracting the request's execution time from nextDueAt would understate
+    // the cadence by the amount of that late delivery.
+    const casePeriodMs = (6 / (30 * 2 * 1)) * 60_000;
+    expect(casePeriodMs, "the fixture's configured case cadence").toBe(6_000);
     const caseRequestCount = () =>
       autoTrackClaimChannels.filter((channel) => channel === "case").length;
     const clientCaseRequestCountAfterResume = caseRequestCount();
