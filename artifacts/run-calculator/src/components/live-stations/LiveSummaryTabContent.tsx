@@ -1217,7 +1217,10 @@ export const LiveSummaryTabContent = memo(function LiveSummaryTabContent() {
                           <div className="pt-2 border-t border-border/30 flex justify-end" onClick={e => e.stopPropagation()}>
                             <button
                               type="button"
-                              onClick={() => onShowDetail()}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onShowDetail();
+                              }}
                               className="text-xs text-primary/80 hover:text-primary underline underline-offset-2 font-medium"
                             >
                               Ingredient Detail
