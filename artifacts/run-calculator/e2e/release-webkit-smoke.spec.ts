@@ -288,6 +288,10 @@ async function seedPendingRun(page: Page): Promise<string> {
   if (!authCookie) {
     throw new Error("WebKit canonical run fixture requires an authenticated session.");
   }
+  // The mounted app can still have allow-listed background reads in flight.
+  // Record those before going offline and navigating away so WebKit's delayed
+  // rejection is attributed to the fixture's deliberate old-document teardown.
+  changeOfflineCapture(page, true);
   await context.setOffline(true);
   try {
     await page.evaluate(() => {
@@ -352,6 +356,7 @@ async function seedPendingRun(page: Page): Promise<string> {
     }
   } finally {
     await context.setOffline(false);
+    changeOfflineCapture(page, false);
   }
   await page.addInitScript(() => {
     if (window.location.origin === "null") return;

@@ -121,8 +121,6 @@ async function openInventory(page: Page, expectCoverage = true): Promise<void> {
 }
 
 async function seedRun(page: Page, runId: string): Promise<void> {
-  await page.waitForLoadState("domcontentloaded");
-  await expect(page).toHaveURL(/\/(?:#.*)?$/);
   const date = localDate();
   const seededAt = Date.now();
   const values = {
@@ -178,8 +176,6 @@ async function seedRun(page: Page, runId: string): Promise<void> {
     },
     { id: runId, date, seededAt, values },
   );
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
 }
 
 type SwitchoverFixture = {
@@ -785,8 +781,8 @@ test("shows capped offsite transfer guidance and hides it when onsite stock cove
   try {
     await db.connect();
     await seedInventory(db);
-    await openAuthenticated(page, managerToken);
     await seedRun(page, runId);
+    await openAuthenticated(page, managerToken);
     await openInventory(page);
 
     const coverage = page.getByTestId("warehouse-coverage");
@@ -982,8 +978,8 @@ test("keeps capped offsite transfer guidance readable on a phone", async ({
   try {
     await db.connect();
     await seedInventory(db);
-    await openAuthenticated(page, managerToken);
     await seedRun(page, runId);
+    await openAuthenticated(page, managerToken);
     await openInventory(page);
 
     const coverage = page.getByTestId("warehouse-coverage");
@@ -1101,8 +1097,8 @@ test("keeps capped offsite transfer guidance readable on a tablet", async ({
   try {
     await db.connect();
     await seedInventory(db);
-    await openAuthenticated(page, managerToken);
     await seedRun(page, runId);
+    await openAuthenticated(page, managerToken);
     await openInventory(page);
 
     const coverage = page.getByTestId("warehouse-coverage");
