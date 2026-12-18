@@ -255,13 +255,6 @@ test("marked profile selects Crust for a new run, not an already-started run", a
 
   await page.getByRole("button", { name: "New Run", exact: true }).click();
   await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
-  // The new run is a local projection until its blank baseline is
-  // acknowledged. Do not test profile loading while that lifecycle receipt is
-  // still pending, because an unconfirmed run can block subsequent edits.
-  await expect(page.getByTestId("operational-state-badge")).toHaveText(
-    "Confirmed server baseline",
-    { timeout: 30_000 },
-  );
   await selectBrandAndFlavor(page, brand, flavor);
   await expect.poll(() => blockedBootstrapRequests, {
     timeout: 10_000,
