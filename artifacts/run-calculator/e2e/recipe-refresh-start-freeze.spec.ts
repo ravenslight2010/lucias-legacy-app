@@ -518,6 +518,11 @@ async function readIngredientDetail(
 
 async function openRunIngredientDetailDialog(page: Page, runId: string) {
   await openSummary(page);
+  const detail = page.getByRole("dialog", { name: /Ingredient Detail/ });
+  // A closed Radix dialog can remain mounted briefly during its exit
+  // animation. Do not start the next detail click while its overlay is still
+  // finishing that transition, especially after repeated WebKit reloads.
+  await expect(detail).toHaveCount(0);
   const button = page
     .getByTestId(`run-summary-${runId}`)
     .getByRole("button", { name: "Ingredient Detail" });
@@ -528,8 +533,7 @@ async function openRunIngredientDetailDialog(page: Page, runId: string) {
     element.scrollIntoView({ block: "center", inline: "nearest" }),
   );
   await button.click();
-  const detail = page.getByRole("dialog", { name: /Ingredient Detail/ });
-  await expect(detail).toBeVisible();
+  await expect(detail).toBeVisible({ timeout: 10_000 });
   return detail;
 }
 

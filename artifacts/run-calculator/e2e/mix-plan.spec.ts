@@ -1123,8 +1123,9 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       );
       expect(Number(mixBeforeFixtureRun.rows[0]?.amount_already_made ?? 0)).toBe(0);
 
+      const firstRunId = `prep-live-add-run-${suffix}`;
       await seedLiveRunsAfterAppLoad(page, [{
-        runId: `prep-live-add-run-${suffix}`,
+        runId: firstRunId,
         brand: brand1,
         ingredient,
         runOz: 2,
@@ -1132,7 +1133,10 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         pizzasPerCase: 8,
         casesPerLayer: 0,
       }]);
-      await page.waitForTimeout(1_000);
+      await waitForCurrentRun(page, firstRunId);
+      const firstRunBrand = page.locator('input[placeholder="Brand…"]').first();
+      await expect(firstRunBrand).toHaveValue(brand1, { timeout: 20_000 });
+      await expect(page.getByTestId("input-casesNeeded")).toHaveValue("100");
 
       await goToMixes(page);
       const todayCard = page.locator(`[data-testid="mix-plan-${today}"]`);
