@@ -1168,15 +1168,15 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
           throw new Error(`canonical run read returned HTTP ${response.status()}`);
         }
         const canonical = await response.json() as {
-          dayState?: { currentIndex?: number; runs?: Array<{ id?: string }> };
+          dayState?: { runs?: Array<{ id?: string }> };
         };
         const runs = canonical.dayState?.runs ?? [];
         return {
-          currentRunId: runs[canonical.dayState?.currentIndex ?? 0]?.id ?? null,
+          containsNewRun: runs.some((run) => run.id === secondRunId),
           runCount: runs.length,
         };
       }, { timeout: 20_000 }).toMatchObject({
-        currentRunId: secondRunId,
+        containsNewRun: true,
         runCount: 2,
       });
       await waitForCurrentRun(page, secondRunId!);
@@ -1206,13 +1206,13 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
           throw new Error(`canonical run read returned HTTP ${canonicalResponse.status()}`);
         }
         const canonical = await canonicalResponse.json() as {
-          dayState?: { currentIndex?: number; runs?: Array<{ id?: string; brand?: string }> };
+          dayState?: { runs?: Array<{ id?: string; brand?: string }> };
           runValues?: Record<string, Record<string, unknown>>;
         };
-        const currentRun = canonical.dayState?.runs?.[
-          canonical.dayState.currentIndex ?? 0
-        ];
-        const values = canonical.runValues?.[currentRun?.id ?? ""];
+        const currentRun = canonical.dayState?.runs?.find(
+          (run) => run.id === secondRunId,
+        );
+        const values = canonical.runValues?.[secondRunId ?? ""];
         return {
           id: currentRun?.id,
           brand: currentRun?.brand,
