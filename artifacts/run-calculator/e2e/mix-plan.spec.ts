@@ -167,6 +167,16 @@ async function goToMixes(page: Page): Promise<void> {
     .waitFor({ state: "visible", timeout: 8_000 });
 }
 
+async function waitForTodaySyncWrite(page: Page): Promise<void> {
+  const response = await page.waitForResponse(
+    (candidate) =>
+      candidate.request().method() === "PUT" &&
+      new URL(candidate.url()).pathname === "/api/sync/today",
+    { timeout: 20_000 },
+  );
+  expect(response.ok(), `today sync write returned HTTP ${response.status()}`).toBe(true);
+}
+
 async function waitForTodayMixPlanCard(page: Page, today: string): Promise<Locator> {
   const card = page.locator(`[data-testid="mix-plan-${today}"]`);
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -1187,7 +1197,9 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await page.locator('[data-testid="tab-run"]').click();
       const newRunBtn = page.getByRole("button", { name: /new run/i });
       await newRunBtn.waitFor({ state: "visible", timeout: 8_000 });
+      const newRunWrite = waitForTodaySyncWrite(page);
       await newRunBtn.click();
+      await newRunWrite;
       await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
       const secondRunId = await page.evaluate(() => {
         const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
@@ -1228,7 +1240,9 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         exact: true,
       });
       await expect(addBrandOption).toBeVisible();
+      const brandSelectionWrite = waitForTodaySyncWrite(page);
       await addBrandOption.click();
+      await brandSelectionWrite;
       await expect(brandInput).toHaveValue(brand2);
 
       // Let the selected profile's run values reach the canonical snapshot
@@ -1268,8 +1282,10 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       });
 
       const casesNeededInput = page.getByTestId("input-casesNeeded");
+      const casesNeededWrite = waitForTodaySyncWrite(page);
       await casesNeededInput.fill("25");
       await casesNeededInput.blur();
+      await casesNeededWrite;
 
       await expect.poll(async () => {
         const canonicalResponse = await page.request.get(

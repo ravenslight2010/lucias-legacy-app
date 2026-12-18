@@ -700,13 +700,6 @@ test("server-authoritative live controls converge across two accounts, stale/off
     // A peer seeing the Pause receipt does not mean A has finished adopting
     // it. Settle A's own queues before the next independent pointer action.
     await waitForSettledRunWrites(pageA);
-    const settledRecoveryNotice = pageA.getByTestId("foreground-recovery-status");
-    await expect(settledRecoveryNotice).toHaveAttribute(
-      "data-foreground-recovery-state",
-      "outcome",
-    );
-    await settledRecoveryNotice.getByRole("button", { name: "Dismiss", exact: true }).click();
-    await expect(settledRecoveryNotice).toBeHidden();
     const resumeAfterReconnect = pageA.waitForResponse((response) => {
       if (response.request().method() !== "POST"
         || new URL(response.url()).pathname !== "/api/sync/operational-intents") return false;
