@@ -3052,6 +3052,7 @@ test.describe("PWA update handoff", () => {
         sessionRecovery: true,
         sessionRecoveryIntentOutbox: true,
         sessionRecoveryRunId: "pwa-permission-recovery-run",
+        masterDataBootstrap: true,
       },
     );
     server.setIntentPermissionGranted(false);
