@@ -1149,9 +1149,37 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await page.locator('[data-testid="tab-run"]').click();
       const newRunBtn = page.getByRole("button", { name: /new run/i });
       await newRunBtn.waitFor({ state: "visible", timeout: 8_000 });
-      const newRunWrite = waitForTodaySyncWrite(page);
       await newRunBtn.click();
-      await newRunWrite;
+      await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
+      const secondRunId = await page.evaluate(() => {
+        const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
+          currentIndex?: number;
+          runs?: Array<{ id?: string }>;
+        };
+        return day.runs?.[day.currentIndex ?? 0]?.id ?? null;
+      });
+      expect(secondRunId).toBeTruthy();
+      await expect.poll(async () => {
+        const response = await page.request.get(
+          `/api/sync/today?today=${today}`,
+          { headers: { "cache-control": "no-cache" } },
+        );
+        if (!response.ok()) {
+          throw new Error(`canonical run read returned HTTP ${response.status()}`);
+        }
+        const canonical = await response.json() as {
+          dayState?: { currentIndex?: number; runs?: Array<{ id?: string }> };
+        };
+        const runs = canonical.dayState?.runs ?? [];
+        return {
+          currentRunId: runs[canonical.dayState?.currentIndex ?? 0]?.id ?? null,
+          runCount: runs.length,
+        };
+      }, { timeout: 20_000 }).toMatchObject({
+        currentRunId: secondRunId,
+        runCount: 2,
+      });
+      await waitForCurrentRun(page, secondRunId!);
 
       const brandInput = page.locator('input[placeholder="Brand…"]').first();
       await brandInput.waitFor({ state: "visible", timeout: 10_000 });
@@ -1162,16 +1190,12 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         exact: true,
       });
       await expect(addBrandOption).toBeVisible();
-      const brandWrite = waitForTodaySyncWrite(page);
       await addBrandOption.click();
       await expect(brandInput).toHaveValue(brand2);
-      await brandWrite;
 
       const casesNeededInput = page.getByTestId("input-casesNeeded");
-      const casesWrite = waitForTodaySyncWrite(page);
       await casesNeededInput.fill("25");
       await casesNeededInput.blur();
-      await casesWrite;
 
       await expect.poll(async () => {
         const canonicalResponse = await page.request.get(
@@ -1190,6 +1214,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         ];
         const values = canonical.runValues?.[currentRun?.id ?? ""];
         return {
+          id: currentRun?.id,
           brand: currentRun?.brand,
           values: {
             pep1Type: values?.pep1Type,
@@ -1199,6 +1224,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
           },
         };
       }, { timeout: 15_000 }).toMatchObject({
+        id: secondRunId,
         brand: brand2,
         values: {
           pep1Type: ingredient,
@@ -1219,6 +1245,18 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await db.query(
         "DELETE FROM brand_profiles WHERE key = $1 AND scope = 'live'",
         [`${brand2.toLowerCase().trim()}__`],
+      ).catch(() => {});
+      await db.query(
+        `UPDATE factory_kv AS directory
+            SET value = COALESCE(
+                  (SELECT jsonb_agg(elements.item)
+                     FROM jsonb_array_elements(directory.value) AS elements(item)
+                    WHERE elements.item <> to_jsonb($1::text)),
+                  '[]'::jsonb
+                ),
+                updated_at = NOW()
+          WHERE directory.scope = 'live' AND directory.key = 'run-calc-brands'`,
+        [brand2],
       ).catch(() => {});
       await db.query("DELETE FROM users WHERE username = $1", [username]).catch(() => {});
     }
