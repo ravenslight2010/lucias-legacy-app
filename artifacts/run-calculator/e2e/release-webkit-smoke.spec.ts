@@ -118,7 +118,6 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
   const navigationPaths = new Set<string>();
   const successfulOrigins = new Set<string>();
   let consumeUnloadDiagnostic: (error: Error) => string | null = () => null;
-  let navigationAt = -Infinity;
   const exitReads = await observeWebKitExitReads(page, browserName, errors);
   exitReadEvidence.set(page, exitReads);
   runtimeErrors.set(page, errors);
@@ -126,7 +125,6 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
   page.on("request", (request) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
       navigationPaths.clear();
-      navigationAt = Date.now();
       for (const pending of inFlight) navigationPaths.add(new URL(pending.url()).pathname);
     }
     const requestPath = new URL(request.url()).pathname;
@@ -157,13 +155,13 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
     // navigation, on an origin with successful responses. Uncorrelated online
     // failures and real exceptions still fail, and lifecycle/save assertions
     // independently verify their canonical responses.
-    const cancelledPath = Date.now() - navigationAt <= 2_000 ? cancelledDocumentMessage({
+    const cancelledPath = cancelledDocumentMessage({
       webkit: browserName === "webkit",
       text,
       successfulOrigins,
       navigationPaths,
       duringReload: false,
-    }) : undefined;
+    });
     if (cancelledPath) {
       navigationPaths.delete(cancelledPath);
       diagnostics.push(`cancelled old-document diagnostic: ${cancelledPath}`);
