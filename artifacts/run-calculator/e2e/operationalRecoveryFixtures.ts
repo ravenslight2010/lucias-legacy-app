@@ -55,30 +55,17 @@ export async function installManualFetchGate(page: Page): Promise<void> {
         };
         try {
           const response = await original(input, init);
-          // Hand the original response back immediately. Waiting for a tee's
-          // diagnostic branch before the app can consume its branch can stall
-          // WebKit, even after the complete HTTP 409 reached the browser.
-          // The existing result fence still requires the actual cloned JSON;
-          // this does not replace it with an inferred status or acknowledgement.
-          void (async () => {
-            let json: unknown;
-            let jsonReadError: string | undefined;
-            try {
-              json = await response.clone().json();
-            } catch (error) {
-              jsonReadError = error instanceof Error ? error.name : "ResponseBodyParseError";
-            }
-            gate.result = {
-              request: identity,
-              response: {
-                status: response.status,
-                ok: response.ok,
-                path: response.url ? new URL(response.url).pathname : url.pathname,
-                json,
-                ...(jsonReadError ? { jsonReadError } : {}),
-              },
-            };
-          })();
+          // Record transport metadata before handing the real response back.
+          // Playwright reads the delivered response body in Node, avoiding a
+          // second page-side stream consumer that can stall WebKit.
+          gate.result = {
+            request: identity,
+            response: {
+              status: response.status,
+              ok: response.ok,
+              path: response.url ? new URL(response.url).pathname : url.pathname,
+            },
+          };
           return response;
         } catch (error) {
           gate.result = {
@@ -112,9 +99,12 @@ export async function capturedManualRequest(page: Page): Promise<{
     undefined,
     { timeout: 10_000 },
   );
-  return await page.evaluate(() =>
-    (window as Window & { __continuationManualGate: any }).__continuationManualGate.request,
-  );
+  return await page.evaluate(() => {
+    const request = (window as Window & { __continuationManualGate?: any })
+      .__continuationManualGate?.request;
+    if (!request) throw new Error("Manual fetch gate did not capture a request");
+    return request;
+  });
 }
 
 export async function releaseManualFetchGate(page: Page): Promise<void> {
@@ -131,15 +121,58 @@ export async function releaseManualFetchGate(page: Page): Promise<void> {
  * response-to-request body association (which can differ through a service worker).
  */
 export async function releaseAndCaptureManualFetchGate(page: Page): Promise<ManualFetchGateResult> {
+  const captured = await capturedManualRequest(page);
+  const responsePromise = page.waitForResponse((response) => {
+    const request = response.request();
+    if (
+      new URL(response.url()).pathname !== "/api/sync/manual-section"
+      || request.method() !== "POST"
+    ) return false;
+    try {
+      const body = request.postDataJSON() as { id?: unknown } | null;
+      return String(body?.id ?? "") === captured.body.id;
+    } catch {
+      return false;
+    }
+  }, { timeout: 20_000 }).then(
+    (response) => ({ response }),
+    (error: unknown) => ({ error }),
+  );
   await releaseManualFetchGate(page);
   await page.waitForFunction(
     () => Boolean((window as Window & { __continuationManualGate?: any }).__continuationManualGate?.result),
     undefined,
-    { timeout: 10_000 },
+    { timeout: 20_000 },
   );
-  const result = await page.evaluate(() =>
-    (window as Window & { __continuationManualGate: any }).__continuationManualGate.result,
-  ) as ManualFetchGateResult;
+  const result = await page.evaluate(() => {
+    const result = (window as Window & { __continuationManualGate?: any })
+      .__continuationManualGate?.result;
+    if (!result) throw new Error("Manual fetch gate did not capture a response");
+    return result;
+  }) as ManualFetchGateResult;
+  if (result.transportError) {
+    await page.evaluate(() => {
+      delete (window as Window & { __continuationManualGate?: any }).__continuationManualGate;
+    });
+    return result;
+  }
+  const observed = await responsePromise;
+  if (!("response" in observed)) throw observed.error;
+  const response = observed.response;
+  let json: unknown;
+  let jsonReadError: string | undefined;
+  try {
+    json = await response.json();
+  } catch (error) {
+    jsonReadError = error instanceof Error ? error.name : "ResponseBodyParseError";
+  }
+  result.response = {
+    status: response.status(),
+    ok: response.ok(),
+    path: new URL(response.url()).pathname,
+    json,
+    ...(jsonReadError ? { jsonReadError } : {}),
+  };
   await page.evaluate(() => {
     delete (window as Window & { __continuationManualGate?: any }).__continuationManualGate;
   });
