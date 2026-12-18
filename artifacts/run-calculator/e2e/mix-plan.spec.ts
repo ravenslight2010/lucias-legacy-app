@@ -1165,9 +1165,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await page.locator('[data-testid="tab-run"]').click();
       const newRunBtn = page.getByRole("button", { name: /new run/i });
       await newRunBtn.waitFor({ state: "visible", timeout: 8_000 });
-      const newRunWrite = waitForTodaySyncWrite(page);
       await newRunBtn.click();
-      await newRunWrite;
       await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
       const secondRunId = await page.evaluate(() => {
         const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
@@ -1186,15 +1184,15 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
           throw new Error(`canonical run read returned HTTP ${response.status()}`);
         }
         const canonical = await response.json() as {
-          dayState?: { runs?: Array<{ id?: string }> };
+          dayState?: { currentIndex?: number; runs?: Array<{ id?: string }> };
         };
         const runs = canonical.dayState?.runs ?? [];
         return {
-          containsNewRun: runs.some((run) => run.id === secondRunId),
+          currentRunId: runs[canonical.dayState?.currentIndex ?? 0]?.id ?? null,
           runCount: runs.length,
         };
       }, { timeout: 20_000 }).toMatchObject({
-        containsNewRun: true,
+        currentRunId: secondRunId,
         runCount: 2,
       });
       await waitForCurrentRun(page, secondRunId!);
@@ -1208,10 +1206,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         exact: true,
       });
       await expect(addBrandOption).toBeVisible();
-      const brandWrite = waitForTodaySyncWrite(page);
       await addBrandOption.click();
       await expect(brandInput).toHaveValue(brand2);
-      await brandWrite;
 
       // Let the selected profile's run values reach the canonical snapshot
       // before editing cases, so a delayed profile application cannot reset
@@ -1250,10 +1246,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       });
 
       const casesNeededInput = page.getByTestId("input-casesNeeded");
-      const casesWrite = waitForTodaySyncWrite(page);
       await casesNeededInput.fill("25");
       await casesNeededInput.blur();
-      await casesWrite;
 
       await expect.poll(async () => {
         const canonicalResponse = await page.request.get(
