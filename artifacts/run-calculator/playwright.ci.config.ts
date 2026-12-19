@@ -9,8 +9,8 @@ export default defineConfig(releaseConfig, {
   // Keep the CI runner concurrency unchanged; shard distribution is controlled
   // by the individually parallel-capable, database-isolated test suites.
   workers: 1,
-  // This read-only archive journey is excluded from the 250-case retained
-  // release inventory, but belongs in ordinary 251-case GitHub coverage.
+  // This read-only archive journey is excluded from the 240-case retained
+  // release inventory, but belongs in ordinary 241-case GitHub coverage.
   testIgnore: (releaseConfig.testIgnore as string[]).filter(
     (pattern) => pattern !== "**/completed-history-archive.spec.ts",
   ),

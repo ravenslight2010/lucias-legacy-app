@@ -22,7 +22,7 @@ the current browser-test guidance.
 | `playwright.ios-safari-pwa.config.ts` | physical-device readiness/evidence | connects only when `PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT` is configured; records iOS Safari/PWA runtime evidence in its own report/output directories and does not claim native-app coverage |
 | `playwright.smoke.config.ts` | cross-device release signal | runs the compact sign-in → start/pause/resume → reload → one failed sync pull → online recovery journey at desktop and phone sizes |
 | `playwright.webkit.config.ts` | bounded cross-browser release signal | runs only `release-webkit-smoke.spec.ts` in Desktop Safari/WebKit: authentication/current-run lifecycle, failed sync pull recovery, and manager report preview; retains revision-bound JSON evidence |
-| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 251-case CI inventory as Chromium (250 reviewed release identities plus one CI-only archive test), with independent shards, database services, HTML/JSON reports, and failure artifacts; this is not physical iOS Safari evidence |
+| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 241-case CI inventory as Chromium (240 reviewed release identities plus one CI-only archive test), with independent shards, database services, HTML/JSON reports, and failure artifacts; this is not physical iOS Safari evidence |
 
 The phone and PWA configs intentionally do not extend the main config. This
 prevents destructive live-day setup from being inherited by independent layout
@@ -307,19 +307,38 @@ assigned exactly once across its engine's four shards. CI job summaries report
 per-shard outcomes, wall time, summed test-attempt time, and whether browser
 setup used a cold cache, a compatible restored cache, or an exact warm hit.
 These are Playwright WebKit results, not physical iPhone or iPad Safari
-validation. Chromium currently assigns 251 cases across shards with 103, 9, 75,
-and 64 cases. WebKit assigns the same 251 identities exactly once across
-measured shards with 50, 66, 50, and 85 cases. Those WebKit assignments use
-successful per-test WebKit measurements from
-[the calibration run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/49724236600),
-not Chromium timings; their estimated shard totals range from 1,004,745 to
-1,007,217 ms. The measured-selection path validates its manifest against the
-installed Playwright version and complete reviewed inventory, recomputes its
-duration balancing, and passes exact test lists to execution, inventory checks,
-and reporting. It never adds built-in sharding on top of those lists. A missing
-or stale manifest fails rather than silently using the built-in shard split.
-Manual `suite: webkit-calibration` provides a four-shard bootstrap when changing
-browser versions or the reviewed inventory. Manual dispatch supports
+validation. The current reviewed contract contains 241 cases. The checked-in
+WebKit timing manifest was calibrated from the successful four-shard
+[run 50451600724](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/50451600724)
+at revision `031005cc673b210e0e9a56c3345d9765d4817044`. Its built-in shard counts
+were 70 / 73 / 39 / 59; all 241 cases passed with no retries, skips, flaky cases,
+or errors. The new measured assignments contain 46 / 70 / 66 / 59 cases, with
+estimated summed test durations of 1,269,751 / 1,273,765 / 1,270,496 /
+1,269,632 ms (a 4,133 ms spread). These are measured-case-time estimates, not
+the actual wall times of future runs. The previous 251-case calibration is
+historical evidence only; it is not valid for the current inventory. The
+measured-selection path validates its
+manifest against the installed Playwright version and complete reviewed
+inventory, recomputes its duration balancing, and passes exact test lists to
+execution, inventory checks, and reporting. It never adds built-in sharding on
+top of those lists. A missing or stale manifest fails rather than silently
+using the built-in shard split.
+
+Recalibrate before relying on routine WebKit shards whenever the reviewed
+full-browser identity inventory changes (including a case's file or title),
+the Playwright/WebKit browser revision changes, or the CI runner image,
+architecture, Node major, or worker policy changes. A code-only test change
+with none of those changes does not automatically require recalibration; use
+the regular timing summaries to identify runtime drift. Dispatch
+`suite: webkit-calibration` to collect four full-inventory reports with the
+built-in split on the pinned runner. Only use reports from the same successful
+run and revision when every WebKit case passes once with no runner errors,
+skips, or retries. Run
+`artifacts/run-calculator/scripts/webkit-shard-calibration.mjs` with those four
+`ci-webkit-results.json` files to create a candidate manifest, then run
+`check:e2e:ci-webkit-shards` and the WebKit selection tests before replacing
+the checked-in manifest. The exact-once inventory guard remains required.
+Manual dispatch supports
 `suite: webkit-calibration`, `suite: full-browsers` (all eight full-engine
 shards), or `suite: webkit` (all four full-WebKit shards), plus
 `cold_browser_cache: true` to bypass browser restoration. Routine CI retains

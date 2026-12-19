@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { ciShardArguments } from "./webkit-shard-selection.mjs";
 import {
   buildChromiumShardLists,
+  chromiumShardDiscoveryEnvironment,
   CHROMIUM_SHARD_COUNT,
 } from "./chromium-shard-selection.mjs";
 
@@ -16,6 +17,7 @@ const config = engine === "webkit"
   ? "playwright.webkit-ci.config.ts"
   : "playwright.ci.config.ts";
 const shardCount = CHROMIUM_SHARD_COUNT;
+const shardEnvironment = chromiumShardDiscoveryEnvironment(process.env);
 const contractPath = resolve(
   calculatorRoot,
   "../../scripts/src/full-browser-case-contract.mts",
@@ -47,7 +49,7 @@ function discoverTests(extraArgs = [], configName = config) {
     ["test", "--list", "--reporter=list", "--config", configName, ...extraArgs],
     {
       cwd: calculatorRoot,
-      env: process.env,
+      env: shardEnvironment,
       encoding: "utf8",
       maxBuffer: 32 * 1024 * 1024,
     },
@@ -151,7 +153,11 @@ const selections = engine === "webkit"
       args: ciShardArguments({ engine, shard, calculatorRoot }),
     };
   })
-  : buildChromiumShardLists({ calculatorRoot, allTests: discoveredTests });
+  : buildChromiumShardLists({
+    calculatorRoot,
+    allTests: discoveredTests,
+    env: shardEnvironment,
+  });
 const shardTests = [];
 const shardCounts = [];
 const shardFiles = [];
@@ -187,10 +193,12 @@ if (
 }
 
 const mixPlanShardCount = shardFiles.filter((files) => files.has("mix-plan.spec.ts")).length;
-if (engine === "chromium") {
+const isBuiltinWebkitCalibration = engine === "webkit" &&
+  (process.env.CI_WEBKIT_SHARD_STRATEGY ?? "builtin") === "builtin";
+if (engine === "chromium" || !isBuiltinWebkitCalibration) {
   assert.ok(
     mixPlanShardCount >= 3,
-    `The Mix Plan hotspot must run in at least three Chromium shards; found ${mixPlanShardCount}.`,
+    `The measured Mix Plan hotspot must run in at least three shards; found ${mixPlanShardCount}.`,
   );
 }
 

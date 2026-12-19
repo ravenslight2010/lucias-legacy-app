@@ -85,6 +85,53 @@ test("Firefox runs the isolated authenticated lifecycle and reconnect scenarios"
   assert.match(config, /retries: 0/);
 });
 
+test("toolchain changes run an isolated cold Chromium and WebKit setup smoke", () => {
+  const source = read("playwright.yml");
+  const detection = source.slice(
+    source.indexOf("Detect browser toolchain or runner changes"),
+    source.indexOf("Check browser orchestration and streaming throttle"),
+  );
+  assert.match(detection, /git diff --name-only/);
+  assert.match(detection, /EVENT_NAME" == "schedule"/);
+  for (const input of [
+    "pnpm-lock\\.yaml",
+    "package\\.json",
+    "pnpm-workspace\\.yaml",
+    "\\.nvmrc",
+    "\\.github/workflows/playwright\\.yml",
+    "artifacts/run-calculator/package\\.json",
+    "artifacts/run-calculator/playwright",
+  ]) assert.ok(detection.includes(input), `missing cold-smoke trigger path ${input}`);
+
+  const smoke = source.slice(
+    source.indexOf("  cold-browser-setup:"),
+    source.indexOf("  browser-regressions:"),
+  );
+  assert.match(smoke, /needs: browser-matrix/);
+  assert.match(smoke, /cold-browser-smoke == 'true'/);
+  assert.match(smoke, /runs-on: ubuntu-24\.04/);
+  assert.match(smoke, /timeout-minutes: 20/);
+  assert.match(smoke, /PLAYWRIGHT_BROWSERS_PATH=\$RUNNER_TEMP\/playwright-cold-browsers.*\$GITHUB_ENV/s);
+  assert.match(smoke, /rm -rf "\$PLAYWRIGHT_BROWSERS_PATH"/);
+  assert.match(smoke, /playwright install --with-deps chromium webkit/);
+  assert.match(smoke, /pnpm run check:e2e:browser-install/);
+  assert.match(smoke, /Cold browser setup: \$result/);
+  assert.doesNotMatch(smoke, /actions\/cache\/restore/);
+  assert.doesNotMatch(smoke, /actions\/cache\/save/);
+
+  const packageJson = JSON.parse(readFileSync(new URL(
+    "../../artifacts/run-calculator/package.json", import.meta.url,
+  ), "utf8"));
+  assert.equal(packageJson.scripts["check:e2e:browser-install"], "node scripts/check-browser-install.mjs");
+  const launcher = readFileSync(new URL(
+    "../../artifacts/run-calculator/scripts/check-browser-install.mjs", import.meta.url,
+  ), "utf8");
+  assert.match(launcher, /\["Chromium", chromium\]/);
+  assert.match(launcher, /\["WebKit", webkit\]/);
+  assert.match(launcher, /engine\.launch\(\{ headless: true \}\)/);
+  assert.match(launcher, /browser\.version\(\)/);
+});
+
 test("earlier responsive, focus, peer-recovery and runtime-error ports run automatically", () => {
   assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === "legacy-transfer"), {
     lane: "legacy-transfer", config: "legacy-transfer", browsers: "chromium", browser_cache: "chromium",
@@ -161,7 +208,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     browsers: "chromium webkit", browser_cache: "chromium-webkit",
   });
   assert.match(source, /fail-fast: false/);
-  assert.match(source, /image: public\.ecr\.aws\/docker\/library\/postgres:16/);
+  assert.match(source, /image: postgres:16/);
   assert.match(source, /POSTGRES_DB: run_calc_e2e/);
   assert.match(source, /E2E_APPROVED_DESTRUCTIVE_MODE: "1"/);
   assert.match(source, /if: always\(\)/);
@@ -235,7 +282,10 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   ), "utf8");
   assert.match(inventoryScript, /--list/);
   assert.match(inventoryScript, /ciShardArguments/);
+  assert.match(inventoryScript, /buildChromiumShardLists/);
+  assert.match(inventoryScript, /isBuiltinWebkitCalibration/);
   assert.match(source, /selection="\$\(node scripts\/webkit-shard-selection\.mjs/);
+  assert.match(source, /selection="\$\(node scripts\/chromium-shard-selection\.mjs/);
   assert.match(source, /CI_WEBKIT_SHARD_STRATEGY: \$\{\{ matrix\.shard_strategy \|\| 'measured' \}\}/);
   assert.match(inventoryScript, /playwright\.config\.ts/);
   assert.match(inventoryScript, /playwright\.webkit-ci\.config\.ts/);
@@ -255,6 +305,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /id: browser-cache/);
   assert.match(source, /PLAYWRIGHT_CACHE_MATCHED_KEY/);
   assert.match(source, /Summarize browser coverage, reliability, and timing/);
+  assert.match(source, /name: Summarize browser coverage, reliability, and timing[\s\S]*?CI_WEBKIT_SHARD_STRATEGY: \$\{\{ matrix\.shard_strategy \|\| 'measured' \}\}/);
   assert.match(source, /actions\/cache\/restore@[a-f0-9]{40}/);
   assert.match(source, /actions\/cache\/save@[a-f0-9]{40}/);
   assert.match(source, /runs-on: ubuntu-24\.04/);
@@ -326,6 +377,9 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
   assert.deepEqual(browserCiMatrix("webkit").include,
     BROWSER_CI_LANES.filter((lane) => lane.config === "webkit-ci"));
   assert.equal(browserCiMatrix("webkit").include.length, 4);
+  const webkitCalibration = browserCiMatrix("webkit-calibration").include;
+  assert.equal(webkitCalibration.length, 4);
+  assert.ok(webkitCalibration.every((lane) => lane.shard_strategy === "builtin"));
   assert.deepEqual(browserCiMatrix("pwa-diagnostic").include, [{
     ...BROWSER_CI_LANES.find((lane) => lane.config === "pwa"),
     lane: "pwa-worker-lifecycle-diagnostic",
