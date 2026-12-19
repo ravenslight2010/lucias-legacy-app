@@ -4820,13 +4820,13 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       // Correct:   remainingLbs / batchSize = 85.00 / 10 = 8.50 batches
       // Wrong:     totalLbs / batchSize     = 135.00 / 10 = 13.50 batches
       await expect(
-        mixCard.getByText(new RegExp(expectedBatchesStr)),
+        mixCard.getByText(`${expectedBatchesStr} batches`, { exact: true }),
       ).toBeVisible({ timeout: 5_000 });
       await expect(
         mixCard.getByText(/batch/, { exact: false }),
       ).toBeVisible({ timeout: 3_000 });
       await expect(
-        mixCard.getByText(new RegExp(wrongBatchesStr)),
+        mixCard.getByText(`${wrongBatchesStr} batches`, { exact: true }),
       ).toHaveCount(0, { timeout: 3_000 });
 
       // ── Step 7: "need X lbs" badge reflects the correct remainingLbs ─────────
