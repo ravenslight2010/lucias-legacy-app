@@ -167,16 +167,6 @@ async function goToMixes(page: Page): Promise<void> {
     .waitFor({ state: "visible", timeout: 8_000 });
 }
 
-async function waitForTodaySyncWrite(page: Page): Promise<void> {
-  const response = await page.waitForResponse(
-    (candidate) =>
-      candidate.request().method() === "PUT" &&
-      new URL(candidate.url()).pathname === "/api/sync/today",
-    { timeout: 20_000 },
-  );
-  expect(response.ok(), `today sync write returned HTTP ${response.status()}`).toBe(true);
-}
-
 async function waitForTodayMixPlanCard(page: Page, today: string): Promise<Locator> {
   const card = page.locator(`[data-testid="mix-plan-${today}"]`);
   for (let attempt = 0; attempt < 3; attempt += 1) {
