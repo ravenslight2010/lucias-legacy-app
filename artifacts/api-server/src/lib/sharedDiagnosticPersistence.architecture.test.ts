@@ -31,14 +31,10 @@ const coordinatorPath = path.join(
   "sharedDiagnosticPersistence.ts",
 );
 const analysisFilePrefix = path.join(
-  sourceRoot,
+  temporaryRoot,
   "shared-diagnostic-persistence.architecture-check",
 );
 const analysisVirtualFiles = new Map<string, string>();
-const analysisPathKey = (filePath: string) => {
-  const absolutePath = path.resolve(filePath);
-  return process.platform === "win32" ? absolutePath.toLowerCase() : absolutePath;
-};
 let analysisFileSequence = 0;
 let previousAnalysisFilePath: string | undefined;
 let analysisApi: API | undefined;
@@ -48,12 +44,13 @@ function withParsedSourceFile<T>(
   analyze: (sourceFile: ts.SourceFile) => T,
 ): T {
   const analysisFilePath = `${analysisFilePrefix}-${analysisFileSequence++}.ts`;
-  analysisVirtualFiles.set(analysisPathKey(analysisFilePath), source);
+  analysisVirtualFiles.set(analysisFilePath, source);
   analysisApi ??= new API({
     fs: {
       fileExists: (fileName) =>
-        analysisVirtualFiles.has(analysisPathKey(fileName)) ? true : undefined,
-      readFile: (fileName) => analysisVirtualFiles.get(analysisPathKey(fileName)),
+        analysisVirtualFiles.has(fileName) ? true : undefined,
+      readFile: (fileName) =>
+        analysisVirtualFiles.get(fileName),
     },
   });
 
@@ -66,13 +63,7 @@ function withParsedSourceFile<T>(
   previousAnalysisFilePath = analysisFilePath;
   try {
     const project = snapshot.getDefaultProjectForFile(analysisFilePath);
-    const sourceFile =
-      project?.program.getSourceFile(analysisFilePath) ??
-      project?.program.getSourceFile(analysisFilePath.replaceAll("\\", "/")) ??
-      project?.program.getSourceFile(analysisPathKey(analysisFilePath)) ??
-      project?.program.getSourceFile(
-        analysisPathKey(analysisFilePath).replaceAll("\\", "/"),
-      );
+    const sourceFile = project?.program.getSourceFile(analysisFilePath);
     if (!sourceFile) {
       throw new Error(
         `TypeScript could not parse architecture-check source at ${analysisFilePath}`,
