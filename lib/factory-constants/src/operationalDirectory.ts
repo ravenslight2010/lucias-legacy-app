@@ -14,7 +14,7 @@ export const OPERATIONAL_DIRECTORY_KEYS = [
 export const OPERATIONAL_FACTORY_SETTING_KEYS = [
   "run-calc-stop-reasons", "run-calc-circles", "run-calc-shippers",
   "run-calc-skid-stacking", "run-calc-grip-sheets",
-  "run-calc-shift-start-time", "run-calc-production-start-time",
+  "run-calc-shift-start-time", "run-calc-production-start-time", "run-calc-line-stop-time",
 ] as const;
 
 /** Explicit authenticated read allowlist; never broadens write capabilities. */

@@ -5829,11 +5829,8 @@ export default function Home() {
 
   // ── Schedule future days ────────────────────────────────────────────────────
   const [showScheduleDialog, setShowScheduleDialog] = useState(false);
-  useEffect(() => {
-    if (!canManageFactorySettings && showScheduleDialog) {
-      setShowScheduleDialog(false);
-    }
-  }, [canManageFactorySettings, showScheduleDialog]);
+  // Every signed-in user can open the read-only week board; the list view,
+  // day editor, and every change stay behind manage-factory-settings.
   // Automatic blank placeholders are device-local, not shared planned runs.
   const todayPlannedRunCount = dayState.runs.filter((run) => !isPristineSeedRun(run)).length;
   const {
@@ -5873,7 +5870,7 @@ export default function Home() {
   const [scheduledAttentionState, setScheduledAttentionState] =
     useState<"loading" | "ready" | "unavailable">("loading");
   const [expandedScheduleDay, setExpandedScheduleDay] = useState<string | null>(null);
-  const [scheduleView, setScheduleView] = useState<"list" | "editor" | "advanced">("list");
+  const [scheduleView, setScheduleView] = useState<"board" | "list" | "editor" | "advanced">("board");
   const [scheduleEditorDate, setScheduleEditorDate] = useState("");
   const [scheduleCalendarOpen, setScheduleCalendarOpen] = useState(false);
   // True when the editor was opened on the LIVE day (Today card): the date is
@@ -5923,7 +5920,7 @@ export default function Home() {
     if (showManualStopDialog)   { setShowManualStopDialog(false);   return; }
     if (showEditReasonsDialog)  { setShowEditReasonsDialog(false);  return; }
     if (showManageDialog)       { setShowManageDialog(false);       return; }
-    if (showScheduleDialog)     { setShowScheduleDialog(false); setScheduleView("list"); return; }
+    if (showScheduleDialog)     { setShowScheduleDialog(false); setScheduleView("board"); return; }
     if ((showImportDialog || showSpecImport || showPremixImport || showShippingImport ||
       showSauceGuideImport || showDoughGuideImport || showCheeseImport) && !canCloseWorkbookReview()) return;
     if (closeTopmostImportDialog([
@@ -6080,7 +6077,7 @@ export default function Home() {
     }
   });
   const openScheduleManager = useEvent(() => {
-    setScheduleView("list");
+    setScheduleView("board");
     setScheduleDeleteConfirm(null);
     setShowScheduleDialog(true);
     void refreshScheduledDays();
@@ -14204,7 +14201,7 @@ export default function Home() {
                     <Users className="w-4 h-4 mr-2" /> Staff roster
                   </DropdownMenuItem>
                 )}
-                {canManageFactorySettings && (
+                {(
                   <DropdownMenuItem onSelect={openScheduleManager}>
                     <CalendarPlus className="w-4 h-4 mr-2" /> Schedule
                     {scheduledDays.length > 0 && (
@@ -15245,7 +15242,7 @@ export default function Home() {
         )}
 
         {/* ── Schedule Future Days Dialog ──────────────────────────────────── */}
-        {showScheduleDialog && canManageFactorySettings && <DeferredScheduledDaysDialog />}
+        {showScheduleDialog && <DeferredScheduledDaysDialog />}
 
 
       </div>
