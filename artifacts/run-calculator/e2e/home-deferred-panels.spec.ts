@@ -1238,12 +1238,9 @@ test(acknowledgment === "valid"
       await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
       await page.context().setOffline(false);
       await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
-      if (testInfo.project.name === "webkit") {
-        // Playwright WebKit changes navigator.onLine without reliably emitting
-        // the browser's online event. Mirror Safari's event so the app's
-        // reconnect handler is exercised deterministically.
-        await page.evaluate(() => window.dispatchEvent(new Event("online")));
-      }
+      // Playwright's offline emulation does not emit the online event
+      // consistently across engines; exercise the reconnect handler directly.
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
     };
 
     try {

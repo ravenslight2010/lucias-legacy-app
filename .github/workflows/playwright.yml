@@ -359,6 +359,7 @@ jobs:
         env:
           CI_BROWSER_ENGINE: ${{ matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}
           CI_BROWSER_SHARD: ${{ matrix.shard || 'unsharded' }}
+          CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'measured' }}
           PLAYWRIGHT_JSON_REPORT: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit-results.json' || 'playwright-report/ci-results.json' }}
           PLAYWRIGHT_CACHE_HIT: ${{ steps.browser-cache.outputs.cache-hit }}
           PLAYWRIGHT_CACHE_MATCHED_KEY: ${{ steps.browser-cache.outputs.cache-matched-key }}

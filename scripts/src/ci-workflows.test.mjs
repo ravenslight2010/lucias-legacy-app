@@ -305,6 +305,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /id: browser-cache/);
   assert.match(source, /PLAYWRIGHT_CACHE_MATCHED_KEY/);
   assert.match(source, /Summarize browser coverage, reliability, and timing/);
+  assert.match(source, /name: Summarize browser coverage, reliability, and timing[\s\S]*?CI_WEBKIT_SHARD_STRATEGY: \$\{\{ matrix\.shard_strategy \|\| 'measured' \}\}/);
   assert.match(source, /actions\/cache\/restore@[a-f0-9]{40}/);
   assert.match(source, /actions\/cache\/save@[a-f0-9]{40}/);
   assert.match(source, /runs-on: ubuntu-24\.04/);

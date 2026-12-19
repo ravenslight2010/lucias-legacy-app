@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { summarizeBrowserReport } from "../../artifacts/run-calculator/scripts/ci-browser-report.mjs";
+import {
+  browserShardDiscoveryEnvironment,
+  summarizeBrowserReport,
+} from "../../artifacts/run-calculator/scripts/ci-browser-report.mjs";
 import {
   balanceWebkitCases, reviewedBrowserIdentities, WEBKIT_CALIBRATION_STRATEGY,
 } from "../../artifacts/run-calculator/scripts/webkit-shard-calibration.mjs";
@@ -62,6 +65,17 @@ test("empty and partial reports fail coverage even when stats claim success", ()
   assert.equal(summarizeBrowserReport({
     suites: [{ specs: [result("expected", [["passed", 1]])] }],
   }, 2).complete, false);
+});
+
+test("WebKit discovery keeps its native shard split while Chromium receives weighted selection", () => {
+  const base = { PATH: "/test/bin" };
+  assert.deepEqual(browserShardDiscoveryEnvironment(true, base), base);
+  assert.deepEqual(browserShardDiscoveryEnvironment(true, {
+    ...base, PWTEST_SHARD_WEIGHTS: "2:1",
+  }), { ...base, PWTEST_SHARD_WEIGHTS: "2:1" });
+  assert.deepEqual(browserShardDiscoveryEnvironment(false, base), {
+    ...base, PWTEST_SHARD_WEIGHTS: "19:3:14:14",
+  });
 });
 
 test("summary discovers assignments without replacing result files or omitting timings", () => {

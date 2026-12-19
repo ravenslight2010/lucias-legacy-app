@@ -347,6 +347,52 @@ describe("memory directory and scoped durable commands", () => {
         .toEqual({ key: original[0].key, value: original[0].value, updatedAt: original[0].updatedAt });
     },
   );
+  it("honors a reconnect wake that arrives before an in-flight flush settles", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => response({}, 503)));
+    putFactoryKey(SHIFT_START_TIME_KEY, "08:15");
+    putFactoryKey(PRODUCTION_START_TIME_KEY, "08:30");
+    await flushFactoryQueue();
+    const original = pending();
+    expect(original).toHaveLength(2);
+
+    let releaseIndependent!: (result: Response) => void;
+    let shiftAttempts = 0;
+    const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const op = JSON.parse(String(init?.body)) as { key: string; value: unknown; updatedAt: number };
+      if (op.key === SHIFT_START_TIME_KEY && shiftAttempts++ === 0) {
+        return response({
+          value: "06:00",
+          updatedAt: new Date(op.updatedAt - 1).toISOString(),
+        });
+      }
+      if (op.key === PRODUCTION_START_TIME_KEY) {
+        return new Promise<Response>((resolve) => { releaseIndependent = resolve; });
+      }
+      return ack(init);
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    window.dispatchEvent(new Event("online"));
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    window.dispatchEvent(new Event("online"));
+    releaseIndependent(response({
+      value: "08:30",
+      updatedAt: new Date(original[1].updatedAt).toISOString(),
+    }));
+
+    await vi.waitFor(() => expect(pending()).toEqual([]));
+    const bodies = fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies.map((body) => body.key)).toEqual([
+      SHIFT_START_TIME_KEY,
+      PRODUCTION_START_TIME_KEY,
+      SHIFT_START_TIME_KEY,
+    ]);
+    expect(bodies[2]).toEqual({
+      key: original[0].key,
+      value: original[0].value,
+      updatedAt: original[0].updatedAt,
+    });
+  });
   it("defers a same-key replacement after a rejected in-flight acknowledgment but sends an independent key", async () => {
     let release!: (res: Response) => void;
     const fetcher = vi.fn()
