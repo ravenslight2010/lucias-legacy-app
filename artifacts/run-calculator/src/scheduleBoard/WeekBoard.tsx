@@ -188,7 +188,7 @@ export default function WeekBoard(props: WeekBoardProps): ReactElement {
           </div>
         </DndContext>
         <p className="mt-3 text-[11px] text-muted-foreground">
-          Line stop is the production start plus each run's production time and breaks. Line clear adds the last run's time through the freeze tunnel and packaging.
+          Line stop is the production start plus each run's production time, breaks, and the changeover between runs. Line clear adds the last run's time through the freeze tunnel and packaging.
         </p>
       </div>
     </div>

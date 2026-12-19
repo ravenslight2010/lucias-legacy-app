@@ -39,7 +39,7 @@ describe("summarizeScheduledDay", () => {
       id: "a", mode: "crusts", allergen: "egg", casesNeeded: 100, dieType: "12in", started: false,
     });
     expect(s.runs![0].plan).toEqual({
-      pizzasPerCase: 12, approxLineSpeed: 120, crustsPerCycle: 0, cycleSpeed: 0, freezerTime: 25, pressOvenMin: 0,
+      pizzasPerCase: 12, approxLineSpeed: 120, crustsPerCycle: 0, cycleSpeed: 0, freezerTime: 25, pressOvenMin: 0, sauce: "", toppings: [],
     });
     expect(s.runs![1]).toMatchObject({ id: "b", mode: "dough", allergen: "none", casesNeeded: 50, started: true });
     expect(s.runs![1].plan.speedAdjustment).toBe(0.92);
@@ -52,5 +52,26 @@ describe("summarizeScheduledDay", () => {
     const noValues = summarizeScheduledDay("2030-01-01", { dayState: { runs: [{ id: "x" }] } }, 1, true);
     expect(noValues.runs![0].casesNeeded).toBe(0);
     expect(noValues.runs![0].plan.pizzasPerCase).toBe(0);
+  });
+
+  it("returns the sauce name and a sorted, de-duplicated topping list for changeover planning", () => {
+    const s = summarizeScheduledDay("2030-03-12", {
+      dayState: { runs: [{ id: "a", brand: "A", flavor: "Supreme" }] },
+      runValues: {
+        a: {
+          frontlineRecipeName: " Red Sauce ",
+          app1Type: "Sausage",
+          app2Type: "none",
+          pep1Type: "Pepperoni",
+          app1CheeseRecipe: [
+            { ingredient: "Bacon", lbs: 4 },
+            { ingredient: "Sausage", lbs: 2 },
+            { ingredient: "Unused", lbs: 0 },
+          ],
+        },
+      },
+    }, 1, true);
+    expect(s.runs![0].plan.sauce).toBe("Red Sauce");
+    expect(s.runs![0].plan.toppings).toEqual(["bacon", "pepperoni", "sausage"]);
   });
 });

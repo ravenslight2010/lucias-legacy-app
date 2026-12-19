@@ -32,6 +32,10 @@ export interface ScheduledRunPlan {
   postTunnelMin?: number;
   pressOvenMin?: number;
   frontlineMin?: number;
+  /** Saved sauce recipe name (stored on the run as its frontline recipe). */
+  sauce: string;
+  /** Lower-cased topping names the run puts on the line (pepperoni, applicators, and their mix ingredients). */
+  toppings: string[];
 }
 
 export interface ScheduledRunSummary {
@@ -59,6 +63,31 @@ export interface ScheduledDaySummary {
   runs?: ScheduledRunSummary[];
 }
 
+const TOPPING_TYPE_KEYS = [
+  "app1Type", "app2Type", "app3Type", "app4Type",
+  "pep1Type", "pep1TypeB", "pep2Type", "pep2TypeB",
+] as const;
+const TOPPING_RECIPE_KEYS = [
+  "app1CheeseRecipe", "app2CheeseRecipe", "app3CheeseRecipe", "app4CheeseRecipe",
+] as const;
+
+function toppingsFor(values: UnknownRecord): string[] {
+  const out = new Set<string>();
+  const add = (name: unknown) => {
+    const t = text(name).trim().toLowerCase();
+    if (t && t !== "none") out.add(t);
+  };
+  for (const key of TOPPING_TYPE_KEYS) add(values[key]);
+  for (const key of TOPPING_RECIPE_KEYS) {
+    const rows = values[key];
+    if (!Array.isArray(rows)) continue;
+    for (const row of rows) {
+      if (isRecord(row) && (finite(row.lbs) ?? 0) > 0) add(row.ingredient);
+    }
+  }
+  return [...out].sort();
+}
+
 function planFor(values: UnknownRecord): ScheduledRunPlan {
   const plan: ScheduledRunPlan = {
     pizzasPerCase: num(values.pizzasPerCase),
@@ -66,8 +95,10 @@ function planFor(values: UnknownRecord): ScheduledRunPlan {
     crustsPerCycle: num(values.crustsPerCycle),
     cycleSpeed: num(values.cycleSpeed),
     freezerTime: num(values.freezerTime),
+    sauce: text(values.frontlineRecipeName).trim(),
+    toppings: toppingsFor(values),
   };
-  const optional: Array<keyof Omit<ScheduledRunPlan, "pizzasPerCase" | "approxLineSpeed" | "crustsPerCycle" | "cycleSpeed" | "freezerTime">> = [
+  const optional: Array<"speedAdjustment" | "preTunnelMin" | "postTunnelMin" | "pressOvenMin" | "frontlineMin"> = [
     "speedAdjustment", "preTunnelMin", "postTunnelMin", "pressOvenMin", "frontlineMin",
   ];
   for (const key of optional) {
