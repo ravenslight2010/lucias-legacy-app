@@ -2354,12 +2354,13 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       },
     ).toEqual(expectedFirstResume);
 
-    // At +2.1 s after Resume, one tray production and one tray consumption coincide
-    // (net zero), while mixer production adds one batch and the quarter
+    // Advance one full 2.1-second active interval after the first resumed beat
+    // re-armed the dough schedule. One tray production and one tray consumption
+    // coincide (net zero), while mixer production adds one batch and the quarter
     // drain removes another 0.25. This catches duplicate production and
     // phantom catch-up writes from the hidden interval.
     await simulateScreenOff(page);
-    const secondResumeBeat = await mockDateNow(page, activeBaseMs + 12_100);
+    const secondResumeBeat = await mockDateNow(page, activeBaseMs + 12_600);
     await simulateWake(page);
     const expectedSecondResume = {
       trays: secondResumeBeat.operationalProjection?.counters?.traysOnLine,

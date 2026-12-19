@@ -736,7 +736,17 @@ export const LiveRunTabContent = memo(function LiveRunTabContent() {
                       }
                       if (e.key === "Escape") setShowBrandDrop(false);
                     }}
-                    onBlur={() => setTimeout(() => { if (!confirmDeleteBrandRef.current) setShowBrandDrop(false); }, 150)}
+                    onBlur={(event: any) => {
+                      const input = event.currentTarget as HTMLInputElement;
+                      setTimeout(() => {
+                        if (
+                          document.activeElement !== input &&
+                          !confirmDeleteBrandRef.current
+                        ) {
+                          setShowBrandDrop(false);
+                        }
+                      }, 150);
+                    }}
                   />
                   {showBrandDrop && (
                     <div ref={brandScrollKeep.listRef} onScroll={brandScrollKeep.onScroll} className="absolute z-50 top-full mt-1 left-0 w-44 bg-popover border border-border rounded-md shadow-lg py-1 max-h-52 overflow-y-auto overscroll-contain">
@@ -810,7 +820,17 @@ export const LiveRunTabContent = memo(function LiveRunTabContent() {
                       }
                       if (e.key === "Escape") setShowFlavorDrop(false);
                     }}
-                    onBlur={() => setTimeout(() => { if (!confirmDeleteFlavorRef.current) setShowFlavorDrop(false); }, 150)}
+                    onBlur={(event: any) => {
+                      const input = event.currentTarget as HTMLInputElement;
+                      setTimeout(() => {
+                        if (
+                          document.activeElement !== input &&
+                          !confirmDeleteFlavorRef.current
+                        ) {
+                          setShowFlavorDrop(false);
+                        }
+                      }, 150);
+                    }}
                   />
                   {showFlavorDrop && (
                     <div ref={flavorScrollKeep.listRef} onScroll={flavorScrollKeep.onScroll} className="absolute z-50 top-full mt-1 left-0 w-44 bg-popover border border-border rounded-md shadow-lg py-1 max-h-52 overflow-y-auto overscroll-contain">
