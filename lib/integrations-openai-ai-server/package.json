@@ -12,8 +12,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@google/genai": "^3.8.0",
-    "openai": "^7.71.0",
+    "@google/genai": "^3.10.0",
+    "openai": "^7.75.0",
     "p-limit": "^7.3.3",
     "p-retry": "^9.0.0"
   },
