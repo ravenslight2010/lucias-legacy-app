@@ -717,6 +717,9 @@ export const DEFAULT_PRODUCTION_START_TIME = "07:00";
 // share it; the schedule board compares each planned day with it.
 export const LINE_STOP_TIME_KEY = "run-calc-line-stop-time";
 export const DEFAULT_LINE_STOP_TIME = "19:15";
+// Minutes of line time between one run ending and the next beginning, by
+// cause. Stored as one object: { fast, average, sauce, die, allergen }.
+export const CHANGEOVER_MINUTES_KEY = "run-calc-changeover-minutes";
 
 export const INGREDIENT_TYPES_KEY = "run-calc-ingredient-types";
 // Merge tombstones: names removed by an ingredient merge. Kept so live-sync's

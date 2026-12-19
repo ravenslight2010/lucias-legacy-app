@@ -7,6 +7,7 @@ import {
   DEFAULT_PRODUCTION_START_MIN,
   parseClock,
 } from "./dayClocks";
+import { getChangeoverMinutes } from "../factoryDataSync";
 import { orderAfterShift, postFutureReorder, type BoardDay } from "./boardData";
 import { useWeekSchedule } from "./useWeekSchedule";
 import { addDays, boardDates, dayOfMonth, weekLabel, weekdayShort } from "./weekDates";
@@ -61,6 +62,7 @@ export default function WeekBoard(props: WeekBoardProps): ReactElement {
   const options = {
     productionStartMin: parseClock(productionStart) ?? DEFAULT_PRODUCTION_START_MIN,
     lineStopTargetMin: parseClock(lineStopTarget) ?? DEFAULT_LINE_STOP_TARGET_MIN,
+    changeover: getChangeoverMinutes(),
   };
 
   const shown = useMemo(() => {

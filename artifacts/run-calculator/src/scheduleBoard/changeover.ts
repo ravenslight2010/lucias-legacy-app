@@ -23,6 +23,28 @@ export const DEFAULT_CHANGEOVER_MINUTES: ChangeoverMinutes = {
   allergen: 60,
 };
 
+const CHANGEOVER_FIELDS = ["fast", "average", "sauce", "die", "allergen"] as const;
+export const MAX_CHANGEOVER_MIN = 240;
+
+/** True when every field is a whole number of minutes from 0 to 240. */
+export function isChangeoverMinutes(value: unknown): value is ChangeoverMinutes {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  return CHANGEOVER_FIELDS.every((k) => typeof v[k] === "number" && Number.isInteger(v[k]) && (v[k] as number) >= 0 && (v[k] as number) <= MAX_CHANGEOVER_MIN);
+}
+
+/** A saved setting merged over the defaults, or null when nothing usable is saved. */
+export function normalizeChangeoverMinutes(value: unknown): ChangeoverMinutes | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const out = { ...DEFAULT_CHANGEOVER_MINUTES };
+  for (const k of CHANGEOVER_FIELDS) {
+    const n = v[k];
+    if (typeof n === "number" && Number.isFinite(n)) out[k] = Math.min(MAX_CHANGEOVER_MIN, Math.max(0, Math.round(n)));
+  }
+  return out;
+}
+
 export type ChangeoverReason =
   | "allergen deep clean"
   | "toppings cleared out"

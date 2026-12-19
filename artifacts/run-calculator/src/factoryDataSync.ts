@@ -11,10 +11,11 @@ import {
   setFactoryDirectoryIdentity, setFactoryDirectoryStatus, resetFactoryDirectoryForTests, batchDirectoryUpdates,
   notifyFactoryDirectory,
 } from "./factoryDirectory";
+import { DEFAULT_CHANGEOVER_MINUTES, normalizeChangeoverMinutes, isChangeoverMinutes, type ChangeoverMinutes } from "./scheduleBoard/changeover";
 import { browserStorage } from "./adapters/browserRecordStore";
 import {
   STOP_REASONS_KEY, CIRCLES_KEY, SHIPPER_KEY, SKID_STACKING_KEY, GRIP_SHEETS_KEY,
-  SHIFT_START_TIME_KEY, PRODUCTION_START_TIME_KEY, LINE_STOP_TIME_KEY, DEFAULT_LINE_STOP_TIME, DEFAULT_STOP_REASONS,
+  SHIFT_START_TIME_KEY, PRODUCTION_START_TIME_KEY, LINE_STOP_TIME_KEY, DEFAULT_LINE_STOP_TIME, CHANGEOVER_MINUTES_KEY, DEFAULT_STOP_REASONS,
   DEFAULT_CIRCLES, DEFAULT_SHIPPERS, DEFAULT_SKID_STACKING, DEFAULT_GRIP_SHEETS,
   DEFAULT_SHIFT_START_TIME, DEFAULT_PRODUCTION_START_TIME,
 } from "./types";
@@ -101,6 +102,7 @@ function enqueue(key: string, value: unknown, updatedAt: number): void {
 }
 function validValue(key: string, value: unknown): boolean {
   if (key === SHIFT_START_TIME_KEY || key === PRODUCTION_START_TIME_KEY || key === LINE_STOP_TIME_KEY) return typeof value === "string";
+  if (key === CHANGEOVER_MINUTES_KEY) return isChangeoverMinutes(value);
   if (key.includes("presets") || key.includes("brand-flavors") || key.includes("deleted-")) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return false;
     const entries = Object.values(value);
@@ -131,6 +133,9 @@ export function getStopReasons(): string[] { return settings.get(STOP_REASONS_KE
 export function setStopReasonsModuleState(value: string[]): void { settings.set(STOP_REASONS_KEY, value); }
 export function getShiftStartTime(): string { return settings.get(SHIFT_START_TIME_KEY) as string ?? DEFAULT_SHIFT_START_TIME; }
 export function getProductionStartTime(): string { return settings.get(PRODUCTION_START_TIME_KEY) as string ?? DEFAULT_PRODUCTION_START_TIME; }
+export function getChangeoverMinutes(): ChangeoverMinutes {
+  return normalizeChangeoverMinutes(settings.get(CHANGEOVER_MINUTES_KEY)) ?? DEFAULT_CHANGEOVER_MINUTES;
+}
 export function getLineStopTime(): string { return settings.get(LINE_STOP_TIME_KEY) as string ?? DEFAULT_LINE_STOP_TIME; }
 export function setShiftStartTimeModuleState(value: string): void { settings.set(SHIFT_START_TIME_KEY, value); }
 export function setProductionStartTimeModuleState(value: string): void { settings.set(PRODUCTION_START_TIME_KEY, value); }

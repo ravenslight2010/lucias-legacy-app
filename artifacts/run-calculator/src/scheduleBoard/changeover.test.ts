@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeoverBetween, changeoversForDay } from "./changeover";
+import { changeoverBetween, changeoversForDay, DEFAULT_CHANGEOVER_MINUTES, isChangeoverMinutes, normalizeChangeoverMinutes } from "./changeover";
 import { computeDayClocks, type BoardRun } from "./dayClocks";
 
 function run(id: string, o: { toppings?: string[]; sauce?: string; die?: string; allergen?: string } = {}): BoardRun {
@@ -68,5 +68,30 @@ describe("day line stop", () => {
     expect(solo.changeoverMin).toBe(0);
     expect(both.changeoverMin).toBe(20);
     expect(both.lineStopMin! - solo.lineStopMin! - both.productionMin + solo.productionMin).toBe(20);
+  });
+});
+
+describe("changeover settings", () => {
+  it("accepts only whole minutes from 0 to 240 for every field", () => {
+    expect(isChangeoverMinutes(DEFAULT_CHANGEOVER_MINUTES)).toBe(true);
+    expect(isChangeoverMinutes({ ...DEFAULT_CHANGEOVER_MINUTES, die: -1 })).toBe(false);
+    expect(isChangeoverMinutes({ ...DEFAULT_CHANGEOVER_MINUTES, die: 12.5 })).toBe(false);
+    expect(isChangeoverMinutes({ ...DEFAULT_CHANGEOVER_MINUTES, allergen: 241 })).toBe(false);
+    expect(isChangeoverMinutes({ fast: 10 })).toBe(false);
+    expect(isChangeoverMinutes([])).toBe(false);
+  });
+
+  it("merges a partial or out-of-range saved value over the defaults", () => {
+    expect(normalizeChangeoverMinutes(undefined)).toBeNull();
+    expect(normalizeChangeoverMinutes({ fast: 8, die: 999, sauce: "x" })).toEqual({
+      ...DEFAULT_CHANGEOVER_MINUTES, fast: 8, die: 240,
+    });
+  });
+
+  it("uses custom minutes when computing a gap", () => {
+    const custom = { ...DEFAULT_CHANGEOVER_MINUTES, fast: 7, allergen: 45 };
+    const t = { toppings: ["sausage"] };
+    expect(changeoverBetween(run("a", t), run("b", t), custom).minutes).toBe(7);
+    expect(changeoverBetween(run("a", { ...t, allergen: "egg" }), run("b", t), custom).minutes).toBe(45);
   });
 });
