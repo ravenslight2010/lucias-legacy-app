@@ -31,7 +31,7 @@ const coordinatorPath = path.join(
   "sharedDiagnosticPersistence.ts",
 );
 const analysisFilePrefix = path.join(
-  temporaryRoot,
+  sourceRoot,
   "shared-diagnostic-persistence.architecture-check",
 );
 const analysisVirtualFiles = new Map<string, string>();
