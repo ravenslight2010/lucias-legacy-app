@@ -41,7 +41,7 @@ export default function RunCard(props: RunCardProps): ReactElement {
           <button
             type="button"
             aria-label={`Drag ${runLabel(run)} to another day`}
-            className="mt-0.5 cursor-grab touch-none rounded px-1 text-muted-foreground hover:bg-muted"
+            className="mt-0.5 cursor-grab touch-none rounded px-2 py-1 md:px-1 md:py-0 text-muted-foreground hover:bg-muted"
             {...listeners}
             {...attributes}
           >
@@ -73,8 +73,8 @@ export default function RunCard(props: RunCardProps): ReactElement {
         </div>
         {editable ? (
           <div className="flex shrink-0 flex-col">
-            <button type="button" aria-label={`Move ${runLabel(run)} up`} disabled={index === 0} onClick={() => onShift(-1)} className="h-6 w-6 rounded text-muted-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-20">↑</button>
-            <button type="button" aria-label={`Move ${runLabel(run)} down`} disabled={index === count - 1} onClick={() => onShift(1)} className="h-6 w-6 rounded text-muted-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-20">↓</button>
+            <button type="button" aria-label={`Move ${runLabel(run)} up`} disabled={index === 0} onClick={() => onShift(-1)} className="h-8 w-8 md:h-6 md:w-6 rounded text-muted-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-20">↑</button>
+            <button type="button" aria-label={`Move ${runLabel(run)} down`} disabled={index === count - 1} onClick={() => onShift(1)} className="h-8 w-8 md:h-6 md:w-6 rounded text-muted-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-20">↓</button>
           </div>
         ) : null}
       </div>

@@ -39,10 +39,12 @@ export interface DayColumnProps {
   onShift: (date: string, runId: string, delta: -1 | 1) => void;
   onMoveTo: (fromDate: string, runId: string, toDate: string) => void;
   onOpenDay?: (date: string) => void;
+  /** Phone shows one day at a time; larger screens show every column. */
+  mobileVisible?: boolean;
 }
 
 export default function DayColumn(props: DayColumnProps): ReactElement {
-  const { day, date, today, clocks, canEdit, allDates, flaggedRunIds, onShift, onMoveTo, onOpenDay } = props;
+  const { day, date, today, clocks, canEdit, allDates, flaggedRunIds, onShift, onMoveTo, onOpenDay, mobileVisible = true } = props;
   const droppable = canEdit && date >= today;
   const { setNodeRef, isOver } = useDroppable({ id: date, data: { date }, disabled: !droppable });
   const runs = day?.runs ?? [];
@@ -55,7 +57,7 @@ export default function DayColumn(props: DayColumnProps): ReactElement {
       ref={setNodeRef}
       aria-label={`${weekdayShort(date)} ${dayOfMonth(date)}`}
       data-testid={`board-day-${date}`}
-      className={`flex min-w-0 flex-col rounded-xl border bg-muted/20 ${isOver ? "border-primary ring-2 ring-primary/40" : "border-border/60"} ${date < today ? "opacity-60" : ""}`}
+      className={`${mobileVisible ? "flex" : "hidden md:flex"} min-w-0 flex-col rounded-xl border bg-muted/20 ${isOver ? "border-primary ring-2 ring-primary/40" : "border-border/60"} ${date < today ? "opacity-60" : ""}`}
     >
       <header className="space-y-1 border-b border-border/50 p-2">
         <div className="flex items-center justify-between gap-2">

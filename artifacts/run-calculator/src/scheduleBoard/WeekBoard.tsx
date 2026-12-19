@@ -9,7 +9,7 @@ import {
 } from "./dayClocks";
 import { orderAfterShift, postFutureReorder, type BoardDay } from "./boardData";
 import { useWeekSchedule } from "./useWeekSchedule";
-import { addDays, boardDates, weekLabel } from "./weekDates";
+import { addDays, boardDates, dayOfMonth, weekLabel, weekdayShort } from "./weekDates";
 
 export interface WeekBoardProps {
   today: string;
@@ -46,6 +46,7 @@ export default function WeekBoard(props: WeekBoardProps): ReactElement {
   const { monday, days, loading, error, reload, goToWeek } = useWeekSchedule(today);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [phoneDay, setPhoneDay] = useState<string | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor),
@@ -70,6 +71,10 @@ export default function WeekBoard(props: WeekBoardProps): ReactElement {
     }
     return out;
   }, [dates, days, today, todayLiveOrder]);
+
+  const activePhoneDay = phoneDay && dates.includes(phoneDay)
+    ? phoneDay
+    : dates.includes(today) ? today : dates[0];
 
   async function runMove(from: string, runId: string, to: string): Promise<void> {
     if (!canEdit || busy || from === to) return;
@@ -136,6 +141,27 @@ export default function WeekBoard(props: WeekBoardProps): ReactElement {
         <p role="alert" className="mx-4 mb-2 rounded bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">{shownError}</p>
       ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+        <div role="tablist" aria-label="Day" className="mb-3 flex gap-1 md:hidden print:hidden">
+          {dates.map((date) => {
+            const c = computeDayClocks(shown.get(date)?.runs ?? [], shown.get(date)?.breaks, options);
+            const dot = { empty: "bg-muted-foreground/30", green: "bg-emerald-500", amber: "bg-amber-500", red: "bg-destructive" }[c.status];
+            const selected = date === activePhoneDay;
+            return (
+              <button
+                key={date}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setPhoneDay(date)}
+                className={`flex min-w-0 flex-1 flex-col items-center rounded-lg border px-1 py-1.5 text-xs font-semibold ${selected ? "border-primary bg-primary/10 text-primary" : "border-border"}`}
+              >
+                <span>{weekdayShort(date)}</span>
+                <span className="text-[11px] font-normal">{dayOfMonth(date)}</span>
+                <span className={`mt-1 h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
         <DndContext sensors={sensors} onDragEnd={onDragEnd}>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3 xl:grid-cols-5">
             {dates.map((date) => {
@@ -155,6 +181,7 @@ export default function WeekBoard(props: WeekBoardProps): ReactElement {
                   onShift={(d, id, delta) => void shift(d, id, delta)}
                   onMoveTo={(from, id, to) => void runMove(from, id, to)}
                   onOpenDay={onOpenDay}
+                  mobileVisible={date === activePhoneDay}
                 />
               );
             })}
