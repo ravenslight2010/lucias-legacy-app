@@ -1,5 +1,6 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { isDeepStrictEqual } from "node:util";
+import { summarizeScheduledDay } from "../lib/scheduledDaySummary";
 import { hasOperationalSnapshotMutation } from "../lib/operationalSnapshotAuthority";
 import { isExactOperationalCommandRetry } from "../lib/operationalCommandIdentity";
 import {
@@ -3186,35 +3187,29 @@ router.post("/sync/e2e/auto-track-tick", async (req: Request, res: Response): Pr
 
 router.get("/sync/scheduled", async (req: Request, res: Response): Promise<void> => {
   const includeRuns = req.query.include === "runs";
+  // `includeToday=1` lets the schedule board show the live day as its first
+  // column. Without it the response is unchanged: only days after today.
+  const includeToday = req.query.includeToday === "1";
+  const from = typeof req.query.from === "string" && isValidDate(req.query.from) ? req.query.from : null;
+  const to = typeof req.query.to === "string" && isValidDate(req.query.to) ? req.query.to : null;
   // "Future" is relative to the CLIENT's local date (see clientToday): filtering
   // by the server's UTC date would make a user behind UTC lose their local
   // "tomorrow" a day early.
+  const today = clientToday(req);
+  const lowerBound = includeToday ? gte(dailySyncTable.date, today) : gt(dailySyncTable.date, today);
+  const conditions = [lowerBound, eq(dailySyncTable.scope, currentScope())];
+  if (from) conditions.push(gte(dailySyncTable.date, from));
+  if (to) conditions.push(lte(dailySyncTable.date, to));
   const rows = await db
     .select()
     .from(dailySyncTable)
-    .where(and(gt(dailySyncTable.date, clientToday(req)), eq(dailySyncTable.scope, currentScope())))
+    .where(and(...conditions))
     .orderBy(asc(dailySyncTable.date));
 
   res.json(
-    rows.map(r => {
-      const data = r.data as any;
-      const runs: Array<{ brand: string; flavor: string }> = data?.dayState?.runs ?? [];
-
-      const runValues: Record<string, any> = data?.runValues ?? {};
-      const base: Record<string, unknown> = {
-        date: r.date,
-        runCount: runs.length,
-      };
-      if (includeRuns) {
-        base.runs = runs.map((run: any) => ({
-          id: run.id ?? "",
-          brand: run.brand ?? "",
-          flavor: run.flavor ?? "",
-          casesNeeded: runValues[run.id]?.casesNeeded ?? 0,
-          dieType: runValues[run.id]?.dieType ?? "",
-        }));
-      }
-      return base;
+    rows.map((r) => {
+      const summary = summarizeScheduledDay(r.date, r.data, r.canonicalRevision ?? 0, includeRuns);
+      return summary;
     })
   );
 });

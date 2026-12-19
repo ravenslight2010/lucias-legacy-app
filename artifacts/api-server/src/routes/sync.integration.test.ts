@@ -5164,6 +5164,45 @@ describe("GET /sync/scheduled — client-local-date filtering", () => {
     expect(days[0].runCount).toBe(1);
     expect(days[0].runs).toHaveLength(1);
   });
+
+  it("includes today, the canonical revision and per-run planning values for the schedule board", async () => {
+    const res = await fetch(`${baseUrl}/api/sync/scheduled?include=runs&includeToday=1&today=2030-03-10`, {
+      headers: authHeaders(),
+    });
+    expect(res.status).toBe(200);
+    const days = (await res.json()) as Array<{
+      date: string;
+      revision: number;
+      breaks: unknown[];
+      runs: Array<{ plan: { pizzasPerCase: number }; mode: string; allergen: string }>;
+    }>;
+    expect(days.map((d) => d.date)).toEqual(["2030-03-10", "2030-03-11", "2030-03-12"]);
+    for (const day of days) {
+      expect(Number.isSafeInteger(day.revision)).toBe(true);
+      expect(Array.isArray(day.breaks)).toBe(true);
+      for (const run of day.runs) {
+        expect(["dough", "crusts"]).toContain(run.mode);
+        expect(typeof run.allergen).toBe("string");
+        expect(typeof run.plan.pizzasPerCase).toBe("number");
+      }
+    }
+  });
+
+  it("limits the response to a from/to window and ignores malformed bounds", async () => {
+    const windowed = await fetch(
+      `${baseUrl}/api/sync/scheduled?includeToday=1&today=2030-03-10&from=2030-03-11&to=2030-03-11`,
+      { headers: authHeaders() },
+    );
+    expect(((await windowed.json()) as Array<{ date: string }>).map((d) => d.date)).toEqual(["2030-03-11"]);
+
+    const malformed = await fetch(
+      `${baseUrl}/api/sync/scheduled?includeToday=1&today=2030-03-10&from=bad&to=03/12/2030`,
+      { headers: authHeaders() },
+    );
+    expect(((await malformed.json()) as Array<{ date: string }>).map((d) => d.date)).toEqual([
+      "2030-03-10", "2030-03-11", "2030-03-12",
+    ]);
+  });
 });
 
 describe("POST /sync/schedule-swap — atomic date-scoped schedule exchange", () => {
