@@ -99,7 +99,7 @@ describe("CheeseImportDialog merge re-import guidance", () => {
     expect(screen.queryByTestId("cheese-merged-away-cheese:old-blend")).toBeNull();
   });
 
-  it("passes destructive confirmation without the retired Gold Lab capture argument", () => {
+  it("passes explicit destructive confirmation without the retired capture argument", () => {
     const onConfirm = vi.fn();
     renderDialog(makePrepared(), { onConfirm });
     (screen.getByTestId("cheese-import-destructive-confirmation").querySelector("input") as HTMLInputElement).click();

@@ -178,9 +178,8 @@ jobs:
       INITIAL_MANAGER_ACCESS_CODE: ci-disposable-manager-code
       SESSION_SECRET: ci-only-disposable-session-key-not-for-production
       RAYON_NUM_THREADS: "1"
-      # Chromium retains its measured Mix Plan partition. Routine WebKit shards
-      # use their checked-in measured selection; calibration overrides it.
-      PWTEST_SHARD_WEIGHTS: ${{ matrix.shard_weights || '19:3:14:14' }}
+      # Chromium uses reviewed test lists to split the Mix Plan hotspot.
+      # WebKit uses its checked-in measured selection.
       CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'measured' }}
     steps:
       - name: Check out source

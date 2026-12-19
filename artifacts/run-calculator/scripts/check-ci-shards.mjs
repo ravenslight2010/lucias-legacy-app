@@ -198,7 +198,7 @@ if (
 const mixPlanShardCount = shardFiles.filter((files) => files.has("mix-plan.spec.ts")).length;
 const isBuiltinWebkitCalibration = engine === "webkit" &&
   (process.env.CI_WEBKIT_SHARD_STRATEGY ?? "builtin") === "builtin";
-if (!isBuiltinWebkitCalibration) {
+if (engine === "chromium" || !isBuiltinWebkitCalibration) {
   assert.ok(
     mixPlanShardCount >= 3,
     `The measured Mix Plan hotspot must run in at least three shards; found ${mixPlanShardCount}.`,

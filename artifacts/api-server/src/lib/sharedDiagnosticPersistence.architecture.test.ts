@@ -25,13 +25,13 @@ vi.mock("drizzle-orm", () => ({
 import { createSharedDiagnosticPersistence } from "./sharedDiagnosticPersistence";
 
 const sourceRoot = path.resolve(import.meta.dirname, "..");
-const temporaryRoot = realpathSync.native(tmpdir());
 const coordinatorPath = path.join(
   import.meta.dirname,
   "sharedDiagnosticPersistence.ts",
 );
+const temporaryRoot = realpathSync.native(tmpdir());
 const analysisFilePrefix = path.join(
-  sourceRoot,
+  temporaryRoot,
   "shared-diagnostic-persistence.architecture-check",
 );
 const analysisVirtualFiles = new Map<string, string>();
