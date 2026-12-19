@@ -152,8 +152,7 @@ jobs:
       matrix: ${{ fromJSON(needs.browser-matrix.outputs.matrix) }}
     services:
       postgres:
-        # Docker's verified ECR Public mirror avoids Docker Hub pull throttling.
-        image: public.ecr.aws/docker/library/postgres:16
+        image: postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
