@@ -68,12 +68,11 @@ function withParsedSourceFile<T>(
     const project = snapshot.getDefaultProjectForFile(analysisFilePath);
     const sourceFile =
       project?.program.getSourceFile(analysisFilePath) ??
-      project?.program
-        .getSourceFiles()
-        .find(
-          (candidate) =>
-            analysisPathKey(candidate.fileName) === analysisPathKey(analysisFilePath),
-        );
+      project?.program.getSourceFile(analysisFilePath.replaceAll("\\", "/")) ??
+      project?.program.getSourceFile(analysisPathKey(analysisFilePath)) ??
+      project?.program.getSourceFile(
+        analysisPathKey(analysisFilePath).replaceAll("\\", "/"),
+      );
     if (!sourceFile) {
       throw new Error(
         `TypeScript could not parse architecture-check source at ${analysisFilePath}`,
