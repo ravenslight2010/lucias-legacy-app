@@ -107,7 +107,7 @@ test("toolchain changes run an isolated cold Chromium and WebKit setup smoke", (
   assert.match(smoke, /cold-browser-smoke == 'true'/);
   assert.match(smoke, /runs-on: ubuntu-24\.04/);
   assert.match(smoke, /timeout-minutes: 20/);
-  assert.match(smoke, /PLAYWRIGHT_BROWSERS_PATH: \$\{\{ runner\.temp \}\}\/playwright-cold-browsers/);
+  assert.match(smoke, /PLAYWRIGHT_BROWSERS_PATH=\$RUNNER_TEMP\/playwright-cold-browsers.*\$GITHUB_ENV/s);
   assert.match(smoke, /rm -rf "\$PLAYWRIGHT_BROWSERS_PATH"/);
   assert.match(smoke, /playwright install --with-deps chromium webkit/);
   assert.match(smoke, /pnpm run check:e2e:browser-install/);

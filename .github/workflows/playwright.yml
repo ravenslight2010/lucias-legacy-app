@@ -77,10 +77,6 @@ jobs:
     name: Cold Chromium and WebKit setup
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      # Do not read or write the full-matrix cache. This path starts empty even
-      # if the runner image later begins shipping a Playwright browser cache.
-      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-cold-browsers
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,6 +102,9 @@ jobs:
               sudo mv "$source" "$source.disabled"
             fi
           done
+        shell: bash
+      - name: Set isolated Playwright browser directory
+        run: echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/playwright-cold-browsers" >> "$GITHUB_ENV"
         shell: bash
       - name: Prepare empty Playwright browser directory
         run: |
