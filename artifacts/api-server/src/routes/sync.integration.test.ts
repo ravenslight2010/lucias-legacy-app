@@ -5374,6 +5374,63 @@ describe("POST /sync/schedule-swap — atomic date-scoped schedule exchange", ()
   });
 });
 
+describe("POST /sync/schedule-reorder — future-day run order", () => {
+  const date = "2030-04-10";
+  const dayData = {
+    dayState: {
+      date,
+      currentIndex: 0,
+      runs: [
+        { id: "first", brand: "First" },
+        { id: "second", brand: "Second" },
+        { id: "third", brand: "Third" },
+      ],
+    },
+    runValues: { first: { casesNeeded: 1 }, second: { casesNeeded: 2 }, third: { casesNeeded: 3 } },
+  };
+
+  function reorderRequest(
+    orderedRunIds: string[],
+    expectedRevision = 3,
+    headers: Record<string, string> = managerAuthHeaders(),
+    targetDate = date,
+  ) {
+    return fetch(`${baseUrl}/api/sync/schedule-reorder`, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({
+        date: targetDate, orderedRunIds, expectedRevision, resetEpoch: 0, senderId: "schedule-reorder-test",
+      }),
+    });
+  }
+
+  it("saves the new order, bumps the revision, and keeps run values with their runs", async () => {
+    await seedCanonicalSync(date, dayData, 3);
+    const response = await reorderRequest(["third", "first", "second"]);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ reordered: true, revision: 4 });
+    const row = await db.select().from(dailySyncTable)
+      .where(and(eq(dailySyncTable.scope, "live"), eq(dailySyncTable.date, date))).then((rows) => rows[0]);
+    expect((row.data as any).dayState.runs.map((run: any) => run.id)).toEqual(["third", "first", "second"]);
+    expect((row.data as any).dayState.currentIndex).toBe(1);
+    expect((row.data as any).runValues.third).toEqual({ casesNeeded: 3 });
+    expect(row.canonicalRevision).toBe(4);
+  });
+
+  it("rejects a stale revision, a changed run list, past dates, and non-managers", async () => {
+    await seedCanonicalSync(date, dayData, 3);
+    expect((await reorderRequest(["second", "first", "third"], 2)).status).toBe(409);
+    expect((await reorderRequest(["second", "first"])).status).toBe(409);
+    expect((await reorderRequest(["first", "first", "third"])).status).toBe(409);
+    expect((await reorderRequest(["first", "second", "third"], 3, managerAuthHeaders(), "2020-01-01")).status).toBe(400);
+    expect((await reorderRequest(["second", "first", "third"], 3, authHeaders())).status).toBe(403);
+    const row = await db.select().from(dailySyncTable)
+      .where(and(eq(dailySyncTable.scope, "live"), eq(dailySyncTable.date, date))).then((rows) => rows[0]);
+    expect((row.data as any).dayState.runs.map((run: any) => run.id)).toEqual(["first", "second", "third"]);
+    expect(row.canonicalRevision).toBe(3);
+  });
+});
+
 describe("POST /sync/schedule-move — atomic run relocation", () => {
   const sourceDate = "2030-03-10";
   const destinationDate = "2030-03-11";
