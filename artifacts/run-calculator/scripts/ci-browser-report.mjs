@@ -35,3 +35,11 @@ export function summarizeBrowserReport(report, assigned) {
         total + (result.duration ?? 0), 0), 0),
   };
 }
+
+export function browserShardDiscoveryEnvironment(isWebkit, environment = process.env) {
+  const result = { ...environment };
+  if (!isWebkit && result.PWTEST_SHARD_WEIGHTS === undefined) {
+    result.PWTEST_SHARD_WEIGHTS = "19:3:14:14";
+  }
+  return result;
+}

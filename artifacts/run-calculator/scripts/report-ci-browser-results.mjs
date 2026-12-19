@@ -1,7 +1,10 @@
 import { appendFile, readFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
-import { summarizeBrowserReport } from "./ci-browser-report.mjs";
+import {
+  browserShardDiscoveryEnvironment,
+  summarizeBrowserReport,
+} from "./ci-browser-report.mjs";
 import { ciShardArguments } from "./webkit-shard-selection.mjs";
 import { chromiumShardArguments } from "./chromium-shard-selection.mjs";
 
@@ -20,10 +23,7 @@ const config = isWebkit
   : "playwright.ci.config.ts";
 const exactCacheHit = process.env.PLAYWRIGHT_CACHE_HIT === "true";
 const matchedCacheKey = process.env.PLAYWRIGHT_CACHE_MATCHED_KEY ?? "";
-const shardEnvironment = {
-  ...process.env,
-  PWTEST_SHARD_WEIGHTS: process.env.PWTEST_SHARD_WEIGHTS ?? "19:3:14:14",
-};
+const shardEnvironment = browserShardDiscoveryEnvironment(isWebkit);
 
 function discoverAssignedCaseCount() {
   if (shard === "unsharded") return null;
