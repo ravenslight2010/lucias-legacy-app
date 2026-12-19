@@ -80,6 +80,19 @@ describe("data-safe update coordinator", () => {
     expect(c.snapshot()).toMatchObject({ phase: "waiting", stage: "safety" });
     expect(c.reload).not.toHaveBeenCalled();
   });
+  it("retains a direct update during the ready notification before discovery settles", async () => {
+    let updating: Promise<void> | undefined;
+    const c = setup({
+      changed: (state: { phase: string }) => {
+        if (state.phase === "ready") updating = c.update();
+      },
+    });
+
+    await c.check();
+    await updating;
+
+    expect(c.reload).toHaveBeenCalledOnce();
+  });
   it("does not duplicate a handoff already awaiting discovery", async () => {
     let release!: (identity: string) => void;
     const identity = new Promise<string>((resolve) => { release = resolve; });
