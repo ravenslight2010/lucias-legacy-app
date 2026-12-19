@@ -4,6 +4,10 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ciShardArguments } from "./webkit-shard-selection.mjs";
+import {
+  buildChromiumShardLists,
+  CHROMIUM_SHARD_COUNT,
+} from "./chromium-shard-selection.mjs";
 
 const calculatorRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const playwrightCli = resolve(calculatorRoot, "node_modules/.bin/playwright");
@@ -11,8 +15,12 @@ const engine = process.env.CI_BROWSER_ENGINE === "webkit" ? "webkit" : "chromium
 const config = engine === "webkit"
   ? "playwright.webkit-ci.config.ts"
   : "playwright.ci.config.ts";
-const shardCount = 4;
+const shardCount = CHROMIUM_SHARD_COUNT;
 const defaultShardWeights = "19:3:14:14";
+const shardEnvironment = {
+  ...process.env,
+  PWTEST_SHARD_WEIGHTS: process.env.PWTEST_SHARD_WEIGHTS || defaultShardWeights,
+};
 const contractPath = resolve(
   calculatorRoot,
   "../../scripts/src/full-browser-case-contract.mts",
@@ -44,10 +52,7 @@ function discoverTests(extraArgs = [], configName = config) {
     ["test", "--list", "--reporter=list", "--config", configName, ...extraArgs],
     {
       cwd: calculatorRoot,
-      env: {
-        ...process.env,
-        PWTEST_SHARD_WEIGHTS: process.env.PWTEST_SHARD_WEIGHTS || defaultShardWeights,
-      },
+      env: shardEnvironment,
       encoding: "utf8",
       maxBuffer: 32 * 1024 * 1024,
     },
@@ -143,14 +148,25 @@ if (
   throw new Error(`Chromium release inventory mismatch:\n${sections.join("\n")}`);
 }
 
+const selections = engine === "webkit"
+  ? Array.from({ length: shardCount }, (_, index) => {
+    const shard = `${index + 1}/${shardCount}`;
+    return {
+      shard,
+      args: ciShardArguments({ engine, shard, calculatorRoot }),
+    };
+  })
+  : buildChromiumShardLists({
+    calculatorRoot,
+    allTests: discoveredTests,
+    env: shardEnvironment,
+  });
 const shardTests = [];
 const shardCounts = [];
 const shardFiles = [];
 
-for (let shard = 1; shard <= shardCount; shard += 1) {
-  const discovered = discoverTests(ciShardArguments({
-    engine, shard: `${shard}/${shardCount}`, calculatorRoot,
-  }));
+for (const selection of selections) {
+  const discovered = discoverTests(selection.args);
   shardCounts.push(discovered.length);
   shardFiles.push(new Set(
     discovered.map((identity) => identity.match(/\/([^/]+\.spec\.ts) ::/u)?.[1])
@@ -180,10 +196,14 @@ if (
 }
 
 const mixPlanShardCount = shardFiles.filter((files) => files.has("mix-plan.spec.ts")).length;
-assert.ok(
-  mixPlanShardCount >= 3,
-  `The measured Mix Plan hotspot must run in at least three shards; found ${mixPlanShardCount}.`,
-);
+const isBuiltinWebkitCalibration = engine === "webkit" &&
+  (process.env.CI_WEBKIT_SHARD_STRATEGY ?? "builtin") === "builtin";
+if (!isBuiltinWebkitCalibration) {
+  assert.ok(
+    mixPlanShardCount >= 3,
+    `The measured Mix Plan hotspot must run in at least three shards; found ${mixPlanShardCount}.`,
+  );
+}
 
 console.log(
   `${engine === "webkit" ? "Playwright WebKit" : "Chromium"} shard inventory: ${expectedTests.size} identities (${shardTests.length} total occurrences); ` +
