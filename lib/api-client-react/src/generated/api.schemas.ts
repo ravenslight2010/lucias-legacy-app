@@ -6565,8 +6565,6 @@ export interface IncidentClustersResult {
   generatedAt: number;
 }
 
-}
-
 /**
  * One run planned for the day, in the flat shape both apps produce.
  */

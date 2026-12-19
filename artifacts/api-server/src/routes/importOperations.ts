@@ -59,6 +59,12 @@ type ChangeSet = Partial<Record<EntityName, { upsert?: unknown[]; delete?: strin
 };
 
 let failureHook: ((stage: string) => void) | undefined;
+export function setImportOperationFailureHookForTest(
+  hook?: (stage: string) => void,
+): void {
+  failureHook = hook;
+}
+
 function fail(stage: string): void {
   failureHook?.(stage);
 }

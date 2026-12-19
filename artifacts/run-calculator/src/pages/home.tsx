@@ -13524,7 +13524,7 @@ export default function Home() {
     setShipper, setShippingImportApplying, setShippingImportError, setShippingImportLoading, setShippingImportPrepared, setShowAlertSettings,
     setShowBrandDrop, setShowCheeseImport, setShowEditReasonsDialog, setShowFlavorDrop, setShowFloorMode,
     setShowImportDialog, setShowManageDialog, setShowManualStopDialog, setShowPasswordDialog,
-    setShowPinDialog, setShowPremixImport, setShowReorderDialog, setShowReportIssue, setShowScheduleDialog, setShowScreensDialog,
+    setShowPinDialog, setShowPremixImport, setShowReorderDialog, setShowReportIssue, setShowScheduleDialog,
     setShowShippingImport, setShowSpecImport, setShowStopDialog, setSkidStacking,
     setSpecImportApplying, setSpecImportError, setSpecImportLoading, setSpecImportPrepared, setSpecImportProgress, setSpecReconcileSignal,
     setStopNotes, setStopReason, setStopReasonsList, setSwipeCue, setSyncConnected, setSyncPushFailed,

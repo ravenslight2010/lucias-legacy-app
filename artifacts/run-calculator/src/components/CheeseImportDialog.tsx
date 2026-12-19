@@ -36,7 +36,6 @@ type Props = {
     newAliases: SpecImportAlias[],
     recipesToRemove: string[],
     destructiveChangesAcknowledged: boolean,
-    captureGoldCase?: boolean,
   ) => void;
 };
 
@@ -80,11 +79,9 @@ export default function CheeseImportDialog({
   // tripping the generic duplicate-target block.
   const [mergedAwayKeys, setMergedAwayKeys] = useState<Set<string>>(new Set());
   const [destructiveChangesConfirmed, setDestructiveChangesConfirmed] = useState(false);
-  const [captureGoldCase, setCaptureGoldCase] = useState(false);
 
   useEffect(() => {
     if (prepared) {
-      setCaptureGoldCase(false);
       setDestructiveChangesConfirmed(false);
       // Detect the merge-re-import case: an alias-linked row whose link target
       // is also claimed by another candidate's exact-id update.
@@ -122,7 +119,6 @@ export default function CheeseImportDialog({
       setRedirects(new Map());
       setRenames(new Map());
     } else {
-      setCaptureGoldCase(false);
       setDestructiveChangesConfirmed(false);
       setItems([]);
       setSelected(new Set());
@@ -296,7 +292,7 @@ export default function CheeseImportDialog({
       const rename = renameOf(it);
       if (rename) addAlias(it.candidate.recipe.name.trim(), rename, brand);
     }
-    onConfirm(included.map(resolveItem), newAliases, [...removedRecipes], destructiveChangesConfirmed, captureGoldCase);
+    onConfirm(included.map(resolveItem), newAliases, [...removedRecipes], destructiveChangesConfirmed);
   };
 
   return (
