@@ -7,7 +7,18 @@
  * canonical server response after wake.
  */
 
-import { expect, test, type Browser, type BrowserContext, type Page, type Route, type TestInfo } from "@playwright/test";
+import {
+  expect,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type Request,
+  type Route,
+  type TestInfo,
+} from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
+import { trackPageErrorsWithReloadProof, verifyReloadDiagnostics } from "./reload-diagnostic-proof.mjs";
 import { Client } from "pg";
 import { DEFAULT_VALUES, type DayBreaks } from "../src/types";
 import { defaultDayBreaks } from "../src/dayTimeline";
@@ -23,9 +34,25 @@ import {
 } from "./onboarding";
 
 const PASSWORD = "TestPass123!";
+const test = testForRoutedTransport([
+  "measures canonical edit and foreground recovery latency",
+  "stale-base recovery keeps the server conflict, reapplies independent edits and settles after reload",
+  "temporarily failed sync write retries automatically after the network recovers",
+  "queued Target Cases edit recovers when a sleeping tab wakes",
+  "queued Target Cases edits survive a tab restart in browser emulation",
+  "exhausted sync failure retains the change for a manual retry",
+  "keeps the future source available with retry guidance when the destination write fails",
+  "reload after a lost move acknowledgement confirms one canonical copy without replay",
+  "manager can append when the server reports a started-today swap is unavailable",
+]);
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const users = new Set<string>();
 const MANAGER_CAPABILITIES = DEFAULT_MANAGER_CAPABILITIES;
+
+// This suite injects network failures with Playwright routes; keep those
+// controlled API responses visible to the test runner. PWA worker behavior is
+// covered by the dedicated PWA specs in the full browser inventory.
+test.use({ serviceWorkers: "block" });
 
 function uid(): string {
   return `e2e_sync_${Math.random().toString(36).slice(2, 10)}`;
@@ -186,22 +213,54 @@ async function seedScheduleMoveFixture(page: Page, fixture: ScheduleMoveFixture)
   }, fixture);
 }
 
-function observeScheduleMoveEvidence(page: Page) {
+function observeScheduleMoveEvidence(
+  page: Page,
+  webkit: boolean,
+  testInfo: TestInfo,
+  proveBootstrapAfterReload = false,
+) {
   const consoleMessages: string[] = [];
   const pageErrors: string[] = [];
   const backendResponses: string[] = [];
+  const scheduleMoveRequests: string[] = [];
+  if (proveBootstrapAfterReload) {
+    trackPageErrorsWithReloadProof(page, pageErrors, testInfo, [
+      { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
+      { path: "/api/factory-data", readPath: "/api/factory-data" },
+      {
+        path: "/api/factory-data/operational",
+        readPath: "/api/factory-data/operational",
+      },
+      { path: "/api/die-types", readPath: "/api/die-types" },
+      { path: "/api/supervisor-pin", readPath: "/api/supervisor-pin" },
+      { path: "/api/incidents", readPath: "/api/incidents" },
+      {
+        path: "/api/field-checks/observations",
+        readPath: "/api/field-checks",
+      },
+      { path: "/api/spec-import-aliases", readPath: "/api/spec-import-aliases" },
+      { path: "/api/photo-aliases", readPath: "/api/photo-aliases" },
+      { path: "/api/merged-away", readPath: "/api/merged-away" },
+    ]);
+  } else {
+    captureNavigationPageErrors(page, webkit, pageErrors);
+  }
   page.on("console", (message) => {
     if (message.type() === "error" || message.type() === "warning") {
       consoleMessages.push(`${message.type()}: ${message.text()}`);
     }
   });
-  page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("response", (response) => {
     if (response.url().includes("/api/sync/")) {
       backendResponses.push(`${response.status()} ${response.request().method()} ${response.url()}`);
     }
   });
-  return { consoleMessages, pageErrors, backendResponses };
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/sync/schedule-move") {
+      scheduleMoveRequests.push(request.method());
+    }
+  });
+  return { consoleMessages, pageErrors, backendResponses, scheduleMoveRequests };
 }
 
 async function attachScheduleMoveEvidence(
@@ -418,6 +477,8 @@ async function startStaleBaselineClient(
   page: Page,
   options: {
     staleRunId: string;
+    canonicalRunId?: string;
+    localCasesNeeded?: number;
     interruptFirstStream?: boolean;
   },
 ): Promise<{
@@ -429,7 +490,7 @@ async function startStaleBaselineClient(
   const context = page.context();
   await page.close();
   const peer = await context.newPage();
-  await peer.addInitScript(({ staleRunId, date }) => {
+  await peer.addInitScript(({ staleRunId, date, canonicalRunId, localCasesNeeded }) => {
     localStorage.setItem("run-calc-day", JSON.stringify({
       date,
       resetAt: 0,
@@ -439,7 +500,24 @@ async function startStaleBaselineClient(
       substitutionLog: [],
       stagedItems: {},
     }));
-  }, { staleRunId: options.staleRunId, date: today() });
+    if (canonicalRunId && typeof localCasesNeeded === "number") {
+      const valuesKey = `run-calc-run-${canonicalRunId}`;
+      if (localStorage.getItem(valuesKey) === null) {
+        localStorage.setItem(valuesKey, JSON.stringify({ casesNeeded: localCasesNeeded }));
+      }
+      const updatedKey = "run-calc-runvalues-updated";
+      const updated = JSON.parse(localStorage.getItem(updatedKey) ?? "{}") as Record<string, number>;
+      if (typeof updated[canonicalRunId] !== "number") {
+        updated[canonicalRunId] = Date.now();
+        localStorage.setItem(updatedKey, JSON.stringify(updated));
+      }
+    }
+  }, {
+    staleRunId: options.staleRunId,
+    date: today(),
+    canonicalRunId: options.canonicalRunId,
+    localCasesNeeded: options.localCasesNeeded,
+  });
 
   const pushes: BaselinePushObservation[] = [];
   let streamAttempts = 0;
@@ -581,8 +659,6 @@ async function attachFirstBaselineEvidence(
 }
 
 test.describe("first daily baseline adoption", () => {
-  test.use({ serviceWorkers: "block" });
-
   test("server's first daily baseline replaces stale local day state before the first real edit", async ({
     page,
   }, testInfo) => {
@@ -593,18 +669,21 @@ test.describe("first daily baseline adoption", () => {
 
     const canonicalRunId = `baseline-populated-${Date.now()}`;
     const staleRunId = `baseline-stale-${Date.now()}`;
+    const localCasesNeeded = 31;
     const seeded = seededPayload(canonicalRunId);
     expect((await putToday(page, seeded)).responseStatus).toBe(200);
     const authContext = page.context();
     const client = await startStaleBaselineClient(page, {
       staleRunId,
+      canonicalRunId,
+      localCasesNeeded,
     });
 
     try {
       await expectFirstBaselineAdopted(client.peer, staleRunId, canonicalRunId);
       await expect(client.peer.getByTestId("sync-status-button")).toHaveAttribute(
         "title",
-        "Sync connected",
+        /^Transport connected · /,
         { timeout: 20_000 },
       );
       const localRuns = await client.peer.evaluate(() => {
@@ -629,6 +708,8 @@ test.describe("first daily baseline adoption", () => {
         expect(push.outgoingRunIds).toContain(canonicalRunId);
         expect(push.outgoingRunIds).not.toContain(staleRunId);
         expect(push.baselineAcknowledged).toBe(true);
+        expect((push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)
+          ?.casesNeeded).toBe(localCasesNeeded);
       }
       const canonical = await getToday(client.peer);
       expect(canonical.runValues?.[canonicalRunId]).toMatchObject({ casesNeeded: 31 });
@@ -640,6 +721,9 @@ test.describe("first daily baseline adoption", () => {
         }));
       expect((canonical.dayState as SyncPayload["dayState"]).runs.some((run) => run.id === staleRunId))
         .toBe(false);
+      await expect.poll(async () => (
+        (await getToday(client.peer)).runValues[canonicalRunId]?.casesNeeded
+      )).toBe(localCasesNeeded);
       await attachFirstBaselineEvidence(
         testInfo,
         client.peer,
@@ -715,7 +799,7 @@ test.describe("first daily baseline adoption", () => {
       await expectFirstBaselineAdopted(peer, staleRunId);
       await expect(peer.getByTestId("sync-status-button")).toHaveAttribute(
         "title",
-        "Sync connected",
+        /^Transport connected · /,
         { timeout: 20_000 },
       );
       for (const push of pushes) {
@@ -754,11 +838,14 @@ test.describe("first daily baseline adoption", () => {
 
     const canonicalRunId = `baseline-reconnect-${Date.now()}`;
     const staleRunId = `baseline-reconnect-stale-${Date.now()}`;
+    const localCasesNeeded = 31;
     const seeded = seededPayload(canonicalRunId);
     expect((await putToday(page, seeded)).responseStatus).toBe(200);
     const authContext = page.context();
     const client = await startStaleBaselineClient(page, {
       staleRunId,
+      canonicalRunId,
+      localCasesNeeded,
       interruptFirstStream: true,
     });
 
@@ -771,7 +858,7 @@ test.describe("first daily baseline adoption", () => {
       await expectFirstBaselineAdopted(client.peer, staleRunId, canonicalRunId);
       await expect(client.peer.getByTestId("sync-status-button")).toHaveAttribute(
         "title",
-        "Sync connected",
+        /^Transport connected · /,
         { timeout: 20_000 },
       );
       await writeAfterBaselineAdoption(client.peer, canonicalRunId);
@@ -784,6 +871,8 @@ test.describe("first daily baseline adoption", () => {
         expect(push.localRunIds).not.toContain(staleRunId);
         expect(push.outgoingRunIds).toContain(canonicalRunId);
         expect(push.outgoingRunIds).not.toContain(staleRunId);
+        expect((push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)
+          ?.casesNeeded).toBe(localCasesNeeded);
       }
       const canonical = await getToday(client.peer);
       expect(canonical.runValues?.[canonicalRunId]).toMatchObject({ casesNeeded: 31 });
@@ -791,6 +880,9 @@ test.describe("first daily baseline adoption", () => {
         .toContain(canonicalRunId);
       expect((canonical.dayState as SyncPayload["dayState"]).runs.map((run) => run.id))
         .not.toContain(staleRunId);
+      await expect.poll(async () => (
+        (await getToday(client.peer)).runValues[canonicalRunId]?.casesNeeded
+      )).toBe(localCasesNeeded);
       await attachFirstBaselineEvidence(
         testInfo,
         client.peer,
@@ -907,7 +999,42 @@ test("frontline supply recovers across runs and converges with a second tab", as
     const beforeNeeded = Number.parseFloat(
       (await page.getByTestId("output-app1-batches").textContent()) ?? "",
     );
+    const app1CorrectionRequests: Array<{ method: string; section: string | null }> = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname !== "/api/sync/manual-section" || request.method() !== "POST") return;
+      let section: string | null = null;
+      try {
+        const body = request.postDataJSON() as { section?: unknown } | null;
+        if (typeof body?.section === "string") section = body.section;
+      } catch {}
+      app1CorrectionRequests.push({ method: request.method(), section });
+    });
+    const app1CorrectionResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/sync/manual-section"
+      && response.request().method() === "POST",
+    { timeout: 10_000 });
     await supply(page).getByRole("button", { name: "Increase app1 batches on line" }).click();
+    let correction: Awaited<typeof app1CorrectionResponse>;
+    try {
+      correction = await app1CorrectionResponse;
+    } catch (error) {
+      await testInfo.attach("frontline-app1-manual-section-requests.json", {
+        body: JSON.stringify(app1CorrectionRequests, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
+    const correctionPayload = JSON.parse(correction.request().postData() ?? "{}") as {
+      section?: unknown;
+    };
+    expect(correctionPayload.section).toBe("app1");
+    const correctionBody = await correction.json() as { outcome?: string; code?: string };
+    expect(
+      correction.status(),
+      `Applicator correction response: ${JSON.stringify(correctionBody)}`,
+    ).toBe(200);
+    expect(correctionBody.outcome).toBe("accepted");
     await expect.poll(async () => (await canonical()).runValues[runA].app1StockLbs).toBe(beforeLoad + 25);
     expect((await canonical()).runValues[runA].app1StockConsumedLbs).toBe(beforeConsumed);
     await expect.poll(() => batchesOnLine(page)).toBeCloseTo((beforeLoad + 25) / 25, 2);
@@ -965,6 +1092,12 @@ test("frontline supply recovers across runs and converges with a second tab", as
       const run = (await canonical()).dayState.runs.find((candidate) => candidate.id === runA);
       return run ? Boolean(run.pausedAt) : null;
     }).toBe(false);
+    await expect(page.getByTestId("pause-run")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+      "title",
+      "Transport connected · Confirmed",
+      { timeout: 20_000 },
+    );
     await page.getByTestId("tab-packaging").click();
     const beforeCorrection = (await canonical()).runValues[runA].casesOnCurrentSkid || 0;
     await page.getByTestId("btn-inc-casesOnCurrentSkid").click();
@@ -1172,7 +1305,12 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
   users.add(username);
   await signUp(page, username);
   const runId = `latency-${Date.now()}`;
-  expect((await putToday(page, seededPayload(runId))).responseStatus).toBe(200);
+  const latencySeed = seededPayload(runId);
+  latencySeed.runValues[runId] = {
+    ...DEFAULT_VALUES,
+    ...latencySeed.runValues[runId],
+  };
+  expect((await putToday(page, latencySeed)).responseStatus).toBe(200);
   // Verify the canonical fixture before reload so a missing seed is distinct
   // from a client hydration/convergence failure.
   const seededCanonical = await getToday(page) as {
@@ -1213,18 +1351,28 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       constructor(url: string | URL, init?: EventSourceInit) {
         super(url, init);
         sources.push(this);
+        if ((window as unknown as { fixtureBlockSyncSources?: boolean }).fixtureBlockSyncSources
+          && new URL(url, location.href).pathname === "/api/sync/events") this.close();
       }
     };
     (window as unknown as { fixtureSyncSources: EventSource[] }).fixtureSyncSources = sources;
   });
   const samples: Array<Record<string, number | string>> = [];
   const wakeSamples: Array<Record<string, number | string>> = [];
+  const ownerAcknowledgements: Array<{ casesNeeded: number; canonicalRevision?: number }> = [];
+  const ownerCanonicalValues = new Map<number, Record<string, unknown>>();
+  const ownerCanonicalValueStamps = new Map<number, number | undefined>();
+  const finiteNumber = (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isFinite(value) ? value : undefined;
   const timings: string[] = [];
   let injectedDelayMs = 0;
   let failNextPull = false;
   let timeoutNextPull = false;
-  let timeoutWindowUntil = 0;
   let timedOutPulls = 0;
+  let holdTimedOutRetries = false;
+  let heldTimedOutRetryPulls = 0;
+  let releaseTimedOutRetry: (() => void) | undefined;
+  let timedOutRetryGate: Promise<void> | undefined;
   let failedPulls = 0;
   let peerPulls = 0;
   let peerWrites = 0;
@@ -1239,9 +1387,9 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       const request = response.request().postDataJSON() as { payload?: SyncPayload };
       ownerPutOutcomes.push({
         at: Date.now(), snapshotId: body.snapshotId,
-        requestedRunStamp: request.payload?.runValuesUpdatedAt?.[runId],
-        canonicalRunStamp: body.data?.runValuesUpdatedAt?.[runId],
-        casesNeeded: body.data?.runValues?.[runId]?.casesNeeded,
+        requestedRunStamp: finiteNumber(request.payload?.runValuesUpdatedAt?.[runId]),
+        canonicalRunStamp: finiteNumber(body.data?.runValuesUpdatedAt?.[runId]),
+        casesNeeded: finiteNumber(body.data?.runValues?.[runId]?.casesNeeded),
       });
     }).catch(() => {});
   });
@@ -1254,8 +1402,10 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     canonicalOutcome?: string;
     snapshotId?: string;
     phase: PeerWritePhase;
+    failure?: string;
     requestedCasesNeeded?: number;
     canonicalCasesNeeded?: number;
+    canonicalRevision?: number;
     changedRunFields?: string[];
     changedTopLevelFields?: string[];
     changedDayFields?: string[];
@@ -1263,6 +1413,10 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     ownerRunStamp?: number;
     requestedRunStamp?: number;
     canonicalRunStamp?: number;
+    requestedBaseSnapshotId?: string;
+    requestedValueStamp?: number;
+    ownerValueStamp?: number;
+    requestValueDifferenceKeys?: string[];
   };
   let peerWritePhase: Exclude<PeerWritePhase, "unclassified"> = "warmup";
   let peerPutActivityAt = Date.now();
@@ -1307,14 +1461,22 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     if (request.method() === "GET" && timeoutNextPull) {
       timeoutNextPull = false;
       timedOutPulls++;
-      timeoutWindowUntil = Date.now() + 11_000;
-    }
-    if (request.method() === "GET" && timeoutWindowUntil > Date.now()) {
-      // Isolate the existing 10s client deadline from independent canonical
-      // reads too. Letting a parallel read return immediately would correctly
-      // update the UI, but would invalidate this deliberate-outage scenario.
-      await new Promise((resolve) => setTimeout(resolve, Math.max(0, timeoutWindowUntil - Date.now())));
+      // Retain the fixture route beyond the existing 10s client deadline.
+      // Hold later reads separately until the stale-display assertion settles.
+      await new Promise((resolve) => setTimeout(resolve, 11_000));
       await route.abort().catch(() => {});
+    } else if (
+      request.method() === "GET"
+      && holdTimedOutRetries
+      && timedOutRetryGate
+    ) {
+      // Keep any retry behind the timed-out read until the UI's pending
+      // recovery state has been observed. Otherwise a duplicate focus wake
+      // can complete a second GET and make the stale-display check depend on
+      // which of two concurrent reads wins.
+      heldTimedOutRetryPulls++;
+      await timedOutRetryGate;
+      await route.continue();
     } else if (request.method() === "GET" && failNextPull) {
       failNextPull = false;
       failedPulls++;
@@ -1345,9 +1507,30 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
         ? (body as { data?: SyncPayload }).data
         : undefined;
       let requestedCasesNeeded: number | undefined;
+      let requestBaseSnapshotId: string | undefined;
+      let requestedValueStamp: number | undefined;
+      let requestValueDifferenceKeys: string[] | undefined;
       try {
-        const requestBody = request.postDataJSON() as { payload?: SyncPayload };
-        requestedCasesNeeded = requestBody.payload?.runValues?.[runId]?.casesNeeded;
+        const requestBody = request.postDataJSON() as {
+          payload?: SyncPayload;
+          snapshotId?: string;
+        };
+        const payload = requestBody.payload;
+        const requestedValues = payload?.runValues?.[runId];
+        requestedCasesNeeded = finiteNumber(requestedValues?.casesNeeded);
+        requestBaseSnapshotId = requestBody.snapshotId;
+        requestedValueStamp = finiteNumber(payload?.runValuesUpdatedAt?.[runId]);
+        if (typeof requestedCasesNeeded === "number" && requestedValues) {
+          const ownerValues = ownerCanonicalValues.get(requestedCasesNeeded);
+          if (ownerValues) {
+            requestValueDifferenceKeys = [...new Set([
+              ...Object.keys(requestedValues),
+              ...Object.keys(ownerValues),
+            ])].filter((key) =>
+              JSON.stringify((requestedValues as Record<string, unknown>)[key])
+              !== JSON.stringify((ownerValues as unknown as Record<string, unknown>)[key]));
+          }
+        }
       } catch {
         // Keep response evidence even when a request body is unavailable.
       }
@@ -1359,9 +1542,20 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
           && typeof body.snapshotId === "string" ? body.snapshotId : undefined,
         phase,
         ...peerPutDifferences.get(request),
+        canonicalRevision: typeof body === "object" && body !== null
+          && "canonicalRevision" in body
+          && Number.isSafeInteger((body as { canonicalRevision?: unknown }).canonicalRevision)
+          ? Number((body as { canonicalRevision: number }).canonicalRevision)
+          : undefined,
         requestedCasesNeeded,
-        canonicalCasesNeeded: responseData?.runValues?.[runId]?.casesNeeded,
-        canonicalRunStamp: responseData?.runValuesUpdatedAt?.[runId],
+        canonicalCasesNeeded: finiteNumber(responseData?.runValues?.[runId]?.casesNeeded),
+        canonicalRunStamp: finiteNumber(responseData?.runValuesUpdatedAt?.[runId]),
+        requestedBaseSnapshotId: requestBaseSnapshotId,
+        requestedValueStamp,
+        ownerValueStamp: typeof requestedCasesNeeded === "number"
+          ? ownerCanonicalValueStamps.get(requestedCasesNeeded)
+          : undefined,
+        requestValueDifferenceKeys,
       });
     }).catch(() => peerPutOutcomes.push({
       status: response.status(),
@@ -1369,6 +1563,19 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       phase,
     })).finally(() => {
       peerPutResponsesPending--;
+    });
+  });
+  peer.on("requestfailed", (request) => {
+    if (!request.url().includes("/api/sync/today") || request.method() !== "PUT") return;
+    const failure = request.failure()?.errorText;
+    const safeFailure = failure && /^(?:Load request cancelled|net::ERR_ABORTED|net::ERR_CONNECTION_RESET|net::ERR_FAILED|net::ERR_BLOCKED_BY_CLIENT|net::ERR_TIMED_OUT|net::ERR_INTERNET_DISCONNECTED)$/u.test(failure)
+      ? failure
+      : "other";
+    peerPutOutcomes.push({
+      status: 0,
+      unchanged: false,
+      phase: peerPutPhaseByRequest.get(request) ?? "unclassified",
+      failure: safeFailure,
     });
   });
   const isWriteFor = (response: import("@playwright/test").Response, value: number) => {
@@ -1389,9 +1596,19 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       const start = Date.now();
       await page.getByTestId("input-casesNeeded").fill(String(value));
       const response = await ack;
-      const canonical = await response.json() as { data?: SyncPayload };
+      const canonical = await response.json() as { data?: SyncPayload; canonicalRevision?: number };
       lastOwnerCanonical = canonical.data;
+      ownerAcknowledgements.push({
+        casesNeeded: value,
+        canonicalRevision: Number.isSafeInteger(canonical.canonicalRevision)
+          ? Number(canonical.canonicalRevision)
+          : undefined,
+      });
       expect(canonical.data?.runValues?.[runId]?.casesNeeded).toBe(value);
+      if (canonical.data?.runValues?.[runId]) {
+        ownerCanonicalValues.set(value, canonical.data.runValues[runId]);
+      }
+      ownerCanonicalValueStamps.set(value, finiteNumber(canonical.data?.runValuesUpdatedAt?.[runId]));
       const ackMs = Date.now() - start;
       await expect(peer.getByTestId("input-casesNeeded")).toHaveValue(String(value), { timeout: 10_000 });
       const peerMs = Date.now() - start;
@@ -1416,9 +1633,13 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       holdPeerSyncStream = true;
       await peer.evaluate(() => {
         // Playwright offline mode does not terminate existing SSE sockets.
-        // Close the owned fixture streams so wake MUST adopt the HTTP row.
-        (window as unknown as { fixtureSyncSources: EventSource[] })
-          .fixtureSyncSources.forEach((source) => source.close());
+        // Close existing AND future sync streams so wake MUST adopt the HTTP
+        // row, rather than racing its deliberately timed-out read with SSE.
+        const fixtureWindow = window as unknown as {
+          fixtureSyncSources: EventSource[]; fixtureBlockSyncSources: boolean;
+        };
+        fixtureWindow.fixtureBlockSyncSources = true;
+        fixtureWindow.fixtureSyncSources.forEach((source) => source.close());
         Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
         Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
         document.dispatchEvent(new Event("visibilitychange"));
@@ -1428,13 +1649,31 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       const ack = page.waitForResponse((response) => isWriteFor(response, value));
       await page.getByTestId("input-casesNeeded").fill(String(value));
       const ownerResponse = await ack;
-      const ownerBody = await ownerResponse.json() as { data?: SyncPayload; snapshotId?: string };
+      const ownerBody = await ownerResponse.json() as {
+        data?: SyncPayload; snapshotId?: string; canonicalRevision?: number;
+      };
       lastOwnerCanonical = ownerBody.data;
       expect(ownerBody.snapshotId, "the active editor must receive a canonical fingerprint").toEqual(expect.any(String));
       ownerSnapshotIds.add(ownerBody.snapshotId!);
       await ownerResponse.finished();
+      ownerAcknowledgements.push({
+        casesNeeded: value,
+        canonicalRevision: Number.isSafeInteger(ownerBody.canonicalRevision)
+          ? Number(ownerBody.canonicalRevision)
+          : undefined,
+      });
+      if (ownerBody.data?.runValues?.[runId]) {
+        ownerCanonicalValues.set(value, ownerBody.data.runValues[runId]);
+      }
+      ownerCanonicalValueStamps.set(value, finiteNumber(ownerBody.data?.runValuesUpdatedAt?.[runId]));
       failNextPull = sample === 1;
       timeoutNextPull = sample === 4;
+      if (sample === 4) {
+        holdTimedOutRetries = true;
+        timedOutRetryGate = new Promise<void>((resolve) => {
+          releaseTimedOutRetry = resolve;
+        });
+      }
       const startedAt = Date.now();
       await peerContext.setOffline(false);
       await peer.evaluate(() => {
@@ -1449,6 +1688,10 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
         const notice = peer.getByTestId("foreground-recovery-status");
         await expect(notice).toHaveAttribute("data-foreground-recovery-state", "recovering");
         await expect(peer.getByTestId("input-casesNeeded")).not.toHaveValue(String(value));
+        await expect.poll(() => heldTimedOutRetryPulls, { timeout: 15_000 })
+          .toBeGreaterThan(0);
+        releaseTimedOutRetry?.();
+        holdTimedOutRetries = false;
       }
       await expect(peer.getByTestId("input-casesNeeded")).toHaveValue(String(value), { timeout: sample === 4 ? 18_000 : 12_000 });
       // A displayed value is not enough: the recovery owner must finish.
@@ -1465,9 +1708,24 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     const stageMeasurements = await page.evaluate((date) =>
       JSON.parse(localStorage.getItem(`run-calc-sync-measurements:${date}`) ?? "[]"), today());
     // Measurements are fixed numeric fields; never attach cookies or payloads.
-    const evidence = { environment: "isolated-browser", project: testInfo.project.name,
+    const evidence = {
+      environment: "isolated-browser",
+      project: testInfo.project.name,
       network: "loopback, 0/40ms injected request delay, no bandwidth cap",
-      samples, wakeSamples, serverTiming: timings, stageMeasurements, failedPulls, peerPulls, peerWrites, timedOutPulls, ownerPutOutcomes, peerPutOutcomes, browserSignals };
+      samples,
+      wakeSamples,
+      ownerAcknowledgements,
+      serverTiming: timings,
+      stageMeasurements,
+      failedPulls,
+      peerPulls,
+      peerWrites,
+      timedOutPulls,
+      heldTimedOutRetryPulls,
+      ownerPutOutcomes,
+      peerPutOutcomes,
+      browserSignals,
+    };
     console.info(`sync-browser-latency ${JSON.stringify(evidence)}`);
     await testInfo.attach("sync-latency.json", { body: JSON.stringify(evidence), contentType: "application/json" });
     await testInfo.attach("authenticated-peer-converged.png", {
@@ -1491,6 +1749,8 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
       typeof outcome.snapshotId === "string" && ownerSnapshotIds.has(outcome.snapshotId))).toBe(true);
   } finally {
     releasePeerSyncStream();
+    releaseTimedOutRetry?.();
+    holdTimedOutRetries = false;
     await peerContext.close();
   }
 });
@@ -1553,9 +1813,10 @@ test(
       }), { timeout: 10_000 })
       .toBe(17);
 
-    const syncButton = page.locator('button[title="Sync connected"]');
+    const syncButton = page.locator('button[title^="Transport connected · "]');
     await syncButton.click();
-    await expect(page.getByText("Your local change is retained on this device.")).toBeVisible();
+    // The status may already have advanced from Pending to Retrying when the
+    // popover opens; the retained write count and retry action are invariant.
     await expect(page.getByText("Pending writes")).toBeVisible();
     await expect(page.getByText("Retry latest retained change")).toBeVisible();
 
@@ -1864,7 +2125,7 @@ test(
 
 test(
   "stale-base recovery keeps the server conflict, reapplies independent edits and settles after reload",
-  async ({ page }: { page: Page }) => {
+  async ({ page }: { page: Page }, testInfo) => {
     const injectRecoveryCopyStorageFailure =
       process.env.SYNC_RECOVERY_COPY_STORAGE_FAILURE !== "0";
     await page.addInitScript(() => {
@@ -1937,12 +2198,29 @@ test(
     expect((await localRuns(page)).some((run) => run.id === runId)).toBe(true);
     await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
       "title",
-      "Sync connected",
+      /^Transport connected · /,
       { timeout: 20_000 },
     );
 
     await page.evaluate(() => {
       (window as unknown as { blockSyncEvents: () => void }).blockSyncEvents();
+    });
+
+    let staleBaseRouteIntercepted = false;
+    const staleRead = await page.request.get(`/api/sync/today?today=${today()}`, {
+      headers: { "cache-control": "no-store" },
+    });
+    expect(staleRead.status()).toBe(200);
+    // Closing SSE alone does not make a tab stale: foreground recovery can
+    // still refresh its baseline over HTTP. Hold that read at the original
+    // canonical document until the real stale UI write reaches the server.
+    // API-context fixture assertions continue to read the actual server row.
+    await page.route("**/api/sync/today**", async (route) => {
+      if (route.request().method() === "GET" && !staleBaseRouteIntercepted) {
+        await route.fulfill({ response: staleRead });
+      } else {
+        await route.fallback();
+      }
     });
 
     // Advance the canonical server field without notifying this intentionally
@@ -2051,11 +2329,15 @@ test(
       }).catch(() => {});
     });
     let recoveryCopyFaultInjected = false;
-    let staleBaseRouteIntercepted = false;
     let staleBaseObserved = false;
     let queuedIntentBaseCasesNeeded: number | null = null;
+    let queuedIntentEvidence: Record<string, unknown> | null = null;
     await page.route("**/api/sync/today**", async (route) => {
       const request = route.request();
+      if (request.method() === "GET") {
+        await route.fallback();
+        return;
+      }
       if (staleBaseRouteIntercepted || request.method() !== "PUT") {
         await route.continue();
         return;
@@ -2074,7 +2356,7 @@ test(
         return;
       }
       const requestBody = request.postDataJSON() as {
-        payload?: Record<string, unknown>;
+        payload?: SyncPayload;
       };
       if (!requestBody.payload || typeof serverUpdateSnapshotId !== "string") {
         throw new Error("Stale-base fixture could not identify the original canonical snapshot");
@@ -2086,27 +2368,70 @@ test(
         await route.continue();
         return;
       }
-      queuedIntentBaseCasesNeeded = await page.evaluate((targetRunId) => {
+      queuedIntentEvidence = await page.evaluate((targetRunId) => {
         const prefix = "run-calculator:sync-pending-v1:";
         for (let index = 0; index < localStorage.length; index++) {
           const key = localStorage.key(index);
           if (!key?.startsWith(prefix)) continue;
           try {
             const intent = JSON.parse(localStorage.getItem(key) ?? "null") as {
-              baseline?: { runValues?: Record<string, { casesNeeded?: number }> };
-              payload?: { runValues?: Record<string, { casesNeeded?: number }> };
+              baseline?: {
+                dayState?: { runs?: Array<Record<string, unknown>> };
+                runValues?: Record<string, Record<string, unknown>>;
+                runValuesUpdatedAt?: Record<string, unknown>;
+              };
+              payload?: {
+                dayState?: { runs?: Array<Record<string, unknown>> };
+                runValues?: Record<string, Record<string, unknown>>;
+                runValuesUpdatedAt?: Record<string, unknown>;
+              };
             } | null;
             if (intent?.payload?.runValues?.[targetRunId]?.casesNeeded !== 777) continue;
-            const value = intent.baseline?.runValues?.[targetRunId]?.casesNeeded;
-            return typeof value === "number" ? value : null;
+            const baselineRun = intent.baseline?.dayState?.runs?.find((run) => run.id === targetRunId);
+            const queuedRun = intent.payload?.dayState?.runs?.find((run) => run.id === targetRunId);
+            return {
+              casesNeeded: intent.baseline?.runValues?.[targetRunId]?.casesNeeded,
+              baselineRun,
+              queuedRun,
+              baselineRunValues: intent.baseline?.runValues?.[targetRunId],
+              queuedRunValues: intent.payload?.runValues?.[targetRunId],
+              baselineRunValuesUpdatedAt: intent.baseline?.runValuesUpdatedAt?.[targetRunId],
+              queuedRunValuesUpdatedAt: intent.payload?.runValuesUpdatedAt?.[targetRunId],
+            };
           } catch {
             // Ignore unrelated or malformed browser records.
           }
         }
         return null;
       }, runId);
-      const response = await route.fetch();
+      queuedIntentBaseCasesNeeded = typeof queuedIntentEvidence?.casesNeeded === "number"
+        ? queuedIntentEvidence.casesNeeded : null;
       staleBaseRouteIntercepted = true;
+      const response = await route.fetch();
+      const responseBody = await response.body();
+      let fallback: { data?: SyncPayload } | null = null;
+      try {
+        fallback = JSON.parse(responseBody.toString("utf8")) as { data?: SyncPayload };
+      } catch {
+        // Preserve the original response and let the normal assertion report a malformed fallback.
+      }
+      const canonicalRun = fallback?.data?.dayState?.runs
+        ?.find((run) => run.id === runId);
+      await testInfo.attach("stale-base-conflict-diagnostics.json", {
+        contentType: "application/json",
+        body: Buffer.from(JSON.stringify({
+          queuedIntent: queuedIntentEvidence,
+          outgoingRun: requestBody.payload?.dayState?.runs
+            ?.find((run: { id?: string }) => run.id === runId),
+          outgoingRunValues: requestBody.payload?.runValues
+            && (requestBody.payload.runValues as Record<string, unknown>)[runId],
+          outgoingRunValuesUpdatedAt: requestBody.payload?.runValuesUpdatedAt
+            && (requestBody.payload.runValuesUpdatedAt as Record<string, unknown>)[runId],
+          canonicalRun,
+          canonicalRunValues: fallback?.data?.runValues?.[runId],
+          canonicalRunValuesUpdatedAt: fallback?.data?.runValuesUpdatedAt?.[runId],
+        }, null, 2)),
+      });
       if (injectRecoveryCopyStorageFailure) {
         await page.evaluate(() => {
           (window as unknown as { armRecoveryCopyStorageFailure: () => void })
@@ -2114,7 +2439,7 @@ test(
         });
         recoveryCopyFaultInjected = true;
       }
-      await route.fulfill({ response });
+      await route.fulfill({ response, body: responseBody });
     });
     const staleWriteResponse = page.waitForResponse((response) => {
       if (response.request().method() !== "PUT" || !response.url().includes("/api/sync/today")) {
@@ -2199,6 +2524,8 @@ test(
     const conflictActivity = page.locator('[data-testid^="sync-activity-"]')
       .filter({ hasText: "Recovered stale-base write" });
     await expect(conflictActivity).toHaveCount(1, { timeout: 10_000 });
+    // This fixture changes one canonical run-value leaf; independent setup
+    // edits still survive the server-wins rebase.
     await expect(conflictActivity).toContainText("kept the server value for 1 conflict");
     await expect(conflictActivity).toContainText(/reapplied \d+ changes/);
     if (injectRecoveryCopyStorageFailure) {
@@ -2251,7 +2578,7 @@ test(
       });
       await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
         "title",
-        "Sync connected",
+        /^Transport connected · /,
         { timeout: 20_000 },
       );
 
@@ -2627,9 +2954,17 @@ test(
     users.add(username);
     await signUp(page, username);
     await promoteToManager(page);
+    // Keep the live application tab from racing these direct server-contract
+    // writes with its own startup reconciliation. The browser is reopened
+    // after the no-op assertion for the actual wake/reload behavior below.
+    await page.goto("about:blank");
     const runId = `reset-wake-${Date.now()}`;
     const seeded = seededPayload(runId);
-    const first = await putToday(page, seeded);
+    // A no-op fixture must already contain the complete client form shape.
+    // Otherwise startup legitimately materializes missing defaults and races
+    // the exact snapshot-preservation assertion below.
+    seeded.runValues[runId] = { ...DEFAULT_VALUES, ...seeded.runValues[runId] };
+    const first = await putTodayThroughApiContext(page, seeded);
     expect(first.responseStatus).toBe(200);
     const firstSnapshot = first.body.snapshotId;
     expect(typeof firstSnapshot).toBe("string");
@@ -2644,7 +2979,7 @@ test(
     // Re-send the accepted canonical document. The server may either return a
     // refreshed canonical payload after normalization or acknowledge an exact
     // no-op with only its snapshot identity.
-    const normalized = await putToday(page, acceptedPayload);
+    const normalized = await putTodayThroughApiContext(page, acceptedPayload);
     expect(normalized.responseStatus).toBe(200);
     const returnedCanonical = normalized.body.data as SyncPayload | undefined;
     const persistedCanonical = await getToday(page) as SyncPayload;
@@ -2658,24 +2993,29 @@ test(
     // merge; allowing that startup write to race this assertion makes the
     // snapshot comparison depend on viewport/project timing rather than the
     // unchanged-write contract.
-    const unchanged = await page.evaluate(async ({ date, payload, snapshotId }) => {
-      const epochResponse = await fetch("/api/sync/reset-epoch", { cache: "no-store" });
-      const epoch = (await epochResponse.json() as { epoch?: number }).epoch ?? 0;
-      const completePayload = { ...payload, baseSnapshotId: snapshotId };
-      const response = await fetch(`/api/sync/today?today=${date}&epoch=${epoch}`, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ senderId: "unchanged-wake", payload: completePayload, snapshotId }),
-      });
-      return { status: response.status, body: await response.json() as Record<string, unknown> };
-    }, {
-      date: today(),
-      // Re-send the server's accepted canonical document. The server may add
-      // lifecycle stamps while normalizing a new run; reusing the raw fixture
-      // would test repeat-normalization instead of the unchanged-write contract.
-      payload: normalizedPayload,
-      snapshotId: stableSnapshot,
+    // Re-send the server's accepted canonical document. The server may add
+    // lifecycle stamps while normalizing a new run; reusing the raw fixture
+    // would test repeat-normalization instead of the unchanged-write contract.
+    const epochResponse = await page.request.get("/api/sync/reset-epoch", {
+      headers: { "cache-control": "no-store" },
     });
+    expect(epochResponse.ok()).toBe(true);
+    const epoch = (await epochResponse.json() as { epoch?: number }).epoch ?? 0;
+    const unchangedResponse = await page.request.put(
+      `/api/sync/today?today=${today()}&epoch=${epoch}`,
+      {
+        headers: { "content-type": "application/json" },
+        data: {
+          senderId: "unchanged-wake",
+          payload: { ...normalizedPayload, baseSnapshotId: stableSnapshot },
+          snapshotId: stableSnapshot,
+        },
+      },
+    );
+    const unchanged = {
+      status: unchangedResponse.status(),
+      body: await unchangedResponse.json() as Record<string, unknown>,
+    };
     const returnedPayload = unchanged.body.data as SyncPayload | undefined;
     const unchangedDiagnostic = JSON.stringify({
       responseKeys: Object.keys(unchanged.body).sort(),
@@ -2694,16 +3034,26 @@ test(
       `An unchanged canonical write must preserve the snapshot: ${unchangedDiagnostic}`,
     ).toMatchObject({ unchanged: true, snapshotId: stableSnapshot });
     expect(unchanged.body.data).toBeUndefined();
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 20_000 });
 
     const peerContext = await browser.newContext({
       storageState: await page.context().storageState(),
     });
     const peer = await peerContext.newPage();
     const peerSyncRequests: Array<Record<string, string | number | boolean | null>> = [];
+    const peerSyncRequestStartedAt = new WeakMap<Request, number>();
+    peer.on("request", (request) => {
+      const url = new URL(request.url());
+      if (!url.pathname.startsWith("/api/sync/")) return;
+      peerSyncRequestStartedAt.set(request, Date.now());
+    });
     peer.on("requestfinished", async (request) => {
       const url = new URL(request.url());
       if (!url.pathname.startsWith("/api/sync/")) return;
       const entry: Record<string, string | number | boolean | null> = {
+        at: Date.now(),
+        startedAt: peerSyncRequestStartedAt.get(request) ?? null,
         method: request.method(),
         path: url.pathname,
         queryKeys: [...url.searchParams.keys()].sort().join(","),
@@ -2724,7 +3074,7 @@ test(
         entry.responseContainsTestRun = runs.some((run) => run.id === runId);
       }
       if (url.pathname === "/api/sync/today" && request.method() === "PUT") {
-        let body: { payload?: { dayState?: { runs?: Array<{ id?: string }> } } } | null = null;
+        let body: { payload?: { dayState?: { resetAt?: number; runs?: Array<{ id?: string }> } } } | null = null;
         try {
           body = request.postDataJSON() as typeof body;
         } catch {
@@ -2733,6 +3083,26 @@ test(
         const runs = body?.payload?.dayState?.runs ?? [];
         entry.requestRunCount = runs.length;
         entry.requestContainsTestRun = runs.some((run) => run.id === runId);
+        entry.requestResetAt = Number.isSafeInteger(body?.payload?.dayState?.resetAt)
+          ? body!.payload!.dayState!.resetAt!
+          : null;
+        const responseBody = await response?.json().catch(() => null) as {
+          stale?: boolean;
+          resetEpoch?: number;
+          dayState?: { runs?: Array<{ id?: string }> };
+          data?: { dayState?: { resetAt?: number; runs?: Array<{ id?: string }> } };
+        } | null;
+        const responseDayState = responseBody?.data?.dayState ?? responseBody?.dayState;
+        entry.responseStale = responseBody?.stale === true;
+        entry.responseEpoch = Number.isSafeInteger(responseBody?.resetEpoch)
+          ? responseBody!.resetEpoch!
+          : null;
+        entry.responseResetAt = Number.isSafeInteger(responseDayState?.resetAt)
+          ? responseDayState!.resetAt!
+          : null;
+        entry.responseRunCount = responseDayState?.runs?.length ?? null;
+        entry.responseContainsTestRun = (responseDayState?.runs ?? [])
+          .some((run) => run.id === runId);
       }
       peerSyncRequests.push(entry);
     });
@@ -2747,6 +3117,7 @@ test(
           ? Number(url.searchParams.get("epoch"))
           : null,
         status: null,
+        error: request.failure()?.errorText ?? "unknown",
       });
     });
     try {
@@ -2755,6 +3126,37 @@ test(
         // canonical run before it becomes the intentionally stale device.
         localStorage.removeItem("run-calc-day");
         const writesKey = "e2e-sync-reset-day-state-writes";
+        const fetchWritesKey = "e2e-sync-reset-fetch-writes";
+        const originalFetch = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+          try {
+            const requestLike = input && typeof input === "object"
+              ? input as { url?: unknown; method?: unknown }
+              : undefined;
+            const requestUrl = typeof requestLike?.url === "string" ? requestLike.url : String(input);
+            const url = new URL(requestUrl, window.location.href);
+            const method = (init?.method
+              ?? (typeof requestLike?.method === "string" ? requestLike.method : "GET")).toUpperCase();
+            if (url.pathname === "/api/sync/today" && method === "PUT") {
+              const entries = JSON.parse(sessionStorage.getItem(fetchWritesKey) ?? "[]") as Array<{
+                at: number;
+                epoch: number | null;
+                stack: string[];
+              }>;
+              entries.push({
+                at: Date.now(),
+                epoch: url.searchParams.has("epoch")
+                  ? Number(url.searchParams.get("epoch"))
+                  : null,
+                stack: (new Error().stack ?? "").split("\n").slice(2, 10).map((line) => line.trim()),
+              });
+              sessionStorage.setItem(fetchWritesKey, JSON.stringify(entries.slice(-20)));
+            }
+          } catch {
+            // Keep this diagnostic route- and stack-only; never retain request bodies.
+          }
+          return originalFetch(input, init);
+        };
         const originalSetItem = Storage.prototype.setItem;
         Storage.prototype.setItem = function (key: string, value: string) {
           if (key === "run-calc-day") {
@@ -2790,21 +3192,28 @@ test(
       await peer.getByTestId("tab-run").waitFor({ state: "attached", timeout: 20_000 });
       await expect(peer.getByTestId("sync-status-button")).toHaveAttribute(
         "title",
-        "Sync connected",
+        /^Transport connected · /,
         { timeout: 20_000 },
       );
       await expect.poll(
         async () => (await localRuns(peer)).some((run) => run.id === runId),
         { timeout: 20_000 },
       ).toBe(true);
+      const peerOrigin = new URL(peer.url()).origin;
       await peerContext.setOffline(true);
       await expect.poll(
         () => peer.evaluate(() => navigator.onLine),
         { timeout: 5_000 },
       ).toBe(false);
 
-      // Use the context request client so the reset broadcast can navigate the
-      // page without destroying an in-flight page.evaluate execution context.
+      // Chromium must still exercise the reload path; WebKit may adopt the
+      // reset in place and is verified through the canonical epoch below.
+      const chromiumResetNavigation = testInfo.project.name === "webkit"
+        ? undefined
+        : peer.waitForEvent("framenavigated", {
+          predicate: (frame) => frame === peer.mainFrame(),
+          timeout: 20_000,
+        }).then(() => true).catch(() => false);
       const resetRequestedAt = Date.now();
       const resetResponse = await page.request.post("/api/sync/reset", {
         data: { reason: "sync convergence test" },
@@ -2828,24 +3237,89 @@ test(
       ).toMatchObject({ epoch: reset.body.epoch, runCount: 0, containsTestRun: false });
 
       // The stale device must reconcile the new epoch on wake, not republish
-      // its pre-reset run.  Failed/reset-stale responses are safe no-ops.
-      const resetNavigation = peer.waitForEvent("framenavigated", {
-        predicate: (frame) => frame === peer.mainFrame(),
-        timeout: 20_000,
-      });
+      // its pre-reset run. Assert the reset epoch and canonical baseline
+      // directly; the browser may adopt the reset in place or reload.
       await peerContext.setOffline(false);
-      await resetNavigation;
+      // Playwright's WebKit offline toggle updates navigator.onLine but does
+      // not consistently dispatch the foreground wake signals.
+      await peer.evaluate(() => {
+        window.dispatchEvent(new Event("online"));
+        window.dispatchEvent(new Event("focus"));
+      });
+      if (chromiumResetNavigation) {
+        expect(
+          await chromiumResetNavigation,
+          "Chromium reset recovery should navigate the stale peer",
+        ).toBe(true);
+      }
       await peer.waitForLoadState("domcontentloaded");
       await peer.getByTestId("tab-run").waitFor({
         state: "attached",
         timeout: 20_000,
       });
-      const adoptedResetEpoch = await peer.evaluate(() => {
-        const raw = localStorage.getItem("run-calc-reset-epoch");
-        return raw === null ? 0 : JSON.parse(raw) as number;
-      });
-      expect(adoptedResetEpoch).toBe(reset.body.epoch);
       try {
+        await expect.poll(async () => {
+          if (new URL(peer.url()).origin !== peerOrigin) return null;
+          return peer.evaluate(() => {
+            const raw = localStorage.getItem("run-calc-reset-epoch");
+            return raw === null ? 0 : JSON.parse(raw) as number;
+          }).catch((error: unknown) => {
+            // WebKit can briefly expose an opaque origin while it replaces a
+            // document. Retry that transition only; a persistent wrong origin
+            // or epoch still fails the exact reset assertion below.
+            const message = error instanceof Error ? error.message : String(error);
+            if (/SecurityError|execution context was destroyed|frame was detached/i.test(message)) {
+              return null;
+            }
+            throw error;
+          });
+        }, {
+          message: "the waking peer adopts the server reset epoch",
+          timeout: 20_000,
+        }).toBe(reset.body.epoch);
+      } catch (error) {
+        const wakeState = await peer.evaluate(() => ({
+          online: navigator.onLine,
+          visibility: document.visibilityState,
+          resetEpoch: localStorage.getItem("run-calc-reset-epoch"),
+          readyState: document.readyState,
+        })).catch(() => ({ pageUnavailable: true }));
+        const diagnostics = {
+          wakeState,
+          serverImmediatelyAfterReset: resetServerSummary,
+          syncRequests: peerSyncRequests,
+        };
+        await testInfo.attach("peer-reset-adoption-diagnostics.json", {
+          body: JSON.stringify(diagnostics),
+          contentType: "application/json",
+        }).catch(() => {});
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)}\nReset adoption evidence: ${JSON.stringify(diagnostics)}`,
+        );
+      }
+      // The exact epoch was asserted by the retrying poll above. Avoid a
+      // second one-shot page evaluation here: the reset handler can reload
+      // immediately after that acknowledgement, and the baseline poll below
+      // already waits through that expected document replacement.
+      const hasResetBaselineResponse = () => peerSyncRequests.some((entry) =>
+        entry.method === "GET"
+        && entry.path === "/api/sync/today"
+        && typeof entry.at === "number"
+        && entry.at >= resetRequestedAt
+        && typeof entry.startedAt === "number"
+        && entry.startedAt >= resetRequestedAt
+        && typeof entry.queryKeys === "string"
+        && entry.queryKeys.split(",").includes("today")
+        && entry.status === 200
+        && entry.responseEpoch === reset.body.epoch
+        && entry.responseRunCount === 0
+        && entry.responseContainsTestRun === false,
+      );
+      try {
+        await expect.poll(hasResetBaselineResponse, {
+          message: "peer received the empty canonical snapshot after the reset",
+          timeout: 20_000,
+        }).toBe(true);
         await expect.poll(
           async () => peer.evaluate((after) => {
             const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
@@ -2867,7 +3341,16 @@ test(
                 return false;
               }
             });
-          }, resetRequestedAt),
+          }, resetRequestedAt).catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error);
+            // Cross-tab reset adoption deliberately reloads a stale document.
+            // Retry only while WebKit tears down the old execution context;
+            // the baseline acknowledgement assertion remains exact.
+            if (/SecurityError|execution context was destroyed|frame was detached/i.test(message)) {
+              return false;
+            }
+            throw error;
+          }),
           {
             message: "peer accepted a canonical baseline after the reset",
             timeout: 20_000,
@@ -2893,6 +3376,16 @@ test(
           staleDayStateWrites,
           "a reset-era epoch must never persist the pre-reset run",
         ).toEqual([]);
+        const serverAfterWake = await getToday(page);
+        const serverAfterWakeDay = serverAfterWake.dayState as SyncPayload["dayState"];
+        expect(
+          {
+            epoch: serverAfterWake.resetEpoch,
+            runCount: serverAfterWakeDay.runs.length,
+            containsTestRun: serverAfterWakeDay.runs.some((run) => run.id === runId),
+          },
+          "the sleeping peer must not republish its stale run after adopting the reset",
+        ).toMatchObject({ epoch: reset.body.epoch, runCount: 0, containsTestRun: false });
       } catch (error) {
         const postResetBaselineReceived = await peer.evaluate((after) => {
           const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
@@ -2934,10 +3427,25 @@ test(
             containsTestRun: runs.some((run) => run.id === targetRunId),
           };
         }, runId).catch(() => ({ pageUnavailable: true }));
+        const serverAfterWake = await getToday(page).then((snapshot) => {
+          const dayState = snapshot.dayState as SyncPayload["dayState"];
+          return {
+            epoch: snapshot.resetEpoch,
+            runCount: dayState.runs.length,
+            containsTestRun: dayState.runs.some((run) => run.id === runId),
+          };
+        }).catch(() => ({ unavailable: true }));
         const diagnostics = {
           localState,
           postResetBaselineReceived,
+          postResetCanonicalResponseReceived: hasResetBaselineResponse(),
           serverImmediatelyAfterReset: resetServerSummary,
+          serverAfterWake,
+          wakeState: await peer.evaluate(() => ({
+            online: navigator.onLine,
+            visibility: document.visibilityState,
+            readyState: document.readyState,
+          })).catch(() => ({ pageUnavailable: true })),
           foregroundPageLocalState: await page.evaluate((targetRunId) => {
             const raw = localStorage.getItem("run-calc-day");
             try {
@@ -2960,6 +3468,11 @@ test(
             ) as Array<{ at: number; epoch: number; containsTestRun: boolean }>;
             return writes.filter((write) => write.at >= after);
           }, resetRequestedAt).catch(() => []),
+          syncPutCallStacks: await peer.evaluate(() => {
+            return JSON.parse(
+              sessionStorage.getItem("e2e-sync-reset-fetch-writes") ?? "[]",
+            ) as Array<{ at: number; epoch: number | null; stack: string[] }>;
+          }).catch(() => []),
           syncRequests: peerSyncRequests,
         };
         await testInfo.attach("peer-reset-diagnostics.json", {
@@ -3129,7 +3642,12 @@ test(
     const username = uid();
     users.add(username);
     const fixture = scheduleMoveFixture();
-    const evidence = observeScheduleMoveEvidence(page);
+    const evidence = observeScheduleMoveEvidence(
+      page,
+      testInfo.project.name.includes("webkit"),
+      testInfo,
+      true,
+    );
     let forcedDestinationFailures = 0;
     const destinationFailureRoute = async (route: Route) => {
       const request = route.request();
@@ -3189,6 +3707,9 @@ test(
       await page.unroute("**/api/sync/**", destinationFailureRoute);
       await expect(confirmMove).toBeEnabled();
       await confirmMove.click();
+      await expect.poll(() => evidence.scheduleMoveRequests.length, {
+        message: "The retry should issue a second schedule-move request",
+      }).toBe(2);
       await expect(page.getByTestId("schedule-today-card")).toContainText("2 runs on today's plan");
       await expect(page.getByTestId(`schedule-day-${fixture.futureDate}`)).toHaveCount(0);
       expect(evidence.pageErrors).toEqual([]);
@@ -3206,7 +3727,12 @@ test(
     const username = uid();
     users.add(username);
     const fixture = scheduleMoveFixture();
-    const evidence = observeScheduleMoveEvidence(page);
+    const evidence = observeScheduleMoveEvidence(
+      page,
+      testInfo.project.name.includes("webkit"),
+      testInfo,
+      true,
+    );
     let committedResponsesHidden = 0;
     const lostAcknowledgementRoute = async (route: Route) => {
       const request = route.request();
@@ -3251,9 +3777,10 @@ test(
 
       await expect(page.getByRole("alert")).toContainText("The move result is uncertain.");
       expect(committedResponsesHidden).toBe(1);
+      // Full-page capture resizes this dynamic schedule and triggers a WebKit
+      // ResizeObserver pageerror; a viewport screenshot still preserves state.
       await page.screenshot({
         path: testInfo.outputPath("05-lost-move-acknowledgement.png"),
-        fullPage: true,
       });
 
       // The response was lost after commit. Reloading reads canonical state;
@@ -3276,10 +3803,10 @@ test(
         fixture.liveRunId,
         fixture.futureRunId,
       ]);
+      await verifyReloadDiagnostics(evidence.pageErrors, testInfo);
       expect(evidence.pageErrors).toEqual([]);
       await page.screenshot({
         path: testInfo.outputPath("06-lost-move-after-reload.png"),
-        fullPage: true,
       });
     } finally {
       await page.unroute("**/api/sync/**", lostAcknowledgementRoute).catch(() => {});
@@ -3307,7 +3834,11 @@ test(
     })();
     const secondRunId = `${fixture.futureRunId}-second`;
     const appendRunId = `${fixture.futureRunId}-append`;
-    const evidence = observeScheduleMoveEvidence(page);
+    const evidence = observeScheduleMoveEvidence(
+      page,
+      testInfo.project.name.includes("webkit"),
+      testInfo,
+    );
     const readRunIds = (date: string) => page.evaluate(async (targetDate) => {
       const response = await fetch(`/api/sync/${targetDate}`, { cache: "no-store" });
       const data = await response.json() as { dayState?: { runs?: Array<{ id?: string }> } } | null;
@@ -3372,7 +3903,7 @@ test(
     const username = uid();
     users.add(username);
     const fixture = scheduleMoveFixture();
-    const evidence = observeScheduleMoveEvidence(page);
+    let evidence: ReturnType<typeof observeScheduleMoveEvidence> | undefined;
     let eligibilityChecks = 0;
     // API integration coverage checks the real started-run/time boundary.
     // This browser fixture isolates the UI branch from wall-clock timing.
@@ -3405,6 +3936,12 @@ test(
     }, date);
 
     try {
+      const scheduleEvidence = observeScheduleMoveEvidence(
+        page,
+        testInfo.project.name.includes("webkit"),
+        testInfo,
+      );
+      evidence = scheduleEvidence;
       await signUp(page, username);
       await promoteToManager(page);
       await seedScheduleMoveFixture(page, fixture);
@@ -3455,10 +3992,10 @@ test(
         fixture.liveRunId,
         fixture.futureRunId,
       ]);
-      expect(evidence.pageErrors).toEqual([]);
+      expect(scheduleEvidence.pageErrors).toEqual([]);
     } finally {
       await page.unroute("**/api/sync/schedule-swap-eligibility**", blockTodaySwapRoute).catch(() => {});
-      await attachScheduleMoveEvidence(testInfo, evidence);
+      if (evidence) await attachScheduleMoveEvidence(testInfo, evidence);
       await cleanupScheduleMoveFixture(fixture);
     }
   },

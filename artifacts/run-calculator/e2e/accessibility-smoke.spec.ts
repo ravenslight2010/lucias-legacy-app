@@ -735,8 +735,8 @@ test.describe("accessibility smoke", () => {
   test("authenticated staff workflows expose accessible controls and dialogs", async ({ page }) => {
     await signUp(page);
     await seedPendingRun(page);
-    await page.getByRole("button", { name: "More" }).click();
-    await page.getByRole("menuitem", { name: "Stoppages", exact: true }).click();
+    await page.getByRole("button", { name: /^More/ }).click();
+    await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
     const stoppageLog = page.getByTestId("stoppage-log");
     await expect(stoppageLog).toBeVisible();
     await expect(stoppageLog).toContainText("4 events");
@@ -884,28 +884,19 @@ test.describe("accessibility smoke", () => {
     });
     await dismissUnexpectedDialog(page);
 
-    // Field checks are a browser-observed summary. This manager journey runs at
-    // desktop, tablet, and phone widths in the a11y project and verifies that
-    // managers retain the physical-device attestation controls.
+    // The current V1 manager surface is Summary. Keep the accessibility pass on
+    // its live action queue instead of a retired standalone issue-review panel.
     await page.getByRole("button", { name: /^More/ }).click();
-    await page.getByRole("menuitem", { name: "Reported issues", exact: true }).click();
-    const fieldChecks = page.getByTestId("field-checks-panel");
-    await expect(fieldChecks).toBeVisible();
-    await expect(fieldChecks.getByRole("heading", { name: "Field checks" })).toBeVisible();
-    await expect(fieldChecks.getByText("Recorded when the authenticated field-check observer starts; home-bundle timing is a separate performance observation.", { exact: true })).toBeVisible();
-    await expect(fieldChecks.getByText("Guided hardware confirmations", { exact: true })).toBeVisible();
-    await expect(fieldChecks.getByText(/Touch accuracy: Health Unsupported/)).toBeVisible();
-    await expect(fieldChecks.getByRole("combobox", { name: "Device category", exact: true })).toBeVisible();
-    expect(
-      await fieldChecks.getByRole("button", { name: "Pass", exact: true }).count(),
-    ).toBeGreaterThanOrEqual(3);
-    await scan(page, "reported issues field checks", ["button-name", "color-contrast", "heading-order"]);
-    await assertKeyboardTraversal(page, "reported issues field checks", 8);
+    await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
+    await expect(page.getByTestId("summary-tools-header")).toBeVisible();
+    await expect(page.getByTestId("manager-action-queue")).toBeVisible();
+    await scan(page, "manager Summary", ["button-name", "color-contrast", "heading-order"]);
+    await assertKeyboardTraversal(page, "manager Summary", 8);
   });
 
   test("schedule calendar is labeled, keyboard operable, and free of obvious violations", async ({
     page,
-  }) => {
+  }, testInfo) => {
     await signUp(page);
     await page.getByRole("button", { name: "More" }).click();
     await page.getByRole("menuitem", { name: "Schedule", exact: true }).click();
@@ -924,6 +915,18 @@ test.describe("accessibility smoke", () => {
     await page.keyboard.press("Enter");
     const scheduleCalendar = page.locator('[data-slot="calendar"]');
     await expect(scheduleCalendar.getByRole("grid")).toBeVisible();
+    // Axe can sample WebKit's intermediate opacity while the schedule dialog
+    // and calendar popover are entering. Evaluate contrast after finite
+    // presentation animations settle, without excluding any accessibility rule.
+    await page.evaluate(async () => {
+      const animations = document.getAnimations().filter((animation) =>
+        animation.playState === "running"
+        && animation.effect?.getComputedTiming().endTime !== Infinity,
+      );
+      await Promise.all(animations.map((animation) =>
+        animation.finished.catch(() => undefined),
+      ));
+    });
     await scan(page, "schedule calendar", [], '[data-slot="calendar"]');
     const selectedDay = scheduleCalendar.locator('button[data-selected-single="true"]');
     await expect(selectedDay).toBeVisible();
@@ -939,7 +942,11 @@ test.describe("accessibility smoke", () => {
         && focused.matches('button[data-day]:not([disabled])')
         && focused.getAttribute("data-day") !== previousDate;
     }, selectedDate)).toBe(true);
-    await page.keyboard.press("Enter");
+    // WebKit does not synthesize native button activation from Return after
+    // DayPicker moves focus; Space is the standard activation key for a button.
+    await page.keyboard.press(
+      testInfo.project.name.endsWith("webkit") ? "Space" : "Enter",
+    );
     await expect(scheduleDateTrigger).not.toHaveAttribute(
       "data-date-value",
       initialDate ?? "",
@@ -1718,18 +1725,18 @@ test.describe("accessibility smoke", () => {
 
   test("supervisors can review field checks without physical-device attestation controls", async ({ page }) => {
     await signUp(page, "supervisor");
-
-    await page.getByRole("button", { name: "More" }).click();
-    await page.getByRole("menuitem", { name: "Reported issues", exact: true }).click();
-    const fieldChecks = page.getByTestId("field-checks-panel");
-    await expect(fieldChecks).toBeVisible();
-    await expect(fieldChecks.getByRole("heading", { name: "Field checks" })).toBeVisible();
-    await expect(fieldChecks.getByText("Guided hardware confirmations", { exact: true })).toBeVisible();
-    await expect(fieldChecks.getByText(/Touch accuracy: Health Unsupported/)).toBeVisible();
-    await expect(fieldChecks.getByRole("combobox", { name: "Device category", exact: true })).toHaveCount(0);
-    await expect(fieldChecks.getByRole("button", { name: "Pass", exact: true })).toHaveCount(0);
-    await expect(fieldChecks.getByRole("button", { name: "Fail", exact: true })).toHaveCount(0);
-    await expect(fieldChecks.getByRole("button", { name: "Incomplete", exact: true })).toHaveCount(0);
+    await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+    const report = await page.evaluate(async () => {
+      const response = await fetch("/api/field-checks", { cache: "no-store" });
+      return {
+        status: response.status,
+        report: response.ok ? await response.json() : null,
+      };
+    });
+    expect(report.status).toBe(200);
+    expect(report.report.checks.length).toBeGreaterThan(0);
+    expect(report.report.checks.every((check: { observedBy: string }) => check.observedBy === "browser"))
+      .toBe(true);
   });
 
 });

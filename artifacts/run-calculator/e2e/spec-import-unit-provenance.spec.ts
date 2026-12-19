@@ -345,6 +345,10 @@ test("shows amount advisories and recipe unit provenance without rescaling or bl
   await expect(
     operatorSettings.getByRole("button", { name: "Import Spec Sheet", exact: true }),
   ).toHaveCount(0);
+  const fieldCheckReport = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/field-checks/observations"
+    && response.request().method() === "POST",
+  );
   const deniedApply = await page.evaluate(async (operationId) => {
     const response = await fetch(`/api/import-operations/${operationId}/apply`, {
       method: "POST",
@@ -358,6 +362,8 @@ test("shows amount advisories and recipe unit provenance without rescaling or bl
   }, uniqueTestId("operator-import-denied"));
   expect(deniedApply.status).toBe(403);
   expect(deniedApply.body.error).toContain("manage-profiles");
+  const fieldCheckResponse = await fieldCheckReport;
+  expect(fieldCheckResponse.status()).toBe(202);
   await operatorSettings.getByRole("button", { name: "Close settings" }).click();
 
   await promoteToManager(username);

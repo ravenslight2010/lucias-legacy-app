@@ -363,8 +363,14 @@ test("Summary card keeps an uncommitted note focused across a live timer tick", 
   await expect(
     page.getByRole("button", { name: "STOP RUN", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
+  const moreMenuButton = page.getByRole("button", { name: "More" });
+  const summaryMenuItem = page.getByRole("menuitem", { name: "Summary", exact: true });
+  await moreMenuButton.click();
+  await summaryMenuItem.click();
+  // Let the menu complete its normal focus return before measuring whether a
+  // later live update steals focus from the notes editor.
+  await expect(summaryMenuItem).toBeHidden();
+  await expect(moreMenuButton).toBeFocused();
 
   const summaryCard = page.getByTestId(`run-summary-${runId}`);
   await expect(summaryCard).toBeVisible();

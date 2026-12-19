@@ -285,7 +285,7 @@ describe("SpecImportDialog two-step wizard", () => {
     expect(apply.disabled).toBe(false);
     fireEvent.click(apply);
     expect(onConfirm).toHaveBeenCalledWith(
-      expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything(), true, "review-signature", false,
+      expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything(), true, "review-signature",
     );
   });
 
@@ -740,18 +740,22 @@ describe("SpecImportDialog two-step wizard", () => {
     expect(screen.queryByTestId("spec-source-preview")).toBeNull();
   });
 
-  it("keeps unbound gold capture unavailable even when legacy configuration enables it", () => {
+  it("submits only the current reviewed import contract without legacy flags", () => {
     const onConfirm = vi.fn();
     renderDialog(
       makePrepared([{ brand: "Aldo Foods", flavor: "Classic", applicators: [], pepperonis: [] }]),
       onConfirm,
-      {},
-      undefined,
-      {},
-      true,
     );
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: /Apply 1 item/ }));
-    expect(onConfirm.mock.calls[0]?.at(-1)).toBe(false);
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      false,
+      "review-signature",
+    );
   });
 });

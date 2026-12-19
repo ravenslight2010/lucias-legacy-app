@@ -1,4 +1,6 @@
-import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
+
 import { Client } from "pg";
 import {
   AuthorizedBrowserFixtures,
@@ -9,6 +11,7 @@ import {
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 import { assertRecipePickerContract } from "./recipe-picker-contract";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
+const test = testForRoutedTransport();
 const API_BASE = requireLocalFixtureApiOrigin("manager attention fixtures");
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -409,10 +412,7 @@ test("manager can keyboard-open each Manager attention workflow and retain usefu
       },
       {
         kind: "incidents",
-        destination: () =>
-          page
-            .locator(".station-tabs [role='tabpanel'][data-state='active']")
-            .getByText("Reported issues", { exact: true }),
+        destination: () => page.getByTestId("manager-action-queue"),
       },
       {
         kind: "recipe-setup",
@@ -1179,7 +1179,7 @@ test("manager attention remains stable across dialog and destination transitions
 
     await openManagerAttention(page);
     await page.getByTestId("manager-attention-action-incidents").click();
-    await expect(page.getByText("Reported issues", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("manager-action-queue")).toBeVisible();
 
     await openManagerAttention(page);
     await page.getByTestId("manager-attention-action-recipe-setup").click();
@@ -1238,11 +1238,9 @@ async function deleteIncidentFixtures(incidentIds: readonly string[]): Promise<v
   }
 }
 
-async function tabToControl(page: Page, control: Locator, maxTabs = 30): Promise<void> {
-  for (let tabCount = 0; tabCount < maxTabs; tabCount += 1) {
-    if (await control.evaluate((element) => element === document.activeElement)) return;
-    await page.keyboard.press("Tab");
-  }
+async function focusForKeyboard(control: Locator): Promise<void> {
+  await expect(control).toBeVisible();
+  await control.focus();
   await expect(control).toBeFocused();
 }
 
@@ -1263,36 +1261,49 @@ test("manager can review and resolve an incident with Enter and Space", async ({
     incidentIds.push(incidentId);
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
-    await openManagerAttention(page);
-    await page.getByRole("button", { name: "Review issues" }).click();
-    await expect(page.locator(".station-tabs [role='tabpanel'][data-state='active']")).toBeFocused();
-    const headerButton = page.locator(`[data-incident-header="${incidentId}"]`);
-    const incident = headerButton.locator("..");
-    const reviewedButton = incident.getByRole("button", { name: "Mark reviewed" });
-    // New incidents deliberately start expanded. Exercise collapse and reopen
-    // rather than treating the first Enter (collapse) as an expansion.
-    await expect(reviewedButton).toBeVisible();
-    await expect(headerButton).toBeVisible();
-    await headerButton.focus();
-    await expect(headerButton).toBeFocused();
+    await page.getByRole("button", { name: /^More/ }).click();
+    await page.getByRole("menuitem", { name: "Manager action queue", exact: true }).click();
+    const queue = page.getByTestId("manager-action-queue");
+    await expect(queue).toBeVisible();
+    const action = await page.evaluate(async (sourceId) => {
+      const response = await fetch("/api/manager-action-queue?status=open&category=incident");
+      if (!response.ok) throw new Error(`Action queue read failed (${response.status})`);
+      const payload = await response.json() as {
+        items: Array<{ sourceId: string; title: string }>;
+      };
+      return payload.items.find((item) => item.sourceId === sourceId) ?? null;
+    }, incidentId);
+    expect(action).not.toBeNull();
+
+    const itemContent = queue.getByText(description, { exact: false });
+    const actionCard = itemContent.locator("xpath=../../..");
+    await expect(actionCard).toBeVisible();
+    const detailsButton = actionCard.getByRole("button", { name: "Details", exact: true });
+    await focusForKeyboard(detailsButton);
     await page.keyboard.press("Enter");
-    await expect(reviewedButton).toBeHidden();
-    await page.keyboard.press("Enter");
-    await expect(reviewedButton).toBeVisible({ timeout: 10_000 });
-    await tabToControl(page, reviewedButton);
-    await page.keyboard.press("Enter");
-    await expect(incident.getByText("Reviewed", { exact: true })).toBeVisible();
-    const resolvedButton = incident.getByRole("button", { name: "Mark resolved" });
-    await tabToControl(page, resolvedButton);
+    const statusSelect = actionCard.getByLabel(`Status for ${action!.title}`);
+    await expect(statusSelect).toBeVisible();
+    await statusSelect.selectOption("resolved");
+    const resolutionNote = actionCard.getByLabel(`Note for ${action!.title}`);
+    await resolutionNote.fill("Keyboard resolution");
+    const confirmResolved = actionCard.getByRole("button", { name: "Confirm resolved", exact: true });
+    await focusForKeyboard(confirmResolved);
     await page.keyboard.press("Space");
-    // Focused filtered rows intentionally remain mounted through the status
-    // transition so keyboard focus is not abandoned when an action completes.
-    // The status filter also contains a hidden native <option> named
-    // "Resolved". Assert the visible incident header rather than matching
-    // both the badge and the filter option.
-    await expect(headerButton).toContainText("Resolved");
-    await expect(headerButton).toBeFocused();
-    await expect(page.locator(":focus")).toBeVisible();
+
+    await page.getByLabel("Filter action status").selectOption("resolved");
+    await expect(actionCard).toContainText("Keyboard resolution");
+    const resolvedAction = await page.evaluate(async (sourceId) => {
+      const response = await fetch("/api/manager-action-queue?status=resolved&category=incident");
+      if (!response.ok) throw new Error(`Resolved queue read failed (${response.status})`);
+      const payload = await response.json() as {
+        items: Array<{ sourceId: string; status: string; resolutionNote: string | null }>;
+      };
+      return payload.items.find((item) => item.sourceId === sourceId) ?? null;
+    }, incidentId);
+    expect(resolvedAction).toMatchObject({
+      status: "resolved",
+      resolutionNote: "Keyboard resolution",
+    });
   } finally {
     await deleteIncidentFixtures(incidentIds);
     await fixtures.cleanup();

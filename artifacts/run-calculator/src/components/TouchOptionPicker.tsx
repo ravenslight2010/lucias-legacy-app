@@ -139,13 +139,13 @@ export function TouchOptionPicker({
 
       <DialogContent
         aria-modal="true"
-        className="max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-md gap-0 overflow-hidden p-0"
+        className="min-w-0 max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-md gap-0 overflow-hidden p-0"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           restoreFocus();
         }}
       >
-        <DialogHeader className="border-b border-border/60 px-5 pb-4 pt-5 pr-12 text-left">
+        <DialogHeader className="min-w-0 border-b border-border/60 px-5 pb-4 pt-5 pr-12 text-left">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             Current selection: {selected ? optionText(selected.label) : placeholder}
@@ -153,7 +153,7 @@ export function TouchOptionPicker({
         </DialogHeader>
 
         {searchable && (
-          <div className="border-b border-border/60 px-5 py-3">
+          <div className="min-w-0 border-b border-border/60 px-5 py-3">
             <label className="sr-only" htmlFor={`${id ?? "touch-option"}-search`}>
               Search {title}
             </label>
@@ -163,7 +163,7 @@ export function TouchOptionPicker({
               onChange={(event) => setQuery(event.target.value)}
               placeholder={onAddOption ? "Search or add…" : "Search options…"}
               autoFocus
-              className="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-1 focus:ring-ring"
+              className="block min-h-11 min-w-0 w-full max-w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-1 focus:ring-ring"
             />
           </div>
         )}
@@ -171,7 +171,7 @@ export function TouchOptionPicker({
         <div
           role="listbox"
           aria-label={title}
-          className="min-h-0 max-h-[min(60vh,28rem)] overflow-y-auto overscroll-contain px-3 py-2"
+          className="min-h-0 min-w-0 max-h-[min(60vh,28rem)] overflow-y-auto overscroll-contain px-3 py-2"
           data-testid={dataTestId ? `${dataTestId}-options` : "touch-option-picker-options"}
         >
           {filteredOptions.map((option, index) => {
@@ -257,7 +257,7 @@ export function TouchOptionPicker({
           )}
         </div>
 
-        <DialogFooter className="border-t border-border/60 px-5 py-3">
+        <DialogFooter className="min-w-0 border-t border-border/60 px-5 py-3">
           <DialogClose asChild>
             <button type="button" className="min-h-11 w-full rounded-md border border-border px-4 text-sm font-semibold hover:bg-muted">
               Cancel

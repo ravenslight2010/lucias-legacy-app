@@ -31,16 +31,27 @@ describe("legacy facility-list review", () => {
     expect(screen.getByText(/Current Brand/)).toBeTruthy();
     expect(screen.getByText(/Old Brand/)).toBeTruthy();
     expect(screen.queryByText(/\[.*Brand.*\]/)).toBeNull();
+    const details = screen.getByTestId("factory-directory-review").querySelector("details")!;
+    fireEvent.click(within(details).getByText("1 saved facility-list edits need review"));
+    expect(details.open).toBe(true);
+    await act(async () => {
+      hydrateFromServer({
+        [BRANDS_KEY]: { value: ["Updated Current Brand"], updatedAt: new Date().toISOString() },
+      });
+    });
+    expect(details.open).toBe(true);
+    expect(screen.getByText(/Updated Current Brand/)).toBeTruthy();
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Remove saved copy from this device" }));
     });
 
     expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("will not change the facility’s shared value"));
-    expect(directoryRaw(BRANDS_KEY)).toBe('["Current Brand"]');
+    expect(directoryRaw(BRANDS_KEY)).toBe('["Updated Current Brand"]');
     expect(localStorage.getItem(BRANDS_KEY)).toBeNull();
     expect(screen.queryByText(/Old Brand/)).toBeNull();
     expect(screen.queryByText("Brands")).toBeNull();
+    expect(details.open).toBe(true);
   });
 
   it("removes multiple eligible copies sequentially and confirms the final removal", async () => {

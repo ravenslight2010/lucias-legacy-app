@@ -54,8 +54,8 @@ describe("useHomeNavigation performance diagnostics", () => {
   });
 
   it.each([
-    ["#incidents", "incidents"],
-    ["#incidents/incident-123", "incidents"],
+    ["#incidents", "summary"],
+    ["#incidents/incident-123", "summary"],
     ["#sync-diagnostics", "summary"],
   ] as const)("maps %s to the %s Home surface", (hash, expectedTab) => {
     localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, "warehouse");
@@ -64,5 +64,16 @@ describe("useHomeNavigation performance diagnostics", () => {
     const { result } = renderHook(() => useHomeNavigation());
 
     expect(result.current.activeTab).toBe(expectedTab);
+  });
+
+  it("routes incident source hashes to Summary when they change after mount", () => {
+    const { result } = renderHook(() => useHomeNavigation());
+
+    act(() => {
+      window.history.replaceState({}, "", "/#incidents/incident-123");
+      window.dispatchEvent(new Event("hashchange"));
+    });
+
+    expect(result.current.activeTab).toBe("summary");
   });
 });

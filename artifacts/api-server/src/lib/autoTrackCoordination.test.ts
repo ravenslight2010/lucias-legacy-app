@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyAutoTrackClaim,
+  attachClientCaseClaimToServerBookkeeping,
   attachServerOwnedAutoTrackClaim,
   parseAutoTrackClaim,
   type AutoTrackClaim,
@@ -111,6 +112,53 @@ describe("auto-track coordination", () => {
       updatedAt: NOW,
     });
     expect(attachServerOwnedAutoTrackClaim(data, claim(), NOW)).toBe(data);
+  });
+
+  it("rebases the server case arm from accepted client progress", () => {
+    const data: Record<string, unknown> = {
+      runValues: {
+        "run-1": {
+          casesPerSkid: 48,
+          skidsCompleted: 0,
+          casesOnCurrentSkid: 46,
+        },
+      },
+      autoTrackServerState: {
+        version: 1,
+        wallClockBookkeeping: {
+          "run-1": {
+            caseNextDueMs: NOW - 6_000,
+            lastExpectedCases: 45,
+            caseClaimRetry: true,
+            serverSequences: { case: 2, "app1-stock": 7 },
+          },
+          "other-run": { caseNextDueMs: NOW + 10_000 },
+        },
+      },
+    };
+
+    const updated = attachClientCaseClaimToServerBookkeeping(data, {
+      runId: "run-1",
+      channel: "case",
+      sequence: 3,
+      nextDueAt: NOW + 6_000,
+    });
+    const state = updated.autoTrackServerState as Record<string, any>;
+    expect(state.wallClockBookkeeping).toEqual({
+      "run-1": {
+        caseNextDueMs: NOW + 6_000,
+        lastExpectedCases: 46,
+        caseClaimRetry: false,
+        serverSequences: { case: 3, "app1-stock": 7 },
+      },
+      "other-run": { caseNextDueMs: NOW + 10_000 },
+    });
+    expect(attachClientCaseClaimToServerBookkeeping(data, {
+      runId: "run-1",
+      channel: "tray-consume",
+      sequence: 1,
+      nextDueAt: NOW + 6_000,
+    })).toBe(data);
   });
 
   it("validates allow-listed channels, fields, times, and bounded values", () => {

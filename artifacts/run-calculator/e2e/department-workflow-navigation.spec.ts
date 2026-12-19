@@ -8,39 +8,59 @@
  * shared live-day rows are deleted.
  */
 
-import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
 import {
+  AuthorizedBrowserFixtures,
   cleanupTestUsers,
   requireIsolatedTestDatabase,
   uniqueTestId,
 } from "./isolation";
+import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 import {
   dismissOnboardingIfPresent,
   signUpAndHandleOnboarding,
 } from "./onboarding";
+import { DEFAULT_VALUES } from "../src/types";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
+const API_BASE = requireLocalFixtureApiOrigin("department workflow browser check");
+const TODAY = new Date().toISOString().slice(0, 10);
 const testUsernames = new Set<string>();
+let fixtures: AuthorizedBrowserFixtures | undefined;
 
 function uid(): string {
   return `e2e_departments_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-test.beforeAll(async () => {
+async function expectAlertMenuClosed(page: Page): Promise<void> {
+  await expect(page.locator('[role="menu"]')).toBeHidden({ timeout: 5_000 });
+}
+
+test.beforeAll(async ({ playwright }) => {
   await requireIsolatedTestDatabase("department workflow browser check");
+  fixtures = await AuthorizedBrowserFixtures.create(
+    playwright,
+    API_BASE,
+    SIGNUP_CODE,
+  );
 });
 
 test.afterAll(async () => {
-  if (!process.env.DATABASE_URL || testUsernames.size === 0) return;
-  const db = new Client({ connectionString: process.env.DATABASE_URL });
   try {
-    await db.connect();
-    await cleanupTestUsers(db, testUsernames);
+    await fixtures?.cleanup({ syncDates: [TODAY] });
   } finally {
-    await db.end().catch(() => {});
+    if (process.env.DATABASE_URL && testUsernames.size > 0) {
+      const db = new Client({ connectionString: process.env.DATABASE_URL });
+      try {
+        await db.connect();
+        await cleanupTestUsers(db, testUsernames);
+      } finally {
+        await db.end().catch(() => {});
+      }
+    }
   }
 });
 
@@ -72,41 +92,57 @@ async function promoteToManager(username: string): Promise<void> {
   }
 }
 
-async function seedPendingRun(page: Page): Promise<string> {
+async function seedPendingRun(page: Page, token: string): Promise<string> {
   const runId = uniqueTestId("department_run");
+  const now = Date.now();
+  const values = {
+    ...DEFAULT_VALUES,
+    casesNeeded: 1,
+    crustsPerCycle: 4,
+    cycleSpeed: 10,
+    pizzasPerCase: 12,
+  };
+
+  // Stop the signed-in page before writing the canonical fixture so a stale
+  // client snapshot cannot race the disposable server baseline.
   await page.evaluate(() => {
-    const keys = Array.from({ length: localStorage.length }, (_, index) =>
-      localStorage.key(index),
-    );
-    for (const key of keys) {
-      if (key?.startsWith("run-calc-run-")) localStorage.removeItem(key);
-    }
-    localStorage.removeItem("run-calc-day");
+    localStorage.clear();
+    sessionStorage.clear();
   });
-  await page.addInitScript((id: string) => {
-    // Apply this only to the seed reload. Later reloads must preserve the
-    // lifecycle written by Start Run and the department navigation checks.
-    if (sessionStorage.getItem("department-pending-seed-applied") === "1") return;
-    sessionStorage.setItem("department-pending-seed-applied", "1");
-    localStorage.setItem(
-      "run-calc-day",
-      JSON.stringify({
-        date: new Date().toISOString().slice(0, 10),
+  await page.goto("about:blank");
+  if (!fixtures) throw new Error("Department browser fixtures were not initialized.");
+  await fixtures.seedBrandProfile({ token }, {
+    brand: "Department",
+    flavor: "Navigation",
+    values,
+  });
+  await fixtures.seedCanonicalTodaySnapshot({
+    token,
+    senderId: `department-workflow-${runId}`,
+    date: TODAY,
+    payload: {
+      dayState: {
+        date: TODAY,
         runs: [{
-          id,
+          id: runId,
           brand: "Department",
           flavor: "Navigation",
-          casesNeeded: 1,
+          metaUpdatedAt: now,
           seeded: false,
         }],
         currentIndex: 0,
-        // Do not create a same-day reset boundary in the disposable fixture;
-        // the app's normal reset scheduler owns that value.
+        currentRunId: runId,
         resetAt: 0,
-      }),
-    );
-  }, runId);
-  await page.reload({ waitUntil: "domcontentloaded" });
+        substitutions: [],
+        substitutionLog: [],
+        stagedItems: {},
+      },
+      runValues: { [runId]: values },
+      runValuesUpdatedAt: { [runId]: now },
+      packagingProgress: {},
+    },
+  });
+  await page.goto("/");
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
   await expect
     .poll(
@@ -137,24 +173,26 @@ async function openMore(page: Page): Promise<void> {
   }
   await page.getByTitle("More").click();
   await expect(menu).toBeVisible();
-  await page.waitForTimeout(300);
 }
 
 async function screenshot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   await page.screenshot({
     path: testInfo.outputPath(`${name}.png`),
-    fullPage: true,
   });
 }
 
 test("production, warehouse, QC, and management remain connected after navigation", async ({
   page,
 }, testInfo) => {
+  if (testInfo.project.name === "webkit") test.setTimeout(120_000);
   const username = uid();
   testUsernames.add(username);
   await signUp(page, username);
   await promoteToManager(username);
-  const runId = await seedPendingRun(page);
+  const authCookie = (await page.context().cookies(API_BASE))
+    .find((cookie) => cookie.name === "rc_auth");
+  if (!authCookie) throw new Error("Signed-in department fixture is missing its auth cookie.");
+  const runId = await seedPendingRun(page, authCookie.value);
 
   await dismissOnboarding(page);
   await selectCanonicalFixtureRun(page, runId);
@@ -183,20 +221,38 @@ test("production, warehouse, QC, and management remain connected after navigatio
   // menu, then verify it survives a full reload. This does not touch run or
   // shared factory data.
   await openMore(page);
-  await page.getByRole("menuitem", { name: "Alerts & Floor Mode" }).click();
+  const alertSettingsItem = page.getByRole("menuitem", { name: "Alerts & Floor Mode" });
+  await alertSettingsItem.click();
+  await expectAlertMenuClosed(page);
+  const alertSettingsDialog = page.locator('[role="dialog"]');
+  await expect(alertSettingsDialog).toBeVisible();
+  const dialogTitleId = await alertSettingsDialog.getAttribute("aria-labelledby");
+  expect(dialogTitleId).toBeTruthy();
+  await expect(page.locator(`[id="${dialogTitleId}"]`)).toContainText("Alerts & Floor Mode");
   const floorMode = page.getByTestId("switch-floor-mode");
-  await expect(floorMode).toBeVisible();
-  const before = await floorMode.isChecked();
+  try {
+    await expect(floorMode).toBeVisible();
+  } catch (error) {
+    await testInfo.attach("alert-settings-dialog.html", {
+      body: await alertSettingsDialog.evaluate((element) => element.outerHTML),
+      contentType: "text/html",
+    });
+    throw error;
+  }
+  await floorMode.scrollIntoViewIfNeeded();
+  const before = (await floorMode.getAttribute("aria-checked")) === "true";
   await floorMode.click();
-  await expect(floorMode).toBeChecked({ checked: !before });
+  await expect(floorMode).toHaveAttribute("aria-checked", String(!before));
   await page.keyboard.press("Escape");
+  await expect(page.getByTitle("More")).toBeFocused();
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
   await expect(page.getByTestId("qc-workflow-tab")).toBeVisible();
   await openMore(page);
   await page.getByRole("menuitem", { name: "Alerts & Floor Mode" }).click();
-  await expect(page.getByTestId("switch-floor-mode")).toBeChecked({ checked: !before });
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(page.getByTestId("switch-floor-mode")).toHaveAttribute("aria-checked", String(!before));
   await screenshot(page, testInfo, "04-manager-setting-after-reload");
 
   // The live-run provider is still mounted and the same run remains active

@@ -32,3 +32,33 @@ When a release-server browser config uses local servers, set both the browser UR
 **Why:** The web server can point at its disposable local API while fixture helpers independently fall back to `REPLIT_DEV_DOMAIN`, causing local session tokens to be rejected by the unrelated remote API.
 
 **How to apply:** Set `PLAYWRIGHT_BASE_URL` and `PLAYWRIGHT_API_BASE_URL` together with `RELEASE_BROWSER_LOCAL_SERVERS=1`; keep database-writing suites on an isolated disposable database.
+
+Assertions about canonical HTTP state should bypass the page's service-worker fetch path.
+
+**Why:** A page-level `fetch()` can receive a worker-controlled response instead of the current server record, even when the assertion is intended to prove canonical persistence.
+
+**How to apply:** Use the authenticated `page.request` context for authoritative API reads. Keep page-level fetches when service-worker behavior is part of the scenario, and do not disable workers globally.
+
+Shared browser helpers must preserve the Chromium scroll and assertion behavior already covered by the suite.
+
+**Why:** A custom wheel loop and an added viewport assertion changed a shared recipe helper, caused Chromium shard failures, and still did not establish WebKit viewport parity.
+
+**How to apply:** Compare shared test helpers with the current Chromium baseline before changing them. Keep browser-specific workarounds scoped to proven engine differences and preserve the same outcome assertions.
+
+Viewport screenshots are safer than full-page captures for dynamically sized schedule screens in Playwright WebKit.
+
+**Why:** A full-page capture during a schedule-move regression emitted an uncaught WebKit `ResizeObserver` loop error that the test correctly reported.
+
+**How to apply:** Keep viewport captures for state evidence in this flow; do not suppress the browser error or weaken the page-error assertion.
+
+After a floating menu queues navigation for its close animation, wait for a
+destination-only marker before interacting with the new tab. If the destination
+is already active, do not queue the same navigation again.
+
+**Why:** A destination panel can already be visible while a duplicate
+`requestAnimationFrame` navigation is still pending; that callback can
+overwrite a later tab click and make unrelated dialog interactions flaky.
+
+**How to apply:** Browser helpers should first recognize an already-active
+destination, then wait on content that appears only after the deferred
+navigation finishes before proceeding.

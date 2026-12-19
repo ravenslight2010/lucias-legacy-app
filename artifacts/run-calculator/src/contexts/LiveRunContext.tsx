@@ -70,6 +70,8 @@ export type { Calc } from "@workspace/live-calc";
 export interface LiveRunContextValue {
   nowTime: Date;
   calc: Calc;
+  calcSource?: "server" | "local";
+  serverCalc?: Calc | null;
   liveFreezerMin: number;
   elapsedBatchSec: number;
   /** Day-state-owned line-phase model; server-adopted when confirmed, local fallback. */
@@ -744,7 +746,9 @@ export function LiveRunProvider({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const value = useMemo<LiveRunContextValue>(
     () => ({
-      nowTime, calc: operationalCalc, liveFreezerMin, elapsedBatchSec, linePhases, currentRunDowntimeMs,
+      nowTime, calc: operationalCalc, calcSource: adoptServerCalc ? "server" : "local",
+      serverCalc: operationalServerCalc,
+      liveFreezerMin, elapsedBatchSec, linePhases, currentRunDowntimeMs,
       casesPct, casesFreezerPct, casesPctWithFreezer,
       currentBatchNum, secUntilNextBatch, totalBatchesNeeded,
       showBatchDue, setShowBatchDue,
@@ -768,6 +772,7 @@ export function LiveRunProvider({
     }),
     [
       nowTime, operationalCalc, liveFreezerMin, elapsedBatchSec, linePhases, currentRunDowntimeMs,
+      operationalServerCalc, adoptServerCalc,
       casesPct, casesFreezerPct, casesPctWithFreezer,
       currentBatchNum, secUntilNextBatch, totalBatchesNeeded,
       showBatchDue, setShowBatchDue,

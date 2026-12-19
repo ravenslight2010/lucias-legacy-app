@@ -21,6 +21,10 @@ import {
 } from "./postgres-backup-offsite.mjs";
 
 const TEST_PASSPHRASE = "test-only-encryption-passphrase-32chars";
+const TEST_ACCESS_KEY_ID = "CI-ACCESS-KEY-0001";
+const TEST_S3_SECRET_ACCESS_KEY = "local-s3-test-key";
+const TEST_DATABASE_PASSWORD = "local-db-pass";
+const TEST_S3_SECRET = "local-s3-key";
 
 async function startMockServer(handler) {
   const server = http.createServer(async (req, res) => {
@@ -146,11 +150,16 @@ test("signAwsV4Request produces standard AWS4-HMAC-SHA256 headers", () => {
     method: "PUT",
     url: "https://account.r2.cloudflarestorage.com/my-bucket/prefix/file.enc",
     region: "auto",
-    accessKeyId: "AKIAIOSFODNN7EXAMPLE",
-    secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    accessKeyId: TEST_ACCESS_KEY_ID,
+    secretAccessKey: TEST_S3_SECRET_ACCESS_KEY,
     now: new Date("2026-12-11T03:00:00.000Z"),
   });
-  assert.match(headers.authorization, /^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE\/20261211\/auto\/s3\/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[a-f0-9]{64}$/);
+  assert.match(
+    headers.authorization,
+    new RegExp(
+      `^AWS4-HMAC-SHA256 Credential=${TEST_ACCESS_KEY_ID}/20261211/auto/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[a-f0-9]{64}$`,
+    ),
+  );
   assert.equal(headers["x-amz-date"], "20261211T030000Z");
 });
 
@@ -360,13 +369,13 @@ test("runScheduledBackup and checkOffsiteHealth send redacted alerts on failure,
     res.end("ok");
   });
 
-  const secretDbUrl = "postgresql://backup_user:UltraSecretDbPass9876@prod.db.internal:5432/prod_db";
-  const secretS3Key = "SuperSecretS3Key1234567890";
+  const secretDbUrl = `postgresql://backup_user:${TEST_DATABASE_PASSWORD}@prod.db.internal:5432/prod_db`;
+  const secretS3Key = TEST_S3_SECRET;
   const baseEnv = {
     BACKUP_SOURCE_DATABASE_URL: secretDbUrl,
     BACKUP_ENCRYPTION_PASSPHRASE: TEST_PASSPHRASE,
     BACKUP_STORAGE_BACKEND: "s3",
-    BACKUP_S3_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
+    BACKUP_S3_ACCESS_KEY_ID: TEST_ACCESS_KEY_ID,
     BACKUP_S3_SECRET_ACCESS_KEY: secretS3Key,
     BACKUP_ALERT_WEBHOOK_URL: `${webhookServer.baseUrl}/alert`,
   };
@@ -382,13 +391,19 @@ test("runScheduledBackup and checkOffsiteHealth send redacted alerts on failure,
         },
       }),
       (err) => {
-        assert.doesNotMatch(err.message, /UltraSecretDbPass9876|SuperSecretS3Key1234567890|test-only-encryption-passphrase/);
+        assert.doesNotMatch(
+          err.message,
+          new RegExp(`${TEST_DATABASE_PASSWORD}|${TEST_S3_SECRET}|${TEST_PASSPHRASE}`),
+        );
         return true;
       },
     );
     assert.equal(receivedAlerts.length, 1);
     const failPayload = receivedAlerts[0].body;
-    assert.doesNotMatch(failPayload, /UltraSecretDbPass9876|SuperSecretS3Key1234567890|test-only-encryption-passphrase|prod\.db\.internal/);
+    assert.doesNotMatch(
+      failPayload,
+      new RegExp(`${TEST_DATABASE_PASSWORD}|${TEST_S3_SECRET}|${TEST_PASSPHRASE}|prod\\.db\\.internal`),
+    );
     assert.match(failPayload, /backup_failed/);
 
     // 2. Unexpected size drop triggers alert during scheduled backup and MUST NOT prune existing backups.

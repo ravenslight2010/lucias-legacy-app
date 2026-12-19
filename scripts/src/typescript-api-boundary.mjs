@@ -21,6 +21,7 @@ const supportedImports = new Set([
   "typescript/unstable/ast",
   "typescript/unstable/sync",
 ]);
+const normalizePath = (value) => value.replaceAll("\\", "/");
 
 export function sourceFiles(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -43,7 +44,7 @@ export function checkTypeScriptApiBoundary({ root = workspaceRoot } = {}) {
       .map((match) => match[1])
       .filter((specifier) => !supportedImports.has(specifier))
       .map((specifier) => ({
-        filePath: path.relative(root, filePath),
+        filePath: normalizePath(path.relative(root, filePath)),
         specifier,
       }));
   });

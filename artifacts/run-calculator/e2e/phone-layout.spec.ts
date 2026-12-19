@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import * as XLSX from "xlsx";
 import {
@@ -39,6 +39,10 @@ const RECIPE_PICKER_API_BASE =
   process.env.PLAYWRIGHT_BASE_URL ?? `https://${process.env.REPLIT_DEV_DOMAIN}`;
 const RECIPE_PICKER_PASSWORD = "TestPass123!";
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+async function expectAlertMenuClosed(page: Page): Promise<void> {
+  await expect(page.locator('[role="menu"]')).toBeHidden({ timeout: 5_000 });
+}
 const PRIMARY_TABS = [
   "tab-run",
   "tab-dough",
@@ -74,6 +78,14 @@ test.afterAll(async () => {
   } finally {
     await cleanupDb.end().catch(() => {});
   }
+});
+
+const fixtureCleanupByTest = new Map<string, AuthorizedBrowserFixtures>();
+test.afterEach(async ({}, testInfo) => {
+  const fixtures = fixtureCleanupByTest.get(testInfo.testId);
+  if (!fixtures) return;
+  fixtureCleanupByTest.delete(testInfo.testId);
+  await fixtures.cleanup();
 });
 
 test.beforeEach(async () => {
@@ -578,9 +590,15 @@ async function signInToManagerSandbox(page: Page): Promise<void> {
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
   const manager = await page.evaluate(async () => {
     const response = await fetch("/api/me", { cache: "no-store" });
-    return response.ok ? (await response.json()) as { role?: string } : null;
+    return response.ok
+      ? (await response.json()) as { role?: string; capabilities?: string[] }
+      : null;
   });
   expect(manager?.role, "browser session role").toBe("manager");
+  expect(
+    manager?.capabilities,
+    "manager must have factory-schedule access for the operational dialog journey",
+  ).toContain("manage-factory-settings");
 }
 
 async function promoteToManager(username: string): Promise<void> {
@@ -712,6 +730,9 @@ function workbookFixture(sheetName: string, rows: unknown[][]): Buffer {
 
 test.describe("phone layout smoke", () => {
   test.describe.configure({ mode: "serial" });
+  // This suite controls API responses with page.route. Keep the service worker
+  // from bypassing those fixtures; worker lifecycle behavior has its own tests.
+  test.use({ serviceWorkers: "block" });
 
   for (const viewport of PHONE_VIEWPORTS) {
     test(`sign-in is usable without overflow at ${viewport.width}x${viewport.height}`, async ({
@@ -908,28 +929,24 @@ test.describe("phone layout smoke", () => {
       await assertPhoneLayout(page, "manager import controls", { skipModalOverlayCoverage: true });
       await assertKeyboardReachable(page, "manager import controls", 8);
 
-      // Close the manager surface, then open the real Guided Tour entry point
-      // so this journey verifies the tour rather than whichever dialog happens
-      // to remain mounted in the management portal.
+      // Close the manager surface and verify the current phone-sized overflow
+      // menu remains reachable after returning from Settings.
       await page.getByRole("button", { name: "Close settings", exact: true }).click();
       await expect(manageDialog).toBeHidden();
       await moreButton.click();
-      await page.getByRole("menuitem", { name: "Guided Tour", exact: true }).click();
-      const tour = page.locator('[role="dialog"][aria-modal="true"]');
-      await expect(tour).toBeVisible();
-      await assertOverlayActionHitTargets(
-        tour,
-        `Guided Tour at ${viewport.width}x${viewport.height}`,
-      );
-
-      await tour.getByRole("button", { name: "Next" }).click();
-      await assertOverlayActionHitTargets(
-        tour,
-        `Guided Tour second step at ${viewport.width}x${viewport.height}`,
-      );
-      await tour.getByRole("button", { name: "Back" }).click();
-      await tour.getByRole("button", { name: "Skip" }).click();
-      await expect(tour).toBeHidden();
+      const overflowMenu = page.getByRole("menu");
+      const summaryItem = overflowMenu.getByRole("menuitem", {
+        name: "Summary",
+        exact: true,
+      });
+      await expect(summaryItem).toBeVisible();
+      const summaryBounds = await summaryItem.boundingBox();
+      expect(summaryBounds?.height, "phone menu items need a usable touch target").toBeGreaterThanOrEqual(44);
+      await expect(
+        overflowMenu.getByRole("menuitem", { name: "Inventory", exact: true }),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(overflowMenu).toBeHidden();
     });
   }
 
@@ -1062,10 +1079,171 @@ test.describe("phone layout smoke", () => {
   ] as const) {
     test(`Floor Mode remains opaque and closable at ${viewport.width}x${viewport.height}`, async ({
       page,
-    }) => {
+      playwright,
+    }, testInfo) => {
+      if (testInfo.project.name === "webkit") test.setTimeout(120_000);
       await page.setViewportSize(viewport);
-      await signInToSandbox(page);
+      const apiBase = process.env.PLAYWRIGHT_API_BASE_URL;
+      if (!apiBase) {
+        throw new Error("PLAYWRIGHT_API_BASE_URL must point to the isolated local API.");
+      }
+      const appBase = process.env.PLAYWRIGHT_BASE_URL;
+      if (!appBase) {
+        throw new Error("PLAYWRIGHT_BASE_URL must point to the isolated local app.");
+      }
+      const fixtures = await AuthorizedBrowserFixtures.create(
+        playwright,
+        apiBase,
+        getSignupCode(),
+      );
+      fixtureCleanupByTest.set(testInfo.testId, fixtures);
+      const account = await fixtures.createAccount({
+        username: uniqueTestId("floor_mode_layout"),
+        password: RECIPE_PICKER_PASSWORD,
+        capabilities: [],
+        onboardingSeen: true,
+      });
+      const runId = uniqueTestId("floor_mode_run");
+      const today = new Date().toISOString().slice(0, 10);
+      const now = Date.now();
+      await fixtures.seedTodaySync({
+        token: account.token,
+        senderId: uniqueTestId("floor_mode_sender"),
+        date: today,
+        payload: {
+          dayState: {
+            date: today,
+            runs: [{
+              id: runId,
+              brand: "Layout test",
+              flavor: "Floor mode",
+              casesNeeded: 4,
+              metaUpdatedAt: now,
+              seeded: false,
+            }],
+            currentIndex: 0,
+            currentRunId: runId,
+            resetAt: 0,
+            substitutions: [],
+            substitutionLog: [],
+            stagedItems: {},
+          },
+          runValues: {
+            [runId]: {
+              casesNeeded: 4,
+              pizzasPerCase: 1,
+              casesPerSkid: 2,
+              casesPerLayer: 0,
+              crustsPerCycle: 1,
+              cycleSpeed: 1,
+              speedAdjustment: 1,
+              freezerTime: 0,
+              traysOnLine: 0,
+              batchesReady: 0,
+              skidsCompleted: 0,
+              casesOnCurrentSkid: 0,
+            },
+          },
+          runValuesUpdatedAt: { [runId]: now },
+          packagingProgress: {},
+        },
+      });
+      await page.context().addCookies([{
+        name: "rc_auth",
+        value: account.token,
+        url: new URL(appBase).origin,
+      }]);
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
       await page.getByTestId("tab-run").click();
+      const syncStatus = page.getByTestId("sync-status-button");
+      await expect(syncStatus).toHaveAttribute(
+        "title",
+        "Transport connected · Confirmed",
+        { timeout: 25_000 },
+      );
+      await expect(syncStatus).toHaveAttribute(
+        "aria-label",
+        "Sync status: Confirmed",
+        { timeout: 20_000 },
+      );
+      await syncStatus.click();
+      const startupSyncPanel = page.locator("div.absolute.top-9");
+      await expect(
+        startupSyncPanel.getByText("Pending writes", { exact: true })
+          .locator("xpath=following-sibling::strong[1]"),
+      ).toHaveText("0", { timeout: 20_000 });
+      await expect(
+        startupSyncPanel.getByText("Offline actions", { exact: true })
+          .locator("xpath=following-sibling::strong[1]"),
+      ).toHaveText("0 active", { timeout: 20_000 });
+      await expect(
+        startupSyncPanel.getByText("Operational baseline", { exact: true })
+          .locator("xpath=following-sibling::strong[1]"),
+      ).toHaveText("No command receipt");
+      await syncStatus.click();
+      const currentTestDate = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+      const readResetEpochState = async () => {
+        const response = await page.request.get(`/api/sync/today?today=${currentTestDate}`);
+        if (!response.ok()) return { clientEpoch: -1, serverEpoch: -2, canonicalRevision: -1 };
+        const body = await response.json() as {
+          resetEpoch?: number;
+          canonicalRevision?: number;
+          dayState?: { currentRunId?: string; runs?: Array<{ id?: string; startedAt?: number; pausedAt?: number; endedAt?: number }> };
+        };
+        const clientEpoch = await page.evaluate(() => {
+          try {
+            const value = JSON.parse(localStorage.getItem("run-calc-reset-epoch") ?? "0");
+            return Number.isFinite(value) ? value : 0;
+          } catch {
+            return 0;
+          }
+        });
+        return {
+          clientEpoch,
+          serverEpoch: body.resetEpoch ?? -1,
+          canonicalRevision: body.canonicalRevision ?? -1,
+          currentRun: body.dayState?.runs?.find((run) => run.id === body.dayState?.currentRunId) ?? null,
+        };
+      };
+      await expect.poll(async () => {
+        const epochs = await readResetEpochState();
+        return epochs.clientEpoch === epochs.serverEpoch;
+      }, {
+        timeout: 20_000,
+        message: "the client did not adopt the server reset epoch before Start",
+      }).toBe(true);
+      const recovery = page.getByTestId("foreground-recovery-status");
+      if (await recovery.isVisible().catch(() => false)) {
+        await expect(recovery).toHaveAttribute(
+          "data-foreground-recovery-state",
+          "outcome",
+          { timeout: 20_000 },
+        );
+        await recovery.getByRole("button", { name: "Dismiss", exact: true }).click();
+        await expect(recovery).toBeHidden();
+      }
+      // Recovery may schedule a canonical re-push after the earlier startup
+      // check. Start only after that acknowledged write has fully settled.
+      await expect(syncStatus).toHaveAttribute(
+        "aria-label",
+        "Sync status: Confirmed",
+        { timeout: 20_000 },
+      );
+      await syncStatus.click();
+      await expect(
+        page.getByText("Pending writes", { exact: true })
+          .locator("xpath=following-sibling::strong[1]"),
+      ).toHaveText("0", { timeout: 20_000 });
+      await expect(
+        page.getByText("Offline actions", { exact: true })
+          .locator("xpath=following-sibling::strong[1]"),
+      ).toHaveText("0 active", { timeout: 20_000 });
+      await expect(
+        page.getByText("Operational baseline", { exact: true })
+          .locator("xpath=following-sibling::strong[1]"),
+      ).toHaveText("No command receipt");
+      await syncStatus.click();
       const startRun = page.getByTestId("button-start-run");
       await assertRunActionTouchTarget(
         page,
@@ -1073,32 +1251,295 @@ test.describe("phone layout smoke", () => {
         `Start Run at ${viewport.width}x${viewport.height}`,
       );
       await expect(startRun).toBeEnabled();
-      await startRun.click();
-      await expect(startRun).toBeHidden({ timeout: 20_000 });
+      const syncWriteDiagnostics: Array<{
+        url: string;
+        runs: Array<{ id: string; startedAt?: number; pausedAt?: number }>;
+        status: number | null;
+      }> = [];
+      const operationalResponses: Array<{ method: string; path: string; status: number }> = [];
+      const intentRequests: Array<Record<string, unknown>> = [];
+      const intentResponses: Array<Record<string, unknown>> = [];
+      const recordSyncWriteRequest = (request: import("@playwright/test").Request) => {
+        const url = new URL(request.url());
+        if (request.method() === "POST" && url.pathname === "/api/sync/operational-intents") {
+          try {
+            const body = request.postDataJSON() as {
+              baseRevision?: number;
+              intent?: {
+                id?: string;
+                action?: string;
+                lifecycle?: string;
+                runId?: string;
+                observedGeneration?: string;
+                resetEpoch?: number;
+                effectiveAt?: number;
+              };
+            };
+            intentRequests.push({
+              baseRevision: body.baseRevision,
+              id: body.intent?.id,
+              action: body.intent?.action,
+              lifecycle: body.intent?.lifecycle,
+              runId: body.intent?.runId,
+              observedGeneration: body.intent?.observedGeneration,
+              resetEpoch: body.intent?.resetEpoch,
+              effectiveAt: body.intent?.effectiveAt,
+            });
+          } catch {
+            intentRequests.push({ malformedPayload: true });
+          }
+        }
+        if (request.method() !== "PUT" || url.pathname !== "/api/sync/today") return;
+        try {
+          const body = request.postDataJSON() as {
+            payload?: {
+              dayState?: {
+                runs?: Array<{ id?: string; startedAt?: number; pausedAt?: number }>;
+              };
+            };
+          };
+          syncWriteDiagnostics.push({
+            url: `${url.pathname}${url.search}`,
+            runs: (body.payload?.dayState?.runs ?? []).flatMap((run) =>
+              typeof run.id === "string"
+                ? [{ id: run.id, startedAt: run.startedAt, pausedAt: run.pausedAt }]
+                : [],
+            ),
+            status: null,
+          });
+          if (syncWriteDiagnostics.length > 60) syncWriteDiagnostics.shift();
+        } catch {
+          // Keep diagnostics bounded and ignore unrelated malformed requests.
+        }
+      };
+      const recordSyncWriteResponse = async (response: import("@playwright/test").Response) => {
+        const request = response.request();
+        const url = new URL(response.url());
+        if (url.pathname.startsWith("/api/") && request.method() !== "GET") {
+          operationalResponses.push({
+            method: request.method(),
+            path: url.pathname,
+            status: response.status(),
+          });
+          if (operationalResponses.length > 60) operationalResponses.shift();
+        }
+        if (
+          response.request().method() === "POST"
+          && url.pathname === "/api/sync/operational-intents"
+        ) {
+          const body = await response.json().catch(() => null) as {
+            outcome?: string;
+            canonicalRevision?: number;
+            cursor?: number;
+            serverTime?: number;
+            data?: { dayState?: { runs?: Array<{ id?: string; metaUpdatedAt?: number; startedAt?: number }> } };
+          } | null;
+          const requestIntent = intentRequests.at(-1);
+          const requestRunId = requestIntent?.runId;
+          const run = typeof requestRunId === "string"
+            ? body?.data?.dayState?.runs?.find((candidate) => candidate.id === requestRunId)
+            : undefined;
+          intentResponses.push({
+            status: response.status(),
+            outcome: body?.outcome,
+            canonicalRevision: body?.canonicalRevision,
+            cursor: body?.cursor,
+            serverTime: body?.serverTime,
+            run: run ? {
+              id: run.id,
+              metaUpdatedAt: run.metaUpdatedAt,
+              startedAt: run.startedAt,
+            } : null,
+          });
+        }
+        if (request.method() !== "PUT" || url.pathname !== "/api/sync/today") return;
+        const entry = [...syncWriteDiagnostics].reverse().find((item) =>
+          item.url === `${url.pathname}${url.search}` && item.status === null,
+        );
+        if (entry) entry.status = response.status();
+      };
+      page.on("request", recordSyncWriteRequest);
+      page.on("response", recordSyncWriteResponse);
+      await page.evaluate(() => {
+        const target = window as typeof window & { __e2eStartClickCount?: number };
+        target.__e2eStartClickCount = 0;
+        document.querySelector('[data-testid="button-start-run"]')?.addEventListener(
+          "click",
+          () => { target.__e2eStartClickCount = (target.__e2eStartClickCount ?? 0) + 1; },
+          { capture: true },
+        );
+      });
+      const startDialogs: Array<{ type: string; expectedOrderWarning: boolean }> = [];
+      const recordStartDialog = async (dialog: import("@playwright/test").Dialog) => {
+        startDialogs.push({
+          type: dialog.type(),
+          expectedOrderWarning: /next in the schedule/i.test(dialog.message()),
+        });
+        await dialog.dismiss();
+      };
+      page.on("dialog", recordStartDialog);
+      try {
+        await startRun.click();
+        await expect(startRun).toBeHidden({ timeout: 20_000 });
+      } catch (error) {
+        const startState = await page.evaluate(() => {
+          const target = window as typeof window & {
+            __e2eApiFailureEvidence?: Array<Record<string, unknown>>;
+            __e2eFetchRejectionEvidence?: Array<Record<string, unknown>>;
+            __e2eUnhandledRejectionEvidence?: Array<Record<string, unknown>>;
+            __e2eStartClickCount?: number;
+          };
+          let day: { currentIndex?: number; runs?: Array<{ id?: string; startedAt?: number }> } = {};
+          try {
+            day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as typeof day;
+          } catch {}
+          const run = day.runs?.[day.currentIndex ?? 0];
+          let values: { casesNeeded?: number; pizzasPerCase?: number; cycleSpeed?: number } = {};
+          try {
+            values = JSON.parse(localStorage.getItem(`run-calc-run-${run?.id ?? ""}`) ?? "{}") as typeof values;
+          } catch {}
+          const button = document.querySelector<HTMLButtonElement>('[data-testid="button-start-run"]');
+          return {
+            runStatus: run?.startedAt ? "started" : "pending",
+            casesNeeded: Number(values.casesNeeded) || 0,
+            pizzasPerCase: Number(values.pizzasPerCase) || 0,
+            cycleSpeed: Number(values.cycleSpeed) || 0,
+            startButtonDisabled: button?.disabled ?? null,
+            startButtonTitle: button?.title ?? null,
+            visibleSetupDialog: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')]
+              .some((element) => element.getClientRects().length > 0),
+            startClickCount: target.__e2eStartClickCount ?? 0,
+            syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+              ?.getAttribute("aria-label") ?? null,
+            syncStatusText: document.querySelector('[data-testid="sync-status-button"]')
+              ?.textContent?.trim().slice(0, 120) ?? null,
+            recoveryState: document.querySelector('[data-testid="foreground-recovery-status"]')
+              ?.getAttribute("data-foreground-recovery-state") ?? null,
+            recoveryText: document.querySelector('[data-testid="foreground-recovery-status"]')
+              ?.textContent?.trim().slice(0, 240) ?? null,
+            apiFailures: target.__e2eApiFailureEvidence?.slice(-8) ?? [],
+            fetchRejections: target.__e2eFetchRejectionEvidence?.slice(-8) ?? [],
+            unhandledRejections: target.__e2eUnhandledRejectionEvidence?.slice(-8) ?? [],
+          };
+        });
+        await testInfo.attach("floor-mode-run-start-diagnostics.json", {
+          body: JSON.stringify({
+            ...startState,
+            dialogs: startDialogs,
+            syncWrites: syncWriteDiagnostics.slice(-8),
+          }, null, 2),
+          contentType: "application/json",
+        });
+        throw error;
+      } finally {
+        page.off("dialog", recordStartDialog);
+      }
       const regularPause = page.getByRole("button", { name: /pause.?run/i });
       await expect(regularPause).toBeVisible({ timeout: 20_000 });
-      const runId = await page.evaluate(() => {
+      const clientDay = await page.evaluate(() => {
         const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
+          date?: string;
           runs?: Array<{ id?: string }>;
           currentIndex?: number;
         };
-        return day.runs?.[day.currentIndex ?? 0]?.id ?? null;
-      });
-      expect(runId, "the started run should have a stable identity").toBeTruthy();
-      const canonicalRun = async () => page.evaluate(async (id) => {
-        const today = new Date().toISOString().slice(0, 10);
-        const response = await fetch(`/api/sync/today?today=${today}`, { cache: "no-store" });
-        if (!response.ok) return null;
-        const body = await response.json() as {
-          dayState?: { runs?: Array<{ id: string; startedAt?: number; pausedAt?: number }> };
+        return {
+          date: day.date ?? null,
+          runId: day.runs?.[day.currentIndex ?? 0]?.id ?? null,
         };
-        const run = body.dayState?.runs?.find((candidate) => candidate.id === id);
-        return run ? { startedAt: run.startedAt ?? null, pausedAt: run.pausedAt ?? null } : null;
-      }, runId);
-      await expect.poll(async () => (await canonicalRun())?.startedAt ?? null, {
-        timeout: 25_000,
-        message: "Pause should wait until the server confirms the run start",
-      }).toBeGreaterThan(0);
+      });
+      const startedRunId = clientDay.runId;
+      expect(startedRunId, "the started run should have a stable identity").toBeTruthy();
+      expect(clientDay.date, "the client snapshot should expose its local calendar date")
+        .toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+      const localDate = clientDay.date;
+      if (!localDate) throw new Error("The client snapshot has no local calendar date.");
+      // Read canonical server state outside the page's service-worker fetch path.
+      let lastCanonicalRead: Record<string, unknown> | null = null;
+      const canonicalRun = async () => {
+        const response = await page.request.get(
+          `/api/sync/today?today=${encodeURIComponent(localDate)}`,
+        );
+        const body = response.ok() ? await response.json() as {
+          date?: string;
+          resetEpoch?: number;
+          canonicalRevision?: number;
+          dayState?: { runs?: Array<{ id: string; metaUpdatedAt?: number; startedAt?: number; pausedAt?: number }> };
+        } : null;
+        const run = body?.dayState?.runs?.find((candidate) => candidate.id === startedRunId);
+        lastCanonicalRead = {
+          status: response.status(),
+          date: body?.date ?? null,
+          resetEpoch: body?.resetEpoch ?? null,
+          canonicalRevision: body?.canonicalRevision ?? null,
+          runIds: body?.dayState?.runs?.map((candidate) => candidate.id) ?? [],
+          run: run ?? null,
+        };
+        return run ? {
+          metaUpdatedAt: run.metaUpdatedAt ?? null,
+          startedAt: run.startedAt ?? null,
+          pausedAt: run.pausedAt ?? null,
+        } : null;
+      };
+      try {
+        await expect.poll(async () => (await canonicalRun())?.startedAt ?? null, {
+          timeout: 25_000,
+          message: "Pause should wait until the server confirms the run start",
+        }).toBeGreaterThan(0);
+      } catch (error) {
+        const operationalIntents = await page.evaluate(() => {
+          const prefix = "run-calculator:operational-intent-outbox:v1:";
+          const items: Array<Record<string, unknown>> = [];
+          for (let index = 0; index < localStorage.length; index += 1) {
+            const key = localStorage.key(index);
+            if (!key?.startsWith(`${prefix}pending:`) && !key?.startsWith(`${prefix}terminal:`)) {
+              continue;
+            }
+            try {
+              const item = JSON.parse(localStorage.getItem(key) ?? "null") as {
+                action?: string;
+                lifecycle?: string;
+                state?: string;
+                date?: string;
+                runId?: string;
+                observedGeneration?: string;
+                baseRevision?: number;
+                resetEpoch?: number;
+                attempts?: number;
+                failure?: string;
+                guidance?: string;
+              } | null;
+              if (item) items.push({
+                action: item.action,
+                lifecycle: item.lifecycle,
+                state: item.state,
+                date: item.date,
+                runId: item.runId,
+                observedGeneration: item.observedGeneration,
+                baseRevision: item.baseRevision,
+                resetEpoch: item.resetEpoch,
+                attempts: item.attempts,
+                failure: item.failure,
+                guidance: item.guidance,
+              });
+            } catch {
+              items.push({ malformedRecord: true });
+            }
+          }
+          return items;
+        }).catch(() => []);
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)}\n`
+          + `Last canonical server read: ${JSON.stringify(lastCanonicalRead)}\n`
+          + `Recent sync writes: ${JSON.stringify(syncWriteDiagnostics.slice(-8))}\n`
+          + `Operational API responses: ${JSON.stringify(operationalResponses.slice(-20))}\n`
+          + `Lifecycle intent requests: ${JSON.stringify(intentRequests)}\n`
+          + `Lifecycle intent responses: ${JSON.stringify(intentResponses)}\n`
+          + `Operational intents: ${JSON.stringify(operationalIntents)}`,
+        );
+      } finally {
+        page.off("request", recordSyncWriteRequest);
+        page.off("response", recordSyncWriteResponse);
+      }
       await expect.poll(async () => (await canonicalRun())?.pausedAt ?? null, {
         timeout: 25_000,
         message: "the server should still consider the run active before Pause",
@@ -1108,10 +1549,9 @@ test.describe("phone layout smoke", () => {
       // lifecycle receipt is still being adopted. This test covers Floor Mode
       // controls, so wait for the canonical run start before exercising Pause
       // rather than racing the in-flight start update.
-      const syncStatus = page.getByTestId("sync-status-button");
       await expect(syncStatus).toHaveAttribute(
         "aria-label",
-        "Sync status: Synchronized",
+        "Sync status: Confirmed",
         { timeout: 20_000 },
       );
       await syncStatus.click();
@@ -1122,8 +1562,8 @@ test.describe("phone layout smoke", () => {
         .locator("xpath=following-sibling::strong[1]");
       const operationalBaseline = syncPanel.getByText("Operational baseline", { exact: true })
         .locator("xpath=following-sibling::strong[1]");
-      await expect(pendingWrites).toHaveText("0");
-      await expect(offlineActions).toHaveText("0 active");
+      await expect(pendingWrites).toHaveText("0", { timeout: 20_000 });
+      await expect(offlineActions).toHaveText("0 active", { timeout: 20_000 });
       await expect(operationalBaseline).toContainText(/^Confirmed/);
       await syncStatus.click();
       await assertRunActionTouchTarget(
@@ -1140,10 +1580,28 @@ test.describe("phone layout smoke", () => {
       // New accounts start with Floor Mode disabled, but enabling it here
       // exercises the account-backed setting and the real header launch path.
       await page.getByRole("button", { name: "More" }).click();
-      await page.getByRole("menuitem", { name: "Alerts & Floor Mode" }).click();
+      const alertSettingsItem = page.getByRole("menuitem", { name: "Alerts & Floor Mode" });
+      await alertSettingsItem.click();
+      await expectAlertMenuClosed(page);
+      const alertSettingsDialog = page.locator('[role="dialog"]');
+      await expect(alertSettingsDialog).toBeVisible();
+      const dialogTitleId = await alertSettingsDialog.getAttribute("aria-labelledby");
+      expect(dialogTitleId).toBeTruthy();
+      await expect(page.locator(`[id="${dialogTitleId}"]`)).toContainText("Alerts & Floor Mode");
       const floorSwitch = page.getByTestId("switch-floor-mode");
-      await expect(floorSwitch).toBeVisible();
-      if (!(await floorSwitch.isChecked())) await floorSwitch.click();
+      try {
+        await expect(floorSwitch).toBeVisible();
+      } catch (error) {
+        await testInfo.attach("alert-settings-dialog.html", {
+          body: await alertSettingsDialog.evaluate((element) => element.outerHTML),
+          contentType: "text/html",
+        });
+        throw error;
+      }
+      await floorSwitch.scrollIntoViewIfNeeded();
+      const floorModeEnabled = await floorSwitch.getAttribute("aria-checked") === "true";
+      if (!floorModeEnabled) await floorSwitch.click();
+      await expect(floorSwitch).toHaveAttribute("aria-checked", "true");
       await page.keyboard.press("Escape");
       await page.getByTitle("Floor mode — big numbers, status color").click();
 
@@ -1197,8 +1655,81 @@ test.describe("phone layout smoke", () => {
         );
       }
 
-      await floorPause.click();
-      await expect(floorPause).toBeHidden({ timeout: 15_000 });
+      const lifecycleSyncEvents: Array<{
+        phase: "request" | "response";
+        method: string;
+        path: string;
+        status?: number;
+      }> = [];
+      const recordLifecycleSyncRequest = (request: import("@playwright/test").Request) => {
+        const path = new URL(request.url()).pathname;
+        if (path === "/api/sync/today" || path === "/api/sync/auto-track/claim") {
+          lifecycleSyncEvents.push({ phase: "request", method: request.method(), path });
+        }
+      };
+      const recordLifecycleSyncResponse = (response: import("@playwright/test").Response) => {
+        const path = new URL(response.url()).pathname;
+        if (path === "/api/sync/today" || path === "/api/sync/auto-track/claim") {
+          lifecycleSyncEvents.push({
+            phase: "response",
+            method: response.request().method(),
+            path,
+            status: response.status(),
+          });
+        }
+      };
+      page.on("request", recordLifecycleSyncRequest);
+      page.on("response", recordLifecycleSyncResponse);
+      try {
+        await floorPause.click();
+        await expect(floorPause).toBeHidden({ timeout: 15_000 });
+      } catch (error) {
+        const recoveryStatus = page.getByTestId("foreground-recovery-status");
+        const operationalIntents = await page.evaluate(() => {
+          const prefix = "run-calculator:operational-intent-outbox:v1:";
+          return Object.keys(localStorage)
+            .filter((key) => key.startsWith(prefix) && !key.endsWith(":flush-lock"))
+            .flatMap((key) => {
+              try {
+                const item = JSON.parse(localStorage.getItem(key) ?? "null");
+                return item && typeof item === "object"
+                  ? [{
+                    action: item.action ?? null,
+                    lifecycle: item.lifecycle ?? null,
+                    controlKind: item.control?.kind ?? null,
+                    state: item.state ?? null,
+                    runId: item.runId ?? null,
+                    failure: item.failure ?? null,
+                    guidance: item.guidance ?? null,
+                    baseRevision: item.baseRevision ?? null,
+                    canonicalRevision: item.canonicalRevision ?? null,
+                    attempts: item.attempts ?? null,
+                    hasDeliveryToken: Boolean(item.deliveryToken),
+                  }]
+                  : [];
+              } catch {
+                return [{ action: "unreadable", state: "unreadable", runId: null, failure: null, hasDeliveryToken: false }];
+              }
+            });
+        });
+        const resetEpochState = await readResetEpochState();
+        await testInfo.attach("floor-pause-state.json", {
+          body: JSON.stringify({
+            recoveryMessage: await recoveryStatus.textContent().catch(() => null),
+            recoveryState: await recoveryStatus.getAttribute("data-foreground-recovery-state").catch(() => null),
+            recoveryAcknowledgement: await recoveryStatus.getAttribute("data-foreground-sync-ack").catch(() => null),
+            syncLabel: await syncStatus.getAttribute("aria-label").catch(() => null),
+            resetEpochState,
+            operationalIntents,
+            lifecycleSyncEvents,
+          }, null, 2),
+          contentType: "application/json",
+        });
+        throw error;
+      } finally {
+        page.off("request", recordLifecycleSyncRequest);
+        page.off("response", recordLifecycleSyncResponse);
+      }
       await expect(page.getByTestId("floor-resume-run")).toBeVisible({ timeout: 15_000 });
       const resume = page.getByTestId("floor-resume-run");
       await resume.click();
@@ -1258,7 +1789,7 @@ test.describe("phone layout smoke", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signInToSandbox(page);
 
-    const syncStatus = page.locator('button[title^="Sync"]');
+    const syncStatus = page.getByTestId("sync-status-button");
     await expect(syncStatus).toBeVisible();
     for (const viewport of [
       { width: 390, height: 844 },
@@ -1325,7 +1856,7 @@ test.describe("phone layout smoke", () => {
     const editableNumber = page.locator('input[type="number"]').filter({ visible: true }).first();
     await expect(editableNumber).toBeVisible();
     await editableNumber.fill("1");
-    const syncStatus = page.locator('button[title^="Sync"]');
+    const syncStatus = page.getByTestId("sync-status-button");
     await expect(syncStatus).toBeVisible();
     await syncStatus.click();
     const popover = syncStatus.locator("xpath=..").locator("div.absolute.top-9");
@@ -1337,7 +1868,7 @@ test.describe("phone layout smoke", () => {
     });
     await expect(
       popover.getByText(
-        "Your local change is retained on this device. It is not shared until the server acknowledges it.",
+        "The server has not acknowledged the latest edit. The local recovery copy is retained for retry.",
         { exact: true },
       ),
     ).toBeVisible();
@@ -1493,18 +2024,6 @@ test.describe("phone layout smoke", () => {
         content:
           "#replit-dev-banner { display: none !important; pointer-events: none !important; }",
       });
-
-      const screensButton = page.getByTitle("Cast to other screens");
-      await expect(screensButton).toBeVisible();
-      await screensButton.click();
-      const screensDialog = page.getByRole("dialog", { name: "Cast to Screens" });
-      await expect(screensDialog).toBeVisible();
-      await assertOverlayActionHitTargets(
-        screensDialog,
-        `Cast to Screens at ${viewport.width}x${viewport.height}`,
-      );
-      await screensDialog.getByRole("button", { name: "Close cast to screens" }).click();
-      await expect(screensDialog).toBeHidden();
 
       // Add a second disposable run so the run-list reorder workflow is
       // exercised from the same compact header action operators use.

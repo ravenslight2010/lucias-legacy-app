@@ -4238,9 +4238,12 @@ export default function Home() {
   // Combined per-user "Alerts & Floor Mode" settings panel (header menu).
   const [showAlertSettings, setShowAlertSettings] = useState(false);
   const [headerMoreMenuOpen, setHeaderMoreMenuOpen] = useState(false);
+  const [alertSettingsOpenPending, setAlertSettingsOpenPending] = useState(false);
   const { queueNavigation: queueHeaderNavigation, navigateAfterMenuClose } =
     useMenuCloseNavigation<string>(setActiveTab);
-  const openAlertSettingsAfterMenuCloseRef = useRef(false);
+  const restoreMoreFocusAfterAlertDialogRef = useRef(false);
+  const alertSettingsIgnoreOutsideUntilRef = useRef(0);
+  const alertSettingsOpenPendingRef = useRef(false);
   const {
     open: showAppUpdateDialog,
     setOpen: setShowAppUpdateDialog,
@@ -4261,15 +4264,22 @@ export default function Home() {
     openPwaInstallGuideAfterMenuCloseRef.current = true;
     setHeaderMoreMenuOpen(false);
   };
-  const queueAlertSettingsOpenAfterMenuClose = (source: "click" | "select") => {
-    openAlertSettingsAfterMenuCloseRef.current = true;
+  const openAlertSettingsFromMenu = () => {
+    if (alertSettingsOpenPendingRef.current) return;
+    restoreMoreFocusAfterAlertDialogRef.current = true;
+    alertSettingsOpenPendingRef.current = true;
+    setAlertSettingsOpenPending(true);
     setHeaderMoreMenuOpen(false);
+    window.setTimeout(() => {
+      alertSettingsIgnoreOutsideUntilRef.current = performance.now() + 300;
+      setShowAlertSettings(true);
+    }, 0);
   };
   // One durable inbox for manager work. This is deliberately separate from
   // account alert preferences and local form errors.
   const [showManagerAttention, setShowManagerAttention] = useState(false);
   const [managerAttentionFocusDestination, setManagerAttentionFocusDestination] =
-    useState<"staff" | "incidents" | null>(null);
+    useState<"staff" | "quality" | "summary" | null>(null);
   const managerAttentionTriggerRef = useRef<HTMLButtonElement>(null);
   // Floor Mode can be turned off entirely for users who don't want the big-number
   // monitor (manual launch + idle auto-activate both gated on this). The
@@ -6209,6 +6219,10 @@ export default function Home() {
     })()
   );
   const lastLocalEditRef = useRef(0);
+  // localStorage is shared across tabs, but reset adoption is document-local.
+  // Capture the durable epoch at this document's start so a sibling tab's
+  // reset cannot make an older in-memory day look current.
+  const documentStartResetEpochRef = useRef(getStoredResetEpoch());
   // Tracks which run the live form was last reset to. The autosave useEffect([v])
   // reads run identity from dayStateRef.current (always the latest ref), so if
   // dayState.currentIndex advances to run B while `v` still carries run A's values
@@ -6255,6 +6269,9 @@ export default function Home() {
   const syncPushTimingRef = useRef<{ queuedAtPerf: number; queuedAtEpoch: number } | null>(null);
   const syncPushTriggerRef = useRef<SyncMeasurementTrigger>("edit");
   const latestSyncPayloadRef = useRef<SyncPayload | null>(null);
+  const syncPayloadBuildFenceRef = useRef(
+    new WeakMap<SyncPayload, { resetEpoch: number; generation: number }>(),
+  );
   const applySyncCallbackRef = useRef<
     (
       p: SyncPayload,
@@ -6877,26 +6894,56 @@ export default function Home() {
   useEffect(() => {
     if (!managerAttentionFocusDestination || activeTab !== managerAttentionFocusDestination) return;
 
-    let frame = 0;
-    let attempts = 0;
-    const focusDestinationAfterDialogCloses = () => {
-      const dialog = document.querySelector('[data-testid="manager-attention-dialog"]');
-      if (dialog && attempts < 120) {
-        attempts += 1;
-        frame = window.requestAnimationFrame(focusDestinationAfterDialogCloses);
-        return;
-      }
-      if (!dialog) {
-        document
-          .querySelector<HTMLElement>(
-            ".station-tabs [role='tabpanel'][data-state='active']",
-          )
-          ?.focus();
-      }
-      setManagerAttentionFocusDestination(null);
+    let observer: MutationObserver | null = null;
+    let focusFrame: number | null = null;
+    const cancelScheduledFocus = () => {
+      if (focusFrame === null) return;
+      window.cancelAnimationFrame(focusFrame);
+      focusFrame = null;
     };
-    frame = window.requestAnimationFrame(focusDestinationAfterDialogCloses);
-    return () => window.cancelAnimationFrame(frame);
+    const scheduleDestinationFocus = () => {
+      if (document.querySelector('[data-testid="manager-attention-dialog"]')) return false;
+      const panel = document.querySelector<HTMLElement>(
+        ".station-tabs [role='tabpanel'][data-state='active']",
+      );
+      if (!panel) return false;
+      if (focusFrame !== null) return true;
+      // Radix completes its close/focus-scope teardown after the portal leaves
+      // the DOM. Focus on the next frame so its cleanup cannot steal the
+      // destination focus back to the closed dialog trigger.
+      focusFrame = window.requestAnimationFrame(() => {
+        focusFrame = null;
+        if (document.querySelector('[data-testid="manager-attention-dialog"]')) return;
+        const activePanel = document.querySelector<HTMLElement>(
+          ".station-tabs [role='tabpanel'][data-state='active']",
+        );
+        if (!activePanel) return;
+        activePanel.focus({ preventScroll: true });
+        setManagerAttentionFocusDestination(null);
+      });
+      return true;
+    };
+    if (scheduleDestinationFocus()) return cancelScheduledFocus;
+    observer = new MutationObserver(() => {
+      if (scheduleDestinationFocus()) observer?.disconnect();
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-state"],
+    });
+    const timeout = window.setTimeout(() => {
+      if (!scheduleDestinationFocus()) {
+        setManagerAttentionFocusDestination(null);
+      }
+      observer?.disconnect();
+    }, 5_000);
+    return () => {
+      window.clearTimeout(timeout);
+      cancelScheduledFocus();
+      observer?.disconnect();
+    };
   }, [activeTab, managerAttentionFocusDestination]);
 
   function resolveManagerAttention(item: ManagerAttentionItem) {
@@ -8099,7 +8146,7 @@ export default function Home() {
         // slate. applyResetWipe records the new epoch so this fires exactly once.
         if ((msg.reset || msg.rollover) && typeof msg.resetEpoch === "number") {
           recordSyncEvent("reset", "Server reset received; local data will reload");
-          if (initialResetRequiresReload(msg.resetEpoch, getStoredResetEpoch())) {
+          if (initialResetRequiresReload(msg.resetEpoch, documentStartResetEpochRef.current)) {
             adoptClientResetEpoch(msg.resetEpoch, msg.rollover === true);
             return false;
           }
@@ -8317,7 +8364,14 @@ export default function Home() {
             requestedSnapshotId: snapshot,
             adoptReset: ({ resetEpoch, rollover }) => {
               failurePhase = "reset-adoption";
-              if (resetEpoch <= getStoredResetEpoch()) return false;
+              const stateMachine = synchronizationStateMachineRef.current;
+              if (
+                resetEpoch <= documentStartResetEpochRef.current
+                && (
+                  stateMachine.phase !== "resetting"
+                  || resetEpoch > stateMachine.resetEpoch
+                )
+              ) return false;
               return adoptClientResetEpoch(resetEpoch, rollover);
             },
             isCurrent: () => isCurrentRecovery() && !requestSignal.aborted,
@@ -8801,6 +8855,7 @@ export default function Home() {
     // reconciliation before changing the stored epoch.
     foregroundSyncBarrierRef.current = true;
     foregroundPushPendingRef.current = false;
+    latestSyncPayloadRef.current = null;
     syncApplyPushPendingRef.current = false;
     syncPushGenerationRef.current += 1;
     if (syncRetryTimerRef.current) {
@@ -8818,9 +8873,38 @@ export default function Home() {
     syncPushQueueRef.current.reset();
   }
 
+  function requestClientResetReload(epoch: number): void {
+    // Wait until the current fetch/response transaction has unwound before
+    // navigating. WebKit can cancel a synchronous reload issued inside that
+    // transaction, leaving the old in-memory day alive after its cache is
+    // wiped.
+    window.setTimeout(() => {
+      if (navigator.onLine && getStoredResetEpoch() >= epoch) {
+        window.location.reload();
+      }
+    }, 0);
+  }
+
   function adoptClientResetEpoch(epoch: number, rollover = false): boolean {
     const stateMachine = synchronizationStateMachineRef.current;
     if (stateMachine.phase === "resetting" && epoch <= stateMachine.resetEpoch) {
+      // A reload requested by the original reset frame can be cancelled while
+      // offline. Retry it on the next canonical read instead of accepting an
+      // empty snapshot and replaying the pre-reset in-memory day.
+      if (navigator.onLine) requestClientResetReload(epoch);
+      return true;
+    }
+    if (
+      epoch <= getStoredResetEpoch()
+      && epoch > documentStartResetEpochRef.current
+    ) {
+      // A different tab already persisted and wiped this shared browser store.
+      // This document still has its pre-reset React state in memory, so it must
+      // cross the same reload barrier even though applyResetWipe is now a no-op.
+      const generation = stateMachine.beginReset(epoch);
+      foregroundRecoveryOwnerRef.current = generation;
+      cancelPendingSyncWritesForReset();
+      requestClientResetReload(epoch);
       return true;
     }
     const generation = stateMachine.beginReset(epoch);
@@ -8832,7 +8916,7 @@ export default function Home() {
       ? applyRolloverEpoch(epoch)
       : applyResetWipe(epoch);
     if (adopted) {
-      window.location.reload();
+      requestClientResetReload(epoch);
       return true;
     }
     synchronizationStateMachineRef.current.completeReset(generation);
@@ -8939,6 +9023,29 @@ export default function Home() {
 
   async function pushTodayCanonical(payload: SyncPayload): Promise<Response> {
     if (screenMode !== null) throw new Error("Station displays are read-only");
+    const payloadBuildFence = syncPayloadBuildFenceRef.current.get(payload);
+    const resetEpoch = payloadBuildFence?.resetEpoch ?? getStoredResetEpoch();
+    const payloadGeneration = payloadBuildFence?.generation ?? syncPushGenerationRef.current;
+    const generation = syncPushGenerationRef.current;
+    const isCurrentDelivery = () =>
+      generation === syncPushGenerationRef.current
+      && payloadGeneration === syncPushGenerationRef.current
+      && resetEpoch === getStoredResetEpoch()
+      && !foregroundSyncBarrierRef.current
+      && synchronizationStateMachineRef.current.phase !== "resetting";
+    const assertCurrentDelivery = () => {
+      if (isCurrentDelivery()) return;
+      if (
+        synchronizationStateMachineRef.current.phase !== "resetting"
+        && resetEpoch === getStoredResetEpoch()
+      ) {
+        foregroundPushPendingRef.current = true;
+      } else {
+        foregroundPushPendingRef.current = false;
+      }
+      throw new Error("sync write was superseded by reset or foreground recovery");
+    };
+    assertCurrentDelivery();
     const scope = me ? `${me.sandbox ? "sandbox" : "live"}:${me.userId}` : "";
     payload = omitArchivedSyncHistory(payload);
     const date = payload.dayState.date ?? todayStr();
@@ -8953,7 +9060,7 @@ export default function Home() {
         id: work.pendingIntentId,
         scope,
         date,
-        epoch: getStoredResetEpoch(),
+        epoch: resetEpoch,
         baseSnapshotId: payload.baseSnapshotId ?? syncSnapshotIdRef.current,
         baseline: persistedSyncPayload(work.baseSnapshot),
         payload,
@@ -8966,67 +9073,81 @@ export default function Home() {
         );
       }
     }
-    let res = await writeToday({
-      payload: work.payload,
-      clientId: clientId.current,
-      snapshotId: syncSnapshotIdRef.current,
-      epoch: getStoredResetEpoch(),
-    });
-    let result = await consumeCanonicalSyncWriteResponse(res, true);
-    if (!res.ok && !result.recoverableConflict) throw new Error(`sync write failed: ${res.status}`);
-    if (result.stale) throw new Error("sync write was rejected by the reset boundary");
-    // A stale base can return successful transport with the authoritative
-    // canonical snapshot instead of applying this write. Adopt it first, then
-    // rebuild once from the reconciled local state so only edits still eligible
-    // after canonical adoption are replayed against the new exact base.
-    const partialFallbackBody = result.body as
-      | { partialFallback?: boolean; data?: SyncPayload; snapshotId?: string; serverTime?: number }
-      | null
-      | undefined;
-    if (shouldReplaySyncWrite(partialFallbackBody)) {
-      if (!partialFallbackBody?.data) {
-        throw new Error("Stale sync response omitted its canonical data");
-      }
-      const recovery = rebasePendingSyncWork(
-        work,
-        partialFallbackBody.data,
-        partialFallbackBody.snapshotId,
-        partialFallbackBody.serverTime,
-      );
-      if (recovery.reappliedChanges === 0) {
-        clearPendingSyncIntent(scope, date, work.pendingIntentId);
-        return res;
-      }
-      res = await writeToday({
+    assertCurrentDelivery();
+    const controller = new AbortController();
+    syncPushAbortControllersRef.current.add(controller);
+    try {
+      let res = await writeToday({
         payload: work.payload,
         clientId: clientId.current,
         snapshotId: syncSnapshotIdRef.current,
-        epoch: getStoredResetEpoch(),
+        epoch: resetEpoch,
+        signal: controller.signal,
       });
-      result = await consumeCanonicalSyncWriteResponse(res, true);
-      const secondFallback = result.body as
+      assertCurrentDelivery();
+      let result = await consumeCanonicalSyncWriteResponse(res, true, isCurrentDelivery);
+      assertCurrentDelivery();
+      if (!res.ok && !result.recoverableConflict) throw new Error(`sync write failed: ${res.status}`);
+      if (result.stale) throw new Error("sync write was rejected by the reset boundary");
+      // A stale base can return successful transport with the authoritative
+      // canonical snapshot instead of applying this write. Adopt it first, then
+      // rebuild once from the reconciled local state so only edits still eligible
+      // after canonical adoption are replayed against the new exact base.
+      const partialFallbackBody = result.body as
         | { partialFallback?: boolean; data?: SyncPayload; snapshotId?: string; serverTime?: number }
         | null
         | undefined;
-      if (!res.ok && !result.recoverableConflict) {
-        throw new Error(`sync recovery write failed: ${res.status}`);
-      }
-      if (result.stale) throw new Error("sync recovery write was rejected by the reset boundary");
-      if (shouldReplaySyncWrite(secondFallback)) {
-        if (!secondFallback?.data) {
-          throw new Error("Repeated stale sync response omitted canonical data");
+      if (shouldReplaySyncWrite(partialFallbackBody)) {
+        if (!partialFallbackBody?.data) {
+          throw new Error("Stale sync response omitted its canonical data");
         }
-        rebasePendingSyncWork(
+        const recovery = rebasePendingSyncWork(
           work,
-          secondFallback.data,
-          secondFallback.snapshotId,
-          secondFallback.serverTime,
+          partialFallbackBody.data,
+          partialFallbackBody.snapshotId,
+          partialFallbackBody.serverTime,
         );
-        throw new Error("sync write remained stale after canonical rebase");
+        if (recovery.reappliedChanges === 0) {
+          clearPendingSyncIntent(scope, date, work.pendingIntentId);
+          return res;
+        }
+        assertCurrentDelivery();
+        res = await writeToday({
+          payload: work.payload,
+          clientId: clientId.current,
+          snapshotId: syncSnapshotIdRef.current,
+          epoch: resetEpoch,
+          signal: controller.signal,
+        });
+        assertCurrentDelivery();
+        result = await consumeCanonicalSyncWriteResponse(res, true, isCurrentDelivery);
+        assertCurrentDelivery();
+        const secondFallback = result.body as
+          | { partialFallback?: boolean; data?: SyncPayload; snapshotId?: string; serverTime?: number }
+          | null
+          | undefined;
+        if (!res.ok && !result.recoverableConflict) {
+          throw new Error(`sync recovery write failed: ${res.status}`);
+        }
+        if (result.stale) throw new Error("sync recovery write was rejected by the reset boundary");
+        if (shouldReplaySyncWrite(secondFallback)) {
+          if (!secondFallback?.data) {
+            throw new Error("Repeated stale sync response omitted canonical data");
+          }
+          rebasePendingSyncWork(
+            work,
+            secondFallback.data,
+            secondFallback.snapshotId,
+            secondFallback.serverTime,
+          );
+          throw new Error("sync write remained stale after canonical rebase");
+        }
       }
+      clearPendingSyncIntent(scope, date, work.pendingIntentId);
+      return res;
+    } finally {
+      syncPushAbortControllersRef.current.delete(controller);
     }
-    clearPendingSyncIntent(scope, date, work.pendingIntentId);
-    return res;
   }
 
   function doFetch(
@@ -9046,6 +9167,28 @@ export default function Home() {
   ) {
     if (screenMode !== null) return;
     if (generation !== syncPushGenerationRef.current) return;
+    const payloadBuildFence = syncPayloadBuildFenceRef.current.get(payload);
+    if (
+      payloadBuildFence
+      && (
+        payloadBuildFence.generation !== generation
+        || payloadBuildFence.resetEpoch !== getStoredResetEpoch()
+      )
+    ) return;
+    const syncPhase = synchronizationStateMachineRef.current.phase;
+    if (syncPhase === "resetting") {
+      // A queued callback can outlive the queue reset and run after the new
+      // epoch is stored. Do not let its captured pre-reset payload acquire the
+      // new epoch and become an apparently current write.
+      foregroundPushPendingRef.current = false;
+      return;
+    }
+    if (foregroundSyncBarrierRef.current) {
+      // Wake recovery owns the next write. Keep the intent pending until the
+      // canonical response has been adopted instead of sending this snapshot.
+      foregroundPushPendingRef.current = true;
+      return;
+    }
     const ownsSession = captureOperationalIdentityFence();
     const deliveryIsCurrent = () => {
       if (generation !== syncPushGenerationRef.current) return false;
@@ -9573,7 +9716,7 @@ export default function Home() {
     // factory KV store. Run tombstones are also retained in live sync because
     // the server's additive same-day run merge needs them atomically with the
     // shortened run list to prevent a stale peer from restoring removed runs.
-    return canonicalOperationalSnapshotForPublish({
+    const payload = canonicalOperationalSnapshotForPublish({
       syncVersion: 1,
       completeness: canSendPartial ? "partial" : "complete",
       baseSnapshotId: syncSnapshotIdRef.current,
@@ -9591,6 +9734,11 @@ export default function Home() {
       deletedStamps: loadDeletedStamps(),
       undeletedStamps: loadUndeletedStamps(),
     }, adoptedCanonicalSnapshotRef.current);
+    syncPayloadBuildFenceRef.current.set(payload, {
+      resetEpoch: getStoredResetEpoch(),
+      generation: syncPushGenerationRef.current,
+    });
+    return payload;
   }
 
   // A short debounce keeps ordinary edits responsive without turning a burst
@@ -9631,6 +9779,8 @@ export default function Home() {
     if (!requestBaselinePush()) {
       return;
     }
+    const scheduledGeneration = syncPushGenerationRef.current;
+    const scheduledResetEpoch = getStoredResetEpoch();
     const currentSignature = JSON.stringify(
       buildSyncPayload(dayStateRef.current),
     );
@@ -9658,6 +9808,20 @@ export default function Home() {
     setSyncPendingCount(1);
     recordSyncEvent("local", "Local change is queued for server sync");
     pushTimerRef.current = setTimeout(() => {
+      const currentPhase = synchronizationStateMachineRef.current.phase;
+      if (
+        scheduledResetEpoch !== getStoredResetEpoch()
+        || currentPhase === "resetting"
+      ) {
+        foregroundPushPendingRef.current = false;
+        syncPushTimingRef.current = null;
+        return;
+      }
+      if (scheduledGeneration !== syncPushGenerationRef.current) {
+        foregroundPushPendingRef.current = true;
+        syncPushTimingRef.current = null;
+        return;
+      }
       if (document.hidden) {
         foregroundPushPendingRef.current = true;
         syncPushTimingRef.current = null;
@@ -9700,7 +9864,7 @@ export default function Home() {
       }
       const timing = syncPushTimingRef.current;
       syncPushTimingRef.current = null;
-      doFetch(payload, 3, sig, syncPushGenerationRef.current, false, {
+      doFetch(payload, 3, sig, scheduledGeneration, false, {
         ...timing,
         trigger: syncPushTriggerRef.current,
       });
@@ -9711,6 +9875,21 @@ export default function Home() {
     const payload = latestSyncPayloadRef.current;
     if (!payload) {
       recordSyncEvent("local", "No retained change is available to retry");
+      return;
+    }
+    const payloadBuildFence = syncPayloadBuildFenceRef.current.get(payload);
+    if (
+      payloadBuildFence
+      && (
+        payloadBuildFence.generation !== syncPushGenerationRef.current
+        || payloadBuildFence.resetEpoch !== getStoredResetEpoch()
+      )
+    ) {
+      latestSyncPayloadRef.current = null;
+      recordSyncEvent(
+        "local",
+        "The retained change was superseded by reset recovery; a fresh baseline is required",
+      );
       return;
     }
     if (
@@ -9730,7 +9909,12 @@ export default function Home() {
     setSyncRetryWaiting(false);
     syncPushQueueRef.current.reset();
     setSyncPendingCount(1);
-    doFetch(payload, 0, JSON.stringify(payload));
+    doFetch(
+      payload,
+      0,
+      JSON.stringify(payload),
+      payloadBuildFence?.generation ?? syncPushGenerationRef.current,
+    );
   }
   function checkOperationalSnapshotRecovery(
     work: { payload: SyncPayload; baseSnapshot?: SyncPayload; pendingIntentId?: string; recoveryBlocked?: boolean },
@@ -10030,12 +10214,14 @@ export default function Home() {
 
   const propagateSigRef = useRef<Map<string, string>>(new Map());
   const profilePropagationChainsRef = useRef<Map<string, Promise<void>>>(new Map());
+  const profilePropagationKey = (brand: string, flavor: string) =>
+    `${brand.trim().toLowerCase()}::${flavor.trim().toLowerCase()}`;
   async function propagateProfileToPendingRuns(brand: string, flavor: string) {
     if (screenMode !== null) return;
     const b = (brand ?? "").trim();
     const f = (flavor ?? "").trim();
     if (!b && !f) return;
-    const chainKey = `${b.toLowerCase()}::${f.toLowerCase()}`;
+    const chainKey = profilePropagationKey(b, f);
     const previous = profilePropagationChainsRef.current.get(chainKey) ?? Promise.resolve();
     const next = previous
       .catch(() => {})
@@ -10055,7 +10241,7 @@ export default function Home() {
     if (!profile) return;
     // Cheap dedup: nav-saves fire on every tab change — skip the fan-out when
     // the profile hasn't actually changed since the last propagation.
-    const sigKey = `${b.toLowerCase()}::${f.toLowerCase()}`;
+    const sigKey = profilePropagationKey(b, f);
     const sig = JSON.stringify(profile);
     if (propagateSigRef.current.get(sigKey) === sig) return;
     // The signature is only recorded AFTER the full fan-out succeeds — a
@@ -10416,7 +10602,7 @@ export default function Home() {
         // A recipe edit must always publish its dependent pending-run snapshot,
         // even if an earlier same-session profile propagation recorded an
         // identical signature before the manager acknowledgement completed.
-        propagateSigRef.current.delete(canonicalProfileKey(profile.brand, profile.flavor));
+        propagateSigRef.current.delete(profilePropagationKey(profile.brand, profile.flavor));
         await handleSetupProfileSaved(profile.brand, profile.flavor);
       }
       for (const recipe of canonicalItems) {
@@ -13338,7 +13524,7 @@ export default function Home() {
     setShipper, setShippingImportApplying, setShippingImportError, setShippingImportLoading, setShippingImportPrepared, setShowAlertSettings,
     setShowBrandDrop, setShowCheeseImport, setShowEditReasonsDialog, setShowFlavorDrop, setShowFloorMode,
     setShowImportDialog, setShowManageDialog, setShowManualStopDialog, setShowPasswordDialog,
-    setShowPinDialog, setShowPremixImport, setShowReorderDialog, setShowReportIssue, setShowScheduleDialog, setShowScreensDialog,
+    setShowPinDialog, setShowPremixImport, setShowReorderDialog, setShowReportIssue, setShowScheduleDialog,
     setShowShippingImport, setShowSpecImport, setShowStopDialog, setSkidStacking,
     setSpecImportApplying, setSpecImportError, setSpecImportLoading, setSpecImportPrepared, setSpecImportProgress, setSpecReconcileSignal,
     setStopNotes, setStopReason, setStopReasonsList, setSwipeCue, setSyncConnected, setSyncPushFailed,
@@ -13584,7 +13770,24 @@ export default function Home() {
       {/* ── Alerts & Floor Mode settings (per-user, follows the account) ── */}
       <AlertSettingsDialog
         open={showAlertSettings}
-        onOpenChange={setShowAlertSettings}
+        onOpenChange={(open) => {
+          setShowAlertSettings(open);
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!restoreMoreFocusAfterAlertDialogRef.current) return;
+          event.preventDefault();
+          restoreMoreFocusAfterAlertDialogRef.current = false;
+          managerAttentionTriggerRef.current?.focus();
+          window.setTimeout(() => {
+            alertSettingsOpenPendingRef.current = false;
+            setAlertSettingsOpenPending(false);
+          }, 0);
+        }}
+        onInteractOutside={(event) => {
+          if (performance.now() < alertSettingsIgnoreOutsideUntilRef.current) {
+            event.preventDefault();
+          }
+        }}
         prefs={me?.notificationPrefs}
         onTogglePref={(kind, enabled) => {
           // Optimistic cache merge happens inside persistNotificationPrefs; a
@@ -13887,6 +14090,12 @@ export default function Home() {
                       : "More"
                   }
                   className="responsive-icon-button relative flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                  onClick={() => {
+                    // A closing Radix layer can dismiss the menu during the
+                    // same pointer-down that opens it. Keep the controlled
+                    // menu open for the user's completed trigger activation.
+                    if (!headerMoreMenuOpen) setHeaderMoreMenuOpen(true);
+                  }}
                 >
                   <Menu className="w-4 h-4" />
                   {managerAttentionTotal > 0 && (
@@ -13899,27 +14108,27 @@ export default function Home() {
                   )}
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                className="[&_[role=menuitem]]:min-h-[48px]"
-                onCloseAutoFocus={(event) => {
-                  if (handleAppUpdateMenuCloseAutoFocus(event)) return;
-                  if (openPwaInstallGuideAfterMenuCloseRef.current) {
-                    openPwaInstallGuideAfterMenuCloseRef.current = false;
-                    event.preventDefault();
-                    window.requestAnimationFrame(() => setShowPwaInstallGuide(true));
-                    return;
-                  }
-                  // Restore menu focus and release its resize observers/body
-                  // lock before mounting a differently sized tab.
-                  if (navigateAfterMenuClose()) return;
-                  if (openAlertSettingsAfterMenuCloseRef.current) {
-                    openAlertSettingsAfterMenuCloseRef.current = false;
-                    event.preventDefault();
-                    window.requestAnimationFrame(() => setShowAlertSettings(true));
-                  }
-                }}
-              >
+              {(!alertSettingsOpenPending || headerMoreMenuOpen) && (
+                <DropdownMenuContent
+                  align="end"
+                  className="[&_[role=menuitem]]:min-h-[48px] data-[state=closed]:animate-none data-[state=closed]:invisible data-[state=closed]:pointer-events-none"
+                  onCloseAutoFocus={(event) => {
+                    if (handleAppUpdateMenuCloseAutoFocus(event)) return;
+                    if (alertSettingsOpenPendingRef.current) {
+                      event.preventDefault();
+                      return;
+                    }
+                    if (openPwaInstallGuideAfterMenuCloseRef.current) {
+                      openPwaInstallGuideAfterMenuCloseRef.current = false;
+                      event.preventDefault();
+                      window.requestAnimationFrame(() => setShowPwaInstallGuide(true));
+                      return;
+                    }
+                    // Restore menu focus and release its resize observers/body
+                    // lock before mounting a differently sized tab.
+                    if (navigateAfterMenuClose()) return;
+                  }}
+                >
                 {canViewManagerAttention && (
                   <DropdownMenuItem
                     aria-label={
@@ -13996,7 +14205,7 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 {canManageFactorySettings && (
-                  <DropdownMenuItem onClick={openScheduleManager}>
+                  <DropdownMenuItem onSelect={openScheduleManager}>
                     <CalendarPlus className="w-4 h-4 mr-2" /> Schedule
                     {scheduledDays.length > 0 && (
                       <span className="ml-auto min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center leading-none">
@@ -14006,8 +14215,8 @@ export default function Home() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
-                  onSelect={() => queueAlertSettingsOpenAfterMenuClose("select")}
-                  onClick={() => queueAlertSettingsOpenAfterMenuClose("click")}
+                  onClick={openAlertSettingsFromMenu}
+                  onSelect={openAlertSettingsFromMenu}
                 >
                   <Bell className="w-4 h-4 mr-2" /> Alerts &amp; Floor Mode
                 </DropdownMenuItem>
@@ -14044,7 +14253,8 @@ export default function Home() {
                 <DropdownMenuItem onClick={() => { void signOut(); }}>
                   <LogOut className="w-4 h-4 mr-2" /> Sign out
                 </DropdownMenuItem>
-              </DropdownMenuContent>
+                </DropdownMenuContent>
+              )}
             </DropdownMenu>
             <AppUpdateDetailsDialog
               state={appUpdateState}

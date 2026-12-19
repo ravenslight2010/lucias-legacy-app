@@ -271,7 +271,7 @@ async function settleCompetingEditor(page: Page): Promise<void> {
   // A peer case must begin from a ready foreground editor, not a transient
   // bootstrap screen whose directory/recovery banners move the tap target.
   await page.bringToFront();
-  await expect(page.locator('[title="Sync connected"]')).toBeVisible();
+  await expect(page.locator('[title^="Transport connected · "]')).toBeVisible();
   const status = page.getByTestId("sync-status-button");
   await status.click({ timeout: ACTION_TIMEOUT });
   await expect(page.getByText("Pending writes", { exact: true })
@@ -868,11 +868,19 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
         timeout: ACTION_TIMEOUT,
       }).toBeTruthy();
 
+      const resumeButton = a.page.getByTestId("resume-run");
+      await a.page.bringToFront();
+      await expect(a.page.getByTestId("operational-state-badge").first())
+        .toHaveText("Confirmed server baseline");
+      // Observe the post-scroll viewport before delivering the original click;
+      // this fixture creates a viewport-sized context, not a touch context.
+      await resumeButton.scrollIntoViewIfNeeded();
+      await expect(resumeButton).toBeInViewport({ ratio: 1 });
       const resumeReceiptPromise = a.page.waitForResponse(
         (response) => intentResponse(response, "resume", undefined, runIds[0]),
         { timeout: API_TIMEOUT },
       );
-      await a.page.getByTestId("resume-run").click({ timeout: ACTION_TIMEOUT });
+      await resumeButton.click({ timeout: ACTION_TIMEOUT });
       const resumeReceipt = await resumeReceiptPromise;
       expect(resumeReceipt.status()).toBe(200);
       const resumeBody = await resumeReceipt.json() as { outcome?: string };

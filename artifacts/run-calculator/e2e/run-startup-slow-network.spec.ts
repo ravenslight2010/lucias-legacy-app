@@ -7,7 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import {
   AuthorizedBrowserFixtures,
   DEFAULT_MANAGER_CAPABILITIES,
@@ -15,6 +15,7 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { DEFAULT_VALUES } from "../src/types";
+import { testForRoutedTransport } from "./routed-transport-fixture";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -22,6 +23,9 @@ const API_BASE =
   process.env.PLAYWRIGHT_API_BASE_URL ??
   process.env.PLAYWRIGHT_BASE_URL ??
   `https://${process.env.REPLIT_DEV_DOMAIN}`;
+const test = testForRoutedTransport([
+  "Run controls work before delayed optional station panels finish loading",
+]);
 test.use({ timezoneId: "America/Chicago" });
 
 type ChunkManifest = {
@@ -104,6 +108,45 @@ async function readCanonicalRunState(
   };
 }
 
+async function settleStartupSyncBeforeRunStart(page: Page): Promise<void> {
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Confirmed",
+    { timeout: 20_000 },
+  );
+  const recovery = page.getByTestId("foreground-recovery-status");
+  if (await recovery.isVisible().catch(() => false)) {
+    await expect(recovery).toHaveAttribute(
+      "data-foreground-recovery-state",
+      "outcome",
+      { timeout: 20_000 },
+    );
+    const message = await recovery.locator("span").first().innerText();
+    expect([
+      "Production state synchronized.",
+      "Latest production snapshot received. Unsaved edits are not confirmed by this refresh; resolve any section warning before saving again.",
+    ]).toContain(message);
+    await recovery.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(recovery).toBeHidden();
+  }
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Confirmed",
+    { timeout: 20_000 },
+  );
+  await syncStatus.click();
+  await expect(
+    page.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 20_000 });
+  await expect(
+    page.getByText("Offline actions", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0 active", { timeout: 20_000 });
+  await syncStatus.click();
+}
+
 async function createStartupFixture(options: {
   casesNeeded?: number;
   skidsCompleted?: number;
@@ -112,6 +155,9 @@ async function createStartupFixture(options: {
   const fixtures = authorizedFixtures;
   if (!fixtures) throw new Error("Authorized browser fixtures are not initialized.");
   fixtureDate = localDate();
+  // The daily snapshot is shared across test accounts. Start from a clean
+  // isolated test day so runs seeded by an earlier browser case cannot leak in.
+  await fixtures.removeTodaySync([fixtureDate]);
   const suffix = uniqueTestId("run_slow_start");
   const runOne = `startup-run-1-${suffix}`;
   const runTwo = `startup-run-2-${suffix}`;
@@ -312,16 +358,93 @@ test("Run controls work before delayed optional station panels finish loading", 
   page,
   browserName,
 }, testInfo) => {
+  test.setTimeout(90_000);
   const optionalChunks = getOptionalPanelChunks();
   const requestedChunks: string[] = [];
   const loadedChunks: Array<{ file: string; status: number }> = [];
   const pageErrors: string[] = [];
+  const failedApiResponses: string[] = [];
+  const failedApiRequests: string[] = [];
+  const syncResponses: string[] = [];
+  const syncWrites: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message.slice(0, 300)));
-  page.on("response", (response) => {
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path !== "/api/sync/today" || request.method() !== "PUT") return;
+    let body: {
+      snapshotId?: unknown;
+      payload?: {
+        baseSnapshotId?: unknown;
+        completeness?: unknown;
+        dayState?: { date?: unknown; runs?: Array<{ id?: unknown }> };
+        runValues?: Record<string, unknown>;
+      };
+    } | null = null;
+    try {
+      body = request.postDataJSON() as typeof body;
+    } catch {}
+    const runs = body?.payload?.dayState?.runs ?? [];
+    syncWrites.push(JSON.stringify({
+      snapshotId: typeof body?.snapshotId === "string" ? body.snapshotId : null,
+      baseSnapshotId: typeof body?.payload?.baseSnapshotId === "string"
+        ? body.payload.baseSnapshotId
+        : null,
+      completeness: body?.payload?.completeness ?? null,
+      date: body?.payload?.dayState?.date ?? null,
+      runCount: runs.length,
+      runIds: runs.map((run) => typeof run.id === "string" ? run.id : null),
+      runValueIds: Object.keys(body?.payload?.runValues ?? {}).sort(),
+    }));
+  });
+  page.on("response", async (response) => {
     const file = optionalChunks.find((chunk) =>
       new URL(response.url()).pathname.endsWith(chunk.file),
     )?.file;
     if (file) loadedChunks.push({ file, status: response.status() });
+    const path = new URL(response.url()).pathname;
+    if (path.startsWith("/api/sync/")) {
+      const method = response.request().method();
+      const evidence: Record<string, unknown> = {
+        status: response.status(),
+        method,
+        path,
+        responseKind: response.headers()["x-sync-response"] ?? null,
+        convergence: response.headers()["x-sync-convergence"] ?? null,
+        operationalUpdate: response.headers()["x-operational-update-required"] ?? null,
+      };
+      if (path === "/api/sync/today" && method === "PUT") {
+        const body = await response.json().catch(() => null) as {
+          partialFallback?: boolean;
+          operationalUpdateRequired?: boolean;
+          code?: string;
+          snapshotId?: string;
+          requestedSnapshotId?: string;
+          serverTime?: number;
+          data?: { dayState?: { date?: unknown; runs?: unknown[] } } | null;
+        } | null;
+        evidence.partialFallback = body?.partialFallback ?? null;
+        evidence.operationalUpdateRequired = body?.operationalUpdateRequired ?? null;
+        evidence.responseCode = body?.code ?? null;
+        evidence.hasCanonicalData = Boolean(body && "data" in body && body.data);
+        evidence.snapshotId = body?.snapshotId ?? null;
+        evidence.requestedSnapshotId = body?.requestedSnapshotId ?? null;
+        evidence.serverTime = body?.serverTime ?? null;
+        evidence.canonicalRunCount = body?.data?.dayState?.runs?.length ?? null;
+        evidence.canonicalDate = typeof body?.data?.dayState?.date === "string"
+          ? body.data.dayState.date
+          : null;
+      }
+      syncResponses.push(JSON.stringify(evidence));
+    }
+    if (path.startsWith("/api/") && response.status() >= 400) {
+      failedApiResponses.push(`${response.status()} ${response.request().method()} ${path}`);
+    }
+  });
+  page.on("requestfailed", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/")) {
+      failedApiRequests.push(`${request.method()} ${path}: ${request.failure()?.errorText ?? "unknown"}`);
+    }
   });
 
   for (const chunk of optionalChunks) {
@@ -364,13 +487,133 @@ test("Run controls work before delayed optional station panels finish loading", 
     });
     const targetCases = page.getByTestId("input-casesNeeded");
     await expect(targetCases).toHaveValue("10");
+    // Keep the optional station chunks blocked, but do not start a run from a
+    // provisional local snapshot while the canonical seed is still syncing.
+    try {
+      await settleStartupSyncBeforeRunStart(page);
+    } catch (error) {
+      const syncClientEvidence = await page.evaluate(() => {
+        const target = window as typeof window & {
+          __e2eApiFailureEvidence?: Array<{
+            operationCategory?: string;
+            requestRoute?: string;
+            requestOutcome?: string;
+            response?: string;
+            elapsedMs?: number;
+            httpStatus?: number;
+          }>;
+          __e2eFetchRejectionEvidence?: Array<{
+            path?: string;
+            method?: string;
+            errorName?: string;
+          }>;
+        };
+        const key = Array.from({ length: localStorage.length }, (_, index) =>
+          localStorage.key(index),
+        ).find((candidate) => candidate?.startsWith("run-calc-sync-diagnostics:"));
+        let syncEvents: unknown[] = [];
+        try {
+          syncEvents = JSON.parse(localStorage.getItem(key ?? "") ?? "[]")
+            .slice(-12)
+            .map((event: { kind?: string; response?: string; message?: string; at?: number }) => ({
+              kind: event.kind,
+              response: event.response,
+              message: event.message?.slice(0, 200),
+              at: event.at,
+            }));
+        } catch {}
+        return {
+          status: document.querySelector('[data-testid="sync-status-button"]')
+            ?.getAttribute("aria-label") ?? null,
+          syncEvents,
+          apiFailures: target.__e2eApiFailureEvidence?.slice(-8) ?? [],
+          fetchRejections: target.__e2eFetchRejectionEvidence?.slice(-8) ?? [],
+        };
+      });
+      await testInfo.attach("slow-network-prestart-sync-diagnostics.json", {
+        body: JSON.stringify({
+          syncClientEvidence,
+          failedApiResponses: failedApiResponses.slice(-12),
+          failedApiRequests: failedApiRequests.slice(-12),
+          syncResponses: syncResponses.slice(-24),
+          syncWrites: syncWrites.slice(-12),
+          pageErrors: pageErrors.slice(-8),
+          requestedChunks,
+          loadedChunks,
+        }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     const startRun = page.getByTestId("button-start-run");
     await expect(startRun).toBeEnabled();
     await expectReachableInViewport(page, startRun, "start control");
     await startRun.click();
-    await expect.poll(() => readRunStartedAt(page, runOne)).toEqual(
-      expect.any(Number),
-    );
+    try {
+      await expect.poll(() => readRunStartedAt(page, runOne), {
+        timeout: 30_000,
+        message: "the canonical Start receipt should be adopted by the client",
+      }).toEqual(expect.any(Number));
+    } catch (error) {
+      const clientState = await page.evaluate((id) => {
+        let day: { currentIndex?: number; runs?: Array<{ id?: string; startedAt?: number }> } = {};
+        try {
+          day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as typeof day;
+        } catch {}
+        let values: { casesNeeded?: number; pizzasPerCase?: number } = {};
+        try {
+          values = JSON.parse(localStorage.getItem(`run-calc-run-${id}`) ?? "{}") as typeof values;
+        } catch {}
+        const recovery = document.querySelector('[data-testid="foreground-recovery-status"]');
+        const syncDiagnosticKeys = Array.from(
+          { length: localStorage.length },
+          (_, index) => localStorage.key(index),
+        ).filter((key): key is string => key?.startsWith("run-calc-sync-diagnostics:") === true);
+        const syncEvents = syncDiagnosticKeys.flatMap((key) => {
+          try {
+            return (JSON.parse(localStorage.getItem(key) ?? "[]") as Array<{
+              kind?: string;
+              code?: string;
+              message?: string;
+              at?: number;
+            }>).slice(-8).map((event) => ({
+              kind: event.kind,
+              code: event.code,
+              message: event.message?.slice(0, 240),
+              at: event.at,
+            }));
+          } catch {
+            return [];
+          }
+        }).slice(-16);
+        return {
+          runStarted: typeof day.runs?.find((run) => run.id === id)?.startedAt === "number",
+          casesNeeded: Number(values.casesNeeded) || 0,
+          pizzasPerCase: Number(values.pizzasPerCase) || 0,
+          syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+            ?.getAttribute("aria-label") ?? null,
+          recoveryState: recovery?.getAttribute("data-foreground-recovery-state") ?? null,
+          recoveryText: recovery?.textContent?.trim().slice(0, 240) ?? null,
+          syncEvents,
+          startButtonDisabled: document.querySelector<HTMLButtonElement>(
+            '[data-testid="button-start-run"]',
+          )?.disabled ?? null,
+        };
+      }, runOne);
+      await testInfo.attach("slow-network-start-diagnostics.json", {
+        body: JSON.stringify({
+          clientState,
+          failedApiResponses: failedApiResponses.slice(-12),
+          failedApiRequests: failedApiRequests.slice(-12),
+          syncResponses: syncResponses.slice(-24),
+          pageErrors: pageErrors.slice(-8),
+          requestedChunks,
+          loadedChunks,
+        }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     await expect(page.getByText("Run 1 of 2", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "PAUSE RUN", exact: true }))
       .toBeVisible({ timeout: 20_000 });
@@ -515,7 +758,7 @@ test("Run controls work before delayed optional station panels finish loading", 
     });
   } finally {
     releaseAllOptionalChunks();
-    await restoreNetwork();
+    if (!page.isClosed()) await restoreNetwork();
   }
 });
 

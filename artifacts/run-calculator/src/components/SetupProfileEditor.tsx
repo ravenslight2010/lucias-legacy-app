@@ -1423,7 +1423,12 @@ export default function SetupProfileEditor({
                 })()}
 
                 <Card className="bg-card/50 border-border/50 shadow-md">
-                  <button type="button" onClick={() => setSauceWeightsOpen(o => !o)} className="w-full text-left">
+                  <button
+                    type="button"
+                    onClick={() => setSauceWeightsOpen(o => !o)}
+                    className="w-full text-left"
+                    aria-expanded={sauceWeightsOpen}
+                  >
                     <CardHeader className="pb-2 pt-4 px-5">
                       <CardTitle className="text-sm font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
                         Sauce & Applicator Weights

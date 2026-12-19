@@ -15,6 +15,7 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { signUpAndHandleOnboarding } from "./onboarding";
+import { observeWebKitResizeEvidence } from "./webkit-resize-observer-evidence";
 
 const OLD_PASSWORD = "TestPass123!";
 const NEW_PASSWORD = "NewTestPass456!";
@@ -477,6 +478,7 @@ test("completes manager-approved password recovery and fences the old session", 
 test("repairs scoped Data Health findings, preserves started runs, and guards undo", async ({
   page,
   browser,
+  browserName,
 }, testInfo: TestInfo) => {
   test.setTimeout(120_000);
   const managerUsername = uniqueTestId("e2e_health_manager");
@@ -514,6 +516,9 @@ test("repairs scoped Data Health findings, preserves started runs, and guards un
   );
   page = await extraBrowserContext.newPage();
   attachBrowserErrorCapture(page, browserErrors);
+  const resizeEvidence = browserName === "webkit"
+    ? await observeWebKitResizeEvidence(page)
+    : [];
   await signIn(page, managerUsername, OLD_PASSWORD);
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
 
@@ -522,9 +527,11 @@ test("repairs scoped Data Health findings, preserves started runs, and guards un
   const workspace = page.getByTestId("data-health-workspace");
   await expect(page.getByTestId("source-reconciliation-status")).toBeVisible();
   await expect(page.getByTestId("source-reconciliation-status")).toContainText("Authoritative source reconciliation");
-  await expect(page.getByTestId("source-reconciliation-status")).toContainText("Not verified · unavailable");
   await expect(page.getByTestId("source-reconciliation-status")).toContainText(
-    "Source-library evidence is not included in this legacy archive",
+    "Report unavailable from this API version",
+  );
+  await expect(page.getByTestId("source-reconciliation-status")).toContainText(
+    "Source-library evidence may be absent from this legacy archive",
   );
   await expect(workspace).toContainText(`${fixture.brand} — ${fixture.safeFlavors[0]}`);
   await expect(workspace).toContainText("review only");
@@ -719,6 +726,12 @@ test("repairs scoped Data Health findings, preserves started runs, and guards un
     expect(data.runValues[fixture.startedRunId].frontlineRecipeName).toBe(fixture.wrongNames[0]);
   } finally {
     await verifyDb.end().catch(() => {});
+  }
+  if (resizeEvidence.length > 0) {
+    await testInfo.attach("data-health-resize-evidence.json", {
+      body: JSON.stringify({ project: testInfo.project.name, evidence: resizeEvidence }),
+      contentType: "application/json",
+    });
   }
   expect(browserErrors).toEqual([]);
 });

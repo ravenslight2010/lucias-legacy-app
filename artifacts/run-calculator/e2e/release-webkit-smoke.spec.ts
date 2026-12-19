@@ -18,6 +18,7 @@ import {
 } from "./isolation";
 import { dismissOnboardingIfPresent, signUpAndHandleOnboarding } from "./onboarding";
 import { cancelledDocumentMessage } from "./breakPlanningEvidence";
+import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
 import { observeWebKitUnloadTelemetry } from "./webkit-unload-diagnostics";
 import { observeWebKitResizeEvidence } from "./webkit-resize-observer-evidence";
 import { observeWebKitExitReads } from "./webkit-exit-reads";
@@ -36,8 +37,70 @@ const testUsernames = new Set<string>();
 const runtimeErrors = new WeakMap<Page, string[]>();
 const backgroundNetworkDiagnostics = new WeakMap<Page, string[]>();
 const resizeObserverEvidence = new WeakMap<Page, string[]>();
+const offlineNetworkCapture = new WeakMap<Page, {
+  active: boolean;
+  recentOfflineUntilMs: number;
+  candidates: Map<string, number>;
+  inFlight: Set<Request>;
+}>();
+const OFFLINE_BACKGROUND_READS = new Set([
+  "/api/applicator-batch-evidence",
+  "/api/factory-data/operational",
+  "/api/master-data/bootstrap",
+]);
 const exitReadEvidence = new WeakMap<Page, Awaited<ReturnType<typeof observeWebKitExitReads>>>();
 let authorizedFixtures: AuthorizedBrowserFixtures | undefined;
+
+function changeOfflineCapture(page: Page, active: boolean): void {
+  const capture = offlineNetworkCapture.get(page);
+  if (!capture) throw new Error("WebKit offline diagnostic capture was not initialized");
+  capture.active = active;
+  if (!active) {
+    // WebKit can report an access-control diagnostic shortly after the
+    // intentional offline transition, sometimes without a matching request
+    // event. Keep this exact-read window brief and scoped to this fixture.
+    capture.recentOfflineUntilMs = Date.now() + 2_000;
+    return;
+  }
+  capture.recentOfflineUntilMs = 0;
+  const pageOrigin = new URL(page.url()).origin;
+  for (const request of capture.inFlight) {
+    const url = new URL(request.url());
+    if (
+      request.method() === "GET"
+      && url.origin === pageOrigin
+      && OFFLINE_BACKGROUND_READS.has(url.pathname)
+    ) {
+      capture.candidates.set(url.pathname, (capture.candidates.get(url.pathname) ?? 0) + 1);
+    }
+  }
+}
+
+function consumeOfflineBackgroundDiagnostic(
+  page: Page,
+  error: Error,
+  browserName: string,
+): string | null {
+  if (!isBackgroundWebKitNetworkDiagnostic(error, browserName, [...OFFLINE_BACKGROUND_READS])) {
+    return null;
+  }
+  const suffix = " due to access control checks.";
+  const protocol = error.name.slice("Fetch API cannot load ".length);
+  try {
+    const url = new URL(`${protocol}:/${error.message.slice(0, -suffix.length)}`);
+    const capture = offlineNetworkCapture.get(page);
+    const pageOrigin = new URL(page.url()).origin;
+    const remaining = capture?.candidates.get(url.pathname) ?? 0;
+    const withinOfflineWindow = capture?.active
+      || Date.now() <= (capture?.recentOfflineUntilMs ?? 0);
+    if (url.origin !== pageOrigin || !withinOfflineWindow) return null;
+    if (remaining === 1) capture?.candidates.delete(url.pathname);
+    else if (remaining > 1) capture?.candidates.set(url.pathname, remaining - 1);
+    return url.pathname;
+  } catch {
+    return null;
+  }
+}
 
 // The shared fixture in the earlier transfer failed journeys on uncaught
 // exceptions. Apply the same rule to these real legacy browser contracts.
@@ -45,10 +108,16 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
   const errors: string[] = [];
   const diagnostics: string[] = [];
   const inFlight = new Set<Request>();
+  const capture = {
+    active: false,
+    recentOfflineUntilMs: 0,
+    candidates: new Map<string, number>(),
+    inFlight,
+  };
+  offlineNetworkCapture.set(page, capture);
   const navigationPaths = new Set<string>();
   const successfulOrigins = new Set<string>();
   let consumeUnloadDiagnostic: (error: Error) => string | null = () => null;
-  let navigationAt = -Infinity;
   const exitReads = await observeWebKitExitReads(page, browserName, errors);
   exitReadEvidence.set(page, exitReads);
   runtimeErrors.set(page, errors);
@@ -56,10 +125,19 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
   page.on("request", (request) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
       navigationPaths.clear();
-      navigationAt = Date.now();
       for (const pending of inFlight) navigationPaths.add(new URL(pending.url()).pathname);
     }
-    if (new URL(request.url()).pathname.startsWith("/api/")) inFlight.add(request);
+    const requestPath = new URL(request.url()).pathname;
+    const requestOrigin = new URL(request.url()).origin;
+    if (requestPath.startsWith("/api/")) inFlight.add(request);
+    if (
+      capture.active
+      && request.method() === "GET"
+      && requestOrigin === new URL(page.url()).origin
+      && OFFLINE_BACKGROUND_READS.has(requestPath)
+    ) {
+      capture.candidates.set(requestPath, (capture.candidates.get(requestPath) ?? 0) + 1);
+    }
   });
   page.on("requestfinished", (request) => inFlight.delete(request));
   page.on("requestfailed", (request) => inFlight.delete(request));
@@ -77,18 +155,25 @@ test.beforeEach(async ({ page, browserName }, testInfo) => {
     // navigation, on an origin with successful responses. Uncorrelated online
     // failures and real exceptions still fail, and lifecycle/save assertions
     // independently verify their canonical responses.
-    const cancelledPath = Date.now() - navigationAt <= 2_000 ? cancelledDocumentMessage({
+    const cancelledPath = cancelledDocumentMessage({
       webkit: browserName === "webkit",
       text,
       successfulOrigins,
       navigationPaths,
       duringReload: false,
-    }) : undefined;
+    });
     if (cancelledPath) {
       navigationPaths.delete(cancelledPath);
       diagnostics.push(`cancelled old-document diagnostic: ${cancelledPath}`);
     }
-    else if (!exitReads.recordIfCandidate(error)) errors.push(text);
+    else {
+      const offlinePath = consumeOfflineBackgroundDiagnostic(page, error, browserName);
+      if (offlinePath) {
+        diagnostics.push(`offline background read: ${offlinePath}`);
+        return;
+      }
+    }
+    if (!cancelledPath && !exitReads.recordIfCandidate(error)) errors.push(text);
   });
   consumeUnloadDiagnostic = await observeWebKitUnloadTelemetry(page, browserName, successfulOrigins);
   if (browserName === "webkit" && testInfo.title === "manager can preview an authoritative operational report") {
@@ -203,6 +288,10 @@ async function seedPendingRun(page: Page): Promise<string> {
   if (!authCookie) {
     throw new Error("WebKit canonical run fixture requires an authenticated session.");
   }
+  // The mounted app can still have allow-listed background reads in flight.
+  // Record those before going offline and navigating away so WebKit's delayed
+  // rejection is attributed to the fixture's deliberate old-document teardown.
+  changeOfflineCapture(page, true);
   await context.setOffline(true);
   try {
     await page.evaluate(() => {
@@ -267,6 +356,7 @@ async function seedPendingRun(page: Page): Promise<string> {
     }
   } finally {
     await context.setOffline(false);
+    changeOfflineCapture(page, false);
   }
   await page.addInitScript(() => {
     if (window.location.origin === "null") return;
@@ -292,7 +382,7 @@ async function seedPendingRun(page: Page): Promise<string> {
     }
   }
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
-  await page.locator('[title="Sync connected"]').waitFor({
+  await page.locator('[title^="Transport connected · "]').waitFor({
     state: "visible",
     timeout: 20_000,
   });
@@ -410,6 +500,7 @@ test("recovers a failed sync pull after the browser reconnects", async ({ page }
     await route.continue();
   });
 
+  await page.bringToFront();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await failedPullObserved;
   await page.unroute("**/api/sync/today?*");
@@ -420,7 +511,7 @@ test("recovers a failed sync pull after the browser reconnects", async ({ page }
   );
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await recoveredPull;
-  await expect(page.locator('[title="Sync connected"]')).toBeVisible();
+  await expect(page.locator('[title^="Transport connected · "]')).toBeVisible();
   expect(failedPull).toBe(true);
 });
 
@@ -565,6 +656,7 @@ test("earlier transfer: reconnect adopts peer values without stale autosave over
   const appUrl = page.url();
   const cookie = (await context.cookies(appUrl)).find((value) => value.name === "rc_auth");
   expect(cookie).toBeTruthy();
+  changeOfflineCapture(page, true);
   await context.setOffline(true);
   const stamp = Date.now() + 1000;
   try {
@@ -583,10 +675,11 @@ test("earlier transfer: reconnect adopts peer values without stale autosave over
     });
   } finally {
     await context.setOffline(false);
+    changeOfflineCapture(page, false);
   }
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(page.getByTestId("input-casesNeeded")).toHaveValue("47", { timeout: 25_000 });
-  await expect(page.locator('[title="Sync connected"]')).toBeVisible();
+  await expect(page.locator('[title^="Transport connected · "]')).toBeVisible();
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("input-casesNeeded")).toHaveValue("47");
   await expect.poll(async () => (await selectedRun(page)).id).toBe(runId);

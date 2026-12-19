@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { test, type SlowNetworkProxy } from "./management-network-fixture";
 
 const MANIFEST_PATH = fileURLToPath(
   new URL("../dist/public/.vite/workbook-boundary-manifest.json", import.meta.url),
@@ -32,7 +33,13 @@ function median(values: number[]): number {
     : ordered[middle]!;
 }
 
-async function configureColdSlowPhone(page: Page): Promise<void> {
+async function configureColdSlowPhone(
+  page: Page,
+  slowNetworkProxy: SlowNetworkProxy | null,
+): Promise<void> {
+  // WebKit uses the same 400 ms / 500 Kbps profile through the streaming
+  // loopback proxy; CDP network emulation is Chromium-only.
+  if (slowNetworkProxy) return;
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Network.enable");
   await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
@@ -45,7 +52,15 @@ async function configureColdSlowPhone(page: Page): Promise<void> {
   });
 }
 
-test("measures cold signed-out startup and loads sign-in only after intent", async ({ browser }) => {
+test("measures cold signed-out startup and loads sign-in only after intent @mobile-slow-network", async ({
+  browser,
+  browserName,
+  slowNetworkProxy,
+}) => {
+  if (browserName === "webkit" && !slowNetworkProxy) {
+    throw new Error("The WebKit signed-out startup test requires its isolated slow-network proxy.");
+  }
+  if (slowNetworkProxy) slowNetworkProxy.enable();
   const samples: StartupSample[] = [];
   const samplePages: Page[] = [];
 
@@ -53,11 +68,19 @@ test("measures cold signed-out startup and loads sign-in only after intent", asy
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
       serviceWorkers: "block",
+      ...(slowNetworkProxy
+        ? {
+            proxy: {
+              server: slowNetworkProxy.server,
+              bypass: "fonts.googleapis.com,fonts.gstatic.com",
+            },
+          }
+        : {}),
     });
     const page = await context.newPage();
     const requestedPaths: string[] = [];
     const pageErrors: string[] = [];
-    await configureColdSlowPhone(page);
+    await configureColdSlowPhone(page, slowNetworkProxy);
     await page.route("**/api/me", (route) =>
       route.fulfill({
         status: 401,
@@ -139,7 +162,8 @@ test("measures cold signed-out startup and loads sign-in only after intent", asy
   expect(samples).toHaveLength(5);
 
   console.log("SIGNED_OUT_STARTUP_MEASUREMENT", JSON.stringify({
-    profile: "390×844 Chromium, fresh cache, 400 ms latency, 500 Kbps, service worker blocked",
+    profile: `390×844 ${browserName === "chromium" ? "Chromium" : "Playwright WebKit"}, fresh cache, 400 ms latency, 500 Kbps, service worker blocked`,
+    networkTransport: slowNetworkProxy ? "streaming HTTP test proxy" : "Chromium CDP",
     samples,
     summary: {
       sampleCount: samples.length,

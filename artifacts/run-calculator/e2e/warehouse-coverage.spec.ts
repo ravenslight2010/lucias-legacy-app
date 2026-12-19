@@ -17,6 +17,12 @@ import {
   requireIsolatedTestDatabase,
   uniqueTestId,
 } from "./isolation";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
+import { DEFAULT_VALUES } from "../src/types";
+import {
+  trackPageErrorsWithReloadProof,
+  verifyReloadDiagnostics,
+} from "./reload-diagnostic-proof.mjs";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -88,9 +94,10 @@ async function createStaff(
     [username],
   );
   expect(user.rows).toHaveLength(1);
+  // QC Operators may receive stock but cannot manage inventory or adjust/transfer it.
   await db.query(
-    `INSERT INTO user_roles (user_id, role) VALUES ($1, 'operator')
-     ON CONFLICT (user_id) DO UPDATE SET role = 'operator'`,
+    `INSERT INTO user_roles (user_id, role) VALUES ($1, 'qc-operator')
+     ON CONFLICT (user_id) DO UPDATE SET role = 'qc-operator'`,
     [user.rows[0].id],
   );
   await db.query("UPDATE users SET onboarding_seen = true WHERE id = $1", [
@@ -114,40 +121,61 @@ async function openInventory(page: Page, expectCoverage = true): Promise<void> {
 }
 
 async function seedRun(page: Page, runId: string): Promise<void> {
-  await page.waitForLoadState("domcontentloaded");
-  await expect(page).toHaveURL(/\/(?:#.*)?$/);
+  const date = localDate();
+  const seededAt = Date.now();
+  const values = {
+    ...DEFAULT_VALUES,
+    casesNeeded: 1,
+    pizzasPerCase: 10,
+    app1Type: fixture.ingredientName,
+    app1OzPerPizza: 1,
+  };
+  await authorizedFixtures.seedCanonicalTodaySnapshot({
+    token: managerToken,
+    senderId: uniqueTestId("warehouse-coverage-seed"),
+    date,
+    payload: {
+      syncVersion: 1,
+      completeness: "complete",
+      dayState: {
+        date,
+        runs: [{
+          id: runId,
+          brand: "Warehouse E2E",
+          flavor: "Coverage",
+          casesNeeded: 1,
+        }],
+        currentIndex: 0,
+        resetAt: 0,
+      },
+      runValues: { [runId]: values },
+      runValuesUpdatedAt: { [runId]: seededAt },
+    },
+  });
   await page.addInitScript(
-    ({ id, ingredientName }) => {
+    ({ id, date, seededAt, values }) => {
       if (sessionStorage.getItem("warehouse-coverage-seed-applied") === "1") return;
       sessionStorage.setItem("warehouse-coverage-seed-applied", "1");
-      const now = new Date();
-      const date = [
-        now.getFullYear(),
-        String(now.getMonth() + 1).padStart(2, "0"),
-        String(now.getDate()).padStart(2, "0"),
-      ].join("-");
-      const values = {
-        casesNeeded: 1,
-        pizzasPerCase: 10,
-        app1Type: ingredientName,
-        app1OzPerPizza: 1,
-      };
       localStorage.setItem(`run-calc-run-${id}`, JSON.stringify(values));
       localStorage.setItem(
         "run-calc-day",
         JSON.stringify({
           date,
-          runs: [{ id, brand: "Warehouse E2E", flavor: "Coverage", casesNeeded: 1 }],
+          runs: [{
+            id,
+            brand: "Warehouse E2E",
+            flavor: "Coverage",
+            casesNeeded: 1,
+          }],
           runValues: { [id]: values },
+          runValuesUpdatedAt: { [id]: seededAt },
           currentIndex: 0,
           resetAt: 0,
         }),
       );
     },
-    { id: runId, ingredientName: fixture.ingredientName },
+    { id: runId, date, seededAt, values },
   );
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
 }
 
 type SwitchoverFixture = {
@@ -473,7 +501,7 @@ test("operator staging check and uncheck converge across devices and reload", as
     }
   >();
   let completedSyncResponseEvents = 0;
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
   page.on("request", (request) => {
     const url = new URL(request.url());
     if (url.pathname !== "/api/sync/today" || request.method() !== "PUT") return;
@@ -727,7 +755,22 @@ test("shows capped offsite transfer guidance and hides it when onsite stock cove
 }, testInfo) => {
   const runId = uniqueTestId("warehouse_run");
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, [
+    { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
+    { path: "/api/spec-import-aliases", readPath: "/api/spec-import-aliases" },
+    { path: "/api/photo-aliases", readPath: "/api/photo-aliases" },
+    { path: "/api/merged-away", readPath: "/api/merged-away" },
+    { path: "/api/factory-data", readPath: "/api/factory-data" },
+    { path: "/api/die-types", readPath: "/api/die-types" },
+    { path: "/api/supervisor-pin", readPath: "/api/supervisor-pin" },
+    {
+      path: "/api/applicator-batch-evidence",
+      readPath: "/api/applicator-batch-evidence?limit=500",
+    },
+    { path: "/api/brand-profiles", readPath: "/api/brand-profiles" },
+    { path: "/api/incidents", readPath: "/api/incidents" },
+    { path: "/api/field-checks/observations", readPath: "/api/field-checks" },
+  ]);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -738,8 +781,8 @@ test("shows capped offsite transfer guidance and hides it when onsite stock cove
   try {
     await db.connect();
     await seedInventory(db);
-    await openAuthenticated(page, managerToken);
     await seedRun(page, runId);
+    await openAuthenticated(page, managerToken);
     await openInventory(page);
 
     const coverage = page.getByTestId("warehouse-coverage");
@@ -788,6 +831,7 @@ test("shows capped offsite transfer guidance and hides it when onsite stock cove
       path: testInfo.outputPath("warehouse-coverage-onsite-covered.png"),
       fullPage: true,
     });
+    await verifyReloadDiagnostics(browserErrors, testInfo);
     expect(browserErrors).toEqual([]);
   } finally {
     await db.end().catch(() => {});
@@ -798,7 +842,7 @@ test("explains restricted inventory actions to non-managers", async ({
   page,
 }, testInfo) => {
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -823,13 +867,13 @@ test("explains restricted inventory actions to non-managers", async ({
 
     await expect(
       page.getByText(
-        "Inventory Manager required to change stock records through manual adjustments. You can still review current inventory and record received stock.",
+        "Stock adjustment permission is required to change quantities. You can still record received stock.",
         { exact: true },
       ),
     ).toBeVisible();
     await expect(
       page.getByText(
-        "Inventory Manager required to change stock records through transfers. You can still review current inventory and record received stock.",
+        "Inventory Manager required to change stock records through transfers. You can still review current inventory.",
         { exact: true },
       ),
     ).toBeVisible();
@@ -886,7 +930,44 @@ test("keeps capped offsite transfer guidance readable on a phone", async ({
 
   const runId = uniqueTestId("warehouse_phone_run");
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const batchEvidenceLifecycle: string[] = [];
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, [
+    { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
+    { path: "/api/incidents", readPath: "/api/incidents" },
+    { path: "/api/field-checks/observations", readPath: "/api/field-checks" },
+    { path: "/api/factory-data", readPath: "/api/factory-data" },
+    { path: "/api/die-types", readPath: "/api/die-types" },
+    { path: "/api/supervisor-pin", readPath: "/api/supervisor-pin" },
+    {
+      path: "/api/applicator-batch-evidence",
+      readPath: "/api/applicator-batch-evidence?limit=500",
+    },
+    { path: "/api/brand-profiles", readPath: "/api/brand-profiles" },
+  ]);
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/applicator-batch-evidence") {
+      batchEvidenceLifecycle.push(
+        `${request.method()} started at ${Date.now()} (${request.resourceType()})`,
+      );
+    }
+  });
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.pathname === "/api/applicator-batch-evidence") {
+      batchEvidenceLifecycle.push(
+        `${response.request().method()} response ${response.status()} at ${Date.now()}`,
+      );
+    }
+  });
+  page.on("requestfailed", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/applicator-batch-evidence") {
+      batchEvidenceLifecycle.push(
+        `${request.method()} failed (${request.failure()?.errorText ?? "unknown"}) at ${Date.now()}`,
+      );
+    }
+  });
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -897,8 +978,8 @@ test("keeps capped offsite transfer guidance readable on a phone", async ({
   try {
     await db.connect();
     await seedInventory(db);
-    await openAuthenticated(page, managerToken);
     await seedRun(page, runId);
+    await openAuthenticated(page, managerToken);
     await openInventory(page);
 
     const coverage = page.getByTestId("warehouse-coverage");
@@ -951,6 +1032,7 @@ test("keeps capped offsite transfer guidance readable on a phone", async ({
         && navRect.bottom <= window.innerHeight;
     });
     expect(applyButtonClearsNav).toBe(true);
+    await verifyReloadDiagnostics(browserErrors, testInfo);
     expect(browserErrors).toEqual([]);
 
     await page.screenshot({
@@ -964,7 +1046,18 @@ test("keeps capped offsite transfer guidance readable on a phone", async ({
       path: testInfo.outputPath("warehouse-coverage-phone-substitution-form-viewport.png"),
     });
   } finally {
-    await db.end().catch(() => {});
+    try {
+      await testInfo.attach("warehouse-phone-applicator-read-lifecycle.json", {
+        contentType: "application/json",
+        body: JSON.stringify({
+          engine: testInfo.project.name,
+          events: batchEvidenceLifecycle.slice(-24),
+          browserErrors: browserErrors.slice(-8),
+        }, null, 2),
+      });
+    } finally {
+      await db.end().catch(() => {});
+    }
   }
 });
 
@@ -976,7 +1069,24 @@ test("keeps capped offsite transfer guidance readable on a tablet", async ({
 
   const runId = uniqueTestId("warehouse_tablet_run");
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  trackPageErrorsWithReloadProof(page, browserErrors, testInfo, [
+    { path: "/api/master-data/bootstrap", readPath: "/api/master-data/bootstrap" },
+    { path: "/api/spec-import-aliases", readPath: "/api/spec-import-aliases" },
+    { path: "/api/photo-aliases", readPath: "/api/photo-aliases" },
+    { path: "/api/merged-away", readPath: "/api/merged-away" },
+    { path: "/api/die-types", readPath: "/api/die-types" },
+    { path: "/api/supervisor-pin", readPath: "/api/supervisor-pin" },
+    { path: "/api/factory-data", readPath: "/api/factory-data" },
+    { path: "/api/run-templates", readPath: "/api/run-templates" },
+    { path: "/api/incidents", readPath: "/api/incidents" },
+    { path: "/api/field-checks/observations", readPath: "/api/field-checks" },
+    { path: "/api/sauce-recipes", readPath: "/api/sauce-recipes" },
+    {
+      path: "/api/applicator-batch-evidence",
+      readPath: "/api/applicator-batch-evidence?limit=500",
+    },
+    { path: "/api/brand-profiles", readPath: "/api/brand-profiles" },
+  ]);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -987,8 +1097,8 @@ test("keeps capped offsite transfer guidance readable on a tablet", async ({
   try {
     await db.connect();
     await seedInventory(db);
-    await openAuthenticated(page, managerToken);
     await seedRun(page, runId);
+    await openAuthenticated(page, managerToken);
     await openInventory(page);
 
     const coverage = page.getByTestId("warehouse-coverage");
@@ -1012,6 +1122,7 @@ test("keeps capped offsite transfer guidance readable on a tablet", async ({
     expect(layout.scrollWidth).toBe(layout.clientWidth);
     expect(layout.scrollHeight).toBe(layout.clientHeight);
     expect(layout.right).toBeLessThanOrEqual(viewport.width);
+    await verifyReloadDiagnostics(browserErrors, testInfo);
     expect(browserErrors).toEqual([]);
 
     await page.screenshot({
@@ -1059,7 +1170,7 @@ test("shows the Warehouse switchover handoff through real tab navigation", async
   const nextRunId = uniqueTestId("warehouse_switchover_next");
   const browserErrors: string[] = [];
   let switchoverFixture: SwitchoverFixture | undefined;
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  captureNavigationPageErrors(page, testInfo.project.name === "webkit", browserErrors);
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);

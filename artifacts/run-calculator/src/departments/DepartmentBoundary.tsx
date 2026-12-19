@@ -5,10 +5,10 @@ import { useDepartmentContext } from "./DepartmentContracts";
 export type DepartmentName = "production-line" | "warehouse-inventory" | "qc" | "management";
 
 export const DEPARTMENT_TABS: Record<DepartmentName, readonly HomeTab[]> = {
-  "production-line": ["run", "dough", "sauce", "frontline", "packaging", "stoppages", "summary"],
+  "production-line": ["run", "dough", "sauce", "frontline", "packaging", "summary"],
   "warehouse-inventory": ["warehouse", "inventory", "mixes"],
-  qc: ["incidents", "downtime", "quality"],
-  management: ["ai", "setup", "staff"],
+  qc: ["quality"],
+  management: ["setup", "staff"],
 };
 
 /**

@@ -62,14 +62,12 @@ export function DeferredStaffManagementSurface() {
 
 export interface ManagementDepartmentProps {
   setup?: ReactNode;
-  ai?: ReactNode;
   staff?: ReactNode;
   children?: ReactNode;
 }
 
 export function ManagementDepartment({
   setup,
-  ai,
   staff,
   children,
 }: ManagementDepartmentProps) {
@@ -78,13 +76,6 @@ export function ManagementDepartment({
     <DepartmentBoundary name="management">
       {children}
       {setup && activeTab === "setup" && <TabsContent value="setup">{setup}</TabsContent>}
-      {ai && activeTab === "ai" && (
-        <TabsContent value="ai">
-          <ErrorBoundary>
-            <Suspense fallback={<ManagementTabFallback />}>{ai}</Suspense>
-          </ErrorBoundary>
-        </TabsContent>
-      )}
       {staff && activeTab === "staff" && <TabsContent value="staff"><DeferredStaffManagementSurface /></TabsContent>}
     </DepartmentBoundary>
   );

@@ -12,9 +12,19 @@ import { selectCanonicalFixtureRun } from "./canonical-run-selection";
 import {
   AuthorizedBrowserFixtures,
   DEFAULT_MANAGER_CAPABILITIES,
-  type E2ECapability,
 } from "./isolation";
+import { MANUAL_SECTION_FIELDS } from "@workspace/sync-contract";
 import type { FormValues } from "../src/types";
+
+
+/**
+ * E2E: authenticated phone-sized smoke coverage for the live Sauce and Dough tabs.
+ *
+ * This intentionally exercises the rendered cards, not the timer/math helpers:
+ * the passive barrel countdown, automatic staged-supply summary, correction
+ * controls, plus the conditional Dough target-ball-weight readout are all
+ * asserted through the browser.
+ */
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const PASSWORD = "TestPass123!";
@@ -336,100 +346,6 @@ async function seedInventoryItem(
   inventoryFixtureItems.push({ id: body.id, token });
 }
 
-async function openAsAuthorizedFixture(
-  page: Page,
-  username: string,
-  capabilities: readonly E2ECapability[] = [],
-  runId?: string,
-): Promise<void> {
-  const account = await authorizedFixtures.createAccount({
-    username,
-    password: PASSWORD,
-    capabilities,
-  });
-  await page.context().addCookies([{
-    name: "rc_auth",
-    value: account.token,
-    url: API_BASE,
-  }]);
-  await page.goto("/", { waitUntil: "domcontentloaded" });
-  await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
-  if (runId) await selectCanonicalFixtureRun(page, runId);
-}
-
-async function seedRunningValues(
-  page: Page,
-  valueOverrides: Record<string, number> = {},
-): Promise<void> {
-  await page.locator('[data-testid="tab-run"]').click();
-  // The tab can be attached before the initial live-day snapshot has hydrated.
-  // Wait for the same visible setup surface an operator uses to know the run is
-  // ready, rather than racing the state transition or extending click timeout.
-  await expect(page.getByTestId("input-casesNeeded")).toBeVisible();
-  await expect(page.getByTestId("button-start-run")).toBeVisible();
-  await page.getByTestId("button-start-run").click();
-  await page.getByRole("button", { name: /stop.?run/i }).waitFor({ state: "visible" });
-
-  await page.evaluate((overrides) => {
-    const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}");
-    const run = day.runs?.[day.currentIndex ?? 0];
-    if (!run?.id) throw new Error("The new test run was not persisted locally");
-    const key = `run-calc-run-${run.id}`;
-    const values = JSON.parse(localStorage.getItem(key) ?? "{}");
-    localStorage.setItem(key, JSON.stringify({
-      ...values,
-      casesNeeded: 10,
-      pizzasPerCase: 1,
-      casesPerLayer: 0,
-      crustsPerCycle: 1,
-      cycleSpeed: 60,
-      sauceOzPerPizza: 2,
-      sauceBarrelLbs: 2,
-      frontlineRecipeName: "Test Sauce",
-      frontlineRecipe: [],
-      doughRecipeName: "Test Dough",
-      doughRecipe: [{ ingredient: "Flour", lbs: 10 }],
-      targetDoughballWeight: 10,
-      mixerLowSec: 30,
-      mixerHighSec: 30,
-      hopperSec: 30,
-      ...overrides,
-    }));
-    if (Object.keys(overrides).length > 0) {
-      const now = Date.now();
-      day.runs = day.runs.map((candidate: { id?: string }) =>
-        candidate.id === run.id
-          ? { ...candidate, startedAt: now - 120_000, endedAt: undefined, pausedAt: undefined }
-          : candidate,
-      );
-      localStorage.setItem("run-calc-day", JSON.stringify(day));
-    }
-  }, valueOverrides);
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
-  for (const field of [
-    "casesNeeded",
-    "pizzasPerCase",
-    "casesPerSkid",
-    "crustsPerCycle",
-    "cycleSpeed",
-    "speedAdjustment",
-    "freezerTime",
-  ]) {
-    if (!(field in valueOverrides)) continue;
-    const input = page.getByTestId(`input-${field}`);
-    await input.evaluate((element, value) => {
-      const setter = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value",
-      )?.set;
-      setter?.call(element, value);
-      element.dispatchEvent(new Event("input", { bubbles: true }));
-      element.dispatchEvent(new Event("change", { bubbles: true }));
-    }, String(valueOverrides[field]));
-  }
-}
-
 test("Sauce and Dough live cards work at a phone viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const username = uid();
@@ -641,10 +557,10 @@ test("Sauce automatic supply stays accurate after the final partial unit", async
 });
 
 test("Dough and Sauce phone quick checks share line-speed feedback across tab switches", async ({ page }) => {
+  test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const username = uid();
-  await openAsAuthorizedFixture(page, username);
-  await seedRunningValues(page, {
+  const fixture = await createAuthorizedServerFixture(username, {
     casesNeeded: 100,
     casesPerSkid: 10,
     pizzasPerCase: 1,
@@ -652,11 +568,19 @@ test("Dough and Sauce phone quick checks share line-speed feedback across tab sw
     cycleSpeed: 1,
     speedAdjustment: 1,
     freezerTime: 0,
-  });
-  // The server-backed run snapshot can replace the local fixture's backdated
-  // start time on reload. Let the real post-freezer eligibility window elapse
-  // so this browser check exercises the suggestion, not its wait-state copy.
-  await page.waitForTimeout(31_000);
+  }, { startedAtOffsetMs: 120_000 });
+  await page.context().addCookies([{
+    name: "rc_auth",
+    value: fixture.token,
+    url: API_BASE,
+  }]);
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+  await selectCanonicalFixtureRun(page, fixture.runId);
+  await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible();
+  await expect(page.getByTestId("input-pizzasPerCase")).toHaveValue("1");
+  await expect(page.getByTestId("input-casesPerSkid")).toHaveValue("10");
+  await expect(page.getByTestId("input-cycleSpeed")).toHaveValue("1");
 
   // Each quick check contributes one signed case correction. The provider
   // must retain the first correction while the Dough surface unmounts and
@@ -676,14 +600,50 @@ test("Dough and Sauce phone quick checks share line-speed feedback across tab sw
 
 test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and reload", async ({
   page,
-}) => {
+}, testInfo) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
+  const manualSectionNetworkEvidence: string[] = [];
+  page.on("request", (request) => {
+    try {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/sync/manual-section") {
+        manualSectionNetworkEvidence.push(`${request.method()} ${url.pathname}`);
+      }
+    } catch {
+      // Ignore non-URL requests.
+    }
+  });
+  page.on("response", (response) => {
+    try {
+      const url = new URL(response.url());
+      if (url.pathname === "/api/sync/manual-section") {
+        manualSectionNetworkEvidence.push(
+          `${response.request().method()} ${url.pathname} ${response.status()}`,
+        );
+      }
+    } catch {
+      // Ignore non-URL responses.
+    }
+  });
+  page.on("requestfailed", (request) => {
+    try {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/sync/manual-section") {
+        manualSectionNetworkEvidence.push(
+          `${request.method()} ${url.pathname} failed: ${request.failure()?.errorText ?? "unknown"}`,
+        );
+      }
+    } catch {
+      // Ignore non-URL requests.
+    }
+  });
   const username = uid();
-  // Seed one batch so the refill reaches (but does not exceed) the two-batch
-  // capacity. Server ticks below drain stock in fixed cadence steps.
   const fixture = await createAuthorizedServerFixture(
     username,
+    // One pre-existing pound keeps the first server-owned consumption from
+    // emptying the only batch this scenario adds. The fixed usage also keeps
+    // the refill below the two-batch capacity during the controlled ticks.
     { app1StockLbs: 1, app1OzPerPizza: 0.25 },
     { startedAtOffsetMs: 60_000 },
   );
@@ -742,6 +702,28 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   const readCanonicalStock = async () => (await readCanonicalApp1Values()).app1StockLbs;
   const readCanonicalApp1BatchesMade = async () =>
     (await readCanonicalApp1Values()).app1BatchesMade;
+  const app1SectionMatchesCanonical = async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const response = await page.request.get(`/api/sync/today?today=${today}`);
+    if (!response.ok()) return false;
+    const sync = await response.json() as {
+      runValues?: Record<string, Record<string, unknown>>;
+    };
+    const canonical = sync.runValues?.[fixture.runId];
+    if (!canonical) return false;
+    const local = await page.evaluate((id) => {
+      try {
+        const raw = localStorage.getItem(`run-calc-run-${id}`);
+        return raw ? JSON.parse(raw) as Record<string, unknown> : null;
+      } catch {
+        return null;
+      }
+    }, fixture.runId);
+    if (!local) return false;
+    return MANUAL_SECTION_FIELDS.app1.every((field) =>
+      Math.abs(Number(local[field] ?? 0) - Number(canonical[field] ?? 0)) < 1e-9,
+    );
+  };
   const readCanonicalPausedAt = async () => {
     const today = new Date().toISOString().slice(0, 10);
     const response = await page.request.get(`/api/sync/today?today=${today}`);
@@ -897,7 +879,14 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     ), { timeout: 8_000 }).toBeLessThan(0.005);
   }
 
-  // The correction removes one batch unit without changing production counts.
+  // A manual correction removes one batch unit without changing the completed
+  // run's production counters. Wait for the entire section baseline, not only
+  // the displayed stock total, so WebKit cannot submit a stale generation or
+  // anchor while its sync-event reconciliation is still being painted.
+  await expect.poll(app1SectionMatchesCanonical, {
+    timeout: 10_000,
+    message: "App 1 manual-section baseline did not converge before correction",
+  }).toBe(true);
   const beforeCorrection = await readCanonicalApp1Values();
   const stockBeforeCorrection = beforeCorrection.app1StockLbs;
   const batchWeightBeforeCorrection = beforeCorrection.effectiveBatchWeightLbs;
@@ -919,9 +908,24 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     }
   });
   await page.getByRole("button", { name: "Decrease app1 batches on line" }).click();
-  const manualCorrectionResponse = await manualCorrectionResponsePromise;
+  let manualCorrectionResponse: import("@playwright/test").Response;
+  try {
+    manualCorrectionResponse = await manualCorrectionResponsePromise;
+  } catch (error) {
+    await testInfo.attach("frontline-manual-section-network-evidence.json", {
+      body: Buffer.from(JSON.stringify({
+        browser: testInfo.project.name,
+        events: manualSectionNetworkEvidence,
+        data: "synthetic fixture; request bodies and credentials omitted",
+      }, null, 2)),
+      contentType: "application/json",
+    }).catch(() => {});
+    throw error;
+  }
   const correctionRequest = manualCorrectionResponse.request().postDataJSON() as {
-    baseValues?: { app1StockLbs?: unknown };
+    section?: unknown;
+    values?: Record<string, unknown>;
+    baseValues?: Record<string, unknown>;
     stockAdjustment?: { deltaLbs?: unknown };
   };
   const stockAtClick = correctionRequest.baseValues?.app1StockLbs;
@@ -946,7 +950,47 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   expect(requestedCorrectionDelta).toBeCloseTo(expectedCorrectionDelta, 2);
   const manualCorrectionBody = await manualCorrectionResponse.json() as {
     outcome?: string;
+    code?: string;
+    canonicalRevision?: number;
+    serverTime?: number;
+    data?: {
+      runValues?: Record<string, unknown>;
+      dayState?: { runs?: Array<Record<string, unknown>> };
+    };
   };
+  if (manualCorrectionResponse.status() !== 200) {
+    const canonicalValues = manualCorrectionBody.data?.runValues?.[fixture.runId];
+    const canonicalRun = manualCorrectionBody.data?.dayState?.runs?.find(
+      (candidate) => candidate.id === fixture.runId,
+    );
+    await testInfo.attach("frontline-manual-correction-rejection.json", {
+      body: Buffer.from(JSON.stringify({
+        browser: testInfo.project.name,
+        request: {
+          section: correctionRequest.section,
+          stockAdjustment: correctionRequest.stockAdjustment,
+          values: pickStockEvidence(correctionRequest.values),
+          baseValues: pickStockEvidence(correctionRequest.baseValues),
+        },
+        response: {
+          status: manualCorrectionResponse.status(),
+          code: manualCorrectionBody.code,
+          outcome: manualCorrectionBody.outcome,
+          canonicalRevision: manualCorrectionBody.canonicalRevision,
+          serverTime: manualCorrectionBody.serverTime,
+          run: canonicalRun ? {
+            startedAt: canonicalRun.startedAt ?? null,
+            pausedAt: canonicalRun.pausedAt ?? null,
+            endedAt: canonicalRun.endedAt ?? null,
+            metaUpdatedAt: canonicalRun.metaUpdatedAt ?? null,
+          } : null,
+          values: pickStockEvidence(canonicalValues),
+        },
+        data: "synthetic fixture evidence; credentials and unrelated fields omitted",
+      }, null, 2)),
+      contentType: "application/json",
+    }).catch(() => {});
+  }
   expect(manualCorrectionResponse.status(), JSON.stringify(manualCorrectionBody)).toBe(200);
   expect(manualCorrectionBody.outcome).toBe("accepted");
   const correctedStockCeiling =

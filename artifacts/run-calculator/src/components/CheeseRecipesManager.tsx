@@ -135,7 +135,7 @@ export default function CheeseRecipesManager({
     onSaved?: (saved: CheeseRecipe[]) => void | Promise<void>;
 }) {
   const qc = useQueryClient();
-  const { items, isLoading } = useCheeseRecipes();
+  const { items, isLoading } = useCheeseRecipes({ immediate: true });
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [openBrands, setOpenBrands] = useState<Set<string>>(new Set());

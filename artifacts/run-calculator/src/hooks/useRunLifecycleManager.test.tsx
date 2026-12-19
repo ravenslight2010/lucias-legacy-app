@@ -112,6 +112,121 @@ describe("useRunLifecycleManager", () => {
     } finally { clock.mockRestore(); }
   });
 
+  it("confirms a new run baseline before delivering the Start intent", async () => {
+    const { deps, spies, syncPending } = setup(day([run("a", { brand: "", flavor: "", seeded: true })]));
+    deps.schedulePush.mockImplementation(() => {
+      syncPending.current = true;
+    });
+    const { result } = renderHook(() => useRunLifecycleManager(deps));
+
+    act(() => result.current.startRun());
+    expect(deps.schedulePush).toHaveBeenCalledWith(deps.dayStateRef.current, 0);
+    expect(deps.dayStateRef.current.runs[0].seeded).toBe(false);
+    expect(spies.queue).not.toHaveBeenCalled();
+    expect(deps.showForegroundRecoveryNotice).toHaveBeenCalledWith(
+      "recovering",
+      "Start is waiting for the new run baseline to be confirmed.",
+    );
+
+    syncPending.current = false;
+    await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 35)));
+
+    expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+      runId: "a",
+      action: "lifecycle",
+      lifecycle: "start",
+    }));
+    expect(deps.showForegroundRecoveryNotice).toHaveBeenLastCalledWith(
+      "outcome",
+      "Production state synchronized.",
+    );
+    expect(deps.schedulePush).toHaveBeenCalledTimes(2);
+  });
+
+  it("blocks automatic tracking until the Start receipt is adopted", () => {
+    const { deps, spies } = setup(day([run("a")]));
+    const { result, unmount } = renderHook(() => useRunLifecycleManager(deps));
+    try {
+      act(() => result.current.startRun());
+      expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+        runId: "a",
+        action: "lifecycle",
+        lifecycle: "start",
+      }));
+      expect(deps.setAutoTrackBlocked).toHaveBeenCalledWith(true);
+    } finally {
+      unmount();
+    }
+  });
+
+  it("does not re-push an acknowledged seed when canonical adoption retains its local marker", async () => {
+    const { deps, spies, syncPending } = setup(day([
+      run("a", { brand: "", flavor: "", seeded: true }),
+    ]));
+    deps.schedulePush.mockImplementation(() => {
+      syncPending.current = true;
+      deps.dayStateRef.current = {
+        ...deps.dayStateRef.current,
+        runs: deps.dayStateRef.current.runs.map((candidate) => ({
+          ...candidate,
+          seeded: true,
+          metaUpdatedAt: 42,
+        })),
+      };
+    });
+    const { result } = renderHook(() => useRunLifecycleManager(deps));
+
+    act(() => result.current.startRun());
+    expect(spies.queue).not.toHaveBeenCalled();
+    expect(deps.dayStateRef.current.runs[0].seeded).toBe(true);
+
+    syncPending.current = false;
+    await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 35)));
+
+    expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+      runId: "a",
+      action: "lifecycle",
+      lifecycle: "start",
+      observedGeneration: "a:42",
+    }));
+    expect(deps.saveDayState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runs: expect.arrayContaining([
+          expect.objectContaining({ id: "a", seeded: false, metaUpdatedAt: 42 }),
+        ]),
+      }),
+      { stampMeta: false },
+    );
+  });
+
+  it("uses the adopted run generation when a baseline push settles immediately", () => {
+    const { deps, spies } = setup(day([
+      run("a", { brand: "", flavor: "", seeded: true, metaUpdatedAt: 10 }),
+    ]));
+    deps.schedulePush.mockImplementation(() => {
+      deps.dayStateRef.current = {
+        ...deps.dayStateRef.current,
+        runs: deps.dayStateRef.current.runs.map((candidate) => ({
+          ...candidate,
+          metaUpdatedAt: 42,
+        })),
+      };
+    });
+    const { result, unmount } = renderHook(() => useRunLifecycleManager(deps));
+
+    try {
+      act(() => result.current.startRun());
+      expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+        runId: "a",
+        action: "lifecycle",
+        lifecycle: "start",
+        observedGeneration: "a:42",
+      }));
+    } finally {
+      unmount();
+    }
+  });
+
   it("does not mutate while the foreground barrier blocks lifecycle commands", () => {
     const scenarios = [
       {

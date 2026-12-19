@@ -15,7 +15,10 @@ import type { NamedRecipe } from "@workspace/named-recipes";
 // for the floor without a manual refresh. Open to everyone signed in (the GET
 // endpoint is requireAuth, not manager-gated). Mirrors useCheeseRecipes.
 //
-export function useNamedRecipes(kind: NamedRecipeKind): {
+export function useNamedRecipes(
+  kind: NamedRecipeKind,
+  options?: { immediate?: boolean },
+): {
   items: NamedRecipe[];
   isLoading: boolean;
   hasData: boolean;
@@ -25,6 +28,7 @@ export function useNamedRecipes(kind: NamedRecipeKind): {
   const queryClient = useQueryClient();
   const { data, isPending, isStale } = useMasterDataSlice(
     kind === "dough" ? "doughRecipes" : "sauceRecipes",
+    options,
   );
   const ensureLoaded = useCallback(async () => {
     const bootstrap = await queryClient.fetchQuery({

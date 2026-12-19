@@ -34,7 +34,6 @@ type Props = {
     newAliases: SpecImportAlias[],
     mixesToRemove: string[],
     destructiveChangesAcknowledged: boolean,
-    captureGoldCase?: boolean,
   ) => void;
 };
 
@@ -79,7 +78,6 @@ export default function PremixImportDialog({
   // explanatory note instead of tripping the generic duplicate-target block.
   const [mergedAwayKeys, setMergedAwayKeys] = useState<Set<string>>(new Set());
   const [destructiveChangesConfirmed, setDestructiveChangesConfirmed] = useState(false);
-  const [captureGoldCase, setCaptureGoldCase] = useState(false);
 
   const existing = useMemo(
     () => new Set(prepared?.existingIds ?? []),
@@ -97,7 +95,6 @@ export default function PremixImportDialog({
   // ORIGINAL parsed ids so freezer-pull notes and selection survive.
   useEffect(() => {
     if (prepared) {
-      setCaptureGoldCase(false);
       setDestructiveChangesConfirmed(false);
       const existsById = (id: string) => prepared.existingIds.includes(id);
       const nextRedirects = new Map<string, string>();
@@ -131,7 +128,6 @@ export default function PremixImportDialog({
       );
       setRedirects(nextRedirects);
     } else {
-      setCaptureGoldCase(false);
       setDestructiveChangesConfirmed(false);
       setItems([]);
       setSelected(new Set());
@@ -314,7 +310,7 @@ export default function PremixImportDialog({
       }
     }
     // Prep-only blocks contribute their pull notes unconditionally.
-    onConfirm(mixes, [...includedPulls, ...orphanPulls], newAliases, [...removedMixes], destructiveChangesConfirmed, captureGoldCase);
+    onConfirm(mixes, [...includedPulls, ...orphanPulls], newAliases, [...removedMixes], destructiveChangesConfirmed);
   };
 
   return (

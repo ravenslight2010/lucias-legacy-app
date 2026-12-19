@@ -2,6 +2,7 @@
 - [Disposable PostgreSQL tests](isolated-postgres-tests.md) — point temporary clusters at a writable socket directory; `/run/postgresql` may not exist.
 - [Server capacity decisions](server-capacity-decisions.md) — no pool/timeout tuning without prod evidence; pool waiters count checkouts, not requests.
 - [Live sync stream reconnect](sse-reconnect.md) — stream recovery rules; never force server-owned flags locally (caused an endless re-push loop).
+- [Reset-era sync write fence](reset-era-sync-write-fence.md) — epoch checks alone do not stop a queued stale payload once the client has adopted the new epoch.
 - [Deferred run Stop priority](deferred-run-stop-priority.md) — terminal Stop must supersede deferred same-run Pause or Resume controls without crossing ownership fences.
 - [Phone Home opening measurement](home-opening-measurement.md) — opening time follows early download bytes; how to run the measurement/browser suites locally.
 - [Request cancellation evidence](request-cancellation-evidence.md) — short aborts can be view cleanup, not failed saves; keep unknown cancellations and deadlines visible.
@@ -17,3 +18,7 @@
 - [PWA activation and navigation](pwa-activation-navigation.md) — installed workers and registration.waiting can differ briefly; helper completion is not activation or permission to reload.
 - [Schedule re-import run snapshots](schedule-reimport-run-snapshots.md) — replace only untouched imported runs; retain manual runs and started or completed imports with their saved values.
 - [Legacy V1 active scope](legacy-v1-active-scope.md) — V1 is the chosen development target; that does not authorize production-data migration, live routing, or deployment.
+- [Browser CI cache and artifact safety](browser-ci-cache-measurements.md) — compare cold/warm runs on one branch, prove cache hits, and never upload raw traces containing session cookies.
+- [Live calculation test snapshots](live-calculation-test-snapshots.md) — compare displayed values to their exact adopted server frame, not a later independent projection.
+- [Delayed form-write rebasing](delayed-form-write-rebase.md) — same-field delayed writes yield to newer canonical state while preserving unrelated local edits.
+- [Run lifecycle baseline ordering](run-lifecycle-baseline.md) — persist a new blank-run baseline before Start; hold auto-tracking until its canonical receipt is adopted.

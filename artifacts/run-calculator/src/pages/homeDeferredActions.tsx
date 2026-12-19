@@ -180,7 +180,6 @@ export async function handleSpecImportConfirm(deps: HandleSpecImportConfirmDeps,
         forceUpdateProfileKeys,
         acceptedNewMixIngredientNames,
         operationId,
-        undefined, // Capture stays unavailable until a verified approval can be selected.
       );
     mixedImportQueue.outcome("spec", aliasSaveFailed || toCommit.note?.includes("could not be read") ? "partial" : "applied",
       "Server confirmed this import. Any Undo remains scoped to this operation in Import history.");
@@ -1311,7 +1310,6 @@ export async function handleCheeseImportConfirm(deps: HandleCheeseImportConfirmD
       newAliases,
       recipesToRemove,
       operationId,
-      undefined, // Never submit the former input-only capture payload.
     );
     if (commitStartedAt !== null && typeof performance !== "undefined")
       recordPerformance("import-cheese-commit", performance.now() - commitStartedAt, "api");
@@ -1644,7 +1642,6 @@ export async function handlePremixImportConfirm(deps: HandlePremixImportConfirmD
       newAliases,
       mixesToRemove,
       operationId,
-      undefined, // Never submit the former input-only capture payload.
     );
     if (commitStartedAt !== null && typeof performance !== "undefined")
       recordPerformance("import-premix-commit", performance.now() - commitStartedAt, "api");

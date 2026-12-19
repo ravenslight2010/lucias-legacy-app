@@ -63,3 +63,14 @@ baseline build to complete.
 **How to apply:** if an isolated checkout must reuse installed packages, keep
 its root `node_modules` as a real directory; link the package store inside it
 instead of linking the whole directory.
+
+The locally cached Playwright WebKit binary may fail before test startup because
+the Nix environment does not provide `libatk-1.0.so.0`; the pinned GitHub Ubuntu
+runner provisions WebKit dependencies through Playwright's installer.
+
+**Why:** A local WebKit launch failed on the missing host library, while the task's
+native engine verification is intended to run on the configured GitHub runner.
+
+**How to apply:** Treat this exact launch error as local host setup, not an
+application regression; use the pinned CI runner for WebKit verification unless
+the local runtime dependencies are explicitly provisioned.

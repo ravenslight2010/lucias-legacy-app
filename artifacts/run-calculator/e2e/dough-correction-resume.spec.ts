@@ -15,6 +15,7 @@ import {
   requireIsolatedTestDatabase,
   uniqueTestId,
 } from "./isolation";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 import { signUpAndHandleOnboarding } from "./onboarding";
 
 const PASSWORD = "TestPass123!";
@@ -27,6 +28,8 @@ type SyncDoughObservation = {
   runId?: string;
   traysOnLine?: number;
   batchesReady?: number;
+  casesOnCurrentSkid?: number;
+  skidsCompleted?: number;
 };
 
 function parseVisibleNumber(text: string | null): number {
@@ -88,12 +91,44 @@ async function openLineSetup(page: Page): Promise<void> {
 async function setNumberField(page: Page, testId: string, value: string): Promise<void> {
   const input = page.getByTestId(testId);
   await input.fill(value);
-  await input.blur();
+  await input.press("Tab");
+  await expect(input).toHaveValue(value);
 }
 
 async function setRunInputs(page: Page): Promise<void> {
   await page.getByTestId("button-start-run").waitFor({ state: "visible", timeout: 15_000 });
   await configureLineSetup(page);
+}
+
+async function settleStartupBeforeEditing(page: Page): Promise<void> {
+  const recovery = page.getByTestId("foreground-recovery-status");
+  if (await recovery.isVisible().catch(() => false)) {
+    await expect(recovery).toHaveAttribute("data-foreground-recovery-state", "outcome", {
+      timeout: 20_000,
+    });
+    const message = await recovery.locator("span").first().innerText();
+    expect([
+      "Production state synchronized.",
+      "Latest production snapshot received. Unsaved edits are not confirmed by this refresh; resolve any section warning before saving again.",
+    ]).toContain(message);
+    await recovery.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(recovery).toBeHidden();
+  }
+
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Confirmed", {
+    timeout: 20_000,
+  });
+  await syncStatus.click();
+  await expect(
+    page.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 20_000 });
+  await expect(
+    page.getByText("Offline actions", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0 active", { timeout: 20_000 });
+  await syncStatus.click();
 }
 
 async function configureLineSetup(page: Page): Promise<void> {
@@ -144,6 +179,8 @@ function captureSyncDoughWrites(page: Page, runId: string): SyncDoughObservation
           runValues?: Record<string, {
             traysOnLine?: number;
             batchesReady?: number;
+            casesOnCurrentSkid?: number;
+            skidsCompleted?: number;
           }>;
         };
       };
@@ -154,6 +191,8 @@ function captureSyncDoughWrites(page: Page, runId: string): SyncDoughObservation
         runId,
         traysOnLine: values.traysOnLine,
         batchesReady: values.batchesReady,
+        casesOnCurrentSkid: values.casesOnCurrentSkid,
+        skidsCompleted: values.skidsCompleted,
       });
     } catch {
       // A malformed request will be surfaced by the browser/API assertions;
@@ -181,6 +220,82 @@ async function readCanonicalDoughValues(
   return {
     traysOnLine: projection.counters.traysOnLine,
     batchesReady: projection.counters.batchesReady,
+  };
+}
+
+async function readCanonicalCaseProgress(page: Page, runId: string): Promise<{
+  casesCompleted?: number;
+  serverTime?: number;
+  canonicalRevision?: number;
+  runValues?: {
+    casesNeeded?: number;
+    cycleSpeed?: number;
+    pizzasPerCase?: number;
+    casesOnCurrentSkid?: number;
+    skidsCompleted?: number;
+  };
+  calculatedPpm?: number;
+  runStatus?: string;
+  runStartedAt?: number;
+  caseCoordination?: { sequence?: number; nextDueAt?: number; updatedAt?: number } | null;
+  packagingProgress?: { correctionGeneration?: number; manualOverrideUntil?: number } | null;
+  caseWallClock?: {
+    caseNextDueMs?: number;
+    caseClaimRetry?: boolean;
+    lastExpectedCases?: number;
+  } | null;
+} | null> {
+  const today = new Date().toISOString().slice(0, 10);
+  const response = await page.request.get(`/api/sync/today?today=${today}`);
+  if (!response.ok()) return null;
+  const body = await response.json() as {
+    operationalProjection?: {
+      runId?: string;
+      counters?: { casesCompleted?: number };
+      calc?: { ppm?: number };
+    };
+    runValues?: Record<string, {
+      casesNeeded?: number;
+      cycleSpeed?: number;
+      pizzasPerCase?: number;
+      casesOnCurrentSkid?: number;
+      skidsCompleted?: number;
+    }>;
+    dayState?: { runs?: Array<{ id?: string; status?: string; startedAt?: number }> };
+    autoTrackCoordination?: {
+      runs?: Record<string, Record<string, {
+        sequence?: number;
+        nextDueAt?: number;
+        updatedAt?: number;
+      }>>;
+    };
+    packagingProgress?: Record<string, {
+      correctionGeneration?: number;
+      manualOverrideUntil?: number;
+    }>;
+    autoTrackServerState?: {
+      wallClockBookkeeping?: Record<string, {
+        caseNextDueMs?: number;
+        caseClaimRetry?: boolean;
+        lastExpectedCases?: number;
+      }>;
+    };
+    serverTime?: number;
+    canonicalRevision?: number;
+  };
+  const projection = body.operationalProjection;
+  if (projection?.runId !== runId) return null;
+  return {
+    casesCompleted: projection.counters?.casesCompleted,
+    serverTime: body.serverTime,
+    canonicalRevision: body.canonicalRevision,
+    runValues: body.runValues?.[runId],
+    calculatedPpm: projection.calc?.ppm,
+    runStatus: body.dayState?.runs?.find((run) => run.id === runId)?.status,
+    runStartedAt: body.dayState?.runs?.find((run) => run.id === runId)?.startedAt,
+    caseCoordination: body.autoTrackCoordination?.runs?.[runId]?.case ?? null,
+    packagingProgress: body.packagingProgress?.[runId] ?? null,
+    caseWallClock: body.autoTrackServerState?.wallClockBookkeeping?.[runId] ?? null,
   };
 }
 
@@ -236,14 +351,25 @@ async function observeDoughTimerControlEvents(page: Page, runId: string): Promis
 
 async function advanceServerToFirstTrayTick(page: Page): Promise<void> {
   const today = new Date().toISOString().slice(0, 10);
-  const snapshotResponse = await page.request.get(`/api/sync/today?today=${today}`);
-  expect(snapshotResponse.ok(), "read the current authoritative tray schedule").toBe(true);
-  const snapshot = await snapshotResponse.json() as {
+  type Snapshot = {
     serverTime?: number;
     operationalProjection?: {
       due?: { entries?: Array<{ channel: string; dueAt: number }> };
     };
   };
+  let snapshot: Snapshot | undefined;
+  await expect.poll(async () => {
+    const response = await page.request.get(`/api/sync/today?today=${today}`);
+    if (!response.ok()) return null;
+    snapshot = await response.json() as Snapshot;
+    return snapshot.operationalProjection?.due?.entries
+      ?.find((entry) => entry.channel === "tray-consume")?.dueAt ?? null;
+  }, {
+    timeout: 15_000,
+    intervals: [100, 250, 500],
+    message: "authoritative tray-consume due time",
+  }).toEqual(expect.any(Number));
+  if (!snapshot) throw new Error("read the current authoritative tray schedule");
   const trayDueAt = snapshot.operationalProjection?.due?.entries
     ?.find((entry) => entry.channel === "tray-consume")?.dueAt;
   expect(Number.isFinite(trayDueAt), "authoritative tray-consume due time").toBe(true);
@@ -252,12 +378,57 @@ async function advanceServerToFirstTrayTick(page: Page): Promise<void> {
   // authoritative server tick without relying on background wall-clock timing.
   const nowMs = Math.max(snapshot.serverTime ?? Date.now(), Math.ceil(trayDueAt!)) + 1;
   const tick = await page.request.post(`/api/sync/e2e/auto-track-tick?today=${today}`, {
-    data: { nowMs, rearm: true },
+    data: { nowMs },
   });
   expect(tick.ok(), `authoritative tray fixture tick failed: ${tick.status()}`).toBe(true);
   const result = await tick.json() as { accepted?: number };
   expect(Number.isInteger(result.accepted), "tick response must report accepted events").toBe(true);
   expect(result.accepted, "first authoritative tray tick should be accepted").toBeGreaterThan(0);
+}
+
+async function advanceServerCaseWhileDoughPaused(page: Page, runId: string): Promise<number> {
+  const before = await readCanonicalCaseProgress(page, runId);
+  expect(before?.casesCompleted, "read the canonical case count before its due tick").toEqual(expect.any(Number));
+  expect(before?.caseCoordination?.nextDueAt, "read the next authoritative case boundary").toEqual(expect.any(Number));
+  const control = await page.evaluate((targetRunId) => {
+    try {
+      const controls = JSON.parse(localStorage.getItem("run-calculator:dough-timer-controls") ?? "{}") as
+        Record<string, { generation?: string; pausedAt?: number; resumeAt?: number }>;
+      const value = controls[targetRunId];
+      return value ? {
+        generation: value.generation ?? null,
+        pausedAt: value.pausedAt ?? 0,
+        resumeAt: value.resumeAt ?? 0,
+      } : null;
+    } catch {
+      return null;
+    }
+  }, runId);
+  expect(control?.pausedAt, "Dough-only pause must be active before the case tick").toBeGreaterThan(0);
+
+  const today = new Date().toISOString().slice(0, 10);
+  // Use the authoritative next due boundary as the deterministic test clock.
+  // Wall-clock time can pass the short Dough pause while the browser waits for
+  // canonical correction evidence, even though the due boundary was inside it.
+  const nowMs = Math.ceil(before!.caseCoordination!.nextDueAt!) + 1;
+  expect(nowMs, "the authoritative case boundary must fall inside the Dough-only pause")
+    .toBeLessThan(control!.resumeAt!);
+  const tick = await page.request.post(`/api/sync/e2e/auto-track-tick?today=${today}`, {
+    data: { nowMs },
+  });
+  expect(tick.ok(), `authoritative case fixture tick failed: ${tick.status()}`).toBe(true);
+  const result = await tick.json() as { accepted?: number; outcomes?: unknown };
+  expect(result.accepted, `the due case channel should accept a server tick: ${JSON.stringify(result.outcomes)}`)
+    .toBeGreaterThan(0);
+  await expect.poll(async () => {
+    const current = await readCanonicalCaseProgress(page, runId);
+    return current?.casesCompleted ?? before!.casesCompleted!;
+  }, {
+    timeout: 5_000,
+    intervals: [100, 250, 500],
+    message: "the authoritative packaging case tick should publish while Dough timers remain paused",
+  }).toBeGreaterThan(before!.casesCompleted!);
+  return before!.casesCompleted!;
 }
 
 test.beforeEach(async () => {
@@ -285,7 +456,11 @@ test("manager Dough corrections resume without a catch-up write", async ({
 
   const browserErrors: string[] = [];
   const todaySyncResponses: Array<{ method: string; status: number }> = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  captureNavigationPageErrors(
+    page,
+    testInfo.project.name === "webkit",
+    browserErrors,
+  );
   page.on("response", (response) => {
     const url = new URL(response.url());
     if (url.pathname === "/api/sync/today") {
@@ -314,6 +489,7 @@ test("manager Dough corrections resume without a catch-up write", async ({
   expect(manager?.role, "browser session role").toBe("manager");
 
   await page.getByTestId("tab-run").click();
+  await settleStartupBeforeEditing(page);
   await setRunInputs(page);
   await page.getByTestId("button-start-run").click();
   await page.getByRole("button", { name: /pause.?run/i }).waitFor({
@@ -440,6 +616,31 @@ test("manager Dough corrections resume without a catch-up write", async ({
     )
     .toMatchObject(correctedDough);
   const correctionAcceptedAt = Date.now();
+  let completedCasesBefore: number;
+  try {
+    // Trigger the authoritative case tick immediately after the canonical
+    // correction is adopted. The test server can advance the case clock, but
+    // the client pause still uses real time and must remain active.
+    completedCasesBefore = await advanceServerCaseWhileDoughPaused(page, runId);
+  } catch (error) {
+    const caseProgress = await readCanonicalCaseProgress(page, runId).catch(() => null);
+    const visibleProgress = await page.evaluate(() => ({
+      visibilityState: document.visibilityState,
+      casesOnCurrentSkid: document.querySelector('[data-testid="text-casesOnCurrentSkid"]')?.textContent?.trim() ?? null,
+      skidsCompleted: document.querySelector('[data-testid="text-skidsCompleted"]')?.textContent?.trim() ?? null,
+      doughTimerControls: localStorage.getItem("run-calculator:dough-timer-controls"),
+    })).catch(() => null);
+    await testInfo.attach("packaging-progress-diagnostics.json", {
+      body: JSON.stringify({
+        caseProgress,
+        visibleProgress,
+        recentClientSyncWrites: syncWrites.slice(-12),
+        recentTodaySyncResponses: todaySyncResponses.slice(-12),
+      }, null, 2),
+      contentType: "application/json",
+    });
+    throw error;
+  }
   // The pause is a real tray cadence, not just a transient render state.
   await page.waitForTimeout(500);
   await expect(page.getByTestId("dough-timers-paused-banner")).toBeVisible();
@@ -449,12 +650,21 @@ test("manager Dough corrections resume without a catch-up write", async ({
   // Its live counter is intentionally mounted on the Packaging tab, so observe
   // it there during the same Dough-only suppression window.
   await page.getByTestId("tab-packaging").click();
-  const packagingCountdown = page.getByText(/Next case in/i).first();
-  await expect(packagingCountdown).toBeVisible();
-  const packagingCountdownBefore = await packagingCountdown.textContent();
+  const casesOnSkid = page.getByTestId("text-casesOnCurrentSkid");
+  const skidsCompleted = page.getByTestId("text-skidsCompleted");
+  await expect(casesOnSkid).toBeVisible();
   await expect
-    .poll(() => packagingCountdown.textContent(), { timeout: 5_000, intervals: [250, 500] })
-    .not.toBe(packagingCountdownBefore);
+    .poll(
+      async () =>
+        parseVisibleNumber(await skidsCompleted.textContent()) * 10
+        + parseVisibleNumber(await casesOnSkid.textContent()),
+      {
+        timeout: 5_000,
+        intervals: [100, 250, 500],
+        message: "Packaging should adopt its server case tick during the Dough-only pause",
+      },
+    )
+    .toBeGreaterThan(completedCasesBefore);
   await page.getByTestId("tab-dough").click();
 
   // Wait for the correction's one-tray pause. Expiry should re-arm the Dough

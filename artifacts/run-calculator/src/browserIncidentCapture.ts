@@ -69,6 +69,10 @@ export function installBrowserFailureCapture(): () => void {
   const apiFailure = (event: Event) => {
     const detail = (event as CustomEvent<ApiFailureEvent>).detail;
     if (!detail?.requestOutcome || !detail.operationCategory) return;
+    // A cold signed-out session probe is expected to receive 401. Reporting
+    // that authentication rejection back to the signed-in-only incident API
+    // only creates a second 401 and cannot produce actionable incident data.
+    if (detail.requestOutcome === "authentication_rejected") return;
     if (isExpectedLifecycleCancellation(detail)) return;
     const kind = detail.operationCategory === "sync" ? "sync" : "api_failure";
     const errorMessage = detail.httpStatus !== undefined

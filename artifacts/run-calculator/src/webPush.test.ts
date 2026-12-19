@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   enableWebPush,
   fetchVapidPublicKey,
+  getInitialWebPushStatus,
   getWebPushStatus,
   listPushSubscriptions,
   recoverWebPush,
@@ -31,7 +32,7 @@ describe("web push client helpers", () => {
       atob: globalThis.atob,
     });
     vi.stubGlobal("navigator", {
-      serviceWorker: { ready: Promise.resolve(registration), getRegistration },
+      serviceWorker: { controller: {}, ready: Promise.resolve(registration), getRegistration },
     });
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => storage.get(key) ?? null,
@@ -43,6 +44,30 @@ describe("web push client helpers", () => {
 
   it("converts URL-safe VAPID public keys", () => {
     expect(Array.from(vapidKeyToUint8Array("AQI_"))).toEqual([1, 2, 63]);
+  });
+
+  it("does not discover a service-worker registration on an uncontrolled document", async () => {
+    const { getRegistration } = installPushBrowser(null);
+    vi.stubGlobal("navigator", {
+      serviceWorker: { controller: null, getRegistration },
+    });
+
+    await expect(getWebPushStatus()).resolves.toMatchObject({
+      state: "available",
+      subscription: null,
+    });
+    expect(getRegistration).not.toHaveBeenCalled();
+  });
+
+  it("uses saved device markers for the initial status without service-worker discovery", () => {
+    const { getRegistration, storage } = installPushBrowser(null);
+    storage.set("run-calculator.web-push-subscription-id.v1", "saved-device-id");
+
+    expect(getInitialWebPushStatus()).toMatchObject({
+      state: "enabled",
+      subscriptionId: "saved-device-id",
+    });
+    expect(getRegistration).not.toHaveBeenCalled();
   });
 
   it("uses authenticated same-origin raw requests for subscription APIs", async () => {

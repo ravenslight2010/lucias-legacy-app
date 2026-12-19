@@ -10,6 +10,11 @@ import {
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 import { signUpAndHandleOnboarding } from "./onboarding";
 
+// The retry test injects a request failure with page.route(). Keep a service
+// worker from handling the incident request before Playwright can observe it;
+// PWA behavior has dedicated coverage elsewhere.
+test.use({ serviceWorkers: "block" });
+
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const testUsernames = new Set<string>();
@@ -158,7 +163,7 @@ test("manager reviews a staff issue report and retains the review after reload",
     });
     expect(denied.status()).toBe(403);
 
-    const description = "Synthetic report for manager review";
+    const description = `Synthetic report for manager review #${uniqueTestId("issue_review").slice(-8)}`;
     const submitted = await request.post(`${apiOrigin}/api/incidents`, {
       headers: staff.cookieHeader,
       data: {
@@ -178,26 +183,32 @@ test("manager reviews a staff issue report and retains the review after reload",
     const managerPage = await openAuthenticated(manager.token);
     await managerPage.getByTitle("More").click();
     await managerPage
-      .getByRole("menuitem", { name: "Reported issues", exact: true })
+      .getByRole("menuitem", { name: "Manager action queue", exact: true })
       .click();
-    const incident = managerPage
-      .locator(`[data-incident-header="${report.incidentId}"]`)
-      .locator("xpath=..");
-    await expect(incident).toBeVisible();
-    await expect(incident).toContainText(report.correlationId);
-    const reviewResponse = managerPage.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname ===
-          `/api/incidents/${report.incidentId}/review`,
+    const queue = managerPage.getByTestId("manager-action-queue");
+    await expect(queue).toBeVisible();
+    const reportCard = queue
+      .locator('[data-testid^="manager-action-queue-item-"]')
+      .filter({ hasText: description });
+    await expect(reportCard).toHaveCount(1);
+    await expect(reportCard).toBeVisible();
+    await expect(reportCard).toContainText("Review reported issue");
+    await reportCard.getByRole("button", { name: "Details", exact: true }).click();
+    await reportCard.getByLabel("Status for Review reported issue").selectOption("resolved");
+    await reportCard.getByLabel("Note for Review reported issue").fill("Reviewed in Manager action queue");
+    await reportCard.getByRole("button", { name: "Confirm resolved", exact: true }).click();
+    await queue.getByLabel("Filter action status").selectOption("resolved");
+    await expect(reportCard).toContainText("Reviewed in Manager action queue");
+
+    const incidentResponse = await request.get(
+      `${apiOrigin}/api/incidents/${report.incidentId}`,
+      { headers: manager.cookieHeader },
     );
-    await incident
-      .getByRole("button", { name: "Mark reviewed", exact: true })
-      .click();
-    expect((await reviewResponse).status()).toBe(200);
-    await expect(
-      incident.getByText("Reviewed", { exact: true }).first(),
-    ).toBeVisible();
+    expect(incidentResponse.status()).toBe(200);
+    const incidentDetail = await incidentResponse.json() as {
+      context: { correlationId: string };
+    };
+    expect(incidentDetail.context.correlationId).toBe(report.correlationId);
 
     await managerPage.reload({ waitUntil: "domcontentloaded" });
     await managerPage.getByTestId("tab-run").waitFor({
@@ -206,28 +217,16 @@ test("manager reviews a staff issue report and retains the review after reload",
     });
     await managerPage.getByTitle("More").click();
     await managerPage
-      .getByRole("menuitem", { name: "Reported issues", exact: true })
+      .getByRole("menuitem", { name: "Manager action queue", exact: true })
       .click();
-    const reloadedIncident = managerPage
-      .locator(`[data-incident-header="${report.incidentId}"]`)
-      .locator("xpath=..");
-    await expect(reloadedIncident).toBeVisible();
-    await expect(
-      reloadedIncident.getByText("Reviewed", { exact: true }),
-    ).toBeVisible();
-    await reloadedIncident
-      .getByRole("button")
-      .first()
-      .click();
-    await expect(reloadedIncident).toContainText(report.correlationId);
-    await expect(reloadedIncident).toContainText(description);
-    await expect(reloadedIncident).toContainText(report.correlationId);
-    await expect(
-      reloadedIncident.getByRole("button", {
-        name: "Mark reviewed",
-        exact: true,
-      }),
-    ).toHaveCount(0);
+    const reloadedQueue = managerPage.getByTestId("manager-action-queue");
+    await expect(reloadedQueue).toBeVisible();
+    await reloadedQueue.getByLabel("Filter action status").selectOption("resolved");
+    const reloadedReport = reloadedQueue
+      .locator('[data-testid^="manager-action-queue-item-"]')
+      .filter({ hasText: description });
+    await expect(reloadedReport).toHaveCount(1);
+    await expect(reloadedReport).toContainText("Reviewed in Manager action queue");
   } finally {
     for (const context of contexts) {
       await context.close().catch(() => {});
@@ -235,8 +234,13 @@ test("manager reviews a staff issue report and retains the review after reload",
     if (db) {
       try {
         if (createdIncidentIds.size > 0) {
+          const ids = [...createdIncidentIds];
+          await db.query(
+            "DELETE FROM action_items WHERE category = 'incident' AND source_id = ANY($1::text[])",
+            [ids],
+          );
           await db.query("DELETE FROM incidents WHERE id = ANY($1::text[])", [
-            [...createdIncidentIds],
+            ids,
           ]);
         }
       } finally {

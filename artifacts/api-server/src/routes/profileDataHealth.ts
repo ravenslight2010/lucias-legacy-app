@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from "express";
+import { createHash } from "node:crypto";
 import { and, desc, eq, gte } from "drizzle-orm";
 import {
   auditLogsTable,
@@ -264,7 +265,9 @@ export async function profileDataHealthReport(
         rows: currentRows,
         expectedName,
       });
-      const id = `${profile.key}:${kind}:${fingerprint}`;
+      const id = createHash("sha256")
+        .update(JSON.stringify([profile.key, kind, fingerprint]))
+        .digest("hex");
       const base = {
         id,
         profileKey: profile.key,

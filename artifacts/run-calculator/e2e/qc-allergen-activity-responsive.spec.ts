@@ -6,6 +6,7 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 
@@ -15,8 +16,12 @@ type BrowserDiagnostics = {
   failedResponses: Array<{ status: number; path: string }>;
 };
 
-function collectBrowserErrors(page: Page, diagnostics: BrowserDiagnostics): void {
-  page.on("pageerror", (error) => diagnostics.pageErrors.push(error.message));
+function collectBrowserErrors(
+  page: Page,
+  diagnostics: BrowserDiagnostics,
+  webkit: boolean,
+): void {
+  captureNavigationPageErrors(page, webkit, diagnostics.pageErrors);
   page.on("console", (message) => {
     if (message.type() === "error") diagnostics.consoleErrors.push(message.text());
   });
@@ -228,7 +233,7 @@ test("renders the daily allergen report from recorded current-day sources", asyn
       sameSite: "Lax",
     }]);
     const page = await operatorContext.newPage();
-    collectBrowserErrors(page, browserDiagnostics);
+    collectBrowserErrors(page, browserDiagnostics, testInfo.project.name === "webkit");
     await page.goto(webOrigin, { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await page.getByTitle("More").click();
@@ -315,7 +320,7 @@ test("renders the daily allergen report from recorded current-day sources", asyn
       sameSite: "Lax",
     }]);
     const managerPage = await managerContext.newPage();
-    collectBrowserErrors(managerPage, browserDiagnostics);
+    collectBrowserErrors(managerPage, browserDiagnostics, testInfo.project.name === "webkit");
     await managerPage.goto(webOrigin, { waitUntil: "domcontentloaded" });
     await managerPage.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await managerPage.getByTitle("More").click();

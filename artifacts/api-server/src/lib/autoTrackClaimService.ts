@@ -8,6 +8,7 @@ import { and, eq } from "drizzle-orm";
 import type { Scope } from "./requestScope";
 import {
   applyAutoTrackClaim,
+  attachClientCaseClaimToServerBookkeeping,
   attachServerOwnedAutoTrackClaim,
   type AutoTrackClaim,
 } from "./autoTrackCoordination";
@@ -182,9 +183,15 @@ export async function executeAutoTrackClaim(
         }
 
         const applied = applyAutoTrackClaim(existing?.data ?? emptySyncData(date), claim);
-        const canonicalData = applied.outcome === "accepted"
-          ? attachServerOwnedAutoTrackClaim(applied.data, claim, applied.channelState.updatedAt)
-          : applied.data;
+        let canonicalData = applied.data;
+        if (applied.outcome === "accepted") {
+          canonicalData = attachServerOwnedAutoTrackClaim(
+            canonicalData,
+            claim,
+            applied.channelState.updatedAt,
+          );
+          canonicalData = attachClientCaseClaimToServerBookkeeping(canonicalData, claim);
+        }
         if (applied.outcome === "accepted" && /^app[1-4]-batch$/.test(claim.channel)) {
           const mutation = claim.mutations.find((candidate) => /^app[1-4]BatchesMade$/.test(candidate.field));
           if (mutation) {

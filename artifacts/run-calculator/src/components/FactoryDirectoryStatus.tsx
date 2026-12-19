@@ -103,13 +103,17 @@ function FactoryDirectoryDetails() {
   const [reviewError, setReviewError] = useState("");
   const [reviewNotice, setReviewNotice] = useState("");
   const [busyReviewId, setBusyReviewId] = useState<string | null>(null);
+  const [reviewsOpen, setReviewsOpen] = useState(false);
   const resolvingReviewId = useRef<string | null>(null);
   const state = factoryDirectoryState();
   const reviews = legacyDirectoryReviews();
   if (state.status === "ready") {
     if (!reviews.length && !reviewError && !reviewNotice) return null;
     return <aside data-testid="factory-directory-review" className="mb-3 rounded-md border border-amber-500 p-3 text-sm">
-      {reviews.length > 0 && <details><summary>{reviews.length} saved facility-list edits need review</summary>
+      {reviews.length > 0 && <details open={reviewsOpen}><summary onClick={(event) => {
+        event.preventDefault();
+        setReviewsOpen((open) => !open);
+      }}>{reviews.length} saved facility-list edits need review</summary>
         <p className="mt-2">These copies are saved on this device, not currently in use as shared facility lists. Their owner or order could not be confirmed, so they were not applied automatically. Compare both versions before choosing.</p>
         {reviews.map((review) => <div className="my-3 rounded border border-border p-3" key={review.id}>
           <h3 className="font-medium">{DIRECTORY_LABELS[review.key] ?? "Saved facility list"}</h3>

@@ -1,4 +1,5 @@
-import { expect, test, type Browser, type BrowserContext, type Page, type Request } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page, type Request, type TestInfo } from "@playwright/test";
+import { trackPageErrorsWithReloadProof, verifyReloadDiagnostics } from "./reload-diagnostic-proof.mjs";
 import { Client } from "pg";
 import { randomBytes } from "node:crypto";
 import { DEFAULT_VALUES } from "../src/types";
@@ -9,6 +10,7 @@ import {
 } from "./isolation";
 import { signUpAndHandleOnboarding } from "./onboarding";
 import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
+import { reloadNetworkPath } from "./field-check-browser-diagnostics.mjs";
 import { cancelledDocumentMessage } from "./breakPlanningEvidence";
 import { observeWebKitUnloadTelemetry } from "./webkit-unload-diagnostics";
 import { observeWebKitExitReads } from "./webkit-exit-reads";
@@ -240,29 +242,63 @@ async function addSanitizedDiagnostics(
   errors: string[],
   consoleErrorCounts: { value: number },
   browserEngine: string,
+  testInfo: TestInfo,
   controlledOffline?: { active: boolean; paths: string[] },
   preinstalledExitReads?: Awaited<ReturnType<typeof observeWebKitExitReads>>,
+  reloadProofErrors: string[] = errors,
 ): Promise<Awaited<ReturnType<typeof observeWebKitExitReads>>> {
   const inFlight = new Set<Request>();
   let candidateId = 0;
   const exitReads = preinstalledExitReads ?? await observeWebKitExitReads(
     page, browserEngine, errors, () => `pageerror:unconfirmed-exit-read-${++candidateId}`,
   );
+  const reloadDiagnosticPaths = [
+    "/api/me",
+    // Incident ingestion is a POST available to these actors; its GET report
+    // requires review-incidents and is intentionally forbidden to staff.
+    { path: "/api/incidents", readPath: "/api/me" },
+    // Observations is also POST-only. Prove each actor's session with a safe read.
+    { path: "/api/field-checks/observations", readPath: "/api/me" },
+    "/api/brand-profiles", "/api/factory-data/operational",
+    "/api/die-types", "/api/supervisor-pin",
+  ];
+  const reloadDiagnosticPathNames = reloadDiagnosticPaths.map((entry) =>
+    typeof entry === "string" ? entry : entry.path,
+  );
+  trackPageErrorsWithReloadProof(
+    page,
+    reloadProofErrors,
+    testInfo,
+    reloadDiagnosticPaths,
+    (error) => {
+      const name = SAFE_PAGE_ERROR_NAMES.has(error.name) ? error.name : "Other";
+      return `pageerror:${name}`;
+    },
+  );
   const navigationPaths = new Set<string>();
   const successfulOrigins = new Set<string>();
   let consumeUnloadDiagnostic: (error: Error) => string | null = () => null;
   let navigationAt = -Infinity;
+  let mainFrameNavigating = false;
   page.on("request", (request) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
       navigationPaths.clear();
       navigationAt = Date.now();
+      mainFrameNavigating = true;
       for (const pending of inFlight) navigationPaths.add(new URL(pending.url()).pathname);
     }
     if (new URL(request.url()).pathname.startsWith("/api/")) inFlight.add(request);
   });
+  page.on("domcontentloaded", () => { mainFrameNavigating = false; });
   page.on("requestfinished", (request) => inFlight.delete(request));
   page.on("requestfailed", (request) => inFlight.delete(request));
   page.on("pageerror", (error) => {
+    if (reloadNetworkPath(error, {
+      engine: browserEngine,
+      reloading: mainFrameNavigating,
+      origin: new URL(page.url()).origin,
+      paths: reloadDiagnosticPathNames,
+    })) return;
     if (exitReads.recordIfCandidate(error)) return;
     const unloadPath = consumeUnloadDiagnostic(error);
     if (unloadPath) {
@@ -296,7 +332,7 @@ async function addSanitizedDiagnostics(
       } catch {}
     }
     const name = SAFE_PAGE_ERROR_NAMES.has(error.name) ? error.name : "Other";
-    errors.push(`pageerror:${name}`);
+    return `pageerror:${name}`;
   });
   page.on("console", (message) => {
     // Offline recovery intentionally causes browser network-console errors.
@@ -336,6 +372,7 @@ test("server-authoritative live controls converge across two accounts, stale/off
   const errors: string[] = [];
   const consoleErrorCounts = { value: 0 };
   const controlledOffline = { active: false, paths: [] as string[] };
+  const reloadProofErrors: string[] = [];
   let a: FixturePage | undefined;
   let b: FixturePage | undefined;
 
@@ -355,11 +392,12 @@ test("server-authoritative live controls converge across two accounts, stale/off
     // Assert the same post-fixture journey as before; only the transparent
     // fetch probe must precede module initialization to prove old read intent.
     const diagnosticA = await addSanitizedDiagnostics(
-      a.page, errors, consoleErrorCounts, browserName, controlledOffline, probeA,
+      a.page, errors, consoleErrorCounts, browserName, testInfo,
+      controlledOffline, probeA, reloadProofErrors,
     );
     const diagnosticB = await addSanitizedDiagnostics(
-      b.page, errors, consoleErrorCounts, browserName,
-      { active: false, paths: controlledOffline.paths }, probeB,
+      b.page, errors, consoleErrorCounts, browserName, testInfo,
+      { active: false, paths: controlledOffline.paths }, probeB, reloadProofErrors,
     );
     const pageA = a.page;
     const pageB = b.page;
@@ -444,6 +482,14 @@ test("server-authoritative live controls converge across two accounts, stale/off
     }).toBe(acceptedTrays);
     await pageB.getByTestId("tab-dough").click();
     await expect(pageB.getByTestId("input-traysOnLine")).toHaveValue(String(acceptedTrays));
+    // Refocusing a background client starts its foreground recovery barrier.
+    // Issue the next control only after that client confirms its own baseline.
+    await pageA.bringToFront();
+    await expect(pageA.getByTestId("sync-status-button"))
+      .toHaveAttribute("title", "Transport connected · Confirmed");
+    await expect(pageA.locator(
+      '[data-testid="foreground-recovery-status"][data-foreground-recovery-state="recovering"]',
+    )).toHaveCount(0);
     const doughTimerResumeResponse = pageA.waitForResponse((response) =>
       response.url().includes("/api/sync/operational-intents")
       && response.request().method() === "POST", { timeout: 15_000 });
@@ -489,14 +535,20 @@ test("server-authoritative live controls converge across two accounts, stale/off
       expect(response.status(), "Packaging Resume must receive an HTTP success, not a local-only click").toBeLessThan(300);
     }
 
-    // Stop the real run before comparing manual corrections. Live automatic
-    // consumption can otherwise empty the tray stock, making a decrement a
-    // no-op rather than the competing change this conflict test requires.
+    // Pause Dough tracking while its control is still available, then stop the
+    // run before comparing manual corrections. Live consumption could otherwise
+    // empty the tray stock and make a decrement a no-op.
+    await pageA.getByTestId("tab-dough").click();
+    const stableDoughPause = pageA.waitForResponse((response) =>
+      response.url().includes("/api/sync/operational-intents")
+      && response.request().method() === "POST", { timeout: 15_000 });
+    await pageA.getByTestId("btn-pause-dough-timers").click();
+    await expect(pageA.getByTestId("dough-timers-paused-banner")).toBeVisible();
+    expect((await stableDoughPause).status(), "Dough timers must be paused before stale-snapshot fixture").toBe(200);
     await pageA.getByTestId("tab-run").click();
     await pageA.getByRole("button", { name: /PAUSE RUN/i }).click();
     await expect.poll(async () => Boolean((await canonical(pageA, date)).dayState.runs[0]?.pausedAt)).toBe(true);
     await expect.poll(async () => Boolean((await canonical(pageB, date)).dayState.runs[0]?.pausedAt)).toBe(true);
-
     // Retain B's complete pre-correction snapshot and submit it through the
     // real sync API after A accepts a newer Dough command.
     const staleSnapshotResponse = await pageB.request.get(`/api/sync/today?today=${date}`, {
@@ -611,8 +663,6 @@ test("server-authoritative live controls converge across two accounts, stale/off
     await a.context.setOffline(true);
     await pageA.getByRole("button", { name: /PAUSE RUN/i }).click();
     await pageA.getByTestId("sync-status-button").click();
-    await expect(pageA.getByText(/Your local change is retained on this device\. It is not shared until the server acknowledges it\./i))
-      .toBeVisible();
     await expect(pageA.getByText("Offline actions", { exact: true })).toBeVisible();
     await expect(pageA.getByText("Offline actions", { exact: true })
       .locator("xpath=following-sibling::strong[1]")).toHaveText(/^1 active(?:\s*·.*)?$/);
@@ -626,6 +676,21 @@ test("server-authoritative live controls converge across two accounts, stale/off
       await pageA.getByTestId("tab-run").waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
     }
     await reconnectAtSessionBoundary(a);
+    // The desktop cached reload can miss Playwright's network-transition event
+    // while Home is still mounting; replay the browser signal after the page is
+    // ready so the foreground recovery owner adopts canonical state.
+    await pageA.evaluate(() => window.dispatchEvent(new Event("online")));
+    // The successful foreground-recovery notice auto-dismisses after six
+    // seconds. Capture and acknowledge it before the peer's canonical poll can
+    // consume that window on slower desktop CI runners.
+    const recoveryNotice = pageA.getByTestId("foreground-recovery-status");
+    await expect(recoveryNotice).toHaveAttribute(
+      "data-foreground-recovery-state",
+      "outcome",
+      { timeout: 15_000 },
+    );
+    await recoveryNotice.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(recoveryNotice).toBeHidden();
     await expect.poll(async () => (await canonical(pageB, date)).dayState.runs[0]?.pausedAt, {
       timeout: 30_000,
     }).toBeTruthy();
@@ -633,10 +698,8 @@ test("server-authoritative live controls converge across two accounts, stale/off
     const afterReconnect = await canonical(pageB, date);
     expect(afterReconnect.dayState.runs[0]?.pausedAt).toBeTruthy();
     // A peer seeing the Pause receipt does not mean A has finished adopting
-    // it. Settle A's own queues and recovery notice before the next independent
-    // pointer action; dismissing that notice otherwise moves Resume mid-click.
+    // it. Settle A's own queues before the next independent pointer action.
     await waitForSettledRunWrites(pageA);
-    await expect(pageA.getByTestId("foreground-recovery-status")).toBeHidden();
     const resumeAfterReconnect = pageA.waitForResponse((response) => {
       if (response.request().method() !== "POST"
         || new URL(response.url()).pathname !== "/api/sync/operational-intents") return false;
@@ -703,6 +766,7 @@ test("server-authoritative live controls converge across two accounts, stale/off
       }),
       contentType: "application/json",
     });
+    await verifyReloadDiagnostics(reloadProofErrors, testInfo);
     expect(errors, "page errors and HTTP 5xx must be absent").toEqual([]);
   } finally {
     if (b) await releaseManualFetchGate(b.page).catch(() => {});

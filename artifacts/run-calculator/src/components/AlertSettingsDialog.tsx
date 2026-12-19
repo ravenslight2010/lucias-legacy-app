@@ -1,5 +1,5 @@
 import { Bell, BellRing, Layers, Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState, type ComponentPropsWithoutRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -30,7 +30,7 @@ import {
   disableWebPush,
   enableWebPush,
   fetchVapidPublicKey,
-  getWebPushStatus,
+  getInitialWebPushStatus,
   recoverWebPush,
   type WebPushStatus,
 } from "../webPush";
@@ -38,6 +38,8 @@ import {
 interface AlertSettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: ComponentPropsWithoutRef<typeof DialogContent>["onCloseAutoFocus"];
+  onInteractOutside?: ComponentPropsWithoutRef<typeof DialogContent>["onInteractOutside"];
   prefs: NotificationPrefs | undefined;
   onTogglePref: (kind: NotificationKind, enabled: boolean) => void;
   floorModeEnabled: boolean;
@@ -52,22 +54,15 @@ interface AlertSettingsDialogProps {
 export default function AlertSettingsDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
+  onInteractOutside,
   prefs,
   onTogglePref,
   floorModeEnabled,
   onToggleFloorMode,
 }: AlertSettingsDialogProps) {
-  const [push, setPush] = useState<WebPushStatus>({ state: "unsupported" });
+  const [push, setPush] = useState<WebPushStatus>(getInitialWebPushStatus);
   const [confirmRestoreOpen, setConfirmRestoreOpen] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    void getWebPushStatus().then((status) => {
-      if (active) setPush((current) => current.registrationRejected ? current : status);
-    });
-    return () => { active = false; };
-  }, [open]);
 
   const enablePush = async () => {
     setPush({
@@ -130,7 +125,11 @@ export default function AlertSettingsDialog({
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md overflow-y-auto">
+      <DialogContent
+        className="max-w-md overflow-y-auto data-[state=open]:animate-none"
+        onCloseAutoFocus={onCloseAutoFocus}
+        onInteractOutside={onInteractOutside}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Bell className="w-5 h-5" /> Alerts &amp; Floor Mode

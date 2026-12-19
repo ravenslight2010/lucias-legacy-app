@@ -6,15 +6,22 @@
  * disposable database. Receipts, lots and allocations use the real API.
  */
 
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { testForRoutedTransport } from "./routed-transport-fixture";
+
 import { Client } from "pg";
 import {
   cleanupTestUsers,
   requireIsolatedTestDatabase,
   uniqueTestId,
 } from "./isolation";
+import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 import { DEFAULT_VALUES } from "../src/types";
 
+const test = testForRoutedTransport([
+  "confirms and applies dated surplus at desktop",
+  "confirms and applies dated surplus at phone",
+]);
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const API_BASE =
@@ -750,8 +757,14 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
   const date = localDate();
   testUsernames.add(fixture.username);
   const browserErrors: string[] = [];
+  const classifiedWebkitReadCancellations: string[] = [];
   const syncFailures: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  captureNavigationPageErrors(
+    page,
+    testInfo.project.name === "webkit",
+    browserErrors,
+    classifiedWebkitReadCancellations,
+  );
   page.on("response", (response) => {
     if (response.status() >= 500) {
       browserErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
@@ -816,7 +829,12 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
       await expect(page.getByTestId("text-casesOnCurrentSkid")).toBeVisible({
         timeout: 30_000,
       });
-      await expect(page.getByRole("button", { name: "Auto", exact: true })).toBeVisible();
+      const autoTrack = page.getByRole("button", {
+        name: "Switch to manual progress tracking",
+        exact: true,
+      });
+      await expect(autoTrack).toBeVisible();
+      await expect(autoTrack).toHaveAttribute("aria-pressed", "true");
       let tracked: Awaited<ReturnType<typeof readCanonicalRun>> | undefined;
       try {
         await expect.poll(
@@ -951,6 +969,15 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
     );
     expect(completedCounts).toHaveLength(5);
     expect(completedCounts.every((count) => count > 3)).toBe(true);
+    await testInfo.attach("sequential-packaging-browser-diagnostics.json", {
+      body: JSON.stringify({
+        browserEngine: testInfo.project.name,
+        browserErrors,
+        classifiedWebkitReadCancellations,
+        syncFailures,
+      }, null, 2),
+      contentType: "application/json",
+    });
     expect(browserErrors).toEqual([]);
     expect(syncFailures).toEqual([]);
     await testInfo.attach(`sequential-packaging-${testInfo.project.name}.json`, {
@@ -963,6 +990,7 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
         canonicalPackagingCasesByRun: completedCounts,
         confirmedNoneReceipts: receipts.rows,
         reloadBoundaryRunId: fixture.secondRunId,
+        classifiedWebkitReadCancellations,
       }, null, 2),
       contentType: "application/json",
     });

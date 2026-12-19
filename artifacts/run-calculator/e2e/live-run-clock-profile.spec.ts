@@ -48,7 +48,7 @@ async function captureCommits(page: Page, seconds: number) {
   return page.evaluate(() => window.__homeCommitSamples ?? []);
 }
 
-test("profiles Home commits with the local live clock enabled versus paused", async ({ page, playwright }) => {
+test("profiles Home commits with the local live clock enabled versus paused", async ({ page, playwright, browserName }) => {
   test.setTimeout(120_000);
   requireIsolatedTestDatabase("Live-run clock profiling");
   if (!SIGNUP_CODE) throw new Error("STAFF_SIGNUP_CODE is required for the isolated profile.");
@@ -157,7 +157,9 @@ test("profiles Home commits with the local live clock enabled versus paused", as
       stoppedIntervals,
       intervals,
       interpretation: "Same active run and visible Run tab; one-second browser intervals were stopped for the second sample while server sync stayed connected.",
-      evidence: "phone-sized Chromium emulation; not a physical device",
+      engine: browserName,
+      viewport: page.viewportSize(),
+      evidence: "Playwright browser automation; not physical-device evidence",
     }));
   } finally {
     await fixtures.cleanup({ syncDates: [date] });

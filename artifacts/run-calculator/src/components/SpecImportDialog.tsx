@@ -97,7 +97,6 @@ type Props = {
     acceptedNewMixIngredientNames: ReadonlySet<string>,
     destructiveChangesAcknowledged: boolean,
     destructiveReviewSignature?: string,
-    captureGoldCase?: boolean,
   ) => void;
 };
 
@@ -813,7 +812,6 @@ export default function SpecImportDialog({
   const [recipes, setRecipes] = useState<RecipeItem[]>([]);
   const [removedProfiles, setRemovedProfiles] = useState<RemovedProfileItem[]>([]);
   const [destructiveChangesConfirmed, setDestructiveChangesConfirmed] = useState(false);
-  const [captureGoldCase, setCaptureGoldCase] = useState(false);
   // Two-step review: step 1 confirms product brand/flavor names only; step 2
   // reviews everything else (recipes, die types, the diff, notes, mappings).
   const [step, setStep] = useState<1 | 2>(1);
@@ -834,11 +832,9 @@ export default function SpecImportDialog({
     reviewedSourceRef.current = prepared?.parsed ?? null;
     // A refreshed server comparison requires fresh confirmation, not the loss
     // of the manager's edits, inclusions, recipe choices, or manual values.
-    setCaptureGoldCase(false);
     setDestructiveChangesConfirmed(false);
     if (prepared && previousSource === prepared.parsed) return;
     if (prepared) {
-      setCaptureGoldCase(false);
       setActiveSourceCellKey(null);
       setManualFormulaValues({});
       setProfiles(buildProfileItems(prepared));
@@ -859,7 +855,6 @@ export default function SpecImportDialog({
       setDestructiveChangesConfirmed(false);
       setStep(1);
     } else {
-      setCaptureGoldCase(false);
       setActiveSourceCellKey(null);
       setManualFormulaValues({});
       setProfiles([]);
@@ -2039,11 +2034,11 @@ export default function SpecImportDialog({
 
               {prepared.note && (
                 <div className="rounded-md border border-amber-400/60 bg-amber-500/10 p-3">
-                  <div className="flex items-center gap-2 text-amber-600">
+                  <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
                     <AlertTriangle className="h-4 w-4" />
                     <span className="text-sm font-medium">Note from the parser</span>
                   </div>
-                  <p className="mt-1 text-sm text-foreground">{prepared.note}</p>
+                  <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">{prepared.note}</p>
                 </div>
               )}
 
@@ -2159,7 +2154,6 @@ export default function SpecImportDialog({
               acceptedNewMixNames,
               destructiveChangesConfirmed,
               importReview ? importReviewSignature(importReview) : undefined,
-              captureGoldCase,
             )}
               disabled={
                 loading ||

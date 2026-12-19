@@ -22,6 +22,7 @@ the current browser-test guidance.
 | `playwright.ios-safari-pwa.config.ts` | physical-device readiness/evidence | connects only when `PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT` is configured; records iOS Safari/PWA runtime evidence in its own report/output directories and does not claim native-app coverage |
 | `playwright.smoke.config.ts` | cross-device release signal | runs the compact sign-in → start/pause/resume → reload → one failed sync pull → online recovery journey at desktop and phone sizes |
 | `playwright.webkit.config.ts` | bounded cross-browser release signal | runs only `release-webkit-smoke.spec.ts` in Desktop Safari/WebKit: authentication/current-run lifecycle, failed sync pull recovery, and manager report preview; retains revision-bound JSON evidence |
+| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 251-case CI inventory as Chromium (250 reviewed release identities plus one CI-only archive test), with independent shards, database services, HTML/JSON reports, and failure artifacts; this is not physical iOS Safari evidence |
 
 The phone and PWA configs intentionally do not extend the main config. This
 prevents destructive live-day setup from being inherited by independent layout
@@ -290,6 +291,42 @@ per-file test-result durations. Discovery (`--list`) and focused runs do not
 overwrite a retained full-suite report. The release checker supplies the
 revision-bound output path and verifies the report before accepting `GO`.
 
+GitHub Actions runs the complete reviewed inventory in both Chromium and
+Playwright WebKit, split into four shards per engine. The two engines use the
+same versioned Playwright browser cache only for immutable browser downloads
+matching the lockfile; each lane still runs Playwright's installer to validate
+cached browser revisions and install anything missing. Every shard has its own
+disposable PostgreSQL service and retains test results, HTML/JSON reports,
+failure context, and screenshots. Raw Playwright traces are not uploaded from
+GitHub Actions lanes because they can contain authenticated session cookies;
+local debug runs can still retain traces.
+
+The `check:e2e:ci-shards` and `check:e2e:ci-webkit-shards` commands compare
+discovery with the owner-reviewed case identities and verify that every case is
+assigned exactly once across its engine's four shards. CI job summaries report
+per-shard outcomes, wall time, summed test-attempt time, and whether browser
+setup used a cold cache, a compatible restored cache, or an exact warm hit.
+These are Playwright WebKit results, not physical iPhone or iPad Safari
+validation. Chromium currently assigns 251 cases across shards with 103, 9, 75,
+and 64 cases. WebKit assigns the same 251 identities exactly once across
+measured shards with 50, 66, 50, and 85 cases. Those WebKit assignments use
+successful per-test WebKit measurements from
+[the calibration run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/49724236600),
+not Chromium timings; their estimated shard totals range from 1,004,745 to
+1,007,217 ms. The measured-selection path validates its manifest against the
+installed Playwright version and complete reviewed inventory, recomputes its
+duration balancing, and passes exact test lists to execution, inventory checks,
+and reporting. It never adds built-in sharding on top of those lists. A missing
+or stale manifest fails rather than silently using the built-in shard split.
+Manual `suite: webkit-calibration` provides a four-shard bootstrap when changing
+browser versions or the reviewed inventory. Manual dispatch supports
+`suite: webkit-calibration`, `suite: full-browsers` (all eight full-engine
+shards), or `suite: webkit` (all four full-WebKit shards), plus
+`cold_browser_cache: true` to bypass browser restoration. Routine CI retains
+all 34 lanes. Current cold- and warm-cache coverage, reliability, timing, and
+remaining parity findings are recorded in
+[`docs/full-webkit-ci-evidence.md`](../../../docs/full-webkit-ci-evidence.md).
+
 To debug one Chromium release spec against the same local API/web server setup,
 provide a disposable `DATABASE_URL` and pass the spec path as an argument:
 
@@ -317,6 +354,19 @@ The full `test:e2e` lane remains the only command that enforces the shared case
 contract and may retain `release-evidence/browser-full/FINAL-REPORT.md`.
 The command does not set the approved-mode variables itself: a remote database
 whose name lacks an `e2e`, `test`, or `tmp` marker is rejected before cleanup.
+Manual `suite: pwa-diagnostic` collects bounded service-worker lifecycle
+evidence for the manual two-build handoff only. Its read-only worker observer
+is absent from routine PWA runs and does not change activation, consume response
+bodies, or record request query data.
+Manual `suite: manager-diagnostic` runs the complete manager reload spec in
+both browser engines to verify its authorized read-only error proofs.
+Two diagnostic-only scopes help repair a broken baseline without rerunning all
+lanes: `baseline-repairs` selects eight existing focused lanes plus two isolated
+manager-reload diagnostic jobs (one per engine), while
+`visual-baselines` captures candidate reference images in both engines on the
+pinned CI image. Candidate capture explicitly uses `--update-snapshots`, uploads
+the images for visual review, and is never selected by routine CI or reported
+as full-browser coverage. Review candidates before committing references.
 
 
 ## Visual regression baselines
