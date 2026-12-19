@@ -4,15 +4,15 @@
 
 The current reviewed contract contains **241 identities**. All four WebKit
 shards passed in the
-[fresh calibration run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/50421954944)
-at revision `a6987efd27167724229f5c07657c721903bebbfd`. Built-in shard counts
-were **96 / 17 / 67 / 61**; all 241 cases passed with zero retries, skips,
+[fresh calibration run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/50451600724)
+at revision `031005cc673b210e0e9a56c3345d9765d4817044`. Built-in shard counts
+were **70 / 73 / 39 / 59**; all 241 cases passed with zero retries, skips,
 flaky cases, or errors.
 
 The checked-in measured manifest was generated from those four reports. Its
-measured assignments contain **66 / 61 / 47 / 67** cases with estimated summed
-test durations of **1,196,748 / 1,196,780 / 1,197,554 / 1,192,911 ms**. The
-4,643 ms spread is an estimate from successful case durations, not a measured
+measured assignments contain **46 / 70 / 66 / 59** cases with estimated summed
+test durations of **1,269,751 / 1,273,765 / 1,270,496 / 1,269,632 ms**. The
+4,133 ms spread is an estimate from successful case durations, not a measured
 wall-time comparison of the new assignments.
 
 The 251-case cold- and warm-cache results below are historical evidence for the
