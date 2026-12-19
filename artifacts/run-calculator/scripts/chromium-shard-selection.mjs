@@ -11,6 +11,15 @@ export const MIX_PLAN_SPEC =
 
 const defaultRoot = fileURLToPath(new URL("..", import.meta.url));
 const defaultShardDirectory = "test-results/chromium-shard-lists";
+export const DEFAULT_CHROMIUM_SHARD_WEIGHTS = "19:3:14:14";
+
+export function chromiumShardDiscoveryEnvironment(environment = process.env) {
+  const result = { ...environment };
+  if (!result.PWTEST_SHARD_WEIGHTS) {
+    result.PWTEST_SHARD_WEIGHTS = DEFAULT_CHROMIUM_SHARD_WEIGHTS;
+  }
+  return result;
+}
 
 function parseContractIdentities(contractSource, name) {
   const block = contractSource.match(
@@ -165,10 +174,11 @@ export function buildChromiumShardLists({
   shardDirectory = defaultShardDirectory,
   env = process.env,
 } = {}) {
+  const shardEnvironment = chromiumShardDiscoveryEnvironment(env);
   const fullTests = allTests ?? discoverTests({
     calculatorRoot,
     configName: "playwright.ci.config.ts",
-    env,
+    env: shardEnvironment,
   });
   const reviewedTests = reviewedChromiumIdentities(calculatorRoot);
   assert.deepEqual(
@@ -182,7 +192,7 @@ export function buildChromiumShardLists({
       calculatorRoot,
       configName: "playwright.ci.config.ts",
       extraArgs: ["--shard", `${index + 1}/${CHROMIUM_SHARD_COUNT}`],
-      env,
+      env: shardEnvironment,
     }),
   );
   const planned = planChromiumShardTests({ allTests: fullTests, baseShards });
