@@ -410,7 +410,12 @@ test("Schedule access and nested brand picker work across browser sizes", async 
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await page.getByRole("button", { name: /^More/ }).click();
-    await expect(page.getByRole("menuitem", { name: "Schedule", exact: true })).toHaveCount(0);
+    // Everyone signed in can open the week board, but only as a read-only view.
+    await page.getByRole("menuitem", { name: "Schedule", exact: true }).click();
+    const readOnlyBoard = page.getByRole("dialog").filter({ has: page.getByTestId("week-board") });
+    await expect(readOnlyBoard).toBeVisible();
+    await expect(readOnlyBoard.getByText("View only")).toBeVisible();
+    await expect(readOnlyBoard.getByRole("button", { name: "List view" })).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: "Scheduled Days" })).toHaveCount(0);
   } finally {
     try {

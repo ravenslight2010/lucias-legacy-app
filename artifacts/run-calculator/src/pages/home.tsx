@@ -5870,7 +5870,7 @@ export default function Home() {
   const [scheduledAttentionState, setScheduledAttentionState] =
     useState<"loading" | "ready" | "unavailable">("loading");
   const [expandedScheduleDay, setExpandedScheduleDay] = useState<string | null>(null);
-  const [scheduleView, setScheduleView] = useState<"board" | "list" | "editor" | "advanced">("board");
+  const [scheduleView, setScheduleView] = useState<"board" | "list" | "editor" | "advanced">("list");
   const [scheduleEditorDate, setScheduleEditorDate] = useState("");
   const [scheduleCalendarOpen, setScheduleCalendarOpen] = useState(false);
   // True when the editor was opened on the LIVE day (Today card): the date is
@@ -5920,7 +5920,7 @@ export default function Home() {
     if (showManualStopDialog)   { setShowManualStopDialog(false);   return; }
     if (showEditReasonsDialog)  { setShowEditReasonsDialog(false);  return; }
     if (showManageDialog)       { setShowManageDialog(false);       return; }
-    if (showScheduleDialog)     { setShowScheduleDialog(false); setScheduleView("board"); return; }
+    if (showScheduleDialog)     { setShowScheduleDialog(false); setScheduleView("list"); return; }
     if ((showImportDialog || showSpecImport || showPremixImport || showShippingImport ||
       showSauceGuideImport || showDoughGuideImport || showCheeseImport) && !canCloseWorkbookReview()) return;
     if (closeTopmostImportDialog([
@@ -6077,7 +6077,7 @@ export default function Home() {
     }
   });
   const openScheduleManager = useEvent(() => {
-    setScheduleView("board");
+    setScheduleView("list");
     setScheduleDeleteConfirm(null);
     setShowScheduleDialog(true);
     void refreshScheduledDays();
