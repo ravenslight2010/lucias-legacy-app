@@ -324,6 +324,10 @@ jobs:
                 selection="$(node scripts/webkit-shard-selection.mjs "$LANE_SHARD")"
                 mapfile -t shard_args <<< "$selection"
                 args+=("${shard_args[@]}")
+              elif [[ "$LANE_CONFIG" == "ci" ]]; then
+                selection="$(node scripts/chromium-shard-selection.mjs "$LANE_SHARD")"
+                mapfile -t shard_args <<< "$selection"
+                args+=("${shard_args[@]}")
               else
                 args+=(--shard "$LANE_SHARD")
               fi
