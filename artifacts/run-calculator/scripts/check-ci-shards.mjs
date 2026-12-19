@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { ciShardArguments } from "./webkit-shard-selection.mjs";
 import {
   buildChromiumShardLists,
+  chromiumShardDiscoveryEnvironment,
   CHROMIUM_SHARD_COUNT,
 } from "./chromium-shard-selection.mjs";
 
@@ -16,11 +17,7 @@ const config = engine === "webkit"
   ? "playwright.webkit-ci.config.ts"
   : "playwright.ci.config.ts";
 const shardCount = CHROMIUM_SHARD_COUNT;
-const defaultShardWeights = "19:3:14:14";
-const shardEnvironment = {
-  ...process.env,
-  PWTEST_SHARD_WEIGHTS: process.env.PWTEST_SHARD_WEIGHTS || defaultShardWeights,
-};
+const shardEnvironment = chromiumShardDiscoveryEnvironment(process.env);
 const contractPath = resolve(
   calculatorRoot,
   "../../scripts/src/full-browser-case-contract.mts",

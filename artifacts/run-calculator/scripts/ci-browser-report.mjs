@@ -1,6 +1,8 @@
 // Playwright JSON nests cases under suites -> specs -> tests, not suite.tests.
 // Keep this parser independent of the runner so interrupted/failed reports can
 // be tested without launching a browser or touching disposable database state.
+import { chromiumShardDiscoveryEnvironment } from "./chromium-shard-selection.mjs";
+
 export function readCaseResults(suites) {
   return (suites ?? []).flatMap((suite) => [
     ...(suite.specs ?? []).flatMap((spec) =>
@@ -37,9 +39,7 @@ export function summarizeBrowserReport(report, assigned) {
 }
 
 export function browserShardDiscoveryEnvironment(isWebkit, environment = process.env) {
-  const result = { ...environment };
-  if (!isWebkit && result.PWTEST_SHARD_WEIGHTS === undefined) {
-    result.PWTEST_SHARD_WEIGHTS = "19:3:14:14";
-  }
-  return result;
+  return isWebkit
+    ? { ...environment }
+    : chromiumShardDiscoveryEnvironment(environment);
 }
