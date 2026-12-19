@@ -1,5 +1,23 @@
 # Full-browser Playwright WebKit verification
 
+## Current 241-case WebKit calibration
+
+The current reviewed contract contains **241 identities**. All four WebKit
+shards passed in the
+[fresh calibration run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/50421954944)
+at revision `a6987efd27167724229f5c07657c721903bebbfd`. Built-in shard counts
+were **96 / 17 / 67 / 61**; all 241 cases passed with zero retries, skips,
+flaky cases, or errors.
+
+The checked-in measured manifest was generated from those four reports. Its
+measured assignments contain **66 / 61 / 47 / 67** cases with estimated summed
+test durations of **1,196,748 / 1,196,780 / 1,197,554 / 1,192,911 ms**. The
+4,643 ms spread is an estimate from successful case durations, not a measured
+wall-time comparison of the new assignments.
+
+The 251-case cold- and warm-cache results below are historical evidence for the
+previous contract and should not be used as current-inventory evidence.
+
 ## Accepted cold- and warm-cache verification
 
 Both final runs used commit `e2cb64d5a889a009481ec3465f3ad6035bbdd3f1` and the

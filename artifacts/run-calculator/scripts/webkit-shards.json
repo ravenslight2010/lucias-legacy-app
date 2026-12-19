@@ -8,1035 +8,995 @@
     "nodeMajor": 26,
     "workers": 1
   },
-  "sourceRun": "https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/49956456376",
-  "sourceRevision": "e2cb64d5a889a009481ec3465f3ad6035bbdd3f1",
+  "sourceRun": "https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/50421954944",
+  "sourceRevision": "a6987efd27167724229f5c07657c721903bebbfd",
   "strategy": "longest-processing-time; whole-file except explicitly parallel Mix Plan cases",
   "shards": [
     {
       "shard": "1/4",
-      "estimatedTestMs": 1075153,
+      "estimatedTestMs": 1196748,
       "cases": [
         {
-          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › Android-sized PWA schedule editor exposes the break planner and preserves placements",
-          "durationMs": 9613
+          "identity": "artifacts/run-calculator/e2e/field-check-diagnostics.spec.ts :: manager sees safe sync categories and performance sources from isolated API evidence",
+          "durationMs": 5108
         },
         {
-          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › authenticated staff workflows expose accessible controls and dialogs",
-          "durationMs": 34773
+          "identity": "artifacts/run-calculator/e2e/home-deferred-panels.spec.ts :: Home opens each deferred panel in the selected browser and viewport",
+          "durationMs": 42250
         },
         {
-          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › authorized supervisors can save all break slots without manager-only controls",
-          "durationMs": 8993
+          "identity": "artifacts/run-calculator/e2e/home-deferred-panels.spec.ts :: facility reconnect delivery › independent facility edit progresses after a malformed acknowledgment on reconnect",
+          "durationMs": 21258
         },
         {
-          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › break planning enlarged-text keyboard controls",
-          "durationMs": 7385
+          "identity": "artifacts/run-calculator/e2e/home-deferred-panels.spec.ts :: facility reconnect delivery › independent facility edit progresses after a stale acknowledgment on reconnect",
+          "durationMs": 21481
         },
         {
-          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › manager break plans persist and operators can view placements without edit controls",
-          "durationMs": 17805
+          "identity": "artifacts/run-calculator/e2e/home-deferred-panels.spec.ts :: facility reconnect delivery › pending facility edit is acknowledged once after connectivity returns",
+          "durationMs": 21117
         },
         {
-          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › schedule calendar is labeled, keyboard operable, and free of obvious violations",
-          "durationMs": 7562
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › sign-in has labeled controls, keyboard navigation, and no obvious violations",
-          "durationMs": 2463
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › sign-in remains operable at 200% zoom",
-          "durationMs": 807
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › stoppage and surplus labels pass contrast on operational backgrounds",
-          "durationMs": 2065
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › supervisors can review field checks without physical-device attestation controls",
-          "durationMs": 6220
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › touch break planning retains its saved estimate, report, and manager notifications",
-          "durationMs": 12771
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/ai-outage-reviewability.spec.ts :: keeps deterministic management workflows reviewable when enrichment is unavailable",
-          "durationMs": 21213
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/die-tunnel-defaults.spec.ts :: run-form die defaults and split timer › fills 7-inch values, switches to 12-inch values, and preserves typed time",
-          "durationMs": 5839
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/die-tunnel-defaults.spec.ts :: run-form die defaults and split timer › keeps the split through a paired run, pause/resume, reload, and an independent browser",
-          "durationMs": 39198
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › falls back to Run when the stored tab is invalid",
-          "durationMs": 3470
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › keeps the Inventory label after its supported menu path and reload",
-          "durationMs": 4623
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › keeps the Warehouse label on its direct screen after hydration and reload",
-          "durationMs": 4516
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › resets page scroll for a tab-backed More-menu destination",
-          "durationMs": 4220
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › restores a non-Run tab after reload",
-          "durationMs": 4094
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › unwinds tab history on browser back before leaving the app",
-          "durationMs": 3566
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/ignored-match-filter.spec.ts :: ignored-match search stays within category and brand and restores a filtered pair",
-          "durationMs": 14437
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/live-run-clock-profile.spec.ts :: profiles Home commits with the local live clock enabled versus paused",
-          "durationMs": 24511
+          "identity": "artifacts/run-calculator/e2e/home-deferred-panels.spec.ts :: manager removes saved copies repeatedly without touching pending or active data",
+          "durationMs": 13177
         },
         {
           "identity": "artifacts/run-calculator/e2e/management-performance.spec.ts :: captures authenticated initial load and deferred staff visit budgets",
-          "durationMs": 15309
+          "durationMs": 11697
         },
         {
           "identity": "artifacts/run-calculator/e2e/management-performance.spec.ts :: keeps role-management controls unavailable to a non-manager on the staff roster",
-          "durationMs": 6697
+          "durationMs": 6231
         },
         {
           "identity": "artifacts/run-calculator/e2e/management-performance.spec.ts :: keeps signed-out cold and warm startup within the budget",
-          "durationMs": 1030
+          "durationMs": 654
         },
         {
           "identity": "artifacts/run-calculator/e2e/management-performance.spec.ts :: keeps the first authenticated calculator visit usable on slow 3G @mobile-slow-network",
-          "durationMs": 5447
+          "durationMs": 5717
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: keeps a completed sync merge in resolved review history",
-          "durationMs": 5559
+          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: live and setup profile recipe pickers keep the shared selector contract",
+          "durationMs": 19118
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: keeps a direct sync diagnostics link focused after reload",
-          "durationMs": 7767
+          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager attention remains stable across dialog and destination transitions",
+          "durationMs": 14432
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: keeps a direct sync diagnostics panel focused after reload",
-          "durationMs": 10614
+          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager can approve and decline password resets by keyboard and retain useful focus",
+          "durationMs": 4342
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: loads the active view without hiding large queue history",
-          "durationMs": 14252
+          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager can keyboard-open each Manager attention workflow and retain useful focus",
+          "durationMs": 6444
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: opens a scoped sync queue item in the sync diagnostics workflow",
-          "durationMs": 6475
+          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager can open and close Manager attention using only the keyboard",
+          "durationMs": 1928
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: opens an incident queue item in the matching incident review surface",
-          "durationMs": 9929
+          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager can review and resolve an incident with Enter and Space",
+          "durationMs": 2880
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: shows a stale update error, then refreshes and safely retries",
-          "durationMs": 20236
+          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager setup stays usable when recipe names are incomplete",
+          "durationMs": 6039
         },
         {
-          "identity": "artifacts/run-calculator/e2e/merge-ignore-undo.spec.ts :: manager can undo a flavor ignore without changing other scopes or aliases",
-          "durationMs": 7355
+          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager-attention badges show full counts at desktop, phone, and tablet widths",
+          "durationMs": 7693
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › Pull For Prep includes a second run added while Mixes is open",
-          "durationMs": 42099
+          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager-attention header and More-menu badges meet small-text contrast",
+          "durationMs": 2203
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › Pull For Prep updates live when already-made is edited and two runs share the prep ingredient",
-          "durationMs": 32601
+          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: staff cannot see manager-attention actions or badges",
+          "durationMs": 1514
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › 'already made' value persists after a page reload (saved to server)",
+          "durationMs": 58157
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › Pull For Mix per-component lbs on a regular mix card update live when 'already made' is edited",
+          "durationMs": 35399
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › Pull For Prep is reduced proportionally when some of the mix is already made",
+          "durationMs": 37818
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › Pull For Prep is scaled proportionally when two runs share a prep ingredient and some is already made",
+          "durationMs": 34455
         },
         {
           "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › batch count on cold load uses persisted amountAlreadyMade from the server",
-          "durationMs": 27615
+          "durationMs": 34997
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears when mix component uses paren-separator qualified name and run uses base name",
-          "durationMs": 28306
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › ending one run keeps the other run's mix card visible in a multi-run shift",
+          "durationMs": 46748
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears when run uses a qualified ingredient name matching the mix component base name",
-          "durationMs": 27593
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › need 0.00 lbs badge appears on regular mix card when amountAlreadyMade >= totalLbs",
+          "durationMs": 34308
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card shows correct per-run breakdown when two brands share an ingredient",
-          "durationMs": 30785
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card is absent when no active run lists its component ingredient",
+          "durationMs": 28801
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card shows correct pull quantities when a run uses its ingredient",
-          "durationMs": 21673
+          "identity": "artifacts/run-calculator/e2e/photo-spec-import.spec.ts :: applies a photographed sauce review edit to the authenticated sauce recipe pool",
+          "durationMs": 16589
         },
         {
-          "identity": "artifacts/run-calculator/e2e/qc-import-review-authenticated.spec.ts :: authenticated managers review committed imports with stale conflict, retry, badge refresh, and persistence",
-          "durationMs": 55696
+          "identity": "artifacts/run-calculator/e2e/photo-spec-import.spec.ts :: applies photographed review edits to the authenticated profile and recipe pools",
+          "durationMs": 18146
         },
         {
-          "identity": "artifacts/run-calculator/e2e/qc-planning-authenticated.spec.ts :: QC staff read the canonical upcoming schedule and refresh after an external manager edit",
-          "durationMs": 7607
+          "identity": "artifacts/run-calculator/e2e/photo-spec-import.spec.ts :: keeps photographed pages editable and canceling review leaves master data unchanged",
+          "durationMs": 15392
         },
         {
-          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: a delayed learned batch weight reaches future pending runs but preserves started and paused snapshots",
-          "durationMs": 4913
+          "identity": "artifacts/run-calculator/e2e/photo-spec-import.spec.ts :: persists every ingredient from a photographed multi-ingredient cheese recipe",
+          "durationMs": 17447
         },
         {
-          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: cheese recipe edits refresh pending runs across browsers but freeze after Start",
-          "durationMs": 62756
+          "identity": "artifacts/run-calculator/e2e/photo-spec-import.spec.ts :: persists every ingredient from a photographed multi-ingredient dough recipe",
+          "durationMs": 16920
         },
         {
-          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: dough recipe edits refresh pending runs across browsers but freeze after Start",
-          "durationMs": 56195
+          "identity": "artifacts/run-calculator/e2e/prior-run-drain.spec.ts :: keeps the prior-run drain selected through next-run and tab changes",
+          "durationMs": 4948
         },
         {
-          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: dough recipe refresh stays with its original run after a rapid switch",
-          "durationMs": 10295
+          "identity": "artifacts/run-calculator/e2e/pwa-morning-login.spec.ts :: keeps one morning sign-in authenticated through stale-day rollover",
+          "durationMs": 5497
         },
         {
-          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: manager weight edits acknowledge, propagate, clear, and remain retryable across devices",
-          "durationMs": 20572
+          "identity": "artifacts/run-calculator/e2e/pwa-morning-login.spec.ts :: resumes the cookie session after an Android-style PWA close and reopen",
+          "durationMs": 4198
         },
         {
-          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: mix recipe edits refresh pending runs across browsers but freeze after Start",
-          "durationMs": 56588
+          "identity": "artifacts/run-calculator/e2e/qc-allergen-activity-responsive.spec.ts :: renders the daily allergen report from recorded current-day sources",
+          "durationMs": 12984
         },
         {
-          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: mix recipe refresh stays with its original run after a rapid switch",
-          "durationMs": 10565
+          "identity": "artifacts/run-calculator/e2e/qc-brix-authenticated.spec.ts :: QC manager and operator record, correct, and sign off Brix evidence",
+          "durationMs": 17440
         },
         {
-          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: remembered non-default pepperoni batch weights rehydrate in a peer without changing default sticks",
-          "durationMs": 12001
+          "identity": "artifacts/run-calculator/e2e/qc-import-review-reload-badge.spec.ts :: retained import QC reload and badge deltas",
+          "durationMs": 44951
         },
         {
-          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: remembered plain ingredient batch weights survive a fresh sign-in",
-          "durationMs": 13384
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: renaming a brand moves its saved setups and preserves other brands",
-          "durationMs": 4929
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: sauce recipe edits refresh pending runs across browsers but freeze after Start",
-          "durationMs": 53664
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: sauce recipe refresh stays with its original run after a rapid switch",
-          "durationMs": 9890
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/run-startup-slow-network.spec.ts :: Run controls work before delayed optional station panels finish loading",
-          "durationMs": 5409
+          "identity": "artifacts/run-calculator/e2e/qc-intelligence-authenticated.spec.ts :: QC manager filters, exports and reloads effective reports while staff are denied",
+          "durationMs": 20411
         },
         {
           "identity": "artifacts/run-calculator/e2e/spec-import-unit-provenance.spec.ts :: a manager can replace a missing formula result and only redacted source evidence is retained",
-          "durationMs": 24906
+          "durationMs": 27915
         },
         {
           "identity": "artifacts/run-calculator/e2e/spec-import-unit-provenance.spec.ts :: shows amount advisories and recipe unit provenance without rescaling or blocking Apply",
-          "durationMs": 21907
+          "durationMs": 25548
         },
         {
           "identity": "artifacts/run-calculator/e2e/station-handoff-responsive.spec.ts :: Summary card keeps an uncommitted note focused across a live timer tick",
-          "durationMs": 4970
+          "durationMs": 4082
         },
         {
           "identity": "artifacts/run-calculator/e2e/station-handoff-responsive.spec.ts :: keeps Frontline and Packaging handoffs selected once on a phone-sized viewport",
-          "durationMs": 26966
+          "durationMs": 27506
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: exhausted sync failure retains the change for a manual retry",
+          "durationMs": 18070
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: first daily baseline adoption › server's explicit empty first daily baseline removes stale local day state",
+          "durationMs": 13402
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: first daily baseline adoption › server's first daily baseline is adopted after a stream interruption",
+          "durationMs": 15440
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: first daily baseline adoption › server's first daily baseline replaces stale local day state before the first real edit",
+          "durationMs": 13957
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: frontline supply recovers across runs and converges with a second tab",
+          "durationMs": 22689
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: keeps the future source available with retry guidance when the destination write fails",
+          "durationMs": 14855
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: lost daily-sync acknowledgment recovers canonical state after reload",
+          "durationMs": 14457
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: manager can append when the server reports a started-today swap is unavailable",
+          "durationMs": 14775
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: manager can cancel, swap two schedules, and append without losing source runs",
+          "durationMs": 16794
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: manager classification of a premade crust persists across reload",
+          "durationMs": 17053
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: manager moves a future run into a populated today plan and keeps it after reload",
+          "durationMs": 52753
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: measures canonical edit and foreground recovery latency",
+          "durationMs": 28000
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: offline device adopts active deletion, survives reload, and never resurrects the run",
+          "durationMs": 14482
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: queued Target Cases edit recovers when a sleeping tab wakes",
+          "durationMs": 10934
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: queued Target Cases edits survive a tab restart in browser emulation",
+          "durationMs": 13293
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: reload after a lost move acknowledgement confirms one canonical copy without replay",
+          "durationMs": 24357
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: stale-base recovery keeps the server conflict, reapplies independent edits and settles after reload",
+          "durationMs": 16157
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: temporarily failed sync write retries automatically after the network recovers",
+          "durationMs": 13690
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: wake enforces reset epoch and client-date scope while unchanged writes stay no-op",
+          "durationMs": 16052
         },
         {
           "identity": "artifacts/run-calculator/e2e/sync-diagnostics-download.spec.ts :: downloads a date-scoped sync diagnostic JSON report",
-          "durationMs": 4739
+          "durationMs": 13287
         },
         {
           "identity": "artifacts/run-calculator/e2e/sync-diagnostics-download.spec.ts :: filters older local sync diagnostics from the downloaded report",
-          "durationMs": 4883
+          "durationMs": 14045
         },
         {
           "identity": "artifacts/run-calculator/e2e/sync-diagnostics-download.spec.ts :: keeps the diagnostic report on the active date across local midnight",
-          "durationMs": 4025
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/warehouse-coverage.spec.ts :: explains restricted inventory actions to non-managers",
-          "durationMs": 4369
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/warehouse-coverage.spec.ts :: keeps capped offsite transfer guidance readable on a phone",
-          "durationMs": 4577
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/warehouse-coverage.spec.ts :: keeps capped offsite transfer guidance readable on a tablet",
-          "durationMs": 5777
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/warehouse-coverage.spec.ts :: operator staging check and uncheck converge across devices and reload",
-          "durationMs": 13408
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/warehouse-coverage.spec.ts :: shows capped offsite transfer guidance and hides it when onsite stock covers demand",
-          "durationMs": 5207
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/warehouse-coverage.spec.ts :: shows the Warehouse switchover handoff through real tab navigation",
-          "durationMs": 3469
+          "durationMs": 12266
         }
       ]
     },
     {
       "shard": "2/4",
-      "estimatedTestMs": 1075434,
+      "estimatedTestMs": 1196780,
       "cases": [
         {
-          "identity": "artifacts/run-calculator/e2e/department-workflow-navigation.spec.ts :: manager can open the Dough recipe editor without an uncaught page error",
-          "durationMs": 15473
+          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › Android-sized PWA schedule editor exposes the break planner and preserves placements",
+          "durationMs": 14771
         },
         {
-          "identity": "artifacts/run-calculator/e2e/department-workflow-navigation.spec.ts :: production, warehouse, QC, and management remain connected after navigation",
-          "durationMs": 29224
+          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › authenticated staff workflows expose accessible controls and dialogs",
+          "durationMs": 38403
         },
         {
-          "identity": "artifacts/run-calculator/e2e/field-check-diagnostics.spec.ts :: manager sees safe sync categories and performance sources from isolated API evidence",
-          "durationMs": 31517
+          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › authorized supervisors can save all break slots without manager-only controls",
+          "durationMs": 14860
         },
         {
-          "identity": "artifacts/run-calculator/e2e/import-gold-approvals-authenticated.spec.ts :: Gold Lab approval metadata lifecycle, authorization, errors, and responsive review",
-          "durationMs": 24818
+          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › break planning enlarged-text keyboard controls",
+          "durationMs": 13134
         },
         {
-          "identity": "artifacts/run-calculator/e2e/import-gold-approvals-authenticated.spec.ts :: expired metadata remains reviewable with correct role and capability gating at this viewport",
-          "durationMs": 10624
+          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › manager break plans persist and operators can view placements without edit controls",
+          "durationMs": 30076
         },
         {
-          "identity": "artifacts/run-calculator/e2e/import-gold-lab-responsive.spec.ts :: Import Gold cleanup-only manager panel fits, deletes, and refreshes in this browser viewport",
-          "durationMs": 4623
+          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › schedule calendar is labeled, keyboard operable, and free of obvious violations",
+          "durationMs": 13719
         },
         {
-          "identity": "artifacts/run-calculator/e2e/import-gold-lab-responsive.spec.ts :: Import Gold manager panel fits and remains reviewable at this browser viewport",
-          "durationMs": 4093
+          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › sign-in has labeled controls, keyboard navigation, and no obvious violations",
+          "durationMs": 7890
         },
         {
-          "identity": "artifacts/run-calculator/e2e/import-gold-lab-responsive.spec.ts :: QC Manager can use the scoped retention panel without opening the Gold Lab",
-          "durationMs": 3495
+          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › sign-in remains operable at 200% zoom",
+          "durationMs": 755
         },
         {
-          "identity": "artifacts/run-calculator/e2e/import-gold-lab-responsive.spec.ts :: daily retention reminders stay metadata-only and scoped by role",
-          "durationMs": 5619
+          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › stoppage and surplus labels pass contrast on operational backgrounds",
+          "durationMs": 1615
         },
         {
-          "identity": "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: Dough and Sauce phone quick checks share line-speed feedback across tab switches",
-          "durationMs": 2967
+          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › supervisors can review field checks without physical-device attestation controls",
+          "durationMs": 11011
         },
         {
-          "identity": "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: Frontline App1 batch supply survives off-tab work, adjustment, pause, and reload",
-          "durationMs": 7057
+          "identity": "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › touch break planning retains its saved estimate, report, and manager notifications",
+          "durationMs": 18357
         },
         {
-          "identity": "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: Sauce and Dough live cards work at a phone viewport",
-          "durationMs": 2877
+          "identity": "artifacts/run-calculator/e2e/app-update-menu.spec.ts :: opens app updates from More and restores keyboard focus",
+          "durationMs": 3916
         },
         {
-          "identity": "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: Sauce automatic supply stays accurate after the final partial unit",
-          "durationMs": 4001
+          "identity": "artifacts/run-calculator/e2e/auth-route-startup.spec.ts :: measures cold signed-out startup and loads sign-in only after intent @mobile-slow-network",
+          "durationMs": 33228
         },
         {
-          "identity": "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: Sauce stock edits sync to a peer and persist after tab changes and reload",
-          "durationMs": 8883
+          "identity": "artifacts/run-calculator/e2e/compact-run-strip.spec.ts :: CompactRunStrip — ended-run round-trip › strip stays visible with Ended status after Run-tab round-trip, no pause/resume buttons",
+          "durationMs": 13691
         },
         {
-          "identity": "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: manual batch reminder stays docked, actionable, and out of the station navigation",
-          "durationMs": 2846
+          "identity": "artifacts/run-calculator/e2e/critical-workflows.spec.ts :: completes manager-approved password recovery and fences the old session",
+          "durationMs": 19389
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › 'already made' value persists after a page reload (saved to server)",
-          "durationMs": 53575
+          "identity": "artifacts/run-calculator/e2e/critical-workflows.spec.ts :: repairs scoped Data Health findings, preserves started runs, and guards undo",
+          "durationMs": 15325
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/cross-device-smoke.spec.ts :: staff lifecycle recovers across desktop and phone layouts",
+          "durationMs": 14806
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/die-tunnel-defaults.spec.ts :: run-form die defaults and split timer › fills 7-inch values, switches to 12-inch values, and preserves typed time",
+          "durationMs": 12167
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/die-tunnel-defaults.spec.ts :: run-form die defaults and split timer › keeps the split through a paired run, pause/resume, reload, and an independent browser",
+          "durationMs": 42615
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/dough-correction-resume.spec.ts :: manager Dough corrections resume without a catch-up write",
+          "durationMs": 21930
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/guarded-undo.spec.ts :: guarded server Undo, legacy evidence, access, pagination, and responsive controls",
+          "durationMs": 49139
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › falls back to Run when the stored tab is invalid",
+          "durationMs": 7197
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › keeps the Inventory label after its supported menu path and reload",
+          "durationMs": 8853
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › keeps the Warehouse tab selected after hydration and reload",
+          "durationMs": 8332
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › resets page scroll for a tab-backed More-menu destination",
+          "durationMs": 7411
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › restores a non-Run tab after reload",
+          "durationMs": 7450
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/home-navigation-reload.spec.ts :: Home navigation persistence › unwinds tab history on browser back before leaving the app",
+          "durationMs": 6888
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/line-map-responsive.spec.ts :: renders Line Map station cards at the selected responsive viewport",
+          "durationMs": 9830
         },
         {
           "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › 'need X lbs' badge on a regular mix card updates live when 'already made' is edited",
-          "durationMs": 32858
+          "durationMs": 43538
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › empty state is preserved after a page reload when all runs are ended",
-          "durationMs": 57475
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › Pull For Prep shows 0.00 lbs when the mix is fully covered by amountAlreadyMade",
+          "durationMs": 37368
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › ending one run keeps the other run's mix card visible in a multi-run shift",
-          "durationMs": 40236
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears for a scheduled future-day run that lists its ingredient",
+          "durationMs": 31001
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › need X lbs badge on regular mix card shows correct remaining amount",
-          "durationMs": 26996
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears when mix component uses slash-separator qualified name and run uses base name",
-          "durationMs": 28145
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears when run ingredient uses paren-separator variant (e.g. 'Herb (Tidbits)')",
+          "durationMs": 34351
         },
         {
           "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears when run ingredient uses slash-separator variant (e.g. 'Herb/Fresh')",
-          "durationMs": 28079
+          "durationMs": 35164
         },
         {
-          "identity": "artifacts/run-calculator/e2e/packaging-recovery.spec.ts :: Packaging correction and acknowledged Resume converge across tabs, reload and reconnect",
-          "durationMs": 22522
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/photo-count.spec.ts :: completes the manager photo-count review on desktop and phone",
-          "durationMs": 10372
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/prior-run-drain.spec.ts :: keeps the prior-run drain selected through next-run and tab changes",
-          "durationMs": 5693
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/pwa-handoff.spec.ts :: PWA update handoff › auto-reloads when Home was already safe before update discovery",
-          "durationMs": 6315
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/pwa-handoff.spec.ts :: PWA update handoff › preserves unsafe work, then auto-reloads after safe inactivity",
-          "durationMs": 14546
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/pwa-handoff.spec.ts :: PWA update handoff › recovers an old HTML-served Home chunk onto the current build once",
-          "durationMs": 1860
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/qc-brix-authenticated.spec.ts :: QC manager and operator record, correct, and sign off Brix evidence",
-          "durationMs": 26026
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card shows correct pull quantities when a run uses its ingredient",
+          "durationMs": 28308
         },
         {
           "identity": "artifacts/run-calculator/e2e/qc-date-code-authenticated.spec.ts :: QC records advisory date codes, approves exact text and retains a mismatch after reload",
-          "durationMs": 30973
+          "durationMs": 22602
         },
         {
-          "identity": "artifacts/run-calculator/e2e/qc-workflows-authenticated.spec.ts :: QC manager targets and operator checks fit phone and tablet layouts",
-          "durationMs": 21910
+          "identity": "artifacts/run-calculator/e2e/qc-planning-authenticated.spec.ts :: QC staff read the canonical upcoming schedule and refresh after an external manager edit",
+          "durationMs": 7616
         },
         {
-          "identity": "artifacts/run-calculator/e2e/qc-workflows-authenticated.spec.ts :: QC operator and manager complete scoped evidence workflows in authenticated browsers",
-          "durationMs": 98697
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: a delayed learned batch weight reaches future pending runs but preserves started and paused snapshots",
+          "durationMs": 3384
         },
         {
-          "identity": "artifacts/run-calculator/e2e/report-issue-confirmation.spec.ts :: manager reviews a staff issue report and retains the review after reload",
-          "durationMs": 7278
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: cheese recipe edits refresh pending runs across browsers but freeze after Start",
+          "durationMs": 56815
         },
         {
-          "identity": "artifacts/run-calculator/e2e/report-issue-confirmation.spec.ts :: staff can retry a failed issue report without retyping and sees its diagnostic reference",
-          "durationMs": 4375
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: dough recipe edits refresh pending runs across browsers but freeze after Start",
+          "durationMs": 59286
         },
         {
-          "identity": "artifacts/run-calculator/e2e/run-insights.spec.ts :: Run Insights — accept, dismiss, follow-up › Accept changes cycleSpeed in the saved profile and shows confirmation",
-          "durationMs": 6785
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: dough recipe refresh stays with its original run after a rapid switch",
+          "durationMs": 8777
         },
         {
-          "identity": "artifacts/run-calculator/e2e/run-insights.spec.ts :: Run Insights — accept, dismiss, follow-up › Dismiss suppresses the suggestion and it stays suppressed on same drift",
-          "durationMs": 5307
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: manager weight edits acknowledge, propagate, clear, and remain retryable across devices",
+          "durationMs": 20158
         },
         {
-          "identity": "artifacts/run-calculator/e2e/run-insights.spec.ts :: Run Insights — accept, dismiss, follow-up › Follow-up note appears after next run and is cleared by Got-it",
-          "durationMs": 6572
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: mix recipe edits refresh pending runs across browsers but freeze after Start",
+          "durationMs": 64282
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: mix recipe refresh stays with its original run after a rapid switch",
+          "durationMs": 9093
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: remembered non-default pepperoni batch weights rehydrate in a peer without changing default sticks",
+          "durationMs": 9397
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: remembered plain ingredient batch weights survive a fresh sign-in",
+          "durationMs": 11227
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: renaming a brand moves its saved setups and preserves other brands",
+          "durationMs": 4432
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: sauce recipe edits refresh pending runs across browsers but freeze after Start",
+          "durationMs": 68937
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: sauce recipe refresh stays with its original run after a rapid switch",
+          "durationMs": 8961
         },
         {
           "identity": "artifacts/run-calculator/e2e/run-live-status-recovery.spec.ts :: Run leaves Offline after a stalled reconnect and keeps one live stream",
-          "durationMs": 17501
+          "durationMs": 17007
         },
         {
           "identity": "artifacts/run-calculator/e2e/run-live-status-recovery.spec.ts :: an OPEN but silent stream recovers without a tap or duplicate connection",
-          "durationMs": 61897
+          "durationMs": 61544
         },
         {
           "identity": "artifacts/run-calculator/e2e/run-live-status-recovery.spec.ts :: returning to the foreground replaces a stalled reconnect at once",
-          "durationMs": 6001
+          "durationMs": 5816
         },
         {
-          "identity": "artifacts/run-calculator/e2e/schedule-dialog-layering.spec.ts :: Schedule access and nested brand picker work across browser sizes",
-          "durationMs": 5321
+          "identity": "artifacts/run-calculator/e2e/warehouse-coverage.spec.ts :: explains restricted inventory actions to non-managers",
+          "durationMs": 4975
         },
         {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › A. running run: counter jumps by full 50-case delta in one wake tick (no cap)",
-          "durationMs": 7644
+          "identity": "artifacts/run-calculator/e2e/warehouse-coverage.spec.ts :: keeps capped offsite transfer guidance readable on a phone",
+          "durationMs": 4218
         },
         {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › B. paused run: counter stays frozen after screen-off + wake",
-          "durationMs": 11128
+          "identity": "artifacts/run-calculator/e2e/warehouse-coverage.spec.ts :: keeps capped offsite transfer guidance readable on a tablet",
+          "durationMs": 5441
         },
         {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › C. disconnected sleeping peer adopts remote Stop before stale recovery writes and after reload",
-          "durationMs": 19451
+          "identity": "artifacts/run-calculator/e2e/warehouse-coverage.spec.ts :: operator staging check and uncheck converge across devices and reload",
+          "durationMs": 14591
         },
         {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › D. active peers and server keep a downward skid correction over a stale automatic write",
-          "durationMs": 75183
+          "identity": "artifacts/run-calculator/e2e/warehouse-coverage.spec.ts :: shows capped offsite transfer guidance and hides it when onsite stock covers demand",
+          "durationMs": 4898
         },
         {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › D. pause, background sleep, and resume keep all live countdowns aligned",
-          "durationMs": 20915
+          "identity": "artifacts/run-calculator/e2e/warehouse-coverage.spec.ts :: shows the Warehouse switchover handoff through real tab navigation",
+          "durationMs": 3989
         },
         {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › E. one device keeps a paired Packaging correction through wake and reload",
-          "durationMs": 19742
+          "identity": "artifacts/run-calculator/e2e/workbook-auto-ai-fallback.spec.ts :: deterministic exported workbook stays model-free",
+          "durationMs": 15219
         },
         {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › F. a failed Packaging correction stays visible on phone until an explicit retry",
-          "durationMs": 15860
+          "identity": "artifacts/run-calculator/e2e/workbook-auto-ai-fallback.spec.ts :: manager gets three synthetic products in review; cancel is read-only",
+          "durationMs": 15880
         },
         {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › keeps cases-on-line occupancy frozen across reload while paused",
-          "durationMs": 12713
+          "identity": "artifacts/run-calculator/e2e/workbook-auto-ai-fallback.spec.ts :: profile importer without AI permission sees guidance and sends no parse request",
+          "durationMs": 15374
         },
         {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › offline wake waits for reconnect acknowledgement before sending tray and batch claims",
-          "durationMs": 21302
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › preserves cases-on-line occupancy across reload while the freezer drains",
-          "durationMs": 10263
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › responsive display matches shared line occupancy while running, paused, and draining",
-          "durationMs": 12007
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › speed adjustment during a dough run stays aligned across screen wake",
-          "durationMs": 28706
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › two live sessions converge through visible retry after an offline wake",
-          "durationMs": 19379
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › wake recovery queues one Resume tap and applies it to the same run",
-          "durationMs": 8626
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › wake recovery queues one Stop tap and applies it to the same run",
-          "durationMs": 7083
+          "identity": "artifacts/run-calculator/e2e/workbook-auto-ai-fallback.spec.ts :: provider failure preserves an incomplete review and one retry can recover",
+          "durationMs": 16373
         }
       ]
     },
     {
       "shard": "3/4",
-      "estimatedTestMs": 1075426,
+      "estimatedTestMs": 1197554,
       "cases": [
         {
-          "identity": "artifacts/run-calculator/e2e/app-update-menu.spec.ts :: opens app updates from More and restores keyboard focus",
-          "durationMs": 4638
-        },
-        {
           "identity": "artifacts/run-calculator/e2e/audit-log-export.spec.ts :: exports the filtered audit PDF and safely retries rejected downloads",
-          "durationMs": 19799
+          "durationMs": 10398
         },
         {
-          "identity": "artifacts/run-calculator/e2e/auth-route-startup.spec.ts :: measures cold signed-out startup and loads sign-in only after intent @mobile-slow-network",
-          "durationMs": 32361
+          "identity": "artifacts/run-calculator/e2e/completed-history-archive.spec.ts :: signed-in staff can read a saved completed run after reload",
+          "durationMs": 13752
         },
         {
-          "identity": "artifacts/run-calculator/e2e/cross-device-smoke.spec.ts :: staff lifecycle recovers across desktop and phone layouts",
-          "durationMs": 7202
+          "identity": "artifacts/run-calculator/e2e/department-workflow-navigation.spec.ts :: manager can open the Dough recipe editor without an uncaught page error",
+          "durationMs": 19927
         },
         {
-          "identity": "artifacts/run-calculator/e2e/dough-correction-resume.spec.ts :: manager Dough corrections resume without a catch-up write",
-          "durationMs": 15145
+          "identity": "artifacts/run-calculator/e2e/department-workflow-navigation.spec.ts :: production, warehouse, QC, and management remain connected after navigation",
+          "durationMs": 26706
         },
         {
-          "identity": "artifacts/run-calculator/e2e/guarded-undo.spec.ts :: guarded server Undo, legacy evidence, access, pagination, and responsive controls",
-          "durationMs": 41405
+          "identity": "artifacts/run-calculator/e2e/freezer-surplus.spec.ts :: confirms and applies dated surplus at desktop",
+          "durationMs": 13867
         },
         {
-          "identity": "artifacts/run-calculator/e2e/home-deferred-panels.spec.ts :: Home opens each deferred panel in the selected browser and viewport",
-          "durationMs": 45334
+          "identity": "artifacts/run-calculator/e2e/freezer-surplus.spec.ts :: confirms and applies dated surplus at phone",
+          "durationMs": 12354
         },
         {
-          "identity": "artifacts/run-calculator/e2e/home-deferred-panels.spec.ts :: facility reconnect delivery › independent facility edit progresses after a malformed acknowledgment on reconnect",
-          "durationMs": 14786
+          "identity": "artifacts/run-calculator/e2e/freezer-surplus.spec.ts :: keeps Start, Packaging progress, End, and explicit-none receipts run-bound across five runs",
+          "durationMs": 164810
         },
         {
-          "identity": "artifacts/run-calculator/e2e/home-deferred-panels.spec.ts :: facility reconnect delivery › independent facility edit progresses after a stale acknowledgment on reconnect",
-          "durationMs": 14427
+          "identity": "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: Dough and Sauce phone quick checks share line-speed feedback across tab switches",
+          "durationMs": 2697
         },
         {
-          "identity": "artifacts/run-calculator/e2e/home-deferred-panels.spec.ts :: facility reconnect delivery › pending facility edit is acknowledged once after connectivity returns",
-          "durationMs": 14219
+          "identity": "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: Frontline App1 batch supply survives off-tab work, adjustment, pause, and reload",
+          "durationMs": 5508
         },
         {
-          "identity": "artifacts/run-calculator/e2e/home-deferred-panels.spec.ts :: manager removes saved copies repeatedly without touching pending or active data",
-          "durationMs": 6666
+          "identity": "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: Sauce and Dough live cards work at a phone viewport",
+          "durationMs": 2464
         },
         {
-          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: brand confirmation saves brand aliases without leaking them into ingredient suggestions",
-          "durationMs": 8842
+          "identity": "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: Sauce automatic supply stays accurate after the final partial unit",
+          "durationMs": 3845
         },
         {
-          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: confirmed flavor merge retargets scoped aliases and a later scan suggests the survivor",
-          "durationMs": 9372
+          "identity": "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: Sauce stock edits sync to a peer and persist after tab changes and reload",
+          "durationMs": 6056
         },
         {
-          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: ignoring a flavor match stays in its brand after reload and preserves the other brand",
-          "durationMs": 9803
+          "identity": "artifacts/run-calculator/e2e/live-sauce-dough-phone.spec.ts :: manual batch reminder stays docked, actionable, and out of the station navigation",
+          "durationMs": 2173
         },
         {
-          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: ignoring a recipe-name match stays in its category after reload and preserves aliases",
-          "durationMs": 16441
+          "identity": "artifacts/run-calculator/e2e/merge-ignore-undo.spec.ts :: manager can undo a flavor ignore without changing other scopes or aliases",
+          "durationMs": 14106
         },
         {
-          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: ingredient confirmation stores ingredient aliases and keeps later scans in scope",
-          "durationMs": 21010
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › 'need X lbs' badge updates immediately when 'already made' is edited",
+          "durationMs": 40893
         },
         {
-          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: learned aliases are available to a different manager after sign-in",
-          "durationMs": 42160
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › Pull For Prep includes a second run added while Mixes is open",
+          "durationMs": 55636
         },
         {
-          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: recipe-name confirmations keep learned aliases isolated to each recipe category",
-          "durationMs": 43279
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › Pull For Prep updates live when already-made is edited and two runs share the prep ingredient",
+          "durationMs": 39467
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › Pull For Prep is reduced proportionally when some of the mix is already made",
-          "durationMs": 31322
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › empty state is preserved after a page reload when all runs are ended",
+          "durationMs": 63883
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › Pull For Prep shows 0.00 lbs when the mix is fully covered by amountAlreadyMade",
-          "durationMs": 30530
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › mix plan collapses to empty when all runs in a shift are ended",
+          "durationMs": 69241
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › need 0.00 lbs badge appears on regular mix card when amountAlreadyMade >= totalLbs",
-          "durationMs": 28327
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears for a scheduled future-day run that lists its ingredient",
-          "durationMs": 25038
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears when mix component uses comma-separator qualified name and run uses base name",
-          "durationMs": 27539
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears when mix component uses paren-separator qualified name and run uses base name",
+          "durationMs": 34790
         },
         {
           "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears when run ingredient uses comma-separator variant (e.g. 'Herb, Chopped')",
-          "durationMs": 27603
+          "durationMs": 35171
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card is absent when no active run lists its component ingredient",
-          "durationMs": 21471
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears when run uses a qualified ingredient name matching the mix component base name",
+          "durationMs": 34248
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card shows correct per-run breakdown when two brands share an ingredient",
+          "durationMs": 37517
         },
         {
           "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix with daysEarly=0 is absent the day before the run and present on the run day",
-          "durationMs": 24204
+          "durationMs": 30953
         },
         {
           "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › retried already-made amount survives a later Mix Plan reload",
-          "durationMs": 45841
+          "durationMs": 52887
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › shows the empty state on first Mixes visit after a cold reload with all runs ended",
-          "durationMs": 38550
+          "identity": "artifacts/run-calculator/e2e/packaging-recovery.spec.ts :: Packaging correction and acknowledged Resume converge across tabs, reload and reconnect",
+          "durationMs": 22265
         },
         {
-          "identity": "artifacts/run-calculator/e2e/photo-spec-import.spec.ts :: applies a photographed sauce review edit to the authenticated sauce recipe pool",
-          "durationMs": 13835
+          "identity": "artifacts/run-calculator/e2e/pwa-handoff.spec.ts :: PWA update handoff › auto-reloads when Home was already safe before update discovery",
+          "durationMs": 8671
         },
         {
-          "identity": "artifacts/run-calculator/e2e/photo-spec-import.spec.ts :: applies photographed review edits to the authenticated profile and recipe pools",
-          "durationMs": 15305
+          "identity": "artifacts/run-calculator/e2e/pwa-handoff.spec.ts :: PWA update handoff › preserves unsafe work, then auto-reloads after safe inactivity",
+          "durationMs": 17635
         },
         {
-          "identity": "artifacts/run-calculator/e2e/photo-spec-import.spec.ts :: keeps photographed pages editable and canceling review leaves master data unchanged",
-          "durationMs": 12363
+          "identity": "artifacts/run-calculator/e2e/pwa-handoff.spec.ts :: PWA update handoff › recovers an old HTML-served Home chunk onto the current build once",
+          "durationMs": 1586
         },
         {
-          "identity": "artifacts/run-calculator/e2e/photo-spec-import.spec.ts :: persists every ingredient from a photographed multi-ingredient cheese recipe",
-          "durationMs": 14908
+          "identity": "artifacts/run-calculator/e2e/qc-recipe-review-authenticated.spec.ts :: editor-applied recipe revisions have scoped QC review, stale conflict protection, and reload persistence",
+          "durationMs": 34380
         },
         {
-          "identity": "artifacts/run-calculator/e2e/photo-spec-import.spec.ts :: persists every ingredient from a photographed multi-ingredient dough recipe",
-          "durationMs": 13744
+          "identity": "artifacts/run-calculator/e2e/run-startup-slow-network.spec.ts :: Run controls work before delayed optional station panels finish loading",
+          "durationMs": 7254
         },
         {
-          "identity": "artifacts/run-calculator/e2e/pwa-morning-login.spec.ts :: keeps one morning sign-in authenticated through stale-day rollover",
-          "durationMs": 4754
+          "identity": "artifacts/run-calculator/e2e/schedule-dialog-layering.spec.ts :: Schedule access and nested brand picker work across browser sizes",
+          "durationMs": 4874
         },
         {
-          "identity": "artifacts/run-calculator/e2e/pwa-morning-login.spec.ts :: resumes the cookie session after an Android-style PWA close and reopen",
-          "durationMs": 4327
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › A. running run: counter jumps by full 50-case delta in one wake tick (no cap)",
+          "durationMs": 9253
         },
         {
-          "identity": "artifacts/run-calculator/e2e/qc-allergen-activity-responsive.spec.ts :: renders the daily allergen report from recorded current-day sources",
-          "durationMs": 14056
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › B. paused run: counter stays frozen after screen-off + wake",
+          "durationMs": 12181
         },
         {
-          "identity": "artifacts/run-calculator/e2e/qc-import-review-reload-badge.spec.ts :: retained import QC reload and badge deltas",
-          "durationMs": 45499
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › C. disconnected sleeping peer adopts remote Stop before stale recovery writes and after reload",
+          "durationMs": 19140
         },
         {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: exhausted sync failure retains the change for a manual retry",
-          "durationMs": 12442
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › D. active peers and server keep a downward skid correction over a stale automatic write",
+          "durationMs": 75303
         },
         {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: first daily baseline adoption › server's explicit empty first daily baseline removes stale local day state",
-          "durationMs": 7223
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › D. pause, background sleep, and resume keep all live countdowns aligned",
+          "durationMs": 20777
         },
         {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: first daily baseline adoption › server's first daily baseline is adopted after a stream interruption",
-          "durationMs": 9502
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › E. one device keeps a paired Packaging correction through wake and reload",
+          "durationMs": 19479
         },
         {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: first daily baseline adoption › server's first daily baseline replaces stale local day state before the first real edit",
-          "durationMs": 7956
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › F. a failed Packaging correction stays visible on phone until an explicit retry",
+          "durationMs": 17349
         },
         {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: frontline supply recovers across runs and converges with a second tab",
-          "durationMs": 20417
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › keeps cases-on-line occupancy frozen across reload while paused",
+          "durationMs": 11667
         },
         {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: keeps the future source available with retry guidance when the destination write fails",
-          "durationMs": 9474
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › offline wake waits for reconnect acknowledgement before sending tray and batch claims",
+          "durationMs": 21857
         },
         {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: lost daily-sync acknowledgment recovers canonical state after reload",
-          "durationMs": 8545
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › preserves cases-on-line occupancy across reload while the freezer drains",
+          "durationMs": 13122
         },
         {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: manager can append when the server reports a started-today swap is unavailable",
-          "durationMs": 8865
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › responsive display matches shared line occupancy while running, paused, and draining",
+          "durationMs": 14398
         },
         {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: manager can cancel, swap two schedules, and append without losing source runs",
-          "durationMs": 11629
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › speed adjustment during a dough run stays aligned across screen wake",
+          "durationMs": 38191
         },
         {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: manager classification of a premade crust persists across reload",
-          "durationMs": 12144
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › two live sessions converge through visible retry after an offline wake",
+          "durationMs": 18988
         },
         {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: manager moves a future run into a populated today plan and keeps it after reload",
-          "durationMs": 47206
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › wake recovery queues one Resume tap and applies it to the same run",
+          "durationMs": 8597
         },
         {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: measures canonical edit and foreground recovery latency",
-          "durationMs": 20080
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: offline device adopts active deletion, survives reload, and never resurrects the run",
-          "durationMs": 8136
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: queued Target Cases edit recovers when a sleeping tab wakes",
-          "durationMs": 4846
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: queued Target Cases edits survive a tab restart in browser emulation",
-          "durationMs": 6895
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: reload after a lost move acknowledgement confirms one canonical copy without replay",
-          "durationMs": 18806
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: stale-base recovery keeps the server conflict, reapplies independent edits and settles after reload",
-          "durationMs": 10872
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: temporarily failed sync write retries automatically after the network recovers",
-          "durationMs": 7529
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/sync-convergence.spec.ts :: wake enforces reset epoch and client-date scope while unchanged writes stay no-op",
-          "durationMs": 8498
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/visual-regression.spec.ts :: intentional visual regression baselines › desktop production states: live run, Mix Plan, import review, and alert dialog",
-          "durationMs": 11607
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/visual-regression.spec.ts :: intentional visual regression baselines › phone compact presentation and stop dialog",
-          "durationMs": 5617
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/visual-regression.spec.ts :: intentional visual regression baselines › tablet portrait and landscape compact presentation",
-          "durationMs": 11032
+          "identity": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts :: screen-off / wake — case counter lifecycle › wake recovery queues one Stop tap and applies it to the same run",
+          "durationMs": 7238
         }
       ]
     },
     {
       "shard": "4/4",
-      "estimatedTestMs": 1074763,
+      "estimatedTestMs": 1192911,
       "cases": [
         {
-          "identity": "artifacts/run-calculator/e2e/compact-run-strip.spec.ts :: CompactRunStrip — ended-run round-trip › strip stays visible with Ended status after Run-tab round-trip, no pause/resume buttons",
-          "durationMs": 6475
+          "identity": "artifacts/run-calculator/e2e/ignored-match-filter.spec.ts :: ignored-match search stays within category and brand and restores a filtered pair",
+          "durationMs": 13790
         },
         {
-          "identity": "artifacts/run-calculator/e2e/completed-history-archive.spec.ts :: signed-in staff can read a saved completed run after reload",
-          "durationMs": 16731
+          "identity": "artifacts/run-calculator/e2e/live-run-clock-profile.spec.ts :: profiles Home commits with the local live clock enabled versus paused",
+          "durationMs": 24412
         },
         {
-          "identity": "artifacts/run-calculator/e2e/critical-workflows.spec.ts :: completes manager-approved password recovery and fences the old session",
-          "durationMs": 13223
+          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: keeps a completed sync merge in resolved review history",
+          "durationMs": 4391
         },
         {
-          "identity": "artifacts/run-calculator/e2e/critical-workflows.spec.ts :: repairs scoped Data Health findings, preserves started runs, and guards undo",
-          "durationMs": 13890
+          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: keeps a direct sync diagnostics link focused after reload",
+          "durationMs": 5980
         },
         {
-          "identity": "artifacts/run-calculator/e2e/freezer-surplus.spec.ts :: confirms and applies dated surplus at desktop",
-          "durationMs": 16902
+          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: keeps a direct sync diagnostics panel focused after reload",
+          "durationMs": 8820
         },
         {
-          "identity": "artifacts/run-calculator/e2e/freezer-surplus.spec.ts :: confirms and applies dated surplus at phone",
-          "durationMs": 12951
+          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: loads the active view without hiding large queue history",
+          "durationMs": 14316
         },
         {
-          "identity": "artifacts/run-calculator/e2e/freezer-surplus.spec.ts :: keeps Start, Packaging progress, End, and explicit-none receipts run-bound across five runs",
-          "durationMs": 199919
+          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: opens a scoped sync queue item in the sync diagnostics workflow",
+          "durationMs": 5078
         },
         {
-          "identity": "artifacts/run-calculator/e2e/line-map-responsive.spec.ts :: renders Line Map station cards at the selected responsive viewport",
-          "durationMs": 3929
+          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: opens an incident queue item in the matching incident review surface",
+          "durationMs": 9096
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: live and setup profile recipe pickers keep the shared selector contract",
-          "durationMs": 24605
+          "identity": "artifacts/run-calculator/e2e/manager-action-queue-stale.spec.ts :: shows a stale update error, then refreshes and safely retries",
+          "durationMs": 14334
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager attention remains stable across dialog and destination transitions",
-          "durationMs": 20902
+          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: brand confirmation saves brand aliases without leaking them into ingredient suggestions",
+          "durationMs": 15536
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager can approve and decline password resets by keyboard and retain useful focus",
-          "durationMs": 5166
+          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: confirmed flavor merge retargets scoped aliases and a later scan suggests the survivor",
+          "durationMs": 15648
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager can keyboard-open each Manager attention workflow and retain useful focus",
-          "durationMs": 9799
+          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: ignoring a flavor match stays in its brand after reload and preserves the other brand",
+          "durationMs": 15858
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager can open and close Manager attention using only the keyboard",
-          "durationMs": 2016
+          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: ignoring a recipe-name match stays in its category after reload and preserves aliases",
+          "durationMs": 25298
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager can review and resolve an incident with Enter and Space",
-          "durationMs": 3314
+          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: ingredient confirmation stores ingredient aliases and keeps later scans in scope",
+          "durationMs": 32903
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager setup stays usable when recipe names are incomplete",
-          "durationMs": 8050
+          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: learned aliases are available to a different manager after sign-in",
+          "durationMs": 50396
         },
         {
-          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager-attention badges show full counts at desktop, phone, and tablet widths",
-          "durationMs": 9595
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: manager-attention header and More-menu badges meet small-text contrast",
-          "durationMs": 2395
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/manager-attention.spec.ts :: staff cannot see manager-attention actions or badges",
-          "durationMs": 1615
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › 'need X lbs' badge updates immediately when 'already made' is edited",
-          "durationMs": 33635
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › Pull For Mix per-component lbs on a regular mix card update live when 'already made' is edited",
-          "durationMs": 27991
-        },
-        {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › Pull For Prep is scaled proportionally when two runs share a prep ingredient and some is already made",
-          "durationMs": 28316
+          "identity": "artifacts/run-calculator/e2e/merge-alias-retarget.spec.ts :: recipe-name confirmations keep learned aliases isolated to each recipe category",
+          "durationMs": 39387
         },
         {
           "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › Pull For Prep updates live when the already-made field is edited in the UI",
-          "durationMs": 33332
+          "durationMs": 39891
         },
         {
           "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › batch count on a regular mix card updates live when 'already made' is edited",
-          "durationMs": 31236
+          "durationMs": 37857
         },
         {
           "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › manager can retry an already-made amount after the first save fails",
-          "durationMs": 22176
+          "durationMs": 28994
         },
         {
           "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › mix card disappears from the plan after the run is marked ended",
-          "durationMs": 40843
+          "durationMs": 46987
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › mix plan collapses to empty when all runs in a shift are ended",
-          "durationMs": 61843
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › need X lbs badge on regular mix card shows correct remaining amount",
+          "durationMs": 34327
         },
         {
-          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears when run ingredient uses paren-separator variant (e.g. 'Herb (Tidbits)')",
-          "durationMs": 28380
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears when mix component uses comma-separator qualified name and run uses base name",
+          "durationMs": 35025
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card appears when mix component uses slash-separator qualified name and run uses base name",
+          "durationMs": 34546
         },
         {
           "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix card shows the ordinary ingredient total",
-          "durationMs": 18950
+          "durationMs": 18547
         },
         {
           "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › prep mix with daysEarly=1 appears on the run day and one day early but not two days before",
-          "durationMs": 25555
+          "durationMs": 32735
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/mix-plan.spec.ts :: Mix Plan — prep card suppression and ended-run removal › shows the empty state on first Mixes visit after a cold reload with all runs ended",
+          "durationMs": 45667
         },
         {
           "identity": "artifacts/run-calculator/e2e/multi-device-convergence.spec.ts :: multi-device convergence › offline peer adopts the active edit after wake and reload",
-          "durationMs": 8608
+          "durationMs": 15181
         },
         {
           "identity": "artifacts/run-calculator/e2e/multi-device-convergence.spec.ts :: multi-device convergence › offline peer cannot resurrect a deleted run after reconnect and reload",
-          "durationMs": 7541
+          "durationMs": 14487
         },
         {
           "identity": "artifacts/run-calculator/e2e/multi-device-convergence.spec.ts :: multi-device convergence › reset epoch prevents an offline peer from re-adopting cleared state",
-          "durationMs": 8819
+          "durationMs": 15407
         },
         {
           "identity": "artifacts/run-calculator/e2e/multi-device-convergence.spec.ts :: multi-device convergence › simultaneous edits converge to one canonical value on both devices",
-          "durationMs": 7229
+          "durationMs": 21671
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › Floor Mode remains opaque and closable at 1024x768",
-          "durationMs": 9374
+          "durationMs": 7428
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › Floor Mode remains opaque and closable at 1280x800",
-          "durationMs": 9341
+          "durationMs": 7267
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › Floor Mode remains opaque and closable at 375x812",
-          "durationMs": 9011
+          "durationMs": 6807
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › Floor Mode remains opaque and closable at 568x320",
-          "durationMs": 8999
+          "durationMs": 6009
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › Floor Mode remains opaque and closable at 768x1024",
-          "durationMs": 9251
+          "durationMs": 7017
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › authenticated calculator stays usable at 375x812",
-          "durationMs": 7549
+          "durationMs": 12495
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › authenticated calculator stays usable at 390x844",
-          "durationMs": 7078
+          "durationMs": 11498
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › failed sync keeps the retained-change retry action visible on phone",
-          "durationMs": 12121
+          "durationMs": 18358
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › focused sign-in fields stay reachable when the virtual keyboard reduces the viewport",
-          "durationMs": 684
+          "durationMs": 433
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › manager workflows stay usable in narrow landscape at 568x320",
-          "durationMs": 4598
+          "durationMs": 11235
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › operational dialog actions remain reachable at 375x812",
-          "durationMs": 12130
+          "durationMs": 16272
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › operational dialog actions remain reachable at 568x320",
-          "durationMs": 10650
+          "durationMs": 16027
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › sign-in is usable without overflow at 375x812",
-          "durationMs": 726
+          "durationMs": 404
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › sign-in is usable without overflow at 390x844",
-          "durationMs": 742
+          "durationMs": 422
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › sign-in is usable without overflow in narrow landscape at 568x320",
-          "durationMs": 660
+          "durationMs": 410
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › standalone setup editor actions remain reachable at 375x812",
-          "durationMs": 7477
+          "durationMs": 13177
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › standalone setup editor actions remain reachable at 568x320",
-          "durationMs": 6797
+          "durationMs": 13332
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › sync details stay fully visible from phone through desktop widths",
-          "durationMs": 3730
+          "durationMs": 11001
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › tablet calculator stays readable at 1024x768",
-          "durationMs": 5196
+          "durationMs": 12163
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › tablet calculator stays readable at 768x1024",
-          "durationMs": 6780
+          "durationMs": 12714
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › tablet manager settings remain reachable at 1024x768",
-          "durationMs": 5443
+          "durationMs": 12281
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › tablet manager settings remain reachable at 768x1024",
-          "durationMs": 5683
+          "durationMs": 12258
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › touch selection dialogs on phone › opens schedule and recipe pickers without page scrolling",
-          "durationMs": 8771
+          "durationMs": 15369
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › touch selection dialogs on tablet › opens schedule and recipe pickers without page scrolling",
-          "durationMs": 9679
+          "durationMs": 15163
         },
         {
           "identity": "artifacts/run-calculator/e2e/phone-layout.spec.ts :: phone layout smoke › update dialog fits each viewport and restores navigation; QC owns the allergen footprint",
-          "durationMs": 14911
+          "durationMs": 11701
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/photo-count.spec.ts :: completes the manager photo-count review on desktop and phone",
+          "durationMs": 7632
         },
         {
           "identity": "artifacts/run-calculator/e2e/premade-crust-profile.spec.ts :: marked profile selects Crust for a new run, not an already-started run",
-          "durationMs": 10483
+          "durationMs": 7599
         },
         {
           "identity": "artifacts/run-calculator/e2e/profile-subtab-reload.spec.ts :: adopts crust preference, reloads, and starts a new run in crust mode",
-          "durationMs": 4449
+          "durationMs": 4351
         },
         {
           "identity": "artifacts/run-calculator/e2e/profile-subtab-reload.spec.ts :: keeps the saved crust preference after sign-out and a fresh browser session",
-          "durationMs": 7866
+          "durationMs": 6877
         },
         {
-          "identity": "artifacts/run-calculator/e2e/qc-intelligence-authenticated.spec.ts :: QC manager filters, exports and reloads effective reports while staff are denied",
-          "durationMs": 23445
+          "identity": "artifacts/run-calculator/e2e/qc-import-review-authenticated.spec.ts :: authenticated managers review committed imports with stale conflict, retry, badge refresh, and persistence",
+          "durationMs": 36125
         },
         {
-          "identity": "artifacts/run-calculator/e2e/qc-recipe-review-authenticated.spec.ts :: editor-applied recipe revisions have scoped QC review, stale conflict protection, and reload persistence",
-          "durationMs": 43367
+          "identity": "artifacts/run-calculator/e2e/qc-workflows-authenticated.spec.ts :: QC manager targets and operator checks fit phone and tablet layouts",
+          "durationMs": 17481
         },
         {
-          "identity": "artifacts/run-calculator/e2e/workbook-auto-ai-fallback.spec.ts :: deterministic exported workbook stays model-free",
-          "durationMs": 12809
+          "identity": "artifacts/run-calculator/e2e/qc-workflows-authenticated.spec.ts :: QC operator and manager complete scoped evidence workflows in authenticated browsers",
+          "durationMs": 68936
         },
         {
-          "identity": "artifacts/run-calculator/e2e/workbook-auto-ai-fallback.spec.ts :: manager gets three synthetic products in review; cancel is read-only",
-          "durationMs": 13127
+          "identity": "artifacts/run-calculator/e2e/report-issue-confirmation.spec.ts :: manager reviews a staff issue report and retains the review after reload",
+          "durationMs": 7695
         },
         {
-          "identity": "artifacts/run-calculator/e2e/workbook-auto-ai-fallback.spec.ts :: profile importer without AI permission sees guidance and sends no parse request",
-          "durationMs": 12427
+          "identity": "artifacts/run-calculator/e2e/report-issue-confirmation.spec.ts :: staff can retry a failed issue report without retyping and sees its diagnostic reference",
+          "durationMs": 14685
         },
         {
-          "identity": "artifacts/run-calculator/e2e/workbook-auto-ai-fallback.spec.ts :: provider failure preserves an incomplete review and one retry can recover",
-          "durationMs": 13478
+          "identity": "artifacts/run-calculator/e2e/visual-regression.spec.ts :: intentional visual regression baselines › desktop production states: live run, Mix Plan, import review, and alert dialog",
+          "durationMs": 19791
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/visual-regression.spec.ts :: intentional visual regression baselines › phone compact presentation and stop dialog",
+          "durationMs": 14114
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/visual-regression.spec.ts :: intentional visual regression baselines › tablet portrait and landscape compact presentation",
+          "durationMs": 19819
         }
       ]
     }

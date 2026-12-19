@@ -308,11 +308,16 @@ per-shard outcomes, wall time, summed test-attempt time, and whether browser
 setup used a cold cache, a compatible restored cache, or an exact warm hit.
 These are Playwright WebKit results, not physical iPhone or iPad Safari
 validation. The current reviewed contract contains 241 cases. The checked-in
-WebKit timing manifest still describes an older 251-case inventory and must be
-replaced with a successful calibration of the current contract before routine
-measured WebKit shards can pass. The previous 251-case calibration is historical
-evidence only; it is not valid for the current inventory. The measured-selection
-path validates its
+WebKit timing manifest was calibrated from the successful four-shard
+[run 50421954944](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/50421954944)
+at revision `a6987efd27167724229f5c07657c721903bebbfd`. Its built-in shard counts
+were 96 / 17 / 67 / 61; all 241 cases passed with no retries, skips, flaky cases,
+or errors. The new measured assignments contain 66 / 61 / 47 / 67 cases, with
+estimated summed test durations of 1,196,748 / 1,196,780 / 1,197,554 /
+1,192,911 ms (a 4,643 ms spread). These are measured-case-time estimates, not
+the actual wall times of future runs. The previous 251-case calibration is
+historical evidence only; it is not valid for the current inventory. The
+measured-selection path validates its
 manifest against the installed Playwright version and complete reviewed
 inventory, recomputes its duration balancing, and passes exact test lists to
 execution, inventory checks, and reporting. It never adds built-in sharding on
