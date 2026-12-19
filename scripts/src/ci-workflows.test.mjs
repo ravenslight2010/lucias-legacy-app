@@ -208,7 +208,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     browsers: "chromium webkit", browser_cache: "chromium-webkit",
   });
   assert.match(source, /fail-fast: false/);
-  assert.match(source, /image: public\.ecr\.aws\/docker\/library\/postgres:16/);
+  assert.match(source, /image: postgres:16/);
   assert.match(source, /POSTGRES_DB: run_calc_e2e/);
   assert.match(source, /E2E_APPROVED_DESTRUCTIVE_MODE: "1"/);
   assert.match(source, /if: always\(\)/);
