@@ -917,44 +917,53 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         components: [{ ingredient, perPizza: 0.5 }],
       });
       await fixtures.removeTodaySync([today]);
-      await fixtures.seedTodaySync({
-        token: account.token,
-            senderId: `normal-sender-${suffix}`,
-        date: today,
-        payload: {
-          dayState: {
-            date: today,
-            runs: [{ id: runId, brand, flavor: "", seeded: false }],
-            currentIndex: 0,
-            resetAt: 0,
-            substitutions: [],
-            substitutionLog: [],
-            stagedItems: {},
-          },
-          runValues: {
-            [runId]: {
-              casesNeeded: 1,
-              pizzasPerCase: 8,
-              casesPerLayer: 0,
-              pep1Type: ingredient,
-              pep1OzPerPizza: 2,
-            },
-          },
-          runValuesUpdatedAt: { [runId]: Date.now() },
-          packagingProgress: {},
-        },
-      });
 
       await page.context().addCookies([{
         name: "rc_auth",
         value: account.token,
         url: API_BASE,
       }]);
+      const emptyDayStartPromise = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/inventory/consume-day-start",
+        { timeout: 20_000 },
+      );
       await page.goto("/", { waitUntil: "domcontentloaded" });
       await page.locator('[data-testid="tab-run"]').waitFor({
         state: "attached",
         timeout: 25_000,
       });
+      const emptyDayStartResponse = await emptyDayStartPromise;
+      expect(emptyDayStartResponse.ok()).toBe(true);
+      const emptyDayStartBody = await emptyDayStartResponse.json() as {
+        applied?: boolean;
+        consumed?: number;
+      };
+      if (emptyDayStartBody.applied === true) {
+        expect(emptyDayStartBody.consumed).toBe(0);
+      } else {
+        expect(emptyDayStartBody.applied).toBe(false);
+      }
+      const mixBeforeFixtureRun = await db.query(
+        "SELECT amount_already_made FROM mixes WHERE id = $1 AND scope = 'live'",
+        [mixId],
+      );
+      expect(Number(mixBeforeFixtureRun.rows[0]?.amount_already_made ?? 0)).toBe(0);
+
+      // Seed the live run after the manager's idempotent day-start pass. If
+      // the run is present on first mount, the app correctly prepares the mix
+      // and the card no longer shows the unmade ingredient total this test
+      // intends to measure.
+      await seedLiveRunsAfterAppLoad(page, [{
+        runId,
+        brand,
+        ingredient,
+        runOz: 2,
+        casesNeeded: 1,
+        pizzasPerCase: 8,
+        casesPerLayer: 0,
+      }]);
 
       await goToMixes(page);
 
@@ -968,6 +977,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         .last();
       await expect(ingredientRow).toContainText("1.00");
     } finally {
+      await page.close().catch(() => {});
+      await fixtures.removeTodaySync([today]).catch(() => {});
       await fixtures.cleanup();
     }
   });
