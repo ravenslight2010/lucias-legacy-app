@@ -1099,6 +1099,12 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         runOz: 1,
         pizzasPerCase: 8,
       });
+      const profileListPromise = page.waitForResponse(
+        (response) =>
+          response.request().method() === "GET" &&
+          new URL(response.url()).pathname === "/api/brand-profiles",
+        { timeout: 30_000 },
+      );
 
       // The manager's first app mount consumes the day-start inventory pass.
       // Let that idempotent pass see the blank bootstrap day before adding this
@@ -1108,6 +1114,27 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await page.locator('[data-testid="tab-run"]').waitFor({ state: "attached", timeout: 25_000 });
       const emptyDayStartResponse = await emptyDayStartPromise;
       expect(emptyDayStartResponse.ok()).toBe(true);
+      const profileListResponse = await profileListPromise;
+      expect(profileListResponse.ok()).toBe(true);
+      const profileList = await profileListResponse.json() as {
+        items?: Array<{ key: string; values?: Record<string, unknown> }>;
+      };
+      expect(profileList.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          key: `${brand2.toLowerCase().trim()}__`,
+          values: expect.objectContaining({
+            pep1Type: ingredient,
+            pep1OzPerPizza: 1,
+            pizzasPerCase: 8,
+          }),
+        }),
+      ]));
+      // The page's profile reconciler parses and adopts the GET response
+      // immediately after the response event. Let that browser task finish
+      // before the test selects the profile for its second run.
+      await page.evaluate(() => new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }));
       const emptyDayStartBody = await emptyDayStartResponse.json() as {
         applied?: boolean;
         consumed?: number;
