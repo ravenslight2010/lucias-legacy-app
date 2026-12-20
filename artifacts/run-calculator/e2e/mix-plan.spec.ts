@@ -1140,6 +1140,11 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         if (await status.count() === 0) return "";
         return (await status.textContent()) ?? "";
       }, { timeout: 20_000 }).not.toContain("Setup profiles");
+      // The profile reconciler adopts the GET response after the response
+      // event; let those browser tasks finish before selecting the profile.
+      await page.evaluate(() => new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }));
       const emptyDayStartBody = await emptyDayStartResponse.json() as {
         applied?: boolean;
         consumed?: number;
