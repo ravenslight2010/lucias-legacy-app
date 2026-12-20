@@ -1,8 +1,8 @@
 import { Router, type IRouter } from "express";
 import { randomUUID } from "node:crypto";
-import { requireCapability } from "../middlewares/requireCapability";
 import { rateLimit } from "../middlewares/rateLimit";
 import { PostgresRateLimitStore } from "../middlewares/rateLimitStore";
+import { requireCapability } from "../middlewares/requireCapability";
 import { getStaffMember, listStaff } from "../lib/roles";
 import {
   countUnreviewedIncidents,

@@ -840,7 +840,7 @@
       "evidence": [],
       "targetBaseSha256": "eeac869d029f6e15859313275b49ea4d2f5439b2109b0f78cbb59dd311c82163",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "The cycle-count API and workflow were removed together; this historical test no longer maps to an active route."
+      "reason": "Newer main removed cycle-count functionality and this test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
     },
     {
       "source": "artifacts/api-server/src/routes/deniedMerges.integration.test.ts",
@@ -1215,7 +1215,7 @@
       "sourceTitlesNotFoundAtSamePath": [
         "staff observe creates a pending suggestion with the deterministic fallback narrative"
       ],
-      "reason": "The optional AI run-suggestion route was removed; this historical integration test no longer maps to an active endpoint."
+      "reason": "Newer main removed run-suggestion functionality and this test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
     },
     {
       "source": "artifacts/api-server/src/routes/sandboxIsolation.integration.test.ts",
@@ -1491,7 +1491,7 @@
       "sourceTitlesNotFoundAtSamePath": [
         "keeps manager production data reviewable when optional AI is unavailable"
       ],
-      "reason": "The optional AI review surface was removed; this historical outage scenario no longer maps to an active screen."
+      "reason": "Newer main removed this AI outage browser journey and its test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
     },
     {
       "source": "artifacts/run-calculator/e2e/compact-run-strip.spec.ts",
@@ -1709,7 +1709,7 @@
       "evidence": [],
       "targetBaseSha256": "22a1ada71e3251f34f84cf8654e08b9fe1a8f6a8aa66f9228a89574a1e1d7a14",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "The Run Insights product surface and its supporting logic were removed; this historical browser suite is no longer applicable."
+      "reason": "Newer main removed Run Insights and this browser test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
     },
     {
       "source": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts",
@@ -2204,7 +2204,7 @@
       "evidence": [],
       "targetBaseSha256": "a999bcce4d4efc5dae06ef0820d233d741be0cd17628de82fa7b6257fa8acb55",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "The former Get Started dialog and its component-level flows were removed; onboarding persistence remains separate from this retired UI test."
+      "reason": "Newer main removed the Get Started onboarding surface and its test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
     },
     {
       "source": "artifacts/run-calculator/src/components/__tests__/PremixImportDialog.mergeReimport.test.tsx",
@@ -2238,7 +2238,7 @@
       "evidence": [],
       "targetBaseSha256": "7b7d6fe76683d10e54da082d596abaea9e2a1613d2bb998620b77a55859f71a4",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "The Run Insights card was removed with the retired insights feature; its component test no longer applies."
+      "reason": "Newer main removed Run Insights and this component test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
     },
     {
       "source": "artifacts/run-calculator/src/components/__tests__/SpecImportDialog.mergedAway.test.tsx",
@@ -2444,7 +2444,7 @@
       "evidence": [],
       "targetBaseSha256": "9c76ec95d15f1fa5e015826b3618e4582aa2719a2edd1088b4bc88a1944c1b3d",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "The cycle-count workflow was removed; its former client-side test no longer maps to active behavior."
+      "reason": "Newer main removed cycle-count functionality and this test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
     },
     {
       "source": "artifacts/run-calculator/src/deleteUndeleteStamps.test.ts",
@@ -2928,7 +2928,7 @@
       "evidence": [],
       "targetBaseSha256": "7ecc253d7832e1d0db3f40d7bcd13aeb282c6f6abc6423f392dbb8d4655bdfe9",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "The presentation-casting workflow was removed; its former hook test no longer maps to active behavior."
+      "reason": "Newer main removed presentation casting and this test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
     },
     {
       "source": "artifacts/run-calculator/src/importAccess.test.ts",
@@ -3796,7 +3796,7 @@
       "evidence": [],
       "targetBaseSha256": "07eac0f5a629b9ca10e147779f673c8379973d4d5d4a47bd394dc46dca9904c6",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "The Run Insights calculations and route were removed; this historical unit suite no longer maps to active logic."
+      "reason": "Newer main removed Run Insights and this test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
     },
     {
       "source": "artifacts/run-calculator/src/runValueStampGuard.test.ts",
@@ -4588,7 +4588,7 @@
       "sourceTitlesNotFoundAtSamePath": [
         "lists flagged anomalies"
       ],
-      "reason": "The anomaly-analysis library was removed with operational AI; its historical test no longer maps to active logic."
+      "reason": "Newer main removed the anomaly package and its test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
     },
     {
       "source": "lib/api-spec/check-generated.test.sh",
@@ -4749,7 +4749,7 @@
         "normalizes bad severity from volume and clamps strings",
         "falls back gracefully on garbage input"
       ],
-      "reason": "The incident-clustering library was removed with operational AI; its historical test no longer maps to active logic."
+      "reason": "Newer main removed the incident-cluster package and its test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
     },
     {
       "source": "lib/ingredient-catalog/src/index.test.ts",
@@ -5023,7 +5023,7 @@
       "evidence": [],
       "targetBaseSha256": "17d68f2c2fe44890598714b947ac50c136a9550a224a85558dfbd6c8b9c5ff49",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "The AI schedule-optimization library was removed; this historical test no longer maps to active logic."
+      "reason": "Newer main removed the schedule-optimization package and this test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
     },
     {
       "source": "lib/scheduled-recipe-check/src/index.test.ts",

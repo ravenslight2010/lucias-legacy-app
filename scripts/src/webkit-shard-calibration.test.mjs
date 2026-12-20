@@ -89,7 +89,7 @@ test("duration balancing is deterministic and preserves serial file ownership", 
   assert.throws(() => balanceWebkitCases([...cases, cases[0]], expected), /Duplicate/u);
 });
 
-test("measured WebKit inventories reject stale stored shard ownership", () => {
+test("measured WebKit inventories rebalance stale stored shard ownership", () => {
   const cases = [
     item("serial", "first", 50),
     item("serial", "second", 50),
@@ -115,10 +115,16 @@ test("measured WebKit inventories reject stale stored shard ownership", () => {
   };
   manifest.shards[0].cases.push(...manifest.shards[1].cases.splice(0, 1));
 
-  assert.throws(
-    () => validateWebkitShardManifest(manifest, expected, "1.65.2"),
-    /Measured shard assignments do not match their complete duration inventory/u,
+  const result = validateWebkitShardManifest(manifest, expected, "1.65.2");
+
+  assert.deepEqual(
+    result.shards,
+    balanceWebkitCases(cases, expected),
+    "Stored ownership must be recalculated from the validated duration inventory",
   );
+  assert.equal(new Set(result.shards.flatMap((shard) =>
+    shard.cases.map((value) => value.identity),
+  )).size, expected.length);
 });
 
 test("test lists preserve complete describe paths without location-number drift", () => {
