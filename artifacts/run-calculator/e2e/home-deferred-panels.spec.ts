@@ -1320,10 +1320,16 @@ test(acknowledgment === "valid"
         // Retry on a later reconnect with exactly its original stamp/payload.
         rejectFirst = false;
         successfulAcknowledgments = 0;
+        const attemptsBeforeRetry = targetPutAttempts;
         await reconnectBrowser();
+        await expect.poll(() => targetPutAttempts, {
+          message: "the retained facility edit should be retried after the later reconnect",
+          timeout: 15_000,
+        }).toBeGreaterThan(attemptsBeforeRetry);
       }
       await expect.poll(() => successfulAcknowledgments, {
         message: "exactly one successful facility-data acknowledgment is expected",
+        timeout: 15_000,
       }).toBe(1);
       await expect.poll(async () => page.evaluate((storageKey) =>
         localStorage.getItem(storageKey), queueKey)).toBe("[]");

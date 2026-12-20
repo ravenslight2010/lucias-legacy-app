@@ -110,9 +110,16 @@ export async function dismissOnboardingIfPresent(
   page: Page,
   options: DismissOnboardingOptions = {},
 ): Promise<boolean> {
+  // Other application dialogs can be open while a caller checks for
+  // onboarding; only the welcome dialog has this exact completion action.
   const dialog =
     options.dialog?.(page) ??
-    page.getByRole("dialog");
+    page.getByRole("dialog").filter({
+      has: page.getByRole("button", {
+        name: "Get started",
+        exact: true,
+      }),
+    });
   const visible = await dialog
     .waitFor({
       state: "visible",
