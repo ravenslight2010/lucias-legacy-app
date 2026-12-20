@@ -16,7 +16,7 @@
 - [Hidden worktree file serving](hidden-worktree-serving.md) — Express absolute sendFile paths fail under hidden worktrees; use an explicit root and relative filename.
 - [Sync mutation evidence](sync-mutation-evidence.md) — prove canonical changes; unchanged metadata and temporarily stale forms must not create local edits.
 - [Browser test commands](browser-test-invocation.md) — put specs before projects and use disjoint output trees for parallel browser runs.
-- [Local WebKit runtime gaps](replit-webkit-runtime.md) — downloading Playwright WebKit can succeed while the local browser still lacks GTK/ATK libraries; CI WebKit remains authoritative.
+- [Local WebKit runtime setup](replit-webkit-runtime.md) — browser launch needs Nix libraries plus GLVND/EGL and child-only OpenSSL setup; installation alone is not proof.
 - [PWA activation and navigation](pwa-activation-navigation.md) — installed workers and registration.waiting can differ briefly; helper completion is not activation or permission to reload.
 - [Schedule re-import run snapshots](schedule-reimport-run-snapshots.md) — replace only untouched imported runs; retain manual runs and started or completed imports with their saved values.
 - [Legacy V1 active scope](legacy-v1-active-scope.md) — V1 is the chosen development target; that does not authorize production-data migration, live routing, or deployment.

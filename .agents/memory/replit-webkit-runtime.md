@@ -1,10 +1,10 @@
 ---
-name: Local WebKit runtime gaps
-description: Local Playwright WebKit can download successfully but fail to launch because Nix runtime libraries are missing.
+name: Local WebKit runtime setup
+description: Playwright WebKit needs explicit Nix library, graphics, and TLS setup in Replit.
 ---
 
-The Playwright WebKit installer can exit successfully while warning that the host is missing browser dependencies. In this Replit Nix workspace, a focused WebKit launch failed before the test ran because `libatk-1.0.so.0` was unavailable.
+The Playwright WebKit installer can exit successfully while the browser still lacks runtime libraries. In this Replit Nix workspace, providing the browser's Nix libraries was not enough by itself: the browser also needed Mesa's GLVND EGL vendor configuration and an OpenSSL 3.4 preload for its GIO TLS module. Keep that preload scoped to the browser child; applying it to the Playwright Node process can break Node's different OpenSSL requirement.
 
-**Why:** Browser downloads and host shared libraries are separate requirements; a successful download does not prove the local WebKit binary can launch.
+**Why:** Browser downloads, shared libraries, graphics initialization, and TLS modules are separate runtime requirements. A successful download or dependency install does not prove WebKit can launch.
 
-**How to apply:** When WebKit fails before test execution with a missing shared-library error, treat it as a local runtime setup blocker, not an application regression. Use the CI WebKit result as the browser evidence unless the required Nix libraries are provisioned for a local reproduction.
+**How to apply:** When WebKit fails before test execution, inspect missing shared libraries and EGL initialization, and pass any OpenSSL preload only through browser launch options. A successful minimal launch is local-runtime evidence, not application test coverage.

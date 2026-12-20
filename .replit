@@ -2,6 +2,7 @@ modules = ["web", "nodejs-26", "python-base-3.13", "postgresql-16"]
 
 [nix]
 channel = "stable-25_05"
+packages = ["atk", "at-spi2-atk", "glib", "libavif", "libdrm", "enchant", "libepoxy", "libevent", "mesa", "gst_all_1.gstreamer", "gst_all_1.gst-plugins-base", "gst_all_1.gst-plugins-good", "gst_all_1.gst-plugins-bad", "harfbuzz", "hyphen", "icu", "libjpeg", "lcms2", "libmanette", "libopus", "sqlite", "wayland", "libwebp", "libxkbcommon", "libxml2", "libxslt", "icu74", "libgbm", "harfbuzzFull", "libjpeg8", "xorg.xorgserver"]
 
 [agent]
 expertMode = true
