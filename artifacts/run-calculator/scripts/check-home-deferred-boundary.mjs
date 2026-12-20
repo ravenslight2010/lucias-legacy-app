@@ -9,6 +9,7 @@ import { VITE_CLIENT_RESOLVE_CONDITIONS } from "./vite-client-resolve-conditions
 export const DEFERRED_HOME_MODULE_SUFFIXES = [
   "/src/components/ExcelImportDialog.tsx",
   "/src/components/SpecImportDialog.tsx",
+  "/src/components/SpecReconcilePanel.tsx",
   "/src/components/PremixImportDialog.tsx",
   "/src/components/ShippingImportDialog.tsx",
   "/src/components/RecipeGuideImportDialog.tsx",
@@ -34,9 +35,8 @@ export const DEFERRED_HOME_MODULE_SUFFIXES = [
   "/src/components/ManageSettingsDialog.tsx",
   "/src/components/ScheduledDaysDialog.tsx",
   "/src/components/ImportHistoryPanel.tsx",
-  "/src/components/MixedImportReviewQueue.tsx",
   "/src/components/MixReconcilePanel.tsx",
-  "/src/components/MixedImportReviewQueue.tsx",
+  "/src/components/SpecReconcilePanel.tsx",
   "/src/pages/homeDeferredActions.tsx",
 ];
 
