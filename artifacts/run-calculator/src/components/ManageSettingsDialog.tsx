@@ -240,7 +240,6 @@ export default function ManageSettingsDialog(): ReactElement {
     applyAcknowledgedMixSave,
     loadMixReconcilePanel,
     isManager,
-    importReopenRequest,
     cheeseImportInputRef,
     DeferredCheeseRecipesManager,
     propagateCheeseRecipeUpdates,
