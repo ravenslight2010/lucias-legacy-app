@@ -3502,6 +3502,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       const startBtn1 = page.locator('[data-testid="button-start-run"]');
       await startBtn1.waitFor({ state: "visible", timeout: 8_000 });
       await startBtn1.click();
+      await waitForLocalRunStarted(page, runId1);
+      await waitForCanonicalRunField(runId1, "startedAt");
 
       const stopBtn1 = page.getByRole("button", { name: /stop run/i });
       await stopBtn1.waitFor({ state: "visible", timeout: 10_000 });
@@ -3511,7 +3513,13 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         { timeout: 15_000 },
       );
       await stopBtn1.click();
-      await page.waitForTimeout(800);
+      await waitForLocalRunEnded(page, runId1);
+      await waitForCanonicalRunField(runId1, "endedAt");
+      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+        "aria-label",
+        "Sync status: Confirmed",
+        { timeout: 15_000 },
+      );
 
       // After stopping run 1: date-group card still present (run 2 active)
       await goToMixes(page);
@@ -3538,6 +3546,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         return day.runs?.[day.currentIndex ?? 0]?.id ?? "";
       });
 
+      await waitForLocalRunStarted(page, run2Id);
+      await waitForCanonicalRunField(run2Id, "startedAt");
       const stopBtn2 = page.getByRole("button", { name: /stop run/i });
       await stopBtn2.waitFor({ state: "visible", timeout: 10_000 });
       await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
