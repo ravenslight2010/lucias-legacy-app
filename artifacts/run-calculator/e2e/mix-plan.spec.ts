@@ -1129,12 +1129,17 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
           }),
         }),
       ]));
-      // The page's profile reconciler parses and adopts the GET response
-      // immediately after the response event. Let that browser task finish
-      // before the test selects the profile for its second run.
-      await page.evaluate(() => new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }));
+      await expect(page.getByText("Manager", { exact: true })).toBeVisible({
+        timeout: 10_000,
+      });
+      // The network response arrives before the profile reconciler updates
+      // its scoped cache. When shared records are ready the status component
+      // is absent, so count first instead of auto-waiting on textContent().
+      await expect.poll(async () => {
+        const status = page.getByTestId("shared-records-status");
+        if (await status.count() === 0) return "";
+        return (await status.textContent()) ?? "";
+      }, { timeout: 20_000 }).not.toContain("Setup profiles");
       const emptyDayStartBody = await emptyDayStartResponse.json() as {
         applied?: boolean;
         consumed?: number;
