@@ -716,6 +716,25 @@ describe("reconcileProfilesFromServer", () => {
     expect(postCalls()).toHaveLength(0);
   });
 
+  it("does not report unchanged profile blobs as adopted when only the server stamp advances", async () => {
+    const values = { doughRecipeName: "same" };
+    setLocalBlobs(KEY, values);
+    writeMap(STAMPS_KEY, { [KEY]: 100 });
+    writeMap(SYNCED_KEY, { [KEY]: 100 });
+    listItems = [serverItem(KEY, 200, values)];
+
+    const result = await reconcileProfilesFromServerDetailed();
+
+    expect(result).toMatchObject({
+      changed: false,
+      adoptedKeys: [],
+      deletedKeys: [],
+    });
+    expect(getProfileStamp(KEY)).toBe(200);
+    expect(readMap(SYNCED_KEY)[KEY]).toBe(200);
+    expect(JSON.parse(readCachedProfileBlobs(KEY).dough!)).toEqual(values);
+  });
+
   it("does not change device navigation when receiving a server profile", async () => {
     setLocalBlobs(KEY, { doughRecipeName: "old" });
     writeMap(STAMPS_KEY, { [KEY]: 100 });
