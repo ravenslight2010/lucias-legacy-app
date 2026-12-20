@@ -365,6 +365,7 @@ test("shows amount advisories and recipe unit provenance without rescaling or bl
   const fieldCheckResponse = await fieldCheckReport;
   expect(fieldCheckResponse.status()).toBe(202);
   await operatorSettings.getByRole("button", { name: "Close settings" }).click();
+  await expect(operatorSettings).toBeHidden();
 
   await promoteToManager(username);
   await dismissOnboardingIfPresent(page, { visibilityTimeout: 5_000 });
