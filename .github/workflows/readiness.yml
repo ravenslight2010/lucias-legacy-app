@@ -12,6 +12,7 @@ on:
 # CodeQL needs security-events:write. Fork PR tokens stay read-only on GitHub.
 permissions:
   contents: read
+  packages: read
   actions: read
   pull-requests: read
   security-events: write

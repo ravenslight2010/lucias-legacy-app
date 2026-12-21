@@ -15,6 +15,7 @@ on:
         default: false
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: playwright-${{ github.workflow }}-${{ github.ref }}
@@ -152,8 +153,10 @@ jobs:
       matrix: ${{ fromJSON(needs.browser-matrix.outputs.matrix) }}
     services:
       postgres:
-        # Pull the official Docker Library image directly, not the hosted runner's ECR mirror.
-        image: docker.io/library/postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+        image: ghcr.io/ravenslight2010/lucias-legacy-app-postgres:16
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
