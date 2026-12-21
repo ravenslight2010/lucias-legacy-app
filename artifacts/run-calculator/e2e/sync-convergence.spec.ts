@@ -2612,7 +2612,6 @@ test(
     expect(finalServer.runValues[runId]?.casesPerSkid).toBe(16);
   },
 );
-
 test(
   "@real-mobile-browser queued Target Cases edit recovers after Android Chrome suspension",
   async ({ page }: { page: Page }) => {
@@ -2772,10 +2771,9 @@ test(
     expect(blockedTargetCases).toContain(18);
     expect(blockedWrites).toBeGreaterThan(1);
 
-    // A terminated Android Chrome process cannot preserve the in-memory route
-    // or React state, but it does preserve localStorage. Removing the route
-    // and reopening the page gives this journey the same durable boundary in
-    // CI while allowing the real-device project to run it as well.
+    // A browser restart cannot preserve the in-memory route or React state,
+    // but it does preserve localStorage. Removing the route and reopening the
+    // page exercises that durable boundary in browser automation.
     const context = page.context();
     await page.unroute("**/api/sync/today**");
     await page.close();

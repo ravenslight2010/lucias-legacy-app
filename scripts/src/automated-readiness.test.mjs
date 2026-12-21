@@ -34,10 +34,12 @@ test("report labels limits and never prints arbitrary result payloads", () => {
   const result = evaluateReadiness({ ...green(), unexpected: { output: "sensitive-fixture-value" } });
   const markdown = renderReadiness(result);
   assert.match(markdown, /Legacy automated readiness: PASS/);
-  assert.match(markdown, /not that every test ran or production is approved/);
-  assert.match(markdown, /Private workbook qualification and physical devices are not part/);
-  assert.match(markdown, /Suite-level skipped-test counts and reasons are listed in the CI, browser and mobile job summaries/);
-  assert.match(markdown, /Missing test reports are shown as unavailable; skipped tests are not passing evidence/);
+  assert.match(markdown, /not production approval/);
+  assert.match(markdown, /Native-device behavior is not claimed/);
+  assert.match(markdown, /Optional physical-device smoke checks are manually dispatched and remain outside automatic readiness/);
+  assert.match(markdown, /Private workbook corpus qualification remains outside automated coverage/);
+  assert.match(markdown, /Unexpected skipped cases fail the full Chromium and WebKit browser lanes/);
+  assert.match(markdown, /CI and browser summaries list skipped-test counts and reasons; missing test reports are unavailable, not passing evidence/);
   assert.doesNotMatch(markdown, /sensitive-fixture-value/);
 });
 

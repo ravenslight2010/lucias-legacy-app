@@ -467,8 +467,6 @@ test("editor-applied recipe revisions have scoped QC review, stale conflict prot
       runIdentity: testInfo.testId,
       browserEngine: testInfo.project.name,
       viewports: viewports.map(({ name, width, height }) => ({ name, width, height })),
-      physicalAndroidChrome: "NOT RUN",
-      physicalIosSafariPwa: "NOT RUN",
       checks,
       firstCaptureId,
       latestCaptureId,

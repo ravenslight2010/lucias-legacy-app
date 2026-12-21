@@ -1,20 +1,21 @@
 // @vitest-environment node
 //
-// End-to-end checks for real source workbooks. A copy of the Cheese workbook
-// with formatting-only ranges compacted exercises customer rename/re-import.
-// The original source bytes and production import limits are unchanged.
-// The retained premix source workbook
-// has conflicting same-key blocks, so its supported behavior is to fail closed
-// before any pool write rather than choosing one formula.
+// End-to-end checks use generated synthetic workbooks to exercise customer
+// rename/re-import. The premix fixture has conflicting same-key blocks, so its
+// supported behavior is to fail closed before any pool write rather than
+// choosing one formula.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import type { Mix } from "@workspace/mixes";
 import type { CheeseRecipe } from "@workspace/cheese-recipes";
 import { renameCheeseRecipesBrand } from "@workspace/cheese-recipes";
 import { mergeCheeseRecipes } from "@workspace/cheese-import";
 import type { SpecImportAlias } from "@workspace/spec-import";
+import {
+  syntheticCheeseWorkbookBuffer,
+  syntheticWorkbookBuffer,
+} from "./test/syntheticImportWorkbooks";
 
 // ── In-memory server stores (shared across mocks) ───────────────────────────
 const { aliasStore, mixPool, cheesePool, knownStore, writeCounts } = vi.hoisted(() => ({
@@ -98,23 +99,28 @@ vi.mock("./aiCorrections", () => ({ saveAiCorrections: async () => {} }));
 import { preparePremixImport } from "./premixImport";
 import { prepareCheeseImport } from "./cheeseImport";
 import { buildBrandRenameAliases } from "./specImportAliases";
-import { compactWorkbookFixture } from "./test/compactWorkbookFixture";
-
-const LIB = resolve(__dirname, "../../../attached_assets/source-library");
-
-function readAsArrayBuffer(path: string): ArrayBuffer {
-  const buf = readFileSync(path);
-  const out = new ArrayBuffer(buf.byteLength);
-  new Uint8Array(out).set(buf);
-  return out;
-}
-
-const premixBuf = () =>
-  readAsArrayBuffer(resolve(LIB, "premix/Updated_Pre_Mix_Sheets_1784339838726.xlsx"));
-const cheeseBuf = () =>
-  compactWorkbookFixture(readAsArrayBuffer(
-    resolve(LIB, "cheese/Cheese_Mix_Recipe_Specs_-_Tabbed_by_Customer_-_07.10.26_1784339826076.xlsx"),
-  ));
+const cheeseBuf = () => syntheticCheeseWorkbookBuffer("Synthetic Brand", [
+  "Standard Cheese Mix",
+  "Parmesan Oregano Mix",
+  "Mozzarella Mix",
+  "Pepperoni Mix",
+  "Supreme Mix",
+  "Veggie Mix",
+]);
+const premixBuf = () => syntheticWorkbookBuffer("Synthetic Premix Conflict", [
+  ["Product Brand", "Bobo's"],
+  ["Product Flavor", "Red Hot Chicken"],
+  ["Red Hot Chicken Mix"],
+  ["Ingredient", "Per Pizza (oz)", "Per Batch (lbs)"],
+  ["Mozzarella", "1", "10"],
+  ["Total", "", "10"],
+  ["Product Brand", "Bobo's"],
+  ["Product Flavor", "Red Hot Chicken"],
+  ["Red Hot Chicken Mix"],
+  ["Ingredient", "Per Pizza (oz)", "Per Batch (lbs)"],
+  ["Cheddar", "2", "20"],
+  ["Total", "", "20"],
+]);
 
 /** Simulate maybeLearnBrandRename's fire-and-forget alias write. */
 function learnBrandRename(from: string, to: string) {
@@ -132,14 +138,14 @@ beforeEach(() => {
   writeCounts.cheese = 0;
 });
 
-describe.skipIf(!existsSync(LIB))("brand rename → real cheese workbook re-import lands on the renamed group (requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+describe("brand rename → synthetic cheese workbook re-import lands on the renamed group", () => {
   it("remaps the old tab brand, pre-links onto renamed rows, and does not resurrect the old group", async () => {
-    // 1. First import of the real workbook, confirm all.
+    // 1. First import of the generated workbook, confirm all.
     const first = await prepareCheeseImport([cheeseBuf()]);
-    expect(first.recipes.length).toBeGreaterThan(5);
+    expect(first.recipes.length).toBe(6);
     cheesePool.rows = first.recipes;
 
-    // Pick a real customer group from the workbook.
+    // Pick a generated brand group from the workbook.
     const oldBrand = first.recipes.find((r) => brandLc(r.brand))!.brand;
     const newBrand = `${oldBrand} Foods LLC`;
     const groupIds = first.recipes.filter((r) => brandLc(r.brand) === brandLc(oldBrand)).map((r) => r.id);
@@ -184,7 +190,7 @@ describe.skipIf(!existsSync(LIB))("brand rename → real cheese workbook re-impo
   });
 });
 
-describe.skipIf(!existsSync(LIB))("conflicting blocks in the real premix workbook (requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+describe("conflicting blocks in a synthetic premix workbook", () => {
   it("rejects the source before any pool write instead of choosing a same-key formula", async () => {
     knownStore.brands = ["Bobo's"];
     const protectedRows = [{ id: "preserve-me", name: "Existing Mix" }] as unknown as Mix[];
@@ -199,3 +205,7 @@ describe.skipIf(!existsSync(LIB))("conflicting blocks in the real premix workboo
     expect(aliasStore.rows).toEqual([]);
   });
 });
+describe.skipIf(!existsSync(LIB))("brand rename → real cheese workbook re-import lands on the renamed group (requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+});
+
+describe.skipIf(!existsSync(LIB))("conflicting blocks in the real premix workbook (requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {

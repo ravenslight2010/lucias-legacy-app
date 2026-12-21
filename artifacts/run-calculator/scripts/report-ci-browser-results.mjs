@@ -98,4 +98,4 @@ await appendSummary(
   `- Sum of test-attempt time: ${formatDuration(summary.attemptDurationMs)}\n` +
   `- Browser setup cache: ${cacheState}\n`,
 );
-if (!summary.complete) process.exitCode = 1;
+if (!summary.complete || summary.skipped > 0) process.exitCode = 1;

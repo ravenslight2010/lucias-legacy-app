@@ -1208,6 +1208,104 @@ test.skip("@focused-only a delayed shared recipe refresh stays with its original
   }
 });
 
+
+/*
+test("a delayed shared recipe refresh stays with its original run after a rapid switch", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  const username = uniqueTestId("e2e_batch_weight_sign_in");
+
+    const originalBrand = `Original ${scenario.label} ${uniqueTestId("brand")}`;
+    const originalFlavor = "Profile-backed";
+    const recipeId = uniqueTestId(`${scenario.label}-recipe`);
+    const recipeName = `Shared ${scenario.label} ${uniqueTestId("recipe")}`;
+    const originalRunId = uniqueTestId("original-run");
+    const switchedRunId = uniqueTestId("switched-run");
+  const now = Date.now();
+  const account = await fixtures.createAccount({
+    username: uniqueTestId("e2e_weight_sync"),
+    password: PASSWORD,
+    capabilities: DEFAULT_MANAGER_CAPABILITIES,
+  });
+
+    const originalValues = scenario.values(recipeName);
+    const switchedValues = {
+      ...originalValues,
+      ...(scenario.kind === "dough"
+        ? { doughRecipe: [{ ingredient: "Dough Flour", lbs: 7 }] }
+        : scenario.kind === "sauce"
+          ? { frontlineRecipe: [{ ingredient: "Sauce Tomatoes", lbs: 7 }] }
+          : {
+              app1OzPerPizza: 1.4,
+              app1CheeseRecipe: [
+                { ingredient: "Mix Ingredient A", lbs: 0.7 },
+                { ingredient: "Mix Ingredient B", lbs: 0.7 },
+              ],
+            }),
+    };
+
+  const startedValues = values(7);
+
+    await scenario.seed(fixtures, account, recipeName, recipeId, originalBrand, originalFlavor);
+    await fixtures.seedBrandProfile(account, {
+      brand: originalBrand,
+      flavor: originalFlavor,
+      values: originalValues,
+      updatedAt: now,
+    });
+    await fixtures.seedCanonicalTodaySnapshot({
+      token: account.token,
+      senderId: `${scenario.label}-recipe-switch-${username}`,
+      date: TODAY,
+      payload: {
+        dayState: {
+          date: TODAY,
+          runs: [
+            {
+              id: originalRunId,
+              brand: originalBrand,
+              flavor: originalFlavor,
+              metaUpdatedAt: now,
+              seeded: false,
+            },
+            {
+              id: switchedRunId,
+              brand: "",
+              flavor: "",
+              metaUpdatedAt: now,
+              seeded: false,
+            },
+          ],
+          currentIndex: 0,
+          currentRunId: originalRunId,
+          resetAt: 0,
+          substitutions: [],
+          substitutionLog: [],
+          stagedItems: {},
+        },
+        runValues: {
+          [originalRunId]: originalValues,
+          [switchedRunId]: switchedValues,
+        },
+        runValuesUpdatedAt: {
+          [originalRunId]: now,
+          [switchedRunId]: now,
+        },
+        packagingProgress: {},
+      },
+    });
+
+    await page.context().addCookies([{ name: "rc_auth", value: account.token, url: API_BASE }]);
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+
+    const originalBefore = await readIngredientDetail(page, originalRunId);
+    const switchedBefore = await readIngredientDetail(page, switchedRunId);
+    let refreshGate:
+      | { observed: Promise<void>; release: () => Promise<void> }
+      | undefined;
+*/
 test("a delayed learned batch weight reaches future pending runs but preserves started and paused snapshots", async ({
   page,
 }) => {

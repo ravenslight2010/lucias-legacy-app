@@ -198,7 +198,7 @@ test("QC records advisory date codes, approves exact text and retains a mismatch
     await testInfo.attach("sanitized-date-code-verification", { contentType: "application/json",
       body: Buffer.from(JSON.stringify({ environment: "isolated disposable browser_e2e", data: "synthetic fixtures only",
         engine: testInfo.project.name, viewports: ["desktop", "phone", "tablet portrait", "tablet landscape"],
-        physicalDevices: "not run", persistedSummary, diagnostics, unexpectedPageErrors,
+        persistedSummary, diagnostics, unexpectedPageErrors,
         diagnosticBoundary: "Exact local WebKit network diagnostics from background auth/build/incident/field-check endpoints remain recorded, not certified as resolved.",
         cleanup: "Fixture users removed; append-only ledger retained until isolated database destruction." }, null, 2)) });
   }

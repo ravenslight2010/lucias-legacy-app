@@ -1,13 +1,12 @@
 // @vitest-environment node
 //
-// End-to-end scripted check for task: "Confirm a real re-import lands on merged
-// recipes end-to-end" — exercises the FULL client import pipeline (real
+// End-to-end scripted check that generated re-imports land on merged recipes —
+// exercises the FULL client import pipeline (synthetic
 // workbook bytes → readWorkbookGrids → deterministic parse → grounding → link
 // pass) with only the network glue mocked to in-memory stores.
 //
 // Loop under test (mirrors the Manage Lists UI exactly):
-//   1. Import the real premix / cheese workbook from
-//      attached_assets/source-library, confirm-all into the pool.
+//   1. Import generated premix / cheese workbooks and confirm into the pool.
 //   2. Merge recipe A into recipe B the way handleApplyRecipeNameMerge does:
 //      delete A's pool row, keep B, learn aliases via the SAME
 //      buildRecipeNameChangeAliases rows the merge path persists.
@@ -16,18 +15,20 @@
 //      confirming the import updates B instead of resurrecting A.
 // Plus a dough/sauce spot-check: merge-built "recipeName" alias rows resolve
 // through pickAlias exactly as the spec importer's assignment pass consults it.
-// Positive cheese checks use a formatting-range-compacted copy; an independent
-// check below retains rejection of the unmodified oversized source.
+// Cheese checks include an independent oversized-range rejection case.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as XLSX from "xlsx";
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import type { Mix } from "@workspace/mixes";
 import type { CheeseRecipe } from "@workspace/cheese-recipes";
 import { redirectPremixCandidate, mergePremixIntoMixes } from "@workspace/premix-import";
 import { mergeCheeseRecipes } from "@workspace/cheese-import";
 import { pickAlias, sanitizeSpecAliases, type SpecImportAlias } from "@workspace/spec-import";
+import {
+  syntheticCheeseWorkbookBuffer,
+  syntheticWorkbookBuffer,
+} from "./test/syntheticImportWorkbooks";
 
 // ── In-memory server stores (shared across mocks) ───────────────────────────
 const { aliasStore, mixPool, cheesePool } = vi.hoisted(() => ({
@@ -100,19 +101,6 @@ vi.mock("./aiCorrections", () => ({ saveAiCorrections: async () => {} }));
 import { preparePremixImport } from "./premixImport";
 import { prepareCheeseImport } from "./cheeseImport";
 import { buildRecipeNameChangeAliases } from "./specImportAliases";
-import { compactWorkbookFixture } from "./test/compactWorkbookFixture";
-
-const LIB = resolve(__dirname, "../../../attached_assets/source-library");
-
-function readAsArrayBuffer(path: string): ArrayBuffer {
-  const buf = readFileSync(path);
-  const out = new ArrayBuffer(buf.byteLength);
-  new Uint8Array(out).set(buf);
-  return out;
-}
-
-const premixBuf = () =>
-  readAsArrayBuffer(resolve(LIB, "premix/Updated_Pre_Mix_Sheets_1784339838726.xlsx"));
 function cleanPremixBuf(): ArrayBuffer {
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(
@@ -133,11 +121,36 @@ function cleanPremixBuf(): ArrayBuffer {
   new Uint8Array(result).set(bytes);
   return result;
 }
-const rawCheeseBuf = () =>
-  readAsArrayBuffer(
-    resolve(LIB, "cheese/Cheese_Mix_Recipe_Specs_-_Tabbed_by_Customer_-_07.10.26_1784339826076.xlsx"),
-  );
-const cheeseBuf = () => compactWorkbookFixture(rawCheeseBuf());
+const premixConflictBuf = () => {
+  const rows = [
+    ["Product Brand", "Bobo's"],
+    ["Product Flavor", "Red Hot Chicken"],
+    ["Red Hot Chicken Mix"],
+    ["Ingredient", "Per Pizza (oz)", "Per Batch (lbs)"],
+    ["Mozzarella", "1", "10"],
+    ["Total", "", "10"],
+    ["Product Brand", "Bobo's"],
+    ["Product Flavor", "Red Hot Chicken"],
+    ["Red Hot Chicken Mix"],
+    ["Ingredient", "Per Pizza (oz)", "Per Batch (lbs)"],
+    ["Cheddar", "2", "20"],
+    ["Total", "", "20"],
+  ];
+  return syntheticWorkbookBuffer("Synthetic Premix Conflict", rows);
+};
+const rawCheeseBuf = () => syntheticCheeseWorkbookBuffer(
+  "Synthetic Cheese",
+  ["Synthetic Cheese"],
+  { ref: "A1:Z20001" },
+);
+const cheeseBuf = () => syntheticCheeseWorkbookBuffer("Aldo's", [
+  "Aldo's Parmesan / Oregano Mix",
+  "Aldo's Standard Cheese Mix",
+  "Aldo's Mozzarella Mix",
+  "Aldo's Pepperoni Mix",
+  "Aldo's Supreme Mix",
+  "Aldo's Veggie Mix",
+]);
 
 /**
  * Simulate handleApplyRecipeNameMerge's alias learning: build the exact rows
@@ -164,9 +177,9 @@ beforeEach(() => {
   cheesePool.rows = [];
 });
 
-describe.skipIf(!existsSync(LIB))("merge → workbook re-import lands on the survivor (mixes; requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+describe("merge → synthetic workbook re-import lands on the survivor (mixes)", () => {
   it("pre-links the merged-away sheet name onto the surviving mix and does not resurrect it", async () => {
-    // 1. First import of a real .xlsx workbook, confirm all.
+    // 1. First import of a deterministic synthetic .xlsx workbook.
     const first = await preparePremixImport([cleanPremixBuf()]);
     expect(first.mixes).toHaveLength(2);
     mixPool.rows = first.mixes;
@@ -223,14 +236,14 @@ describe.skipIf(!existsSync(LIB))("merge → workbook re-import lands on the sur
   });
 
   it("fails closed on same-key formula conflicts in an existing workbook", async () => {
-    await expect(preparePremixImport([premixBuf()])).rejects.toThrow(
+    await expect(preparePremixImport([premixConflictBuf()])).rejects.toThrow(
       /conflicting premix blocks/i,
     );
     expect(mixPool.rows).toEqual([]);
   });
 });
 
-describe.skipIf(!existsSync(LIB))("merge → real workbook re-import lands on the survivor (cheese; requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+describe("merge → synthetic workbook re-import lands on the survivor (cheese)", () => {
   it("rejects the unmodified source's oversized formatted range without pool writes", async () => {
     await expect(prepareCheeseImport([rawCheeseBuf()])).rejects.toThrow(
       /worksheet range exceeds import limits/i,
@@ -268,6 +281,10 @@ describe.skipIf(!existsSync(LIB))("merge → real workbook re-import lands on th
     expect(merged.filter((r) => r.id === target!.id)).toHaveLength(1);
   });
 });
+describe.skipIf(!existsSync(LIB))("merge → workbook re-import lands on the survivor (mixes; requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+});
+
+describe.skipIf(!existsSync(LIB))("merge → real workbook re-import lands on the survivor (cheese; requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
 
 describe("dough/sauce merge aliases resolve through the spec importer's consult path", () => {
   it("a merge-built recipeName alias resolves the old sheet name to the survivor via pickAlias", () => {

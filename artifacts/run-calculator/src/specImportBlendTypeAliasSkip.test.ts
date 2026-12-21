@@ -18,23 +18,16 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as fs from "node:fs";
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import type { ParsedSpecImport } from "@workspace/spec-import";
 import type { CheeseRecipe } from "@workspace/cheese-recipes";
 import type { Mix } from "@workspace/mixes";
+import { syntheticWorkbookBuffer } from "./test/syntheticImportWorkbooks";
 
-// Any real workbook works — the parse endpoint is mocked; the bytes only need
-// to pass the junk-file sanity checks. Reuse the committed Aldo asset.
-const REAL_XLSX = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../attached_assets/Aldo's_Pizza_Specs_-_09_1783188271692.xlsx",
-);
-
-function realBuffer(): ArrayBuffer {
-  const buf = fs.readFileSync(REAL_XLSX);
-  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-}
+const syntheticBuffer = () => syntheticWorkbookBuffer("Synthetic Pizza Specs", [
+  ["Synthetic Pizza Specs", "Aldo's Spinach Blend"],
+  ["Synthetic topping alias", "RAN SAUS"],
+  ["Synthetic ingredients", "Mozzarella", "Spinach"],
+]);
 
 const BLEND_NAME = "Aldo's Spinach Blend";
 const LINKED_NAME = "Lowe's Spinach Cheese Mix";
@@ -142,9 +135,9 @@ beforeEach(() => {
   parseSpy.mockImplementation(async () => fixtureParse());
 });
 
-describe.skipIf(!fs.existsSync(REAL_XLSX))("prepare — blend-name aliases rename recipe + slots in lockstep (requires private workbook) [skip condition: !fs.existsSync(REAL_XLSX)] [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+describe("prepare — blend-name aliases rename recipe + slots in lockstep", () => {
   it("applies the remembered blend link to the recipe AND its slot together, and still aliases the plain topping", async () => {
-    const prepared = await prepareSpecImportWithAi(realBuffer(), "specs.xlsx");
+    const prepared = await prepareSpecImportWithAi(syntheticBuffer(), "synthetic-pizza-specs.xlsx");
 
     // The remembered reassignment applies to the RECIPE…
     const cheese = prepared.parsed.recipes.find((r) => r.kind === "cheese");
@@ -166,3 +159,4 @@ describe.skipIf(!fs.existsSync(REAL_XLSX))("prepare — blend-name aliases renam
     expect(prepared.aliasLinkSuggestions?.[BLEND_NAME.toLowerCase()]).toBe(LINKED_NAME);
   });
 });
+describe.skipIf(!fs.existsSync(REAL_XLSX))("prepare — blend-name aliases rename recipe + slots in lockstep (requires private workbook) [skip condition: !fs.existsSync(REAL_XLSX)] [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
