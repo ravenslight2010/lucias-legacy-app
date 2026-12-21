@@ -1106,8 +1106,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         { timeout: 30_000 },
       );
 
-      // The manager's first app mount consumes the day-start inventory pass.
-      // Let that idempotent pass see the blank bootstrap day before adding this
+      // The first app mount consumes the day-start inventory pass. Let that
+      // idempotent pass see the blank bootstrap day before adding this
       // fixture; otherwise the prep mix is correctly materialized as already
       // made and this test no longer measures the live Pull For Prep amount.
       await page.goto("/", { waitUntil: "domcontentloaded" });
