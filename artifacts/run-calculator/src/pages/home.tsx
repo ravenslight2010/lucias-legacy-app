@@ -19,7 +19,7 @@ import { reconcileRunTemplates } from "../runTemplatesRepository";
 import { FactoryDirectoryBoundary } from "../components/FactoryDirectoryBoundary";
 import { purgeLegacyPinCopies } from "../purgeLegacyPinCopies";
 import { reviewScheduleImport } from "../importScheduleReview";
-import { loadScheduleEditorRunBaseline } from "../scheduleEditorReconciliation";
+import { fetchSchedulePayloadForDate, loadScheduleEditorRunBaseline } from "../scheduleEditorReconciliation";
 import { useEvent } from "../hooks/useEvent";
 import { createFrameRepeater } from "../frameRepeater";
 import {
@@ -5868,6 +5868,7 @@ export default function Home() {
 
   const [importDefaultDate, setImportDefaultDate] = useState(todayStr());
   const [scheduledDays, setScheduledDays] = useState<ScheduledDay[]>([]);
+  const [scheduleWriteAcknowledgementVersion, setScheduleWriteAcknowledgementVersion] = useState(0);
   const [scheduledAttentionState, setScheduledAttentionState] =
     useState<"loading" | "ready" | "unavailable">("loading");
   const [expandedScheduleDay, setExpandedScheduleDay] = useState<string | null>(null);
@@ -6055,7 +6056,7 @@ export default function Home() {
   });
   async function saveScheduledDay() {
     const { saveScheduledDay: run } = await loadHomeDeferredActions();
-    return run({ buildSyncPayload, consumeCanonicalSyncWriteResponse, currentRunId, dayStateRef, fetchSchedulePayload, form, lastFormRunIdRef, pushTodayCanonical, resetFieldArrays, scheduleEditorBaselineLoading, scheduleEditorSaveBaselineRef, scheduleEditorBreaks, scheduleEditorDate, scheduleEditorRuns, scheduleEditorRunValues, setDayState, setScheduleAdvancedRunId, setScheduledDays, setScheduleError, setScheduleSaving, setScheduleView });
+    return run({ buildSyncPayload, consumeCanonicalSyncWriteResponse, currentRunId, dayStateRef, fetchSchedulePayload, form, lastFormRunIdRef, pushTodayCanonical, resetFieldArrays, scheduleEditorBaselineLoading, scheduleEditorLoadedRunsRef, scheduleEditorSaveBaselineRef, scheduleEditorBreaks, scheduleEditorDate, scheduleEditorRuns, scheduleEditorRunValues, setDayState, setScheduleAdvancedRunId, setScheduledDays, setScheduleError, setScheduleSaving, setScheduleView });
   }
   async function deleteScheduledDay(date: string) {
     if (scheduleDeletingDate) return;
@@ -6079,22 +6080,7 @@ export default function Home() {
     snapshotId?: string;
     revision?: number;
   }> {
-    try {
-      const res = date === todayStr()
-        ? await fetchWithTimeout(`/api/sync/today?today=${todayStr()}`, { cache: "no-store" }, 10_000)
-        : await fetchWithTimeout(`/api/sync/${date}?today=${todayStr()}`, { cache: "no-store" }, 10_000);
-      if (!res.ok) return { payload: null, available: false };
-      const payload = await res.json() as SyncPayload | null;
-      const parsedRevision = Number(res.headers.get("X-Sync-Canonical-Revision") ?? 0);
-      return {
-        payload: payload?.dayState ? payload : null,
-        available: true,
-        snapshotId: res.headers.get("X-Sync-Snapshot") ?? undefined,
-        revision: Number.isSafeInteger(parsedRevision) && parsedRevision >= 0 ? parsedRevision : 0,
-      };
-    } catch {
-      return { payload: null, available: false };
-    }
+    return fetchSchedulePayloadForDate(date, todayStr());
   }
   const refreshScheduledDays = useEvent(async (): Promise<boolean> => {
     setScheduledAttentionState("loading");
@@ -9049,6 +9035,11 @@ export default function Home() {
           ? result.body.snapshotId
           : syncSnapshotIdRef.current,
       );
+    }
+    if (res.ok && !result.stale) {
+      // A week-board fetch can race ahead of a debounced live write and cache
+      // older server values. Refresh again when the canonical ack arrives.
+      setScheduleWriteAcknowledgementVersion((version) => version + 1);
     }
     return result;
   }
@@ -13529,7 +13520,7 @@ export default function Home() {
     saucePoolDrift, sauceRecipesList, sauceWeightsOpen, saveCatalogEntry, saveScheduledDay,
     savedFlashRef, savedFlashTimer, scheduleAdvancedRunId, scheduleDeleteConfirm, scheduleDeletingDate, scheduleEditorBaselineLoading, scheduleEditorDate, scheduleEditorIsLiveDay,
     scheduleEditorLoadedRunsRef, scheduleEditorRunValues, scheduleEditorRuns, scheduleImportInputRef, scheduleMove, scheduleMoveDate,
-    scheduleMoving, schedulePush, scheduleSaving, scheduleView, scheduledDays, screenMode,
+    scheduleMoving, schedulePush, scheduleSaving, scheduleView, scheduleWriteAcknowledgementVersion, scheduledDays, screenMode,
     serverCheeseByName, serverCheeseNames, serverCheeseRowsByName, serverDoughNames, serverDoughRowsByName, serverDoughTrayByName,
     serverDoughVariantsByName, serverDoughWeightByName, serverMixNames, serverMixRowsByName, serverPin, serverSauceNames,
     serverSauceRowsByName, setActiveStopId, setActiveTab, setBrandFlavors, setBrandInput,
@@ -13633,7 +13624,7 @@ export default function Home() {
     scheduleAdvancedRunId, scheduleDeleteConfirm, scheduleDeletingDate, scheduleEditorBaselineLoading, scheduleEditorDate,
     scheduleEditorIsLiveDay, scheduleEditorRunValues, scheduleEditorRuns,
     scheduleMove, scheduleMoveDate, scheduleMoving, scheduleSaving,
-    scheduleView, scheduledDays, screenMode,
+    scheduleView, scheduleWriteAcknowledgementVersion, scheduledDays, screenMode,
     serverCheeseByName, serverCheeseNames, serverCheeseRowsByName,
     serverDoughNames, serverDoughRowsByName, serverDoughTrayByName,
     serverDoughVariantsByName, serverDoughWeightByName,

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultDayBreaks } from "../dayTimeline";
 import { loadScheduleEditorRunBaseline } from "../scheduleEditorReconciliation";
+import { loadDeletedItems } from "../storage";
 import { DEFAULT_VALUES, type DayState, type SyncPayload } from "../types";
 import { saveScheduledDay, type SaveScheduledDayDeps } from "./homeDeferredActions";
 
@@ -75,6 +76,7 @@ describe("saveScheduledDay destination baseline", () => {
       scheduleEditorBreaks: defaultDayBreaks(),
       scheduleEditorBaselineLoading: false,
       scheduleEditorDate: destinationDate,
+      scheduleEditorLoadedRunsRef: { current: openedDayA.runs },
       scheduleEditorSaveBaselineRef: { current: destinationBaseline },
       scheduleEditorRuns: draftRuns,
       scheduleEditorRunValues: {
@@ -104,5 +106,74 @@ describe("saveScheduledDay destination baseline", () => {
       flavor: "Pepperoni",
     }]);
     expect(draftRuns).toHaveLength(1);
+  });
+
+  it("preserves a peer's pending run when the editor never displayed it", async () => {
+    const formatDate = (date: Date) => [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+    const todayDate = formatDate(new Date());
+    const displayedRun = { id: "run-a", brand: "Test Brand", flavor: "Pepperoni" };
+    const peerRun = { id: "run-b", brand: "Other Brand", flavor: "Cheese" };
+    const draftRuns = [
+      { ...displayedRun, casesNeeded: 1 },
+      { id: "run-c", brand: "New Brand", flavor: "Crust", casesNeeded: 1 },
+    ];
+    const liveDay = {
+      date: todayDate,
+      runs: [displayedRun, peerRun],
+      currentIndex: 0,
+      breaks: defaultDayBreaks(),
+      resetAt: 0,
+    } as unknown as DayState;
+    const buildSyncPayload = vi.fn((dayState: DayState) => ({
+      dayState,
+      deletedItems: loadDeletedItems(),
+    } as unknown as SyncPayload));
+    const pushTodayCanonical = vi.fn(async () => new Response("{}", { status: 200 }));
+
+    await saveScheduledDay({
+      buildSyncPayload,
+      consumeCanonicalSyncWriteResponse: vi.fn(async () => ({
+        body: {},
+        stale: false,
+        recoverableConflict: false,
+      })),
+      currentRunId: "run-a",
+      dayStateRef: { current: liveDay },
+      fetchSchedulePayload: vi.fn(async () => ({
+        available: true,
+        payload: null,
+        snapshotId: "unused",
+      })),
+      form: { reset: vi.fn() } as unknown as SaveScheduledDayDeps["form"],
+      lastFormRunIdRef: { current: "run-a" },
+      pushTodayCanonical,
+      resetFieldArrays: vi.fn(),
+      scheduleEditorBreaks: defaultDayBreaks(),
+      scheduleEditorBaselineLoading: false,
+      scheduleEditorDate: todayDate,
+      scheduleEditorLoadedRunsRef: { current: [displayedRun] },
+      scheduleEditorSaveBaselineRef: { current: { date: todayDate, runs: [displayedRun, peerRun] } },
+      scheduleEditorRuns: draftRuns,
+      scheduleEditorRunValues: {
+        "run-a": { ...DEFAULT_VALUES, casesNeeded: 1, pizzasPerCase: 12 },
+        "run-c": { ...DEFAULT_VALUES, casesNeeded: 1, pizzasPerCase: 12 },
+      },
+      setDayState: vi.fn(),
+      setScheduleAdvancedRunId: vi.fn(),
+      setScheduledDays: vi.fn(),
+      setScheduleError: vi.fn(),
+      setScheduleSaving: vi.fn(),
+      setScheduleView: vi.fn(),
+    } as unknown as SaveScheduledDayDeps);
+
+    expect(pushTodayCanonical).toHaveBeenCalledOnce();
+    const payload = buildSyncPayload.mock.results[0]?.value as SyncPayload | undefined;
+    expect(payload?.dayState?.runs.map((run) => run.id)).toEqual(["run-a", "run-c", "run-b"]);
+    expect(payload?.deletedItems?.runs ?? []).not.toContain("run-b");
+    expect(loadDeletedItems().runs ?? []).not.toContain("run-b");
   });
 });

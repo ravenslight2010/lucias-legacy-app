@@ -86,6 +86,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
     buildProgressAwareTimelineRuns,
     scheduleEditorBaselineLoading,
     scheduleEditorLoadedRunsRef,
+    scheduleWriteAcknowledgementVersion,
     selectScheduleEditorDate,
     dayState,
     currentRunId,
@@ -129,6 +130,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
     if (!boardMode && scheduleView === "list") listHeadingRef.current?.focus();
   }, [boardMode, scheduleView]);
   const refreshKey = JSON.stringify({
+    scheduleWriteAcknowledgementVersion,
     scheduled: scheduledDays.map((day) => [day.date, day.revision ?? 0, day.runCount]),
     todayBreaks: dayState?.breaks ?? [],
     todayRuns: liveRuns.map((run) => {
