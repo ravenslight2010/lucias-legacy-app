@@ -18,7 +18,8 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:16
+        # Pull the official Docker Library image directly, not the hosted runner's ECR mirror.
+        image: docker.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: api-load-ci
