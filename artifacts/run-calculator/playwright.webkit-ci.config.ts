@@ -3,6 +3,7 @@ import { webkitLaunchOptions } from "./e2e/webkit-runtime";
 import ciConfig from "./playwright.ci.config";
 
 const webkitOptions = webkitLaunchOptions();
+const isFocusedLocalRun = process.env.PLAYWRIGHT_WEBKIT_FOCUSED_LOCAL === "1";
 const {
   use: inheritedUse,
   projects: _chromiumProjects,
@@ -25,11 +26,28 @@ export default defineConfig(
         sourceRevision: process.env.GITHUB_SHA ?? "",
       },
     },
-    outputDir: "test-results/ci-webkit",
+    outputDir: isFocusedLocalRun
+      ? "test-results/local-webkit-focused"
+      : "test-results/ci-webkit",
     reporter: [
       ["list"],
-      ["html", { outputFolder: "playwright-report/ci-webkit", open: "never" }],
-      ["json", { outputFile: "playwright-report/ci-webkit-results.json" }],
+      [
+        "html",
+        {
+          outputFolder: isFocusedLocalRun
+            ? "playwright-report/local-webkit-focused"
+            : "playwright-report/ci-webkit",
+          open: "never",
+        },
+      ],
+      [
+        "json",
+        {
+          outputFile: isFocusedLocalRun
+            ? "playwright-report/local-webkit-focused-results.json"
+            : "playwright-report/ci-webkit-results.json",
+        },
+      ],
     ],
     use: webkitOptions ? { launchOptions: webkitOptions } : {},
     projects: [

@@ -208,6 +208,11 @@ project, starts local API and web servers, and sets `DATABASE_URL` and
 exactly one existing spec and one non-empty `--grep` case pattern to prevent
 accidentally starting the full inventory. It does not read or use an existing
 `DATABASE_URL`, shared development database, or production database.
+Focused-run evidence is kept separate from CI output: test attachments and
+results go to `test-results/local-webkit-focused/`, the HTML report goes to
+`playwright-report/local-webkit-focused/`, and the JSON report goes to
+`playwright-report/local-webkit-focused-results.json`. Full CI WebKit runs
+continue using `test-results/ci-webkit/` and `playwright-report/ci-webkit/`.
 
 This native WebKit command is supported on a Linux host where Playwright can
 install its browser dependencies. In the current Replit Nix workspace, the

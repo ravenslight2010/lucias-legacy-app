@@ -39,6 +39,7 @@ export RELEASE_BROWSER_API_PORT="$api_port"
 export RELEASE_BROWSER_WEB_PORT="$web_port"
 export PLAYWRIGHT_API_BASE_URL="$api_url"
 export PLAYWRIGHT_BASE_URL="$web_url"
+export PLAYWRIGHT_WEBKIT_FOCUSED_LOCAL=1
 export STAFF_SIGNUP_CODE=local-webkit-disposable-signup-code
 export AUTH_TOKEN_SECRET=local-webkit-disposable-session-secret
 export SESSION_SECRET=local-webkit-disposable-session-secret

@@ -348,6 +348,15 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(webkitConfig, /Desktop Safari/);
   assert.match(chromiumCiConfig, /ci-results\.json/);
   assert.match(webkitConfig, /ci-webkit-results\.json/);
+  assert.match(webkitConfig, /PLAYWRIGHT_WEBKIT_FOCUSED_LOCAL === "1"/);
+  assert.match(webkitConfig, /test-results\/local-webkit-focused/);
+  assert.match(webkitConfig, /playwright-report\/local-webkit-focused/);
+  assert.match(webkitConfig, /test-results\/ci-webkit/);
+  assert.match(webkitConfig, /playwright-report\/ci-webkit/);
+  const focusedWebkitRunner = readFileSync(new URL(
+    "./run-local-webkit-ci.sh", import.meta.url,
+  ), "utf8");
+  assert.match(focusedWebkitRunner, /PLAYWRIGHT_WEBKIT_FOCUSED_LOCAL=1/);
   assert.match(source, /id: browser-cache/);
   assert.match(source, /PLAYWRIGHT_CACHE_MATCHED_KEY/);
   assert.match(source, /Summarize browser coverage, reliability, and timing/);
