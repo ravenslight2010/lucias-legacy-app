@@ -184,6 +184,40 @@ E2E_TEST_DB=1 E2E_APPROVED_DESTRUCTIVE_MODE=1 \
   pnpm --filter @workspace/run-calculator run test:e2e:webkit
 ```
 
+Run one case from the full CI WebKit inventory locally on a supported Linux
+host. Install WebKit and its native system dependencies once:
+
+```sh
+pnpm --filter @workspace/run-calculator exec playwright install --with-deps webkit
+```
+
+Point `DATABASE_URL` at a dedicated disposable PostgreSQL database whose name
+contains `e2e`, `test`, or `tmp`, then select a single spec and case:
+
+```sh
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/webkit_e2e \
+  pnpm --filter @workspace/run-calculator run test:e2e:webkit-ci:local -- \
+  e2e/screen-off-wake.spec.ts \
+  --grep "A. running run: counter jumps by full 50-case delta in one wake tick"
+```
+
+The local command starts the API and web servers against that same
+`DATABASE_URL`, points fixture requests at the local API, and uses the
+`playwright.webkit-ci.config.ts` native WebKit project. The database safety
+guard rejects production deployments and databases without a local host,
+disposable-name marker, or explicit approved-test-mode flags. Do not set the
+approved-mode flags to bypass the disposable-name requirement for this command.
+
+This native WebKit command is supported on a Linux host where Playwright can
+install its browser dependencies. In the current Replit Nix workspace, the
+existing Nix launcher successfully started Playwright WebKit during
+verification; completing the test still requires a local PostgreSQL service
+and a disposable database. A browser-launch check alone is not a passing
+application test. On other Nix containers, an unavailable EGL platform may
+still prevent launch even after the browser and shared libraries are installed.
+A passing Playwright WebKit run is browser-engine evidence, not physical
+iPhone/iPad Safari or device testing.
+
 Run the focused Safari-emulated recipe-picker journey across desktop, phone,
 tablet portrait, and tablet landscape:
 
