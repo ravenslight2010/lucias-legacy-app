@@ -1,0 +1,97 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { defaultDayBreaks } from "../dayTimeline";
+import { loadScheduleEditorRunBaseline } from "../scheduleEditorReconciliation";
+import { DEFAULT_VALUES, type DayState, type SyncPayload } from "../types";
+import { saveScheduledDay, type SaveScheduledDayDeps } from "./homeDeferredActions";
+
+describe("saveScheduledDay destination baseline", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it("saves the draft opened on populated day A to unchanged empty day B", async () => {
+    const sourceDate = "2030-03-10";
+    const destinationDate = "2030-03-11";
+    const draftRuns = [{
+      id: "run-from-a",
+      brand: "Test Brand",
+      flavor: "Pepperoni",
+      casesNeeded: 1,
+    }];
+    const openedDayA = { date: sourceDate, runs: [{ id: "run-from-a" }] };
+    const fetchSchedulePayload = vi.fn(async (date: string) => ({
+      available: true,
+      snapshotId: "snapshot-b",
+      payload: {
+        dayState: { date, runs: [] },
+      } as unknown as SyncPayload,
+    }));
+
+    const destinationBaseline = await loadScheduleEditorRunBaseline(
+      destinationDate,
+      "2026-12-21",
+      openedDayA.runs,
+      fetchSchedulePayload,
+    );
+    expect(openedDayA.date).toBe(sourceDate);
+    expect(destinationBaseline).toEqual({ date: destinationDate, runs: [] });
+
+    const browserFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      return url.startsWith("/api/sync/scheduled?")
+        ? new Response("[]", { status: 200 })
+        : new Response("{}", { status: 200 });
+    });
+    vi.stubGlobal("fetch", browserFetch);
+
+    await saveScheduledDay({
+      buildSyncPayload: vi.fn(() => ({} as SyncPayload)),
+      consumeCanonicalSyncWriteResponse: vi.fn(async () => ({
+        body: {},
+        stale: false,
+        recoverableConflict: false,
+      })),
+      currentRunId: "",
+      dayStateRef: {
+        current: { date: "2026-12-21", runs: [], currentIndex: 0, resetAt: 0 } as unknown as DayState,
+      },
+      fetchSchedulePayload,
+      form: {} as SaveScheduledDayDeps["form"],
+      lastFormRunIdRef: { current: "" },
+      pushTodayCanonical: vi.fn(async () => new Response("{}", { status: 200 })),
+      resetFieldArrays: vi.fn(),
+      scheduleEditorBreaks: defaultDayBreaks(),
+      scheduleEditorBaselineLoading: false,
+      scheduleEditorDate: destinationDate,
+      scheduleEditorSaveBaselineRef: { current: destinationBaseline },
+      scheduleEditorRuns: draftRuns,
+      scheduleEditorRunValues: {
+        "run-from-a": { ...DEFAULT_VALUES, casesNeeded: 1, pizzasPerCase: 12 },
+      },
+      setDayState: vi.fn(),
+      setScheduleAdvancedRunId: vi.fn(),
+      setScheduledDays: vi.fn(),
+      setScheduleError: vi.fn(),
+      setScheduleSaving: vi.fn(),
+      setScheduleView: vi.fn(),
+    } as unknown as SaveScheduledDayDeps);
+
+    expect(fetchSchedulePayload).toHaveBeenCalledTimes(2);
+    expect(fetchSchedulePayload).toHaveBeenNthCalledWith(1, destinationDate);
+    expect(fetchSchedulePayload).toHaveBeenNthCalledWith(2, destinationDate);
+    expect(browserFetch).toHaveBeenCalledTimes(2);
+    const putCall = browserFetch.mock.calls[0];
+    expect(String(putCall?.[0])).toContain(`/api/sync/${destinationDate}?`);
+    const requestBody = JSON.parse(String(putCall?.[1]?.body)) as {
+      payload: { dayState: { date: string; runs: { id: string; brand: string; flavor: string }[] } };
+    };
+    expect(requestBody.payload.dayState.date).toBe(destinationDate);
+    expect(requestBody.payload.dayState.runs).toEqual([{
+      id: "run-from-a",
+      brand: "Test Brand",
+      flavor: "Pepperoni",
+    }]);
+    expect(draftRuns).toHaveLength(1);
+  });
+});
