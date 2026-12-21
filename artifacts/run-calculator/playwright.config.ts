@@ -62,10 +62,7 @@ export default defineConfig({
     "live-authority-continuation.spec.ts",
     "calendar.spec.ts",
     "release-webkit-smoke.spec.ts",
-    // Physical iOS evidence is collected by its dedicated device lane.
-    "ios-safari-pwa-device.spec.ts",
-    "android-chrome-device.spec.ts",
-    // Owner-reviewed dedicated harnesses; see docs/full-browser-inventory.md.
+    // Owner-reviewed dedicated harnesses; see docs/automated-test-coverage.md.
     // These require different servers, opt-in capture, engines, or build setup.
     "csp-production.spec.ts",
     "docker-caddy-browser-smoke.spec.ts",
@@ -74,16 +71,15 @@ export default defineConfig({
     "webkit-https.spec.ts",
     "recipe-picker-webkit.spec.ts",
   ],
-  // Physical Android checks run through the dedicated device lane. Keep the
-  // three phone-layout checks, the two Android-only sync checks, and
-  // focused-only regressions outside the full-browser Chromium contract. The
-  // exclusions live here so focused suites still run them without relying on
-  // an operator CLI grep flag. Three previously reviewed PWA sentinels remain
-  // included; the other handoff cases belong to playwright.pwa.config.ts.
+  // Keep focused phone-layout and other focused regressions outside the fixed
+  // full-browser contract. Their selected automated lanes are listed in the
+  // browser matrix, rather than relying on operator CLI grep flags. Three
+  // previously reviewed PWA sentinels remain included; other handoff cases
+  // belong to playwright.pwa.config.ts.
   // The reviewed 240-case release contract includes the
   // Summary-card live-timer focus regression. Narrow-landscape sign-in checks remain
-  // included, while physical Android suspension/restart journeys stay in the
-  // real-mobile-chromium lane.
+  // included. Native keyboard and background-suspension behavior is not
+  // claimed by browser emulation.
   grepInvert: FULL_BROWSER_EXCLUDED_CASE_PATTERN,
   projects: [
     {

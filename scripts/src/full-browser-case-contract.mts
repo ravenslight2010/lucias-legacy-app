@@ -1,5 +1,5 @@
 // Owner-reviewed stable identities from the authoritative playwright.config.ts.
-// Reconciliation and dedicated-lane ownership: docs/full-browser-inventory.md.
+// Reconciliation and dedicated-lane ownership: docs/automated-test-coverage.md.
 // Keep paths and title paths together so same-count substitutions are visible.
 export const FULL_BROWSER_EXPECTED_CASE_IDENTITIES: readonly string[] = [
   "artifacts/run-calculator/e2e/accessibility-smoke.spec.ts :: accessibility smoke › Android-sized PWA schedule editor exposes the break planner and preserves placements",
@@ -262,13 +262,8 @@ export const FULL_BROWSER_CI_EXPECTED_CASE_IDENTITIES: readonly string[] = [
   ...FULL_BROWSER_CI_ONLY_CASE_IDENTITIES,
 ];
 
-// Owner-approved synthetic local boundary. The retained real-source test also
-// fails closed at entry if another config selects it without authorization.
-export const BLOCKED_REAL_SOURCE_WORKBOOK_CASE_PATTERN =
-  /manager gets Mauro's three products in review; source audit calls are read-only$/;
 export const FULL_BROWSER_EXCLUDED_CASE_PATTERN = new RegExp(
-  `${BLOCKED_REAL_SOURCE_WORKBOOK_CASE_PATTERN.source}|` +
-  /@focused-only|@real-mobile-browser (?:physical Android Chrome|queued Target Cases edit (?:recovers after Android Chrome suspension|survives an Android Chrome process restart))|reload preserves a started Run while its Sauce chunk is held in desktop WebKit|PWA update handoff (?!auto-reloads when Home was already safe before update discovery$|preserves unsafe work, then auto-reloads after safe inactivity$|recovers an old HTML-served Home chunk onto the current build once$)/.source,
+  /@focused-only|reload preserves a started Run while its Sauce chunk is held in desktop WebKit|PWA update handoff (?!auto-reloads when Home was already safe before update discovery$|preserves unsafe work, then auto-reloads after safe inactivity$|recovers an old HTML-served Home chunk onto the current build once$)/.source,
 );
 
 export function assertFullBrowserCaseContract(discoveredCases: number): void {

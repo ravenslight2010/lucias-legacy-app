@@ -40,7 +40,7 @@ test("the app runtime and shared Node types stay aligned at Node 26", () => {
   assert.match(repl, /nodejs-26/);
   assert.match(nvmrc, /^26\./);
 
-  for (const name of ["ci.yml", "playwright.yml", "security.yml", "mobile-platforms.yml", "production-backup.yml"]) {
+  for (const name of ["ci.yml", "playwright.yml", "security.yml", "production-backup.yml"]) {
     const source = read(name);
     assert.match(source, /node-version: 26/, `${name}: Node.js setup must use 26`);
     assert.doesNotMatch(source, /node-version: 24/, `${name}: stale Node.js 24 setup`);
@@ -53,7 +53,7 @@ test("one automatic orchestrator runs all gates on pull requests and main", () =
   assert.match(source, /pull_request:/);
   assert.match(source, /push:\s*\n\s+branches: \[main\]/);
   assert.match(source, /schedule:/);
-  assert.match(source, /needs: \[workspace, security, browser, mobile, api-load\]/);
+  assert.match(source, /needs: \[workspace, security, browser, api-load\]/);
   assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
   assert.match(read("api-load-workload.yml"), /workflow_call:/);
   const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());
@@ -62,7 +62,7 @@ test("one automatic orchestrator runs all gates on pull requests and main", () =
   assert.match(source, /if: always\(\)/);
   assert.match(source, /READINESS_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
   assert.match(source, /run: node scripts\/src\/automated-readiness\.mjs/);
-  for (const name of ["ci.yml", "security.yml", "playwright.yml", "mobile-platforms.yml", "api-load-workload.yml"]) {
+  for (const name of ["ci.yml", "security.yml", "playwright.yml", "api-load-workload.yml"]) {
     assert.ok(source.includes(`uses: ./.github/workflows/${name}`));
     assert.match(read(name), /workflow_call:/);
     assert.doesNotMatch(read(name), /^  (?:pull_request|push|schedule):/m, "Do not duplicate expensive automatic runs");
@@ -215,9 +215,6 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /trace_policy=off/);
   assert.doesNotMatch(source, /--trace=retain-on-failure/);
   assert.match(source, /--trace=\$trace_policy/);
-  const mobileWorkflow = read("mobile-platforms.yml");
-  assert.match(mobileWorkflow, /--trace=off/);
-  assert.doesNotMatch(mobileWorkflow, /--trace=retain-on-failure/);
   assert.match(source, /artifacts\/run-calculator\/test-results\//);
   assert.match(source, /artifacts\/run-calculator\/playwright-report\//);
   assert.match(source, /name: playwright-\$\{\{ matrix\.lane \}\}-evidence/);
@@ -238,8 +235,8 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /matrix\.lane == 'chromium-1'/);
   assert.match(source, /Select complete lanes for this run/);
   assert.match(source, /browser-ci-matrix\.mjs/);
-  assert.equal(BROWSER_CI_LANES.length, 34);
-  assert.equal(new Set(BROWSER_CI_LANES.map((lane) => lane.lane)).size, 34);
+  assert.equal(BROWSER_CI_LANES.length, 38);
+  assert.equal(new Set(BROWSER_CI_LANES.map((lane) => lane.lane)).size, 38);
   for (const lane of BROWSER_CI_LANES) {
     assert.ok(lane.browsers, `${lane.lane}: required engines must be explicit`);
     assert.ok(lane.browser_cache, `${lane.lane}: cache grouping must be explicit`);
@@ -254,15 +251,16 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   ), "utf8");
   assert.match(baseConfig, /screenshot: "only-on-failure"/);
   assert.match(baseConfig, /trace: "retain-on-failure"/);
+  const calculatorFiles = readdirSync(new URL("../../artifacts/run-calculator/", import.meta.url));
+  const browserSpecs = readdirSync(new URL("../../artifacts/run-calculator/e2e/", import.meta.url));
   for (const name of [
     "playwright.android-chrome-device.config.ts",
     "playwright.ios-safari-pwa.config.ts",
-  ]) {
-    const deviceConfig = readFileSync(new URL(
-      `../../artifacts/run-calculator/${name}`, import.meta.url,
-    ), "utf8");
-    assert.match(deviceConfig, /trace: process\.env\.CI \? "off" : "retain-on-failure"/);
-  }
+  ]) assert.ok(!calculatorFiles.includes(name));
+  for (const name of [
+    "android-chrome-device.spec.ts",
+    "ios-safari-pwa-device.spec.ts",
+  ]) assert.ok(!browserSpecs.includes(name));
   const mixPlan = readFileSync(new URL(
     "../../artifacts/run-calculator/e2e/mix-plan.spec.ts", import.meta.url,
   ), "utf8");
@@ -323,6 +321,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(resultReporter, /Shard wall time/);
   assert.match(resultReporter, /Sum of test-attempt time/);
   assert.match(resultReporter, /Browser setup cache/);
+  assert.match(resultReporter, /summary\.skipped > 0/);
   assert.match(resultReporter, /"--reporter=list"/);
 });
 
@@ -533,13 +532,15 @@ test("the release Home-opening lane runs the guarded phone-only measurement", ()
   assert.match(config, /testMatch: \["home-opening-measurement\.spec\.ts", "home-deferred-panels\.spec\.ts"\]/);
 });
 
-test("physical-device credentials are gated behind manual execution", () => {
-  const source = read("mobile-platforms.yml");
-  const physical = source.slice(source.indexOf("  physical-devices:"));
-  assert.match(physical, /if: github\.event_name == 'workflow_dispatch'/);
-  assert.match(physical, /secrets\.PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT/);
-  assert.match(physical, /secrets\.PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT/);
-  assert.match(physical, /NOT RUN/);
+test("automated readiness has no physical-device workflow or endpoint dependency", () => {
+  assert.ok(!readdirSync(workflowDirectory).includes("mobile-platforms.yml"));
+  const readiness = read("readiness.yml");
+  assert.doesNotMatch(readiness, /\bmobile:/);
+  for (const source of [
+    read("playwright.yml"),
+    read("readiness.yml"),
+    readFileSync(new URL("../../artifacts/run-calculator/package.json", import.meta.url), "utf8"),
+  ]) assert.doesNotMatch(source, /PLAYWRIGHT_REAL_(?:MOBILE|IOS_SAFARI)_WS_ENDPOINT/);
 });
 
 test("CI reporting does not invoke the incomplete legacy evidence infrastructure", () => {

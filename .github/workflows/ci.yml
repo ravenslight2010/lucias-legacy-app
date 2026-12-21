@@ -62,7 +62,7 @@ jobs:
       - name: Run repository checks
         run: |
           node scripts/src/legacy-ci-guards.mjs -- pnpm test
-          node --test scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs
+          node --test scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs scripts/src/browser-skip-inventory.test.mjs
           node --experimental-strip-types --test scripts/src/start-api-development.test.mts
         shell: bash
       - name: Run library tests
@@ -151,7 +151,7 @@ jobs:
       - name: Run portable checks
         run: |
           pnpm test
-          node --test scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs
+          node --test scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs scripts/src/browser-skip-inventory.test.mjs
       # PostgreSQL integration coverage lives in Linux's disposable DB lane.
       - name: Run portable workspace unit suites
         if: ${{ !cancelled() }}

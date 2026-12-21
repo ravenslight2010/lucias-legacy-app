@@ -20,6 +20,13 @@ authenticated synthetic review/apply journeys run in the automatic Playwright
 workflow's importer lanes. `readiness.yml` aggregates those workflow results;
 inspect the individual job reports for the tests that actually ran.
 
+The V1 re-import regressions use generated `.xlsx` workbooks built from
+deterministic rows. They cover spec alias merges, cheese blend de-duplication,
+blend-name aliasing, and dough/sauce/cheese/premix merge and rename behavior.
+No committed test reads from `attached_assets/source-library` or requires a
+customer workbook. Private-corpus qualification remains a separate, optional
+activity and is not part of the automated regression result.
+
 ## Boundaries to preserve
 
 - Keep test workbooks synthetic and purpose-built. The public archive excludes

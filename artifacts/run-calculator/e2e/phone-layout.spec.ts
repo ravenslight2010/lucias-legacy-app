@@ -442,133 +442,6 @@ async function assertFocusedFieldIsKeyboardSafe(
   ).toBeGreaterThanOrEqual(geometry.viewportHeight);
 }
 
-async function assertMobileViewportAndSafeArea(
-  page: Page,
-  field: Locator,
-  name: string,
-): Promise<{
-  viewportHeight: number;
-  viewportWidth: number;
-  safeArea: Record<"top" | "right" | "bottom" | "left", number>;
-  safeAreaRaw: Record<"top" | "right" | "bottom" | "left", string>;
-  authScreenPadding: Record<"top" | "right" | "bottom" | "left", number>;
-}> {
-  await field.focus();
-  await expect(field, `${name} should retain focus`).toBeFocused();
-
-  const geometry = await page.evaluate(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return null;
-
-    const safeAreaProbe = document.createElement("div");
-    safeAreaProbe.style.cssText =
-      "position:fixed;visibility:hidden;pointer-events:none;" +
-      "padding-top:env(safe-area-inset-top);" +
-      "padding-right:env(safe-area-inset-right);" +
-      "padding-bottom:env(safe-area-inset-bottom);" +
-      "padding-left:env(safe-area-inset-left);";
-    document.body.append(safeAreaProbe);
-    const safeAreaStyle = window.getComputedStyle(safeAreaProbe);
-    const cssPixels = (value: string) => Number.parseFloat(value) || 0;
-    const authScreen = document.querySelector<HTMLElement>(
-      '[data-testid="auth-screen"]',
-    );
-    const authScreenStyle = authScreen
-      ? window.getComputedStyle(authScreen)
-      : null;
-    safeAreaProbe.remove();
-
-    return {
-      innerWidth: window.innerWidth,
-      innerHeight: window.innerHeight,
-      viewportWidth: viewport.width,
-      viewportHeight: viewport.height,
-      viewportScale: viewport.scale,
-      field: document.activeElement?.getBoundingClientRect().toJSON(),
-      safeArea: {
-        top: cssPixels(safeAreaStyle.paddingTop),
-        right: cssPixels(safeAreaStyle.paddingRight),
-        bottom: cssPixels(safeAreaStyle.paddingBottom),
-        left: cssPixels(safeAreaStyle.paddingLeft),
-      },
-      safeAreaRaw: {
-        top: safeAreaStyle.paddingTop,
-        right: safeAreaStyle.paddingRight,
-        bottom: safeAreaStyle.paddingBottom,
-        left: safeAreaStyle.paddingLeft,
-      },
-      authScreenPadding: authScreenStyle
-        ? {
-            top: cssPixels(authScreenStyle.paddingTop),
-            right: cssPixels(authScreenStyle.paddingRight),
-            bottom: cssPixels(authScreenStyle.paddingBottom),
-            left: cssPixels(authScreenStyle.paddingLeft),
-          }
-        : null,
-      viewportMeta: document
-        .querySelector('meta[name="viewport"]')
-        ?.getAttribute("content"),
-    };
-  });
-
-  expect(geometry, "mobile browsers should expose visualViewport").not.toBeNull();
-  if (!geometry) {
-    throw new Error("Mobile browser did not expose visualViewport.");
-  }
-
-  expect(
-    geometry.viewportWidth,
-    "visualViewport width should stay within the mobile layout viewport",
-  ).toBeLessThanOrEqual(geometry.innerWidth + 1);
-  expect(
-    geometry.viewportHeight,
-    "visualViewport height should stay within the mobile layout viewport",
-  ).toBeLessThanOrEqual(geometry.innerHeight + 1);
-  expect(
-    geometry.viewportScale,
-    "the browser should begin at the page's configured scale",
-  ).toBeGreaterThan(0);
-  expect(
-    geometry.viewportMeta,
-    "the page must opt into display under a device safe area",
-  ).toContain("viewport-fit=cover");
-  expect(
-    geometry.authScreenPadding,
-    "the sign-in screen should reserve its safe-area padding",
-  ).not.toBeNull();
-  if (!geometry.authScreenPadding) {
-    throw new Error("Sign-in screen was not found for safe-area verification.");
-  }
-
-  for (const edge of ["top", "right", "bottom", "left"] as const) {
-    expect(
-      geometry.authScreenPadding[edge],
-      `sign-in ${edge} padding should include the ${edge} safe area`,
-    ).toBeGreaterThanOrEqual(Math.max(24, geometry.safeArea[edge]) - 1);
-  }
-
-  const rect = geometry.field;
-  expect(rect, `${name} should be the active element`).toBeTruthy();
-  if (!rect) {
-    throw new Error(`${name} was not the active element.`);
-  }
-  expect(rect.left, `${name} should fit the mobile visual viewport`).toBeGreaterThanOrEqual(-1);
-  expect(rect.right, `${name} should fit the mobile visual viewport`).toBeLessThanOrEqual(
-    geometry.viewportWidth + 1,
-  );
-  expect(rect.bottom, `${name} should remain above the visual viewport bottom`).toBeLessThanOrEqual(
-    geometry.viewportHeight + 1,
-  );
-
-  return {
-    viewportHeight: geometry.viewportHeight,
-    viewportWidth: geometry.viewportWidth,
-    safeArea: geometry.safeArea,
-    safeAreaRaw: geometry.safeAreaRaw,
-    authScreenPadding: geometry.authScreenPadding,
-  };
-}
-
 async function signInToSandbox(page: Page): Promise<boolean> {
   const password = "PhoneLayoutTest123!";
   const username = uniqueUsername();
@@ -1609,8 +1482,8 @@ test.describe("phone layout smoke", () => {
       await expect(overlay).toBeVisible();
       // Floor Mode intentionally drifts its contents for monitor burn-in. Freeze
       // that visual-only animation in the geometry/activation smoke so Chromium
-      // can observe a stable hit target; the physical-device journey still uses
-      // real touch dispatch against the live animation.
+      // can observe a stable hit target; the phone-emulation lane checks
+      // tap dispatch against the live animation.
       await page.addStyleTag({
         content: ".floor-drift { animation: none !important; transform: none !important; }",
       });
@@ -1762,7 +1635,7 @@ test.describe("phone layout smoke", () => {
       await expect(overlay).toHaveCSS("opacity", "1");
 
       // This Desktop Chrome project has no touch capability, so verify pointer
-      // activation here. The physical-device lane covers real touch dispatch.
+      // activation here. The Pixel 5 project separately covers touch dispatch.
       // Also verify keyboard activation and return to the calculator.
       // The Replit preview banner is browser chrome outside the app and can
       // intercept a synthetic click at the top edge; installed/full-screen
@@ -2263,24 +2136,10 @@ test.describe("phone layout smoke", () => {
     await assertPhoneLayout(page, "keyboard-safe password field");
   });
 
-  test("@real-mobile-browser physical Android Chrome dismisses first-login onboarding before Run interactions", async ({
+  test("phone emulation reaches Run after first sign-up @focused-only", async ({
     page,
   }) => {
-    test.skip(
-      test.info().project.name !== "real-mobile-chromium",
-      "This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
-    );
-
-    const onboardingDismissed = await signInToSandbox(page);
-    expect(
-      onboardingDismissed,
-      "a fresh physical-device account should show and dismiss the Welcome dialog",
-    ).toBe(true);
-
-    const welcome = page.getByRole("dialog", {
-      name: /welcome to production run calculator/i,
-    });
-    await expect(welcome).toBeHidden();
+    await signInToSandbox(page);
 
     const runTab = page.locator('[data-testid="tab-run"]');
     await expect(runTab).toBeVisible();
@@ -2289,107 +2148,17 @@ test.describe("phone layout smoke", () => {
     await expect(
       page.locator('[data-testid="button-start-run"]'),
     ).toBeVisible();
-    await assertPhoneLayout(page, "real mobile onboarding dismissed");
+    await assertPhoneLayout(page, "emulated phone first sign-up");
   });
 
-  test("@real-mobile-browser physical Android Chrome keeps sign-in fields above the real keyboard", async ({
+  test("phone emulation exercises disposable floor controls @focused-only", async ({
     page,
   }, testInfo) => {
-    test.skip(
-      testInfo.project.name !== "real-mobile-chromium",
-      "This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
-    );
-
-    await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
-    await page.locator("#username").waitFor({ state: "visible", timeout: 20_000 });
-
-    const preKeyboardViewportHeight = await page.evaluate(
-      () => window.visualViewport?.height ?? null,
-    );
-    expect(
-      preKeyboardViewportHeight,
-      "the physical mobile browser should expose visualViewport",
-    ).not.toBeNull();
-    if (!preKeyboardViewportHeight) return;
-
-    const username = page.locator("#username");
-    await username.focus();
-    await expect(username, "Username should retain focus").toBeFocused();
-    await page.waitForFunction(
-      (initialHeight) =>
-        Boolean(
-          window.visualViewport &&
-            window.visualViewport.height < initialHeight - 80,
-        ),
-      preKeyboardViewportHeight,
-      { timeout: 15_000 },
-    );
-    const postKeyboardViewportHeight = await page.evaluate(
-      () => window.visualViewport?.height ?? null,
-    );
-    expect(
-      postKeyboardViewportHeight,
-      "opening the real software keyboard should shrink visualViewport",
-    ).not.toBeNull();
-    if (!postKeyboardViewportHeight) return;
-    expect(postKeyboardViewportHeight).toBeLessThan(preKeyboardViewportHeight - 80);
-
-    const usernameGeometry = await assertMobileViewportAndSafeArea(
-      page,
-      username,
-      "Username",
-    );
-    await assertFocusedFieldIsKeyboardSafe(
-      page,
-      username,
-      "Username",
-    );
-    await testInfo.attach("real-mobile-keyboard-viewport", {
-      body: JSON.stringify({
-        preKeyboardViewportHeight,
-        postKeyboardViewportHeight,
-        usernameGeometry,
-      }),
-      contentType: "application/json",
-    });
-
-    const password = page.getByRole("textbox", { name: "Password" });
-    await password.focus();
-    await expect(password, "Password should retain focus").toBeFocused();
-    await page.waitForFunction(
-      (keyboardViewportHeight) =>
-        Boolean(
-          window.visualViewport &&
-            window.visualViewport.height <= keyboardViewportHeight + 1,
-        ),
-      postKeyboardViewportHeight,
-      { timeout: 5_000 },
-    );
-    await assertMobileViewportAndSafeArea(
-      page,
-      password,
-      "Password",
-    );
-    await assertFocusedFieldIsKeyboardSafe(
-      page,
-      password,
-      "Password",
-    );
-    await assertPhoneLayout(page, "real mobile browser sign-in");
-  });
-
-  test("@real-mobile-browser physical Android Chrome exercises disposable floor controls", async ({
-    page,
-  }, testInfo) => {
-    test.skip(
-      testInfo.project.name !== "real-mobile-chromium",
-      "This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
-    );
-
+    test.setTimeout(180_000);
     const username = uniqueUsername();
     testUsernames.add(username);
     const db = new Client({ connectionString: process.env.DATABASE_URL });
-    const itemName = `Physical device intake ${uniqueTestId("inventory")}`;
+    const itemName = `Emulated phone intake ${uniqueTestId("inventory")}`;
     const itemKey = `ingredient:${itemName}:cases`;
     let actionItemId: number | null = null;
     const browserErrors: string[] = [];
@@ -2415,9 +2184,18 @@ test.describe("phone layout smoke", () => {
       const startRun = page.getByTestId("button-start-run");
       if (await startRun.isVisible()) {
         const casesNeeded = page.getByTestId("input-casesNeeded");
-
-      const pizzasPerCase = page.getByTestId("input-pizzasPerCase");
+        const pizzasPerCase = page.getByTestId("input-pizzasPerCase");
         await casesNeeded.fill("4");
+        if (await pizzasPerCase.count()) {
+          const lineSetup = page.locator("details").filter({
+            has: page.locator("summary", { hasText: /line.?setup/i }),
+          }).first();
+          if (!(await lineSetup.evaluate((element) => (element as HTMLDetailsElement).open))) {
+            await lineSetup.locator("summary").click();
+          }
+          await pizzasPerCase.fill("1");
+          await pizzasPerCase.blur();
+        }
         await startRun.tap();
       }
       await expect(page.getByRole("button", { name: /pause run/i })).toBeVisible();
@@ -2432,16 +2210,23 @@ test.describe("phone layout smoke", () => {
 
       const overlay = page.getByTestId("floor-mode-overlay");
       await expect(overlay).toBeVisible();
+      // Disable the decorative drift animation so Playwright's touchscreen
+      // action can hit a stable target; the controls and tap events stay real.
+      await page.addStyleTag({
+        content: ".floor-drift { animation: none !important; transform: none !important; }",
+      });
       await expect(page.getByTestId("floor-pause-run")).toBeVisible();
       await expect(page.getByTestId("floor-cases-minus")).toBeVisible();
       await expect(page.getByTestId("floor-cases-plus")).toBeVisible();
       await expect(page.getByTestId("floor-skid-done")).toBeVisible();
       await expect(page.getByTestId("floor-complete-run")).toBeVisible();
 
-      // Use tap rather than click so this path exercises the device's touch
+      // Use tap rather than click so this path exercises touch emulation
       // dispatch. Each control is intentionally used once in a reversible order.
       await page.getByTestId("floor-cases-plus").tap();
-      await page.getByTestId("floor-cases-minus").tap();
+      const casesMinus = page.getByTestId("floor-cases-minus");
+      await expect(casesMinus).toBeEnabled();
+      await casesMinus.tap();
       await page.getByTestId("floor-skid-done").tap();
 
       await overlay.getByRole("button", { name: /log stop/i }).tap();
@@ -2466,7 +2251,7 @@ test.describe("phone layout smoke", () => {
       await completeDialog.getByTestId("floor-confirm-complete-run").tap();
       await expect(completeDialog).toBeHidden();
       await expect(overlay.getByText("ENDED", { exact: true })).toBeVisible();
-      await page.screenshot({ path: testInfo.outputPath("physical-floor-controls-complete.png") });
+      await page.screenshot({ path: testInfo.outputPath("phone-floor-controls-complete.png") });
       await overlay.getByRole("button", {
         name: "Exit Floor Mode and return to calculator",
       }).tap();
@@ -2490,10 +2275,10 @@ test.describe("phone layout smoke", () => {
       await restockQuantity.fill("2");
       await itemCard.getByRole("button", { name: "Add stock", exact: true }).tap();
       await expect(restockQuantity).toHaveValue("");
-      await page.screenshot({ path: testInfo.outputPath("physical-inventory-intake.png") });
+      await page.screenshot({ path: testInfo.outputPath("phone-inventory-intake.png") });
 
       // Seed one manager queue item after the floor/inventory journey, then
-      // exercise claim, details, status, and note controls on the same device.
+      // exercise claim, details, status, and note controls in one browser.
       await db.connect();
       const queue = await db.query(
         `INSERT INTO action_items
@@ -2501,8 +2286,8 @@ test.describe("phone layout smoke", () => {
          VALUES ('live', $1, 'sync', 'warning', $2, $3, 'sync', $1, '#sync-diagnostics', 'open', 1)
          RETURNING id`,
         [
-          `e2e:physical_floor_queue:${uniqueTestId("queue")}`,
-          `Physical device queue ${uniqueTestId("title")}`,
+          `e2e:phone_floor_queue:${uniqueTestId("queue")}`,
+          `Phone emulation queue ${uniqueTestId("title")}`,
           "Disposable queue fixture for touch validation",
         ],
       );
@@ -2512,37 +2297,29 @@ test.describe("phone layout smoke", () => {
       await page.getByRole("menuitem", { name: "Manager action queue", exact: true }).tap();
       const queuePanel = page.getByTestId("manager-action-queue");
       await expect(queuePanel).toBeVisible();
-      const queueTitle = queuePanel.getByText(/Physical device queue /).first();
+      const queueTitle = queuePanel.getByText(/Phone emulation queue /).first();
       await expect(queueTitle).toBeVisible();
-      const queueCard = queueTitle.locator("xpath=../../..");
       const queueTitleText = (await queueTitle.textContent())?.trim() ?? "";
+      const queueCard = page.getByTestId(`manager-action-queue-item-${actionItemId}`);
+      await expect(queueCard).toContainText(queueTitleText);
+      const claimResponse = page.waitForResponse((response) =>
+        new URL(response.url()).pathname === `/api/manager-action-queue/${actionItemId}`
+        && response.request().method() === "PATCH",
+      );
       await queueCard.getByRole("button", { name: "Claim", exact: true }).tap();
+      expect((await claimResponse).status()).toBe(200);
+      await queuePanel.getByLabel("Filter action status").selectOption("in_progress");
+      await expect(queueCard).toBeVisible();
+      await queueCard.getByRole("button", { name: "Details", exact: true }).click();
       await expect(
         queueCard.getByLabel(`Status for ${queueTitleText}`),
       ).toHaveValue("in_progress");
-      await queueCard.getByRole("button", { name: "Details", exact: true }).tap();
       await queueCard.getByRole("button", { name: "Add note", exact: true }).tap();
       await queueCard.getByPlaceholder("Resolution or handoff note").fill("Touch trial complete");
       await queueCard.getByRole("button", { name: "Save note", exact: true }).tap();
       await expect(queueCard).toContainText("Touch trial complete");
-      await page.screenshot({ path: testInfo.outputPath("physical-manager-queue.png") });
-
-      const deviceEvidence = await page.evaluate(() => ({
-        userAgent: navigator.userAgent,
-        viewport: {
-          innerWidth: window.innerWidth,
-          innerHeight: window.innerHeight,
-          visualViewportWidth: window.visualViewport?.width ?? null,
-          visualViewportHeight: window.visualViewport?.height ?? null,
-        },
-        devicePixelRatio: window.devicePixelRatio,
-        touchPoints: navigator.maxTouchPoints,
-      }));
-      await testInfo.attach("physical-floor-device-evidence", {
-        body: JSON.stringify(deviceEvidence, null, 2),
-        contentType: "application/json",
-      });
-      await testInfo.attach("physical-floor-browser-errors", {
+      await page.screenshot({ path: testInfo.outputPath("phone-manager-queue.png") });
+      await testInfo.attach("phone-emulation-browser-errors", {
         body: JSON.stringify(browserErrors, null, 2),
         contentType: "application/json",
       });

@@ -99,7 +99,7 @@ test("manager reviews a staff issue report and retains the review after reload",
   request,
   baseURL,
 }, testInfo) => {
-  test.skip(!baseURL, "Requires the isolated browser runner.");
+  if (!baseURL) throw new Error("Requires the isolated browser runner.");
   const apiOrigin = requireLocalFixtureApiOrigin(
     "manager issue-report review browser verification",
   );
