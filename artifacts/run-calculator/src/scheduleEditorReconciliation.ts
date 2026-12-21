@@ -8,9 +8,27 @@ export function scheduleRunListChanged(
     || openedRunIds.some((id, index) => latestRuns[index]?.id !== id);
 }
 
-export interface ScheduleEditorRunBaseline {
+export interface ScheduleEditorRunBaseline<T extends { id: string } = { id: string }> {
   date: string;
-  runs: readonly { id: string }[];
+  runs: T[];
+}
+
+export async function loadScheduleEditorRunBaseline<T extends { id: string }>(
+  date: string,
+  today: string,
+  liveRuns: readonly T[],
+  fetchSchedulePayload: (date: string) => Promise<{
+    available: boolean;
+    payload: { dayState?: { runs?: readonly T[] } | null } | null;
+  }>,
+): Promise<ScheduleEditorRunBaseline<T> | null> {
+  if (date === today) return { date, runs: liveRuns.map((run) => ({ ...run })) };
+  const loaded = await fetchSchedulePayload(date);
+  if (!loaded.available) return null;
+  return {
+    date,
+    runs: loaded.payload?.dayState?.runs?.map((run) => ({ ...run })) ?? [],
+  };
 }
 
 /** Fail closed unless the comparison baseline belongs to the selected date. */

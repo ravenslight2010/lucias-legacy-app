@@ -19,6 +19,7 @@ import { reconcileRunTemplates } from "../runTemplatesRepository";
 import { FactoryDirectoryBoundary } from "../components/FactoryDirectoryBoundary";
 import { purgeLegacyPinCopies } from "../purgeLegacyPinCopies";
 import { reviewScheduleImport } from "../importScheduleReview";
+import { loadScheduleEditorRunBaseline } from "../scheduleEditorReconciliation";
 import { useEvent } from "../hooks/useEvent";
 import { createFrameRepeater } from "../frameRepeater";
 import {
@@ -6037,30 +6038,19 @@ export default function Home() {
     const requestId = ++scheduleEditorBaselineRequestRef.current;
     setScheduleEditorDate(date);
     setScheduleError(null);
-    if (date === todayStr()) {
-      scheduleEditorSaveBaselineRef.current = {
-        date,
-        runs: dayState.runs.map((run) => ({ ...run })),
-      };
-      setScheduleEditorIsLiveDay(true);
-      setScheduleEditorBaselineLoading(false);
-      return;
-    }
-
     scheduleEditorSaveBaselineRef.current = null;
     setScheduleEditorIsLiveDay(false);
     setScheduleEditorBaselineLoading(true);
-    const loaded = await fetchSchedulePayload(date);
+    const today = todayStr();
+    const baseline = await loadScheduleEditorRunBaseline(date, today, dayState.runs, fetchSchedulePayload);
     if (requestId !== scheduleEditorBaselineRequestRef.current) return;
-    if (!loaded.available) {
+    if (!baseline) {
       setScheduleError("Couldn't verify the selected date's current run list. Saving is blocked until it can be loaded.");
       setScheduleEditorBaselineLoading(false);
       return;
     }
-    scheduleEditorSaveBaselineRef.current = {
-      date,
-      runs: loaded.payload?.dayState?.runs.map((run) => ({ ...run })) ?? [],
-    };
+    scheduleEditorSaveBaselineRef.current = baseline;
+    setScheduleEditorIsLiveDay(date === today);
     setScheduleEditorBaselineLoading(false);
   });
   async function saveScheduledDay() {
