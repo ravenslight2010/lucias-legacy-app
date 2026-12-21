@@ -184,36 +184,36 @@ E2E_TEST_DB=1 E2E_APPROVED_DESTRUCTIVE_MODE=1 \
   pnpm --filter @workspace/run-calculator run test:e2e:webkit
 ```
 
-Run one case from the full CI WebKit inventory locally on a supported Linux
-host. Install WebKit and its native system dependencies once:
+Run one case from the full CI WebKit inventory locally. The command creates a
+temporary PostgreSQL cluster and database, applies the schema, and points the
+API server and browser fixtures at that database. It stops the cluster and
+removes its temporary files when the run exits. Install WebKit and its native
+system dependencies once:
 
 ```sh
 pnpm --filter @workspace/run-calculator exec playwright install --with-deps webkit
 ```
 
-Point `DATABASE_URL` at a dedicated disposable PostgreSQL database whose name
-contains `e2e`, `test`, or `tmp`, then select a single spec and case:
+Select a single spec and case:
 
 ```sh
-DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/webkit_e2e \
-  pnpm --filter @workspace/run-calculator run test:e2e:webkit-ci:local -- \
+pnpm --filter @workspace/run-calculator run test:e2e:webkit-ci:local -- \
   e2e/screen-off-wake.spec.ts \
   --grep "A. running run: counter jumps by full 50-case delta in one wake tick"
 ```
 
-The local command starts the API and web servers against that same
-`DATABASE_URL`, points fixture requests at the local API, and uses the
-`playwright.webkit-ci.config.ts` native WebKit project. The database safety
-guard rejects production deployments and databases without a local host,
-disposable-name marker, or explicit approved-test-mode flags. Do not set the
-approved-mode flags to bypass the disposable-name requirement for this command.
+The local command uses the `playwright.webkit-ci.config.ts` native WebKit
+project, starts local API and web servers, and sets `DATABASE_URL` and
+`PLAYWRIGHT_API_BASE_URL` from the same newly-created local cluster. It accepts
+exactly one existing spec and one non-empty `--grep` case pattern to prevent
+accidentally starting the full inventory. It does not read or use an existing
+`DATABASE_URL`, shared development database, or production database.
 
 This native WebKit command is supported on a Linux host where Playwright can
 install its browser dependencies. In the current Replit Nix workspace, the
 existing Nix launcher successfully started Playwright WebKit during
-verification; completing the test still requires a local PostgreSQL service
-and a disposable database. A browser-launch check alone is not a passing
-application test. On other Nix containers, an unavailable EGL platform may
+verification. A browser-launch check alone is not a passing application test.
+On other Nix containers, an unavailable EGL platform may
 still prevent launch even after the browser and shared libraries are installed.
 A passing Playwright WebKit run is browser-engine evidence, not physical
 iPhone/iPad Safari or device testing.
