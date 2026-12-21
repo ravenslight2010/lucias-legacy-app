@@ -11,8 +11,19 @@ describe("saveScheduledDay destination baseline", () => {
   });
 
   it("saves the draft opened on populated day A to unchanged empty day B", async () => {
-    const sourceDate = "2030-03-10";
-    const destinationDate = "2030-03-11";
+    const formatDate = (date: Date) => [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+    const today = new Date();
+    const sourceDay = new Date(today);
+    sourceDay.setDate(sourceDay.getDate() + 1);
+    const destinationDay = new Date(today);
+    destinationDay.setDate(destinationDay.getDate() + 2);
+    const todayDate = formatDate(today);
+    const sourceDate = formatDate(sourceDay);
+    const destinationDate = formatDate(destinationDay);
     const draftRuns = [{
       id: "run-from-a",
       brand: "Test Brand",
@@ -30,7 +41,7 @@ describe("saveScheduledDay destination baseline", () => {
 
     const destinationBaseline = await loadScheduleEditorRunBaseline(
       destinationDate,
-      "2026-12-21",
+      todayDate,
       openedDayA.runs,
       fetchSchedulePayload,
     );
