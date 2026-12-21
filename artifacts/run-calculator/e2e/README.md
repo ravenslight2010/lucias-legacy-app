@@ -214,10 +214,19 @@ results go to `test-results/local-webkit-focused/`, the HTML report goes to
 `playwright-report/local-webkit-focused-results.json`. Full CI WebKit runs
 continue using `test-results/ci-webkit/` and `playwright-report/ci-webkit/`.
 
+Verification on 2026-12-21: the documented runner created and migrated a
+disposable local PostgreSQL 16.10 database, and the selected wake case passed
+(`1 passed`). The host was Replit Nix on Linux x86_64 with Node 26.15.0; the
+browser was Playwright 1.65.2 using its native Linux WebKit/WPE 2.55.0 runtime
+in headless mode. The case simulated document visibility and clock changes in
+the browser; it did not test physical screen suspension, iPhone/iPad Safari, or
+a physical device.
+
 This native WebKit command is supported on a Linux host where Playwright can
 install its browser dependencies. In the current Replit Nix workspace, the
-existing Nix launcher successfully started Playwright WebKit during
-verification. A browser-launch check alone is not a passing application test.
+Nix launcher now selects Mesa's EGL vendor config from the same runtime data
+directories, which resolved the page-start failure seen during verification.
+A browser-launch check alone is not a passing application test.
 On other Nix containers, an unavailable EGL platform may
 still prevent launch even after the browser and shared libraries are installed.
 A passing Playwright WebKit run is browser-engine evidence, not physical
