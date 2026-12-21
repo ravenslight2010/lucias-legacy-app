@@ -8,20 +8,32 @@ import {
 } from "../../artifacts/run-calculator/scripts/chromium-shard-selection.mjs";
 import { REQUIRED_GATES } from "./automated-readiness.mjs";
 import { BROWSER_CI_LANES, browserCiMatrix } from "./browser-ci-matrix.mjs";
+import { POSTGRES_CI_IMAGE } from "./postgres-ci-image.mjs";
 
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
 
-test("database CI services use the official Docker Hub PostgreSQL image", () => {
-  for (const name of ["ci.yml", "playwright.yml", "api-load-workload.yml"]) {
+test("database CI services use the same approved official PostgreSQL manifest", () => {
+  const databaseWorkflows = new Set(["ci.yml", "playwright.yml", "api-load-workload.yml"]);
+  const workflowNames = readdirSync(workflowDirectory).filter((name) => name.endsWith(".yml"));
+  let databaseImageCount = 0;
+
+  for (const name of workflowNames) {
     const source = read(name);
-    assert.equal(
-      [...source.matchAll(/^\s+image: docker\.io\/library\/postgres:16$/gm)].length,
-      1,
-      `${name}: use the explicit official Docker Hub PostgreSQL 16 image`,
-    );
-    assert.doesNotMatch(source, /^\s+image: postgres:16$/m, `${name}: avoid implicit registry routing`);
+    const postgresImageReferences = [
+      ...source.matchAll(/^\s+image:\s*(\S*postgres\S*)\s*$/gm),
+    ].map((match) => match[1]);
+
+    if (databaseWorkflows.has(name)) {
+      assert.equal(postgresImageReferences.length, 1, `${name}: expected exactly one PostgreSQL service image`);
+      assert.equal(postgresImageReferences[0], POSTGRES_CI_IMAGE, `${name}: use the approved immutable image`);
+      databaseImageCount += postgresImageReferences.length;
+    } else {
+      assert.deepEqual(postgresImageReferences, [], `${name}: unexpected PostgreSQL image reference`);
+    }
   }
+
+  assert.equal(databaseImageCount, databaseWorkflows.size);
 });
 
 test("workflow actions are pinned and pull requests cannot use trusted-target execution", () => {
@@ -220,7 +232,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     browsers: "chromium webkit", browser_cache: "chromium-webkit",
   });
   assert.match(source, /fail-fast: false/);
-  assert.match(source, /image: docker\.io\/library\/postgres:16/);
+  assert.match(source, new RegExp(`image: ${POSTGRES_CI_IMAGE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
   assert.match(source, /POSTGRES_DB: run_calc_e2e/);
   assert.match(source, /E2E_APPROVED_DESTRUCTIVE_MODE: "1"/);
   assert.match(source, /if: always\(\)/);
