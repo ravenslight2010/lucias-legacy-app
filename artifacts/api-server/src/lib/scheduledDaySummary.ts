@@ -1,3 +1,5 @@
+import { applyTemporaryOverrides } from "@workspace/live-calc";
+
 // Read-only summary of one stored production day for GET /sync/scheduled.
 // Pure: takes the stored JSON document and returns the fields the schedule
 // board needs. It never mutates or validates the document beyond shape checks.
@@ -89,12 +91,13 @@ function toppingsFor(values: UnknownRecord): string[] {
 }
 
 function planFor(values: UnknownRecord): ScheduledRunPlan {
+  const effective = applyTemporaryOverrides(values);
   const plan: ScheduledRunPlan = {
-    pizzasPerCase: num(values.pizzasPerCase),
-    approxLineSpeed: num(values.approxLineSpeed),
-    crustsPerCycle: num(values.crustsPerCycle),
-    cycleSpeed: num(values.cycleSpeed),
-    freezerTime: num(values.freezerTime),
+    pizzasPerCase: num(effective.pizzasPerCase),
+    approxLineSpeed: num(effective.approxLineSpeed),
+    crustsPerCycle: num(effective.crustsPerCycle),
+    cycleSpeed: num(effective.cycleSpeed),
+    freezerTime: num(effective.freezerTime),
     sauce: text(values.frontlineRecipeName).trim(),
     toppings: toppingsFor(values),
   };
@@ -102,7 +105,7 @@ function planFor(values: UnknownRecord): ScheduledRunPlan {
     "speedAdjustment", "preTunnelMin", "postTunnelMin", "pressOvenMin", "frontlineMin",
   ];
   for (const key of optional) {
-    const value = finite(values[key]);
+    const value = finite(effective[key]);
     if (value !== undefined) plan[key] = value;
   }
   return plan;

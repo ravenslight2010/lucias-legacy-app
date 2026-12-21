@@ -73,7 +73,7 @@ export default function DayColumn(props: DayColumnProps): ReactElement {
       ref={setNodeRef}
       aria-label={`${weekdayShort(date)} ${dayOfMonth(date)}`}
       data-testid={`board-day-${date}`}
-      className={`${mobileVisible ? "flex" : "hidden md:flex"} min-w-0 flex-col rounded-xl border bg-muted/20 ${isOver ? "border-primary ring-2 ring-primary/40" : "border-border/60"} ${date < today ? "opacity-60" : ""}`}
+      className={`${mobileVisible ? "flex" : "hidden md:flex print:flex"} min-w-0 flex-col rounded-xl border bg-muted/20 ${isOver ? "border-primary ring-2 ring-primary/40" : "border-border/60"} ${date < today ? "opacity-60" : ""}`}
     >
       <header className="space-y-1 border-b border-border/50 p-2">
         <div className="flex items-center justify-between gap-2">
@@ -87,7 +87,7 @@ export default function DayColumn(props: DayColumnProps): ReactElement {
         </div>
         <div className={`rounded px-1.5 py-1 text-[11px] font-medium ${STATUS_STYLE[clocks.status]}`}>
           {clocks.lineStopMin === null ? (
-            STATUS_WORD.empty
+            runs.length === 0 ? STATUS_WORD.empty : "Timing unavailable"
           ) : (
             <>
               <div>Line stop {formatClock(clocks.lineStopMin)} · {STATUS_WORD[clocks.status]}</div>
@@ -117,7 +117,7 @@ export default function DayColumn(props: DayColumnProps): ReactElement {
               date={date}
               index={i}
               count={runs.length}
-              canEdit={canEdit}
+              canEdit={canEdit && date >= today}
               missing={missingById.get(run.id)}
               allergenFlag={flaggedRunIds.has(run.id)}
               moveTargets={targets}

@@ -3198,7 +3198,13 @@ router.get("/sync/scheduled", async (req: Request, res: Response): Promise<void>
   // "tomorrow" a day early.
   const today = clientToday(req);
   const lowerBound = includeToday ? gte(dailySyncTable.date, today) : gt(dailySyncTable.date, today);
-  const conditions = [lowerBound, eq(dailySyncTable.scope, currentScope())];
+  // The board sends a bounded week explicitly and needs past days within that
+  // window. Keep the legacy future-only default for unbounded requests.
+  const hasExplicitRange = from !== null && to !== null;
+  const conditions = [
+    ...(hasExplicitRange ? [] : [lowerBound]),
+    eq(dailySyncTable.scope, currentScope()),
+  ];
   if (from) conditions.push(gte(dailySyncTable.date, from));
   if (to) conditions.push(lte(dailySyncTable.date, to));
   const rows = await db

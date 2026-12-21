@@ -2,9 +2,10 @@
 // The JSX moved here is kept behavior-identical to its original implementation.
 // @ts-nocheck
 import type { ReactElement } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { CHANGEOVER_MINUTES_KEY, LINE_STOP_TIME_KEY } from "../types";
 import { getChangeoverMinutes, getLineStopTime } from "../factoryDataSync";
+import { factoryDirectoryVersion, subscribeFactoryDirectory } from "../factoryDirectory";
 import { loadCompletedHistoryForActiveScope } from "../completedHistorySync";
 import {
   collectChangeoverSamples, suggestChangeoverMinutes, MIN_CHANGEOVER_SAMPLES,
@@ -281,6 +282,14 @@ export default function ManageSettingsDialog(): ReactElement {
       return Object.fromEntries(all.map((x) => [x.field, x]));
     } catch { return {}; }
   }, [manageCategory, changeover]);
+  const factoryDirectoryRevision = useSyncExternalStore(
+    subscribeFactoryDirectory,
+    factoryDirectoryVersion,
+    factoryDirectoryVersion,
+  );
+  useEffect(() => {
+    setLineStopTime(getLineStopTime());
+  }, [factoryDirectoryRevision]);
 
         // ListPanel / GroupedPanel are module-scope components (see top of
         // file) — do NOT define components inside this IIFE, they'd remount

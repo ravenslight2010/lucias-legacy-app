@@ -14,16 +14,20 @@ const days = [
   ] },
 ];
 
-function renderBoard(canEdit: boolean) {
+function renderBoard(
+  canEdit: boolean,
+  options: { today?: string; refreshKey?: string | number } = {},
+) {
   return render(
     <WeekBoard
-      today="2026-12-21"
+      today={options.today ?? "2026-12-21"}
       canEdit={canEdit}
       productionStart="07:00"
       lineStopTarget="19:15"
       senderId="t"
       onMoveRun={async () => true}
       onClose={() => {}}
+      refreshKey={options.refreshKey}
     />,
   );
 }
@@ -39,6 +43,7 @@ describe("WeekBoard", () => {
     await waitFor(() => expect(screen.getByTestId("board-run-a")).toBeTruthy());
     expect(screen.getByText("Crust")).toBeTruthy();
     expect(screen.getByTestId("board-day-2026-12-21").textContent).toMatch(/Line stop \d{1,2}:\d{2}/);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Week schedule" }));
   });
 
   it("offers move controls to editors only", async () => {
@@ -50,5 +55,52 @@ describe("WeekBoard", () => {
     await waitFor(() => expect(screen.getByTestId("board-run-a")).toBeTruthy());
     expect(screen.queryAllByLabelText(/to another day/)).toHaveLength(0);
     expect(screen.getByText("View only")).toBeTruthy();
+  });
+
+  it("reloads after accepted schedule data changes while the board stays open", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(days), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const board = renderBoard(true, { refreshKey: "revision-1" });
+    await waitFor(() => expect(screen.getByTestId("board-run-a")).toBeTruthy());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    board.rerender(
+      <WeekBoard
+        today="2026-12-21"
+        canEdit
+        productionStart="07:00"
+        lineStopTarget="19:15"
+        senderId="t"
+        onMoveRun={async () => true}
+        onClose={() => {}}
+        refreshKey="revision-2"
+      />,
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("does not offer editing controls for past runs and keeps columns printable", async () => {
+    renderBoard(true, { today: "2026-12-23" });
+    await waitFor(() => expect(screen.getByTestId("board-run-a")).toBeTruthy());
+    const pastDay = screen.getByTestId("board-day-2026-12-21");
+    expect(pastDay.querySelectorAll('[aria-label*="to another day"]')).toHaveLength(0);
+    expect(pastDay.className).toContain("print:flex");
+  });
+
+  it("distinguishes missing timing from an empty day", async () => {
+    const missingTiming = [{
+      date: "2026-12-21", runCount: 1, revision: 4, breaks: [],
+      runs: [{
+        id: "missing", brand: "Alpha", flavor: "Cheese", casesNeeded: 100,
+        dieType: "12in", allergen: "none", mode: "dough", started: false,
+        plan: { pizzasPerCase: 0, approxLineSpeed: 0, crustsPerCycle: 0, cycleSpeed: 0, freezerTime: 0 },
+      }],
+    }];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(missingTiming), { status: 200 })));
+    renderBoard(true);
+    await waitFor(() => expect(screen.getByTestId("board-run-missing")).toBeTruthy());
+    const dayText = screen.getByTestId("board-day-2026-12-21").textContent ?? "";
+    expect(dayText).toContain("Timing unavailable");
+    expect(dayText).not.toContain("Nothing planned");
   });
 });
