@@ -36,7 +36,9 @@ powershell -NoProfile -Command ^
   "$archive=Join-Path $env:TEMP ('lucia-legacy-'+$commit+'.zip');" ^
   "$extract=Join-Path $env:TEMP ('lucia-legacy-'+[Guid]::NewGuid().ToString());" ^
   "Invoke-WebRequest -Uri ('https://codeload.github.com/'+$repo+'/zip/'+$commit) -OutFile $archive -UseBasicParsing;" ^
-  "Expand-Archive -LiteralPath $archive -DestinationPath $extract;" ^
+  "New-Item -ItemType Directory -Path $extract -Force | Out-Null;" ^
+  "& tar.exe -xf $archive -C $extract;" ^
+  "if ($LASTEXITCODE -ne 0) { throw 'Could not extract source archive' };" ^
   "$staged=Join-Path $extract 'lucias-legacy-app-'+$commit;" ^
   "if (-not (Test-Path -LiteralPath (Join-Path $staged 'package.json'))) { throw 'Downloaded source did not contain package.json' };" ^
   "$stagedTarget='%SOURCE%.new'; if (Test-Path -LiteralPath $stagedTarget) { Remove-Item -LiteralPath $stagedTarget -Recurse -Force }; Move-Item -LiteralPath $staged -Destination $stagedTarget;" ^
@@ -44,7 +46,7 @@ powershell -NoProfile -Command ^
   "Set-Content -LiteralPath (Join-Path '%ROOT%' 'config\source-sha.pending.txt') -Value $commit -Encoding ASCII;" ^
   "Remove-Item -LiteralPath $archive,$extract -Recurse -Force -ErrorAction SilentlyContinue;"
 if errorlevel 1 (
-  echo Download failed. Check internet access and try again.
+  echo Download or extract failed. Check internet access and try again.
   pause
   exit /b 1
 )
