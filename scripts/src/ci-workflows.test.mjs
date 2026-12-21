@@ -12,6 +12,18 @@ import { BROWSER_CI_LANES, browserCiMatrix } from "./browser-ci-matrix.mjs";
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
 
+test("database CI services use the official Docker Hub PostgreSQL image", () => {
+  for (const name of ["ci.yml", "playwright.yml", "api-load-workload.yml"]) {
+    const source = read(name);
+    assert.equal(
+      [...source.matchAll(/^\s+image: docker\.io\/library\/postgres:16$/gm)].length,
+      1,
+      `${name}: use the explicit official Docker Hub PostgreSQL 16 image`,
+    );
+    assert.doesNotMatch(source, /^\s+image: postgres:16$/m, `${name}: avoid implicit registry routing`);
+  }
+});
+
 test("workflow actions are pinned and pull requests cannot use trusted-target execution", () => {
   for (const name of readdirSync(workflowDirectory).filter((name) => name.endsWith(".yml"))) {
     const source = read(name);
@@ -208,7 +220,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     browsers: "chromium webkit", browser_cache: "chromium-webkit",
   });
   assert.match(source, /fail-fast: false/);
-  assert.match(source, /image: postgres:16/);
+  assert.match(source, /image: docker\.io\/library\/postgres:16/);
   assert.match(source, /POSTGRES_DB: run_calc_e2e/);
   assert.match(source, /E2E_APPROVED_DESTRUCTIVE_MODE: "1"/);
   assert.match(source, /if: always\(\)/);
