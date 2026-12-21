@@ -7,3 +7,18 @@ export function scheduleRunListChanged(
   return openedRunIds.length !== latestRuns.length
     || openedRunIds.some((id, index) => latestRuns[index]?.id !== id);
 }
+
+export interface ScheduleEditorRunBaseline {
+  date: string;
+  runs: readonly { id: string }[];
+}
+
+/** Fail closed unless the comparison baseline belongs to the selected date. */
+export function scheduleRunListChangedForDate(
+  baseline: ScheduleEditorRunBaseline | null | undefined,
+  selectedDate: string,
+  latestRuns: readonly { id: string }[] | null | undefined,
+): boolean {
+  if (!baseline || baseline.date !== selectedDate) return true;
+  return scheduleRunListChanged(baseline.runs.map((run) => run.id), latestRuns);
+}

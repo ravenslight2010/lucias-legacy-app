@@ -84,7 +84,9 @@ export default function ScheduledDaysDialog(): ReactElement | null {
     calculateDayTimeline,
     productionStartTime,
     buildProgressAwareTimelineRuns,
+    scheduleEditorBaselineLoading,
     scheduleEditorLoadedRunsRef,
+    selectScheduleEditorDate,
     dayState,
     currentRunId,
     form,
@@ -614,7 +616,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                           <Button
                             type="button"
                             variant="outline"
-                            disabled={scheduleEditorIsLiveDay}
+                            disabled={scheduleEditorIsLiveDay || scheduleEditorBaselineLoading || scheduleSaving}
                             aria-label="Choose production date"
                             data-testid="schedule-date-trigger"
                             data-date-value={scheduleEditorDate}
@@ -646,7 +648,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                               const year = date.getFullYear();
                               const month = String(date.getMonth() + 1).padStart(2, "0");
                               const day = String(date.getDate()).padStart(2, "0");
-                              setScheduleEditorDate(`${year}-${month}-${day}`);
+                              void selectScheduleEditorDate(`${year}-${month}-${day}`);
                               setScheduleCalendarOpen(false);
                             }}
                           />
@@ -918,11 +920,11 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                       </button>
                       <button
                         type="button"
-                        disabled={!scheduleEditorDate || scheduleSaving || scheduleEditorRuns.length === 0 || scheduleEditorRuns.some(r => !r.brand)}
+                        disabled={!scheduleEditorDate || scheduleSaving || scheduleEditorBaselineLoading || scheduleEditorRuns.length === 0 || scheduleEditorRuns.some(r => !r.brand)}
                         onClick={saveScheduledDay}
                         className="flex-1 py-2 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        {scheduleSaving ? "Saving…" : "Save Schedule"}
+                        {scheduleEditorBaselineLoading ? "Loading date…" : scheduleSaving ? "Saving…" : "Save Schedule"}
                       </button>
                     </div>
                   </div>
