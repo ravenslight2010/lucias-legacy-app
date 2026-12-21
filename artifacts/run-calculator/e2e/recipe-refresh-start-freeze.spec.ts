@@ -1801,6 +1801,22 @@ for (const scenario of sharedRecipeFreezeScenarios) {
         waitForSyncWritesToSettle(page),
         waitForSyncWritesToSettle(peer),
       ]);
+      // Selecting a run can backfill catalog identities into its recipe rows.
+      // Settle that separate metadata write on the upcoming run before testing
+      // the shared recipe refresh so it cannot race the acknowledged mix save.
+      await page.getByTestId("tab-run").click();
+      await page.getByRole("button", { name: "Select run 2", exact: true }).click();
+      await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
+      await Promise.all([
+        waitForSyncWritesToSettle(page),
+        waitForSyncWritesToSettle(peer),
+      ]);
+      await page.getByRole("button", { name: "Select run 1", exact: true }).click();
+      await expect(page.getByText("Run 1 of 2", { exact: true })).toBeVisible();
+      await Promise.all([
+        waitForSyncWritesToSettle(page),
+        waitForSyncWritesToSettle(peer),
+      ]);
       const [pendingBefore, peerPendingBefore] = await Promise.all([
         readIngredientDetail(page, upcomingRunId),
         readIngredientDetail(peer, upcomingRunId),
