@@ -96,6 +96,10 @@ import { prepareShippingImport } from "./shippingImport";
 import { prepareDoughGuideImport } from "./recipeGuideImport";
 import { prepareSpecImport } from "./specImport";
 import { parseRunWorkbook } from "./utils/runExcel";
+import {
+  syntheticWorkbookBuffer,
+  syntheticWorkbookWithRangeBuffer,
+} from "./test/syntheticImportWorkbooks";
 
 type ManifestFile = {
   path: string;
@@ -115,6 +119,77 @@ const statusCounts = (entries: Array<{ status: string }>) =>
     counts[entry.status] = (counts[entry.status] ?? 0) + 1;
     return counts;
   }, {});
+
+describe("synthetic workbook preparation safeguards", () => {
+  it("prepares synthetic content without invoking the AI parser", async () => {
+    parseSpy.mockReset();
+
+    const prepared = await prepareSpecImport(
+      syntheticWorkbookBuffer("Synthetic", [
+        ["Synthetic workbook"],
+        ["No customer data"],
+      ]),
+      "synthetic-workbook.xlsx",
+      undefined,
+      { allowAi: false, includeSourcePreview: false },
+    );
+
+    expect(prepared.sourceEvidence?.sourceText).toContain("Synthetic workbook");
+    expect(parseSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["row range", "A1:A20001"],
+    ["column range", "A1:KO1"],
+    ["cell count", "A1:Z20000"],
+  ])("rejects a synthetic workbook beyond the %s limit", async (_limit, ref) => {
+    await expect(prepareSpecImport(
+      syntheticWorkbookWithRangeBuffer("Synthetic range", ref),
+      "synthetic-range.xlsx",
+      undefined,
+      { allowAi: false },
+    )).rejects.toThrow(/worksheet range exceeds import limits/i);
+  });
+
+  it("rejects too many worksheets before preparation", async () => {
+    const workbook = syntheticWorkbookBuffer("Synthetic 1", [["Synthetic"]], {
+      supplementalSheets: Array.from({ length: 250 }, (_, index) => ({
+        name: `Synthetic ${index + 2}`,
+        rows: [["Synthetic"]],
+      })),
+    });
+
+    await expect(prepareSpecImport(
+      workbook,
+      "synthetic-many-sheets.xlsx",
+      undefined,
+      { allowAi: false },
+    )).rejects.toThrow(/more than 250 worksheets/i);
+  });
+
+  it("rejects oversized input before trying to decode it", async () => {
+    await expect(prepareSpecImport(
+      new ArrayBuffer(25 * 1024 * 1024 + 1),
+      "synthetic-large.xlsx",
+      undefined,
+      { allowAi: false },
+    )).rejects.toThrow(/exceeds the 25 MB import limit/i);
+  });
+
+  it("rejects invalid values in a synthetic canonical schedule", async () => {
+    const workbook = syntheticWorkbookBuffer("Synthetic schedule", [
+      ["Brand", "Flavor", "Cases Planned"],
+      ["Synthetic", "Plain", -1],
+    ]);
+
+    await expect(prepareSpecImport(
+      workbook,
+      "synthetic-invalid-schedule.xlsx",
+      undefined,
+      { allowAi: false },
+    )).rejects.toThrow(/casesplanned must contain a non-negative number/i);
+  });
+});
 
 function safeFailureCode(error: unknown): string {
   const message = error instanceof Error ? error.message.toLowerCase() : "";

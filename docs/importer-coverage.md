@@ -23,9 +23,16 @@ inspect the individual job reports for the tests that actually ran.
 The V1 re-import regressions use generated `.xlsx` workbooks built from
 deterministic rows. They cover spec alias merges, cheese blend de-duplication,
 blend-name aliasing, and dough/sauce/cheese/premix merge and rename behavior.
-No committed test reads from `attached_assets/source-library` or requires a
-customer workbook. Private-corpus qualification remains a separate, optional
-activity and is not part of the automated regression result.
+`artifacts/run-calculator/src/workbookPreparationAudit.test.ts` also runs
+synthetic workbooks through the web preparation boundary in ordinary CI to
+check row/column ranges, total cell count, worksheet count, file size, and
+canonical-value safeguards without customer files or AI calls.
+
+The opt-in source-bound audit in that test reads the private-corpus evidence
+only when `WORKBOOK_AUDIT=1` is explicitly set. That separately authorized,
+source-specific qualification is not part of the automated regression result
+and must not be reported as automated coverage. No committed test reads from
+`attached_assets/source-library` or requires a customer workbook.
 
 ## Boundaries to preserve
 

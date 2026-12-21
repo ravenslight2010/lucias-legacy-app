@@ -27,6 +27,13 @@ export function syntheticWorkbookBuffer(
   ) as ArrayBuffer;
 }
 
+export function syntheticWorkbookWithRangeBuffer(
+  sheetName: string,
+  ref: string,
+): ArrayBuffer {
+  return syntheticWorkbookBuffer(sheetName, [["Synthetic workbook"]], { ref });
+}
+
 export function syntheticCheeseWorkbookBuffer(
   brand: string,
   recipeNames: readonly string[],
