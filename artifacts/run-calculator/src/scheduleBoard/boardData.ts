@@ -86,6 +86,16 @@ export async function fetchBoardWeek(
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) throw new Error(messageFrom(payload, `Couldn't load the schedule (${response.status}).`));
   if (!Array.isArray(payload)) throw new Error("The schedule response was not valid. Try loading it again.");
+  if (payload.some((day) => {
+    const record = rec(day);
+    return !record
+      || !Array.isArray(record.runs)
+      || typeof record.revision !== "number"
+      || !Number.isSafeInteger(record.revision)
+      || record.revision < 0;
+  })) {
+    throw new Error("The schedule response is missing run details. Reload the application and try again.");
+  }
   return normalizeBoardDays(payload);
 }
 
@@ -117,7 +127,7 @@ export async function postFutureReorder(
     }
     return messageFrom(payload, "Couldn't reorder that day.");
   } catch {
-    return "Couldn't reach the server. Nothing was changed.";
+    return "Couldn't confirm whether the reorder was saved. Reload the week before trying again.";
   }
 }
 

@@ -40,6 +40,14 @@ describe("requests", () => {
     expect(url).toContain("to=2026-12-27");
   });
 
+  it("rejects an older schedule response instead of showing its runs as empty", async () => {
+    const fetcher = (async () => new Response(JSON.stringify([{ date: "2026-12-22", runCount: 2 }]), {
+      status: 200,
+    })) as unknown as typeof fetch;
+    await expect(fetchBoardWeek("2026-12-21", "2026-12-22", "2026-12-28", fetcher))
+      .rejects.toThrow(/missing run details/);
+  });
+
   it("maps a revision conflict to a friendly message", async () => {
     const fetcher = (async () => new Response(JSON.stringify({ code: "SCHEDULE_REVISION_CONFLICT" }), { status: 409 })) as unknown as typeof fetch;
     const msg = await postFutureReorder({ date: "2026-12-22", revision: 1 }, ["a"], "me", fetcher);
@@ -49,5 +57,11 @@ describe("requests", () => {
   it("returns null on success", async () => {
     const fetcher = (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch;
     expect(await postFutureReorder({ date: "2026-12-22", revision: 1 }, ["a"], "me", fetcher)).toBeNull();
+  });
+
+  it("reports an uncertain result when the reorder response is lost", async () => {
+    const fetcher = (async () => { throw new Error("connection dropped"); }) as unknown as typeof fetch;
+    expect(await postFutureReorder({ date: "2026-12-22", revision: 1 }, ["a"], "me", fetcher))
+      .toMatch(/Couldn't confirm whether the reorder was saved/);
   });
 });

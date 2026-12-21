@@ -1,7 +1,7 @@
 // The Home context intentionally remains a broad, application-owned runtime bag.
 // The JSX moved here is kept behavior-identical to its original implementation.
 // @ts-nocheck
-import type { ReactElement } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 import { useHomeCtx } from "../contexts/HomeCtx";
 import type { DayBreaks, FormValues } from "../types";
 import WeekBoard from "../scheduleBoard/WeekBoard";
@@ -22,6 +22,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
     X,
     isManager,
     scheduledDays,
+    runValuesById,
     scheduledAttentionState,
     scheduledLoadError,
     refreshScheduledDays,
@@ -121,6 +122,25 @@ export default function ScheduledDaysDialog(): ReactElement | null {
   const boardMode = scheduleView === "board" || canManageFactorySettings === false;
   const liveToday = todayStr();
   const liveRuns = dayState?.runs ?? [];
+  const listHeadingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!boardMode && scheduleView === "list") listHeadingRef.current?.focus();
+  }, [boardMode, scheduleView]);
+  const refreshKey = JSON.stringify({
+    scheduled: scheduledDays.map((day) => [day.date, day.revision ?? 0, day.runCount]),
+    todayBreaks: dayState?.breaks ?? [],
+    todayRuns: liveRuns.map((run) => {
+      const values = runValuesById.get(run.id) ?? {};
+      return [
+        run.id, run.brand, run.flavor, run.subTab, run.startedAt ?? null, run.endedAt ?? null,
+        values.casesNeeded, values.dieType, values.allergen,
+        values.pizzasPerCase, values.approxLineSpeed, values.crustsPerCycle, values.cycleSpeed,
+        values.speedAdjustment, values.freezerTime, values.preTunnelMin, values.postTunnelMin,
+        values.pressOvenMin, values.frontlineMin,
+        values.tempCycleSpeed, values.tempCrustsPerCycle, values.tempFreezerTime,
+      ];
+    }),
+  });
 
   return (
           <DialogLayerProvider value={80}>
@@ -139,6 +159,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                     if (idx >= 0) moveRun(idx, idx + delta);
                   }}
                   todayLiveOrder={liveRuns.map((r) => r.id)}
+                  refreshKey={refreshKey}
                   onOpenDay={canManageFactorySettings ? (date) => openScheduleEditor(date) : undefined}
                   onShowList={canManageFactorySettings ? () => setScheduleView("list") : undefined}
                   onClose={() => setShowScheduleDialog(false)}
@@ -148,7 +169,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                 <>
                   <div className="flex items-center gap-2 px-5 py-4 border-b border-border/40">
                     <CalendarPlus className="w-5 h-5 text-primary shrink-0" />
-                    <h2 id="scheduled-days-dialog-title" className="text-base font-bold flex-1">Scheduled Days</h2>
+                    <h2 ref={listHeadingRef} tabIndex={-1} id="scheduled-days-dialog-title" className="text-base font-bold flex-1">Scheduled Days</h2>
                     <button type="button" onClick={() => setScheduleView("board")} className="rounded border border-border px-2 py-1 text-xs font-medium hover:bg-muted">Week board</button>
                     <button type="button" aria-label="Close scheduled days" onClick={() => setShowScheduleDialog(false)} className="text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button>
                   </div>

@@ -2,9 +2,10 @@
 // The JSX moved here is kept behavior-identical to its original implementation.
 // @ts-nocheck
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { CHANGEOVER_MINUTES_KEY, LINE_STOP_TIME_KEY } from "../types";
 import { getChangeoverMinutes, getLineStopTime } from "../factoryDataSync";
+import { factoryDirectoryVersion, subscribeFactoryDirectory } from "../factoryDirectory";
 import { DEFAULT_CHANGEOVER_MINUTES, MAX_CHANGEOVER_MIN } from "../scheduleBoard/changeover";
 import { useContainedDialogFocus } from "../hooks/useContainedDialogFocus";
 import { useHomeCtx } from "../contexts/HomeCtx";
@@ -266,6 +267,14 @@ export default function ManageSettingsDialog(): ReactElement {
   } = useHomeCtx();
   const [lineStopTime, setLineStopTime] = useState<string>(() => getLineStopTime());
   const [changeover, setChangeover] = useState(() => getChangeoverMinutes());
+  const factoryDirectoryRevision = useSyncExternalStore(
+    subscribeFactoryDirectory,
+    factoryDirectoryVersion,
+    factoryDirectoryVersion,
+  );
+  useEffect(() => {
+    setLineStopTime(getLineStopTime());
+  }, [factoryDirectoryRevision]);
 
         // ListPanel / GroupedPanel are module-scope components (see top of
         // file) — do NOT define components inside this IIFE, they'd remount

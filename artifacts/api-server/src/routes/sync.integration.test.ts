@@ -5203,6 +5203,30 @@ describe("GET /sync/scheduled — client-local-date filtering", () => {
       "2030-03-10", "2030-03-11", "2030-03-12",
     ]);
   });
+
+  it("includes past days only inside an explicit bounded schedule range", async () => {
+    const currentWeek = await fetch(
+      `${baseUrl}/api/sync/scheduled?includeToday=1&today=2030-03-12&from=2030-03-10&to=2030-03-12`,
+      { headers: authHeaders() },
+    );
+    expect(((await currentWeek.json()) as Array<{ date: string }>).map((d) => d.date)).toEqual([
+      "2030-03-10", "2030-03-11", "2030-03-12",
+    ]);
+
+    const previousWeek = await fetch(
+      `${baseUrl}/api/sync/scheduled?today=2030-03-17&from=2030-03-10&to=2030-03-12`,
+      { headers: authHeaders() },
+    );
+    expect(((await previousWeek.json()) as Array<{ date: string }>).map((d) => d.date)).toEqual([
+      "2030-03-10", "2030-03-11", "2030-03-12",
+    ]);
+
+    const defaultWindow = await fetch(
+      `${baseUrl}/api/sync/scheduled?today=2030-03-12`,
+      { headers: authHeaders() },
+    );
+    expect(((await defaultWindow.json()) as Array<{ date: string }>).map((d) => d.date)).toEqual([]);
+  });
 });
 
 describe("POST /sync/schedule-swap — atomic date-scoped schedule exchange", () => {

@@ -30,6 +30,7 @@ import { recordPerformance } from "../performanceDiagnostics";
 import { runSharedRecipeRefresh, refreshNamedRecipeProfilesAndPropagate, orchestrateSharedRecipeRefresh, isSharedRecipeRefreshEligible } from "../profileRecipeRefresh";
 import { flushProfileQueueStrict, canonicalProfileKey, markProfileForceEdited } from "../profileServerSync";
 import { reconcileLiveScheduleSave } from "../scheduleLiveReconciliation";
+import { scheduleRunListChanged } from "../scheduleEditorReconciliation";
 import { reconcileScheduleReimport } from "../scheduleReimport";
 import { normalizeScheduledDays, type ScheduledDay } from "../scheduledDays";
 import { normalizeSelectableName } from "../setupRecipeNames";
@@ -1544,6 +1545,15 @@ export async function saveScheduledDay(deps: SaveScheduledDayDeps) {
     const scheduleBase = await fetchSchedulePayload(scheduleEditorDate);
     if (!scheduleBase.available || !scheduleBase.snapshotId) {
       setScheduleError("Couldn't load the latest plan before saving. Check your connection and try again.");
+      setScheduleSaving(false);
+      return;
+    }
+    const latestRuns = scheduleBase.payload?.dayState?.runs;
+    if (scheduleRunListChanged(
+      scheduleEditorLoadedRunsRef.current.map((run) => run.id),
+      latestRuns,
+    )) {
+      setScheduleError("The saved run list changed while this editor was open. Reopen the day before saving.");
       setScheduleSaving(false);
       return;
     }
