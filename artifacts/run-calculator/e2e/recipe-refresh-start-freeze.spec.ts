@@ -1801,6 +1801,22 @@ for (const scenario of sharedRecipeFreezeScenarios) {
         waitForSyncWritesToSettle(page),
         waitForSyncWritesToSettle(peer),
       ]);
+      // Selecting a run can backfill catalog identities into its recipe rows.
+      // Settle that separate metadata write on the upcoming run before testing
+      // the shared recipe refresh so it cannot race the acknowledged mix save.
+      await page.getByTestId("tab-run").click();
+      await page.getByRole("button", { name: "Select run 2", exact: true }).click();
+      await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
+      await Promise.all([
+        waitForSyncWritesToSettle(page),
+        waitForSyncWritesToSettle(peer),
+      ]);
+      await page.getByRole("button", { name: "Select run 1", exact: true }).click();
+      await expect(page.getByText("Run 1 of 2", { exact: true })).toBeVisible();
+      await Promise.all([
+        waitForSyncWritesToSettle(page),
+        waitForSyncWritesToSettle(peer),
+      ]);
       const [pendingBefore, peerPendingBefore] = await Promise.all([
         readIngredientDetail(page, upcomingRunId),
         readIngredientDetail(peer, upcomingRunId),
@@ -2395,6 +2411,18 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       "Transport connected · Confirmed",
       { timeout: 25_000 },
     );
+    await waitForSyncWritesToSettle(page);
+
+    // Selecting a run can backfill catalog IDs into its recipe rows. Prime the
+    // unrelated run before capturing its canonical baseline so that this
+    // metadata-only hydration cannot be mistaken for the delayed refresh.
+    await page.getByTestId("tab-run").click();
+    await page.getByRole("button", { name: "Select run 2", exact: true }).click();
+    await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
+    await waitForSyncWritesToSettle(page);
+    await page.getByRole("button", { name: "Select run 1", exact: true }).click();
+    await expect(page.getByText("Run 1 of 2", { exact: true })).toBeVisible();
+    await waitForSyncWritesToSettle(page);
 
     const originalBefore = await readIngredientDetail(page, originalRunId);
     const switchedBefore = await readIngredientDetail(page, switchedRunId);

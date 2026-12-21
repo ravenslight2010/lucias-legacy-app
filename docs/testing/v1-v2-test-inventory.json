@@ -2388,21 +2388,29 @@
       "source": "artifacts/run-calculator/src/contexts/__tests__/LiveTabMemo.snappy.test.tsx",
       "sourceSha256": "927345384abd12d60c1b6cc90bee5d005a32f837349e308dee2164ab4f288c3e",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/contexts/__tests__/LiveTabMemo.snappy.test.tsx",
-      "status": "retired-v1-feature",
-      "evidence": [],
+      "status": "architecture-specific",
+      "evidence": [
+        "artifacts/run-calculator/src/contexts/__tests__/HomeTabCtx.tab-switch.test.tsx",
+        "artifacts/run-calculator/src/contexts/__tests__/HomeRunSummaryCtx.memo.test.tsx",
+        "artifacts/run-calculator/src/contexts/__tests__/useLiveRun-allowed-callers.test.ts"
+      ],
       "targetBaseSha256": "eb5fd1e1650cf6ad900535c10d4f8eaa399b4ff3c07262d62b48de24a6fbe0ea",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Newer main removed the LiveTabMemo test surface and this test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
+      "reason": "The former monolithic LiveTabMemo harness targets the removed context architecture; focused tab-switch, memoization, and live-run tests now cover its active guarantees."
     },
     {
       "source": "artifacts/run-calculator/src/contexts/__tests__/LiveTabMemo.suite7.assertionStrength.test.ts",
       "sourceSha256": "fe8c7d894eaa851e29a0da6f6ccd026b9e3442de70634d4d056121b106b09b3d",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/contexts/__tests__/LiveTabMemo.suite7.assertionStrength.test.ts",
-      "status": "retired-v1-feature",
-      "evidence": [],
+      "status": "architecture-specific",
+      "evidence": [
+        "artifacts/run-calculator/src/contexts/__tests__/HomeTabCtx.tab-switch.test.tsx",
+        "artifacts/run-calculator/src/contexts/__tests__/HomeRunSummaryCtx.memo.test.tsx",
+        "artifacts/run-calculator/src/contexts/__tests__/useLiveRun-allowed-callers.test.ts"
+      ],
       "targetBaseSha256": "fe8c7d894eaa851e29a0da6f6ccd026b9e3442de70634d4d056121b106b09b3d",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Newer main removed the LiveTabMemo test surface and this test module. This pinned source comparison is historical evidence, not an active V1 regression requirement."
+      "reason": "This assertion-strength check depended on the removed LiveTabMemo harness; the active context behavior is exercised by focused tests."
     },
     {
       "source": "artifacts/run-calculator/src/contexts/__tests__/TickBar.animation.test.tsx",
