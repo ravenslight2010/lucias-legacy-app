@@ -117,6 +117,7 @@ export function webkitLaunchOptions(): LaunchOptions {
       // Nix paths before setting LD_PRELOAD so Node and the nix CLI keep their
       // own OpenSSL versions.
       PLAYWRIGHT_WEBKIT_LD_PRELOAD: opensslCryptoPath,
+      EGL_PLATFORM: process.env.EGL_PLATFORM ?? "surfaceless",
       LIBGL_ALWAYS_SOFTWARE: process.env.LIBGL_ALWAYS_SOFTWARE ?? "1",
       // Replit's Nix libraries are available to the browser process, but are
       // not registered in the host's Debian package database. Playwright's
