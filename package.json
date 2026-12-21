@@ -14,10 +14,12 @@
     "build:web": "pnpm --filter @workspace/run-calculator run build",
     "finalize:build": "node scripts/src/finalize-build-identity.mjs",
     "build": "pnpm run prepare:publish && pnpm run build:api && pnpm run build:web && pnpm run finalize:build",
+    "start": "pnpm --filter @workspace/api-server run start",
     "test:build-identity": "node --test scripts/src/build-source-identity.test.mjs",
+    "test:startup": "node --test scripts/src/validate-api-runtime.test.mjs scripts/src/start-api-development.test.mts",
     "test:api:unit": "pnpm --filter @workspace/api-server exec vitest run src/lib/auth.test.ts src/lib/aiJsonRetry.test.ts src/lib/dataHealsCatalog.test.ts src/lib/logger.test.ts",
     "test:web:boundaries": "pnpm --filter @workspace/run-calculator run test:deferred-home-boundary",
-    "test:readiness": "node --test scripts/src/automated-readiness.test.mjs scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs scripts/src/legacy-ci-guards.test.mjs scripts/src/postgres-tools.test.mjs scripts/src/postgres-backup.test.mjs scripts/src/postgres-backup-offsite.test.mjs scripts/src/typescript-api-boundary.test.mjs",
+    "test:readiness": "node --test scripts/src/automated-readiness.test.mjs scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs scripts/src/legacy-ci-guards.test.mjs scripts/src/postgres-tools.test.mjs scripts/src/postgres-backup.test.mjs scripts/src/postgres-backup-offsite.test.mjs scripts/src/typescript-api-boundary.test.mjs scripts/src/validate-api-runtime.test.mjs",
     "db:backup": "node scripts/src/postgres-backup.mjs",
     "db:backup:offsite": "node scripts/src/postgres-backup-offsite.mjs",
     "test:db-recovery": "node --test lib/db/migrations/postgres-backup-restore.integration.test.mjs",
@@ -26,7 +28,7 @@
     "test": "pnpm run test:readiness && pnpm run test:transfer-audit && pnpm run test:build-identity && pnpm run test:api:unit && pnpm run test:web:boundaries"
   },
   "devDependencies": {
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "typescript": "catalog:"
   }
 }

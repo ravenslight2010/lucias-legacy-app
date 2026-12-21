@@ -5,7 +5,15 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { summarizeBrowserReport } from "../../artifacts/run-calculator/scripts/ci-browser-report.mjs";
+import {
+  browserShardDiscoveryEnvironment,
+  summarizeBrowserReport,
+} from "../../artifacts/run-calculator/scripts/ci-browser-report.mjs";
+import {
+  buildChromiumShardLists,
+  chromiumShardDiscoveryEnvironment,
+  reviewedChromiumIdentities,
+} from "../../artifacts/run-calculator/scripts/chromium-shard-selection.mjs";
 import {
   balanceWebkitCases, reviewedBrowserIdentities, WEBKIT_CALIBRATION_STRATEGY,
 } from "../../artifacts/run-calculator/scripts/webkit-shard-calibration.mjs";
@@ -62,6 +70,71 @@ test("empty and partial reports fail coverage even when stats claim success", ()
   assert.equal(summarizeBrowserReport({
     suites: [{ specs: [result("expected", [["passed", 1]])] }],
   }, 2).complete, false);
+});
+
+test("WebKit discovery keeps its native shard split while Chromium receives weighted selection", () => {
+  const base = { PATH: "/test/bin" };
+  assert.deepEqual(browserShardDiscoveryEnvironment(true, base), base);
+  assert.deepEqual(browserShardDiscoveryEnvironment(true, {
+    ...base, PWTEST_SHARD_WEIGHTS: "2:1",
+  }), { ...base, PWTEST_SHARD_WEIGHTS: "2:1" });
+  assert.deepEqual(browserShardDiscoveryEnvironment(false, base), {
+    ...base, PWTEST_SHARD_WEIGHTS: "19:3:14:14",
+  });
+  assert.deepEqual(chromiumShardDiscoveryEnvironment(base), {
+    ...base, PWTEST_SHARD_WEIGHTS: "19:3:14:14",
+  });
+  assert.deepEqual(chromiumShardDiscoveryEnvironment({
+    ...base, PWTEST_SHARD_WEIGHTS: "2:1",
+  }), { ...base, PWTEST_SHARD_WEIGHTS: "2:1" });
+});
+
+test("Chromium shard generation and reporting share the same default weights", () => {
+  const temporaryRoot = mkdtempSync(resolve(tmpdir(), "chromium-shard-weights-"));
+  try {
+    const calculatorRoot = resolve(temporaryRoot, "artifacts/run-calculator");
+    const contractPath = resolve(
+      calculatorRoot,
+      "../../scripts/src/full-browser-case-contract.mts",
+    );
+    mkdirSync(resolve(contractPath, ".."), { recursive: true });
+    writeFileSync(
+      contractPath,
+      readFileSync(new URL("./full-browser-case-contract.mts", import.meta.url), "utf8"),
+    );
+    mkdirSync(resolve(calculatorRoot, "node_modules/.bin"), { recursive: true });
+    const capturePath = resolve(temporaryRoot, "weights.txt");
+    const identities = reviewedChromiumIdentities();
+    const playwrightPath = resolve(calculatorRoot, "node_modules/.bin/playwright");
+    writeFileSync(playwrightPath, `#!/usr/bin/env node
+const fs = require("node:fs");
+const identities = JSON.parse(process.env.MOCK_IDENTITIES);
+fs.appendFileSync(process.env.MOCK_WEIGHT_CAPTURE, process.env.PWTEST_SHARD_WEIGHTS + "\\n");
+const shard = process.argv[process.argv.indexOf("--shard") + 1];
+const [number, count] = shard.split("/").map(Number);
+for (const [index, identity] of identities.entries()) {
+  if (index % count !== number - 1) continue;
+  const [testPath, title] = identity.split(" :: ");
+  console.log("  [chromium] › " + testPath.slice("artifacts/run-calculator/e2e/".length) + ":1:1 › " + title);
+}
+`, { mode: 0o755 });
+
+    buildChromiumShardLists({
+      calculatorRoot,
+      allTests: identities,
+      env: {
+        PATH: process.env.PATH,
+        MOCK_IDENTITIES: JSON.stringify(identities),
+        MOCK_WEIGHT_CAPTURE: capturePath,
+      },
+    });
+    assert.deepEqual(
+      readFileSync(capturePath, "utf8").trim().split(/\r?\n/u),
+      Array(4).fill("19:3:14:14"),
+    );
+  } finally {
+    rmSync(temporaryRoot, { recursive: true, force: true });
+  }
 });
 
 test("summary discovers assignments without replacing result files or omitting timings", () => {

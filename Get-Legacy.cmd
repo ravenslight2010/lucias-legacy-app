@@ -21,6 +21,7 @@ if not %errorlevel%==0 (
 
 mkdir "%ROOT%\logs" 2>nul
 mkdir "%ROOT%\source" 2>nul
+mkdir "%ROOT%\config" 2>nul
 
 set "MODE=Installing"
 if exist "%ROOT%\app\package.json" set "MODE=Updating"
@@ -30,12 +31,18 @@ echo Config and secrets are kept.
 echo Downloading latest source from main...
 powershell -NoProfile -Command ^
   "$ErrorActionPreference='Stop';" ^
-  "$archive=Join-Path $env:TEMP 'legacy-main.zip';" ^
-  "Invoke-WebRequest -Uri 'https://codeload.github.com/ravenslight2010/lucias-legacy-app/zip/refs/heads/main' -OutFile $archive -UseBasicParsing;" ^
-  "if (Test-Path -LiteralPath '%SOURCE%') { Remove-Item -LiteralPath '%SOURCE%' -Recurse -Force };" ^
-  "$extract=Join-Path $env:TEMP ([Guid]::NewGuid().ToString());" ^
+  "$repo='ravenslight2010/lucias-legacy-app';" ^
+  "$commit=(Invoke-RestMethod -Uri ('https://api.github.com/repos/'+$repo+'/commits/main') -Headers @{'User-Agent'='lucia-legacy-installer'}).sha;" ^
+  "$archive=Join-Path $env:TEMP ('lucia-legacy-'+$commit+'.zip');" ^
+  "$extract=Join-Path $env:TEMP ('lucia-legacy-'+[Guid]::NewGuid().ToString());" ^
+  "Invoke-WebRequest -Uri ('https://codeload.github.com/'+$repo+'/zip/'+$commit) -OutFile $archive -UseBasicParsing;" ^
   "Expand-Archive -LiteralPath $archive -DestinationPath $extract;" ^
-  "Move-Item -LiteralPath (Join-Path $extract 'lucias-legacy-app-main') -Destination '%SOURCE%';"
+  "$staged=Join-Path $extract 'lucias-legacy-app-'+$commit;" ^
+  "if (-not (Test-Path -LiteralPath (Join-Path $staged 'package.json'))) { throw 'Downloaded source did not contain package.json' };" ^
+  "$stagedTarget='%SOURCE%.new'; if (Test-Path -LiteralPath $stagedTarget) { Remove-Item -LiteralPath $stagedTarget -Recurse -Force }; Move-Item -LiteralPath $staged -Destination $stagedTarget;" ^
+  "if (Test-Path -LiteralPath '%SOURCE%') { Remove-Item -LiteralPath '%SOURCE%' -Recurse -Force }; Move-Item -LiteralPath $stagedTarget -Destination '%SOURCE%';" ^
+  "Set-Content -LiteralPath (Join-Path '%ROOT%' 'config\source-sha.pending.txt') -Value $commit -Encoding ASCII;" ^
+  "Remove-Item -LiteralPath $archive,$extract -Recurse -Force -ErrorAction SilentlyContinue;"
 if errorlevel 1 (
   echo Download failed. Check internet access and try again.
   pause
@@ -46,5 +53,6 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%SOURCE%\scripts\lega
 set "EC=%ERRORLEVEL%"
 echo.
 if %EC%==0 (echo %MODE% OK - app is starting) else (echo %MODE% FAILED - see %ROOT%\logs)
+if %EC%==0 move /Y "%ROOT%\config\source-sha.pending.txt" "%ROOT%\config\source-sha.txt" >nul
 pause
 exit /b %EC%

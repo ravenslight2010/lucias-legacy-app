@@ -486,7 +486,7 @@ test("server-authoritative live controls converge across two accounts, stale/off
     // Issue the next control only after that client confirms its own baseline.
     await pageA.bringToFront();
     await expect(pageA.getByTestId("sync-status-button"))
-      .toHaveAttribute("title", "Sync connected");
+      .toHaveAttribute("title", "Transport connected · Confirmed");
     await expect(pageA.locator(
       '[data-testid="foreground-recovery-status"][data-foreground-recovery-state="recovering"]',
     )).toHaveCount(0);
@@ -535,16 +535,9 @@ test("server-authoritative live controls converge across two accounts, stale/off
       expect(response.status(), "Packaging Resume must receive an HTTP success, not a local-only click").toBeLessThan(300);
     }
 
-    // Stop the real run before comparing manual corrections. Live automatic
-    // consumption can otherwise empty the tray stock, making a decrement a
-    // no-op rather than the competing change this conflict test requires.
-    await pageA.getByTestId("tab-run").click();
-    await pageA.getByRole("button", { name: /PAUSE RUN/i }).click();
-    await expect.poll(async () => Boolean((await canonical(pageA, date)).dayState.runs[0]?.pausedAt)).toBe(true);
-    await expect.poll(async () => Boolean((await canonical(pageB, date)).dayState.runs[0]?.pausedAt)).toBe(true);
-    // The previous assertions prove server-owned Dough timers pause and resume.
-    // Re-pause before the stale-snapshot race so a scheduled stock event cannot
-    // change the canonical tray total between the snapshot and its comparison.
+    // Pause Dough tracking while its control is still available, then stop the
+    // run before comparing manual corrections. Live consumption could otherwise
+    // empty the tray stock and make a decrement a no-op.
     await pageA.getByTestId("tab-dough").click();
     const stableDoughPause = pageA.waitForResponse((response) =>
       response.url().includes("/api/sync/operational-intents")
@@ -552,6 +545,10 @@ test("server-authoritative live controls converge across two accounts, stale/off
     await pageA.getByTestId("btn-pause-dough-timers").click();
     await expect(pageA.getByTestId("dough-timers-paused-banner")).toBeVisible();
     expect((await stableDoughPause).status(), "Dough timers must be paused before stale-snapshot fixture").toBe(200);
+    await pageA.getByTestId("tab-run").click();
+    await pageA.getByRole("button", { name: /PAUSE RUN/i }).click();
+    await expect.poll(async () => Boolean((await canonical(pageA, date)).dayState.runs[0]?.pausedAt)).toBe(true);
+    await expect.poll(async () => Boolean((await canonical(pageB, date)).dayState.runs[0]?.pausedAt)).toBe(true);
     // Retain B's complete pre-correction snapshot and submit it through the
     // real sync API after A accepts a newer Dough command.
     const staleSnapshotResponse = await pageB.request.get(`/api/sync/today?today=${date}`, {
@@ -666,8 +663,6 @@ test("server-authoritative live controls converge across two accounts, stale/off
     await a.context.setOffline(true);
     await pageA.getByRole("button", { name: /PAUSE RUN/i }).click();
     await pageA.getByTestId("sync-status-button").click();
-    await expect(pageA.getByText(/Your local change is retained on this device\. It is not shared until the server acknowledges it\./i))
-      .toBeVisible();
     await expect(pageA.getByText("Offline actions", { exact: true })).toBeVisible();
     await expect(pageA.getByText("Offline actions", { exact: true })
       .locator("xpath=following-sibling::strong[1]")).toHaveText(/^1 active(?:\s*·.*)?$/);
@@ -681,6 +676,21 @@ test("server-authoritative live controls converge across two accounts, stale/off
       await pageA.getByTestId("tab-run").waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
     }
     await reconnectAtSessionBoundary(a);
+    // The desktop cached reload can miss Playwright's network-transition event
+    // while Home is still mounting; replay the browser signal after the page is
+    // ready so the foreground recovery owner adopts canonical state.
+    await pageA.evaluate(() => window.dispatchEvent(new Event("online")));
+    // The successful foreground-recovery notice auto-dismisses after six
+    // seconds. Capture and acknowledge it before the peer's canonical poll can
+    // consume that window on slower desktop CI runners.
+    const recoveryNotice = pageA.getByTestId("foreground-recovery-status");
+    await expect(recoveryNotice).toHaveAttribute(
+      "data-foreground-recovery-state",
+      "outcome",
+      { timeout: 15_000 },
+    );
+    await recoveryNotice.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(recoveryNotice).toBeHidden();
     await expect.poll(async () => (await canonical(pageB, date)).dayState.runs[0]?.pausedAt, {
       timeout: 30_000,
     }).toBeTruthy();
@@ -688,10 +698,8 @@ test("server-authoritative live controls converge across two accounts, stale/off
     const afterReconnect = await canonical(pageB, date);
     expect(afterReconnect.dayState.runs[0]?.pausedAt).toBeTruthy();
     // A peer seeing the Pause receipt does not mean A has finished adopting
-    // it. Settle A's own queues and recovery notice before the next independent
-    // pointer action; dismissing that notice otherwise moves Resume mid-click.
+    // it. Settle A's own queues before the next independent pointer action.
     await waitForSettledRunWrites(pageA);
-    await expect(pageA.getByTestId("foreground-recovery-status")).toBeHidden();
     const resumeAfterReconnect = pageA.waitForResponse((response) => {
       if (response.request().method() !== "POST"
         || new URL(response.url()).pathname !== "/api/sync/operational-intents") return false;

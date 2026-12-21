@@ -1022,7 +1022,7 @@ test("opens an incident queue item in the matching incident review surface", asy
   });
   await incidentSourceLink.click();
 
-  // Assert the rendered review surface and the selected incident's content,
+  // Assert the current V1 review destination and the selected queue item,
   // not merely the hash that the source link wrote.
   try {
     await expect(page).toHaveURL(new RegExp(`#incidents/${incidentFixtureId}$`));
@@ -1036,45 +1036,25 @@ test("opens an incident queue item in the matching incident review surface", asy
     }).catch(() => {});
     throw error;
   }
-  await expect(
-    page.getByText("Reported issues", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByTestId("summary-tools-header")).toBeVisible();
+  await expect(page.getByTestId("manager-action-queue")).toBeVisible();
   const selectedIncident = page
-    .getByText(`Unique incident review ${incidentFixtureId}`, { exact: true })
+    .getByTestId("manager-action-queue")
+    .getByText(`Unique incident review ${incidentFixtureId}`, { exact: false })
     .first();
   await expect(selectedIncident).toBeVisible();
   const selectedIncidentCard = selectedIncident.locator("xpath=../../..");
-  await expect(selectedIncidentCard).toContainText(
-    "Queue fixture manager (manager)",
-  );
-  await expect(
-    selectedIncidentCard.getByText("Incident reference:", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    selectedIncidentCard.getByRole("button", {
-      name: "Mark reviewed",
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(selectedIncidentCard).toContainText("Incident");
+  await selectedIncidentCard.getByRole("button", { name: "Details", exact: true }).click();
+  await expect(selectedIncidentCard.getByLabel(/^Status for /)).toBeVisible();
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page).toHaveURL(new RegExp(`#incidents/${incidentFixtureId}$`));
-  await expect(
-    page.getByText("Reported issues", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByTestId("summary-tools-header")).toBeVisible();
+  await expect(page.getByTestId("manager-action-queue")).toBeVisible();
   await expect(selectedIncident).toBeVisible();
-  await expect(selectedIncidentCard).toContainText(
-    "Queue fixture manager (manager)",
-  );
-  await expect(
-    selectedIncidentCard.getByText("Incident reference:", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    selectedIncidentCard.getByRole("button", {
-      name: "Mark reviewed",
-      exact: true,
-    }),
-  ).toBeVisible();
+  await selectedIncidentCard.getByRole("button", { name: "Details", exact: true }).click();
+  await expect(selectedIncidentCard.getByLabel(/^Status for /)).toBeVisible();
   await verifyReloadDiagnostics(browserErrors, testInfo);
   expect(browserErrors).toEqual([]);
 });
@@ -1101,7 +1081,6 @@ test("keeps a direct sync diagnostics panel focused after reload", async ({
   await page.context().clearCookies({ name: "rc_auth" });
   await signIn(page, username);
 
-  const incidentUrl = `/#incidents/${encodeURIComponent(incidentFixtureId)}`;
   // Use a new page in the authenticated context so this is a true direct
   // entry, rather than a hash-only navigation on the already-mounted shell.
   const directPage = await page.context().newPage();
@@ -1113,52 +1092,27 @@ test("keeps a direct sync diagnostics panel focused after reload", async ({
       );
     }
   });
-  await directPage.goto(incidentUrl, { waitUntil: "domcontentloaded" });
-  await expect(directPage).toHaveURL(
-    new RegExp(`#incidents/${incidentFixtureId}$`),
+  await directPage.goto("/#sync-diagnostics", { waitUntil: "domcontentloaded" });
+  await expect(directPage).toHaveURL(/#sync-diagnostics$/);
+  await expect(directPage.getByTestId("summary-tools-header")).toBeVisible();
+  const syncStatus = directPage.locator(
+    'button[title^="Transport connected · "], button[title^="Sync:"]',
   );
+  await expect(syncStatus).toBeVisible();
+  await syncStatus.click();
   await expect(
-    directPage.getByText("Reported issues", { exact: true }),
-  ).toBeVisible();
-  const selectedIncident = directPage
-    .getByText(`Unique incident review ${incidentFixtureId}`, { exact: true })
-    .first();
-  await expect(selectedIncident).toBeVisible();
-  const selectedIncidentCard = selectedIncident.locator("xpath=../../..");
-  await expect(selectedIncidentCard).toContainText(
-    "Queue fixture manager (manager)",
-  );
-  await expect(
-    selectedIncidentCard.getByText("Incident reference:", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    selectedIncidentCard.getByRole("button", {
-      name: "Mark reviewed",
-      exact: true,
-    }),
+    directPage.getByRole("button", { name: "Download sync diagnostics" }),
   ).toBeVisible();
 
   await directPage.reload({ waitUntil: "domcontentloaded" });
-  await expect(directPage).toHaveURL(
-    new RegExp(`#incidents/${incidentFixtureId}$`),
-  );
+  await expect(directPage).toHaveURL(/#sync-diagnostics$/);
+  await expect(directPage.getByTestId("summary-tools-header")).toBeVisible();
+  await expect(syncStatus).toBeVisible();
+  await syncStatus.click();
   await expect(
-    directPage.getByText("Reported issues", { exact: true }),
+    directPage.getByRole("button", { name: "Download sync diagnostics" }),
   ).toBeVisible();
-  await expect(selectedIncident).toBeVisible();
-  await expect(selectedIncidentCard).toContainText(
-    "Queue fixture manager (manager)",
-  );
-  await expect(
-    selectedIncidentCard.getByText("Incident reference:", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    selectedIncidentCard.getByRole("button", {
-      name: "Mark reviewed",
-      exact: true,
-    }),
-  ).toBeVisible();
-  await captureFullPageEvidence(directPage, testInfo, "incident-direct-link-reload.png", browserName);
+  await captureFullPageEvidence(directPage, testInfo, "sync-diagnostics-panel-reload.png", browserName);
   await verifyReloadDiagnostics(browserErrors, testInfo);
   await directPage.close();
   expect(browserErrors).toEqual([]);

@@ -545,10 +545,10 @@ function WarehouseCoverageCard({ coverage }: { coverage: WarehouseCoverage[] }) 
       </CardHeader>
       <CardContent className="px-4 pb-4 space-y-1.5 text-sm">
         {coverage.map((row) => (
-          <div key={row.ingredientName} className="flex items-start justify-between gap-3 rounded-md border border-border/30 bg-muted/10 px-3 py-2">
-            <div className="min-w-0">
-              <span className="font-medium">{row.ingredientName}</span>
-              <span className="block text-xs text-muted-foreground">
+          <div key={row.ingredientName} className="flex min-w-0 items-start justify-between gap-3 rounded-md border border-border/30 bg-muted/10 px-3 py-2">
+            <div className="min-w-0 flex-1">
+              <span className="font-medium [overflow-wrap:anywhere]">{row.ingredientName}</span>
+              <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">
                 Need {fmtQty(row.needed)} {row.unit} · linked {row.linkedProducts.length} product{row.linkedProducts.length === 1 ? "" : "s"}
               </span>
               {row.status === "conversion" && (
@@ -558,7 +558,7 @@ function WarehouseCoverageCard({ coverage }: { coverage: WarehouseCoverage[] }) 
                 <span className="block text-xs text-red-500">Link an inventory product to this production ingredient.</span>
               )}
               {row.transferSources.length > 0 && (
-                <span className="block text-xs text-sky-600 dark:text-sky-400">
+                <span className="block break-words text-xs text-sky-600 dark:text-sky-400 [overflow-wrap:anywhere]">
                   Can cover {fmtQty(row.transferable)} {row.unit} from{" "}
                   {row.transferSources
                     .map((source) => `${fmtQty(source.quantity)} ${row.unit} from ${source.locationName}`)
@@ -872,7 +872,7 @@ function ItemDetail({ item, locations, onChanged, expirySoonDays, productionIngr
               <option key={i.id} value={i.id}>{i.name}</option>
             ))}
           </select>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
              <Input aria-label="Production units per inventory unit" inputMode="decimal" value={conversion} onChange={(e) => setConversion(e.target.value)} placeholder={`e.g. 20 ${item.unit} → lbs`} className="h-11 text-base sm:h-9 sm:text-sm" />
              <Input aria-label="Consumption priority" inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} type="number" min="0" className="h-11 text-base sm:h-9 sm:text-sm" />
           </div>

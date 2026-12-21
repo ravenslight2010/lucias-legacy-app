@@ -200,25 +200,36 @@ test.describe("Home navigation persistence", () => {
       .toBe("run");
   });
 
-  test("keeps the Warehouse label on its direct screen after hydration and reload", async ({
+  test("keeps the Warehouse tab selected after hydration and reload", async ({
     page,
   }) => {
     const username = uid();
     testUsernames.add(username);
     await signUp(page, username);
 
-    await page.goto("/?screen=warehouse", { waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("heading", { name: /^Warehouse Needs —/ })).toBeVisible({
-      timeout: 25_000,
-    });
-    await expect(page.getByText("Warehouse", { exact: true })).toBeVisible();
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+    await page.getByTestId("tab-warehouse").click();
+    await expectSelected(page, "warehouse");
+    await expect(page.getByTestId("warehouse-page-heading")).toBeVisible();
+    await expect(
+      page.getByTestId("warehouse-page-heading").getByRole("heading", {
+        name: "Warehouse",
+        exact: true,
+      }),
+    ).toBeVisible();
     await expectNoLegacyDepartmentLabels(page);
 
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("heading", { name: /^Warehouse Needs —/ })).toBeVisible({
-      timeout: 25_000,
-    });
-    await expect(page.getByText("Warehouse", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("tab-warehouse")).toBeVisible({ timeout: 25_000 });
+    await expectSelected(page, "warehouse");
+    await expect(page.getByTestId("warehouse-page-heading")).toBeVisible();
+    await expect(
+      page.getByTestId("warehouse-page-heading").getByRole("heading", {
+        name: "Warehouse",
+        exact: true,
+      }),
+    ).toBeVisible();
     await expectNoLegacyDepartmentLabels(page);
   });
 

@@ -34,6 +34,8 @@ function fixture(engine = "webkit", healthy = true, options = {}) {
   };
   trackPageErrorsWithReloadProof(page, errors, info, options.paths ?? ["/api/incidents"]);
   const navigate = () => page.emit("request", {
+    url: () => "http://127.0.0.1:12345/",
+    method: () => "GET",
     isNavigationRequest: () => true, frame: () => page,
   });
   const diagnostic = {
@@ -115,6 +117,34 @@ test("factory-data reload diagnostics require a fresh same-origin JSON read", as
   assert.deepEqual(proof.freshBrowserReadProof, [{
     path: "/api/factory-data", status: 200, json: true,
   }]);
+});
+
+test("classifies a late cancellation only for an API read active at navigation", async () => {
+  const f = fixture("webkit", true, { paths: [{
+    path: "/api/sync/events",
+    readPath: "/api/sync/today",
+  }] });
+  const request = {
+    url: () => "http://127.0.0.1:12345/api/sync/events?clientId=private-value",
+    method: () => "GET",
+    isNavigationRequest: () => false,
+    frame: () => f.page,
+    failure: () => ({ errorText: "Load request cancelled" }),
+  };
+  f.page.emit("request", request);
+  f.navigate();
+  f.page.emit("domcontentloaded");
+  f.page.emit("requestfailed", request);
+  f.page.emit("pageerror", {
+    ...f.diagnostic,
+    message: "/127.0.0.1:12345/api/sync/events?clientId=private-value due to access control checks.",
+  });
+  await verifyReloadDiagnostics(f.errors, f.info);
+  assert.deepEqual(f.errors, []);
+  const proof = JSON.parse(f.attachments[0].value.body.toString());
+  assert.equal(proof.events[0].path, "/api/sync/events");
+  assert.equal(proof.freshBrowserReadProof[0].path, "/api/sync/today");
+  assert.equal(JSON.stringify(proof).includes("private-value"), false);
 });
 
 test("normal-operation diagnostics, genuine JS errors, and Chromium remain fatal", async () => {

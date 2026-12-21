@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as ts from "typescript/unstable/ast";
@@ -25,15 +25,20 @@ vi.mock("drizzle-orm", () => ({
 import { createSharedDiagnosticPersistence } from "./sharedDiagnosticPersistence";
 
 const sourceRoot = path.resolve(import.meta.dirname, "..");
+const temporaryRoot = realpathSync.native(tmpdir());
 const coordinatorPath = path.join(
   import.meta.dirname,
   "sharedDiagnosticPersistence.ts",
 );
 const analysisFilePrefix = path.join(
-  tmpdir(),
+  temporaryRoot,
   "shared-diagnostic-persistence.architecture-check",
 );
 const analysisVirtualFiles = new Map<string, string>();
+const analysisPathKey = (filePath: string) => {
+  const absolutePath = path.resolve(filePath);
+  return process.platform === "win32" ? absolutePath.toLowerCase() : absolutePath;
+};
 let analysisFileSequence = 0;
 let previousAnalysisFilePath: string | undefined;
 let analysisApi: API | undefined;
@@ -43,13 +48,12 @@ function withParsedSourceFile<T>(
   analyze: (sourceFile: ts.SourceFile) => T,
 ): T {
   const analysisFilePath = `${analysisFilePrefix}-${analysisFileSequence++}.ts`;
-  analysisVirtualFiles.set(analysisFilePath, source);
+  analysisVirtualFiles.set(analysisPathKey(analysisFilePath), source);
   analysisApi ??= new API({
     fs: {
       fileExists: (fileName) =>
-        analysisVirtualFiles.has(fileName) ? true : undefined,
-      readFile: (fileName) =>
-        analysisVirtualFiles.get(fileName),
+        analysisVirtualFiles.has(analysisPathKey(fileName)) ? true : undefined,
+      readFile: (fileName) => analysisVirtualFiles.get(analysisPathKey(fileName)),
     },
   });
 
@@ -62,7 +66,13 @@ function withParsedSourceFile<T>(
   previousAnalysisFilePath = analysisFilePath;
   try {
     const project = snapshot.getDefaultProjectForFile(analysisFilePath);
-    const sourceFile = project?.program.getSourceFile(analysisFilePath);
+    const sourceFile =
+      project?.program.getSourceFile(analysisFilePath) ??
+      project?.program.getSourceFile(analysisFilePath.replaceAll("\\", "/")) ??
+      project?.program.getSourceFile(analysisPathKey(analysisFilePath)) ??
+      project?.program.getSourceFile(
+        analysisPathKey(analysisFilePath).replaceAll("\\", "/"),
+      );
     if (!sourceFile) {
       throw new Error(
         `TypeScript could not parse architecture-check source at ${analysisFilePath}`,
@@ -431,7 +441,7 @@ function analyzeModule(source: string): AnalyzedModule {
 
 function hasDatabaseTransactionOnPathFromDiagnosticWriter(
   source: string,
-  modulePath = path.join(tmpdir(), "shared-diagnostic-persistence-entry.ts"),
+  modulePath = path.join(temporaryRoot, "shared-diagnostic-persistence-entry.ts"),
   sourceFiles = new Map<string, string>(),
 ): boolean {
   const analyzedModules = new Map<string, AnalyzedModule>();
@@ -620,8 +630,8 @@ describe("shared health-diagnostic persistence architecture", () => {
   });
 
   it("rejects diagnostic writers that reach transactions through imported helpers", () => {
-    const entryPath = path.join(tmpdir(), "diagnostic-writer-import-test.ts");
-    const helperPath = path.join(tmpdir(), "diagnostic-transaction-helper-test.ts");
+    const entryPath = path.join(temporaryRoot, "diagnostic-writer-import-test.ts");
+    const helperPath = path.join(temporaryRoot, "diagnostic-transaction-helper-test.ts");
     const sourceFiles = new Map([
       [
         helperPath,
@@ -645,8 +655,8 @@ describe("shared health-diagnostic persistence architecture", () => {
   });
 
   it("ignores unrelated imported helpers beside diagnostic writers", () => {
-    const entryPath = path.join(tmpdir(), "diagnostic-writer-unrelated-import-test.ts");
-    const helperPath = path.join(tmpdir(), "ordinary-helper-test.ts");
+    const entryPath = path.join(temporaryRoot, "diagnostic-writer-unrelated-import-test.ts");
+    const helperPath = path.join(temporaryRoot, "ordinary-helper-test.ts");
     const sourceFiles = new Map([
       [
         helperPath,

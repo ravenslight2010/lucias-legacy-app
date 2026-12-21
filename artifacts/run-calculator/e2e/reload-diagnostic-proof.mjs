@@ -34,6 +34,8 @@ export function trackPageErrorsWithReloadProof(
     failures: new Map(),
     unclassifiedNetworkErrors: [],
     requestEvidence: [],
+    inFlightPaths: new Map(),
+    navigationPaths: new Set(),
     navigating: false,
   };
   const group = collectors.get(errors) ?? [];
@@ -50,7 +52,11 @@ export function trackPageErrorsWithReloadProof(
       collector.requestEvidence.push(`${request.method()} ${pathname} started`);
       collector.requestEvidence = collector.requestEvidence.slice(-100);
     }
+    if (pathname && readPaths.has(pathname)) {
+      collector.inFlightPaths.set(request, pathname);
+    }
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      collector.navigationPaths = new Set(collector.inFlightPaths.values());
       collector.navigating = true;
     }
   });
@@ -67,6 +73,9 @@ export function trackPageErrorsWithReloadProof(
       );
       collector.requestEvidence = collector.requestEvidence.slice(-100);
     }
+  });
+  page.on("requestfinished", (request) => {
+    collector.inFlightPaths.delete(request);
   });
   page.on("requestfailed", (request) => {
     let pathname;
@@ -89,6 +98,7 @@ export function trackPageErrorsWithReloadProof(
     const recent = collector.failures.get(pathname) ?? [];
     recent.push({ at: Date.now(), detail: failure });
     collector.failures.set(pathname, recent.slice(-4));
+    collector.inFlightPaths.delete(request);
     const errorIndex = errors.findLastIndex((entry) => entry.includes(pathname));
     if (errorIndex >= 0) {
       errors[errorIndex] = `${errors[errorIndex]} [failed requests: ${failure}]`;
@@ -98,10 +108,14 @@ export function trackPageErrorsWithReloadProof(
   page.on("pageerror", (error) => {
     const origin = new URL(page.url()).origin;
     const path = reloadNetworkPath(error, {
-      engine, reloading: collector.navigating, origin, paths: [...readPaths.keys()],
+      engine,
+      reloading: collector.navigating || collector.navigationPaths.size > 0,
+      origin,
+      paths: [...readPaths.keys()],
     });
-    if (path) {
+    if (path && (collector.navigating || collector.navigationPaths.has(path))) {
       collector.events.push({ path, origin, readPath: readPaths.get(path) });
+      collector.navigationPaths.delete(path);
     } else {
       let errorText = formatError(error);
       const failurePath = [...collector.failures.keys()]

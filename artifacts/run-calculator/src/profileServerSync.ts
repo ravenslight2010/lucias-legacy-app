@@ -342,6 +342,19 @@ function profileValuesMatch(a: ApiProfile, b: ApiProfile): boolean {
     && canonicalJson(a.crustValues) === canonicalJson(b.crustValues);
 }
 
+function profileBlobsMatch(
+  blobs: { dough: string | null; crust: string | null } | undefined,
+  item: ApiProfile,
+): boolean {
+  if (!blobs) return false;
+  try {
+    return canonicalJson(JSON.parse(blobs.dough ?? "{}")) === canonicalJson(item.values)
+      && canonicalJson(JSON.parse(blobs.crust ?? "{}")) === canonicalJson(item.crustValues);
+  } catch {
+    return false;
+  }
+}
+
 async function apiList(): Promise<ApiProfile[]> {
   const cacheGeneration = getProfileCacheGeneration();
   if (apiListInFlight?.generation === cacheGeneration) return apiListInFlight.promise;
@@ -826,6 +839,7 @@ export async function reconcileProfilesFromServerDetailed(): Promise<ProfileReco
   for (const item of serverItems) {
     if (!item.key || item.key === "__") continue;
     if (pending.has(item.key)) continue;
+    const blobChanged = !profileBlobsMatch(nextCache.get(item.key), item);
     // A scoped cache with no value must always adopt the authenticated server
     // row. Legacy/global stamps are bookkeeping only and must never make an
     // empty new identity look newer than its canonical facility data.
@@ -845,8 +859,12 @@ export async function reconcileProfilesFromServerDetailed(): Promise<ProfileReco
         });
         stamps[item.key] = item.updatedAt;
         synced[item.key] = item.updatedAt;
-        changed = true;
-        adoptedKeys.push(item.key);
+        // Adoption triggers profile-to-run propagation. Replaying an unchanged
+        // snapshot can overwrite a newer recipe refresh from another client.
+        if (blobChanged) {
+          changed = true;
+          adoptedKeys.push(item.key);
+        }
         // Seed the fast-access :subtab key from the embedded _subTab field so
         // loadProfileSubTab() can return the correct mode without parsing the
         // full profile blob on every call. This is the mechanism that propagates

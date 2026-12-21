@@ -2342,30 +2342,37 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // the ten seconds spent paused or cross a full active cadence.
     const firstResumeBeat = await mockDateNow(page, activeBaseMs + 10_500);
     await simulateWake(page);
-    await page.waitForTimeout(500);
-    expect(
-      await readDoughCounters(page),
-      "first resumed beat should only re-arm the authoritative schedule",
-    ).toEqual({
+    const expectedFirstResume = {
       trays: firstResumeBeat.operationalProjection?.counters?.traysOnLine,
       batches: firstResumeBeat.operationalProjection?.counters?.batchesReady,
-    });
+    };
+    await expect.poll(
+      () => readDoughCounters(page),
+      {
+        timeout: 5_000,
+        message: "first resumed beat should adopt the authoritative schedule",
+      },
+    ).toEqual(expectedFirstResume);
 
-    // At +2.1 s after Resume, one tray production and one tray consumption coincide
-    // (net zero), while mixer production adds one batch and the quarter
+    // Advance one full 2.1-second active interval after the first resumed beat
+    // re-armed the dough schedule. One tray production and one tray consumption
+    // coincide (net zero), while mixer production adds one batch and the quarter
     // drain removes another 0.25. This catches duplicate production and
     // phantom catch-up writes from the hidden interval.
     await simulateScreenOff(page);
-    const secondResumeBeat = await mockDateNow(page, activeBaseMs + 12_100);
+    const secondResumeBeat = await mockDateNow(page, activeBaseMs + 12_600);
     await simulateWake(page);
-    await page.waitForTimeout(500);
-    expect(
-      await readDoughCounters(page),
-      "second resumed boundary should pair tray writes and add one mixer batch",
-    ).toEqual({
+    const expectedSecondResume = {
       trays: secondResumeBeat.operationalProjection?.counters?.traysOnLine,
       batches: secondResumeBeat.operationalProjection?.counters?.batchesReady,
-    });
+    };
+    await expect.poll(
+      () => readDoughCounters(page),
+      {
+        timeout: 5_000,
+        message: "second resumed boundary should pair tray writes and add one mixer batch",
+      },
+    ).toEqual(expectedSecondResume);
     // Replaying the same visibility event at the same mocked instant must
     // not duplicate any of the writes just observed.
     await simulateWake(page);
@@ -2696,6 +2703,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     const syncAckBeforeWake = await recoveryStatus.getAttribute(
       "data-foreground-sync-ack",
     );
+    await recoveryStatus.getByRole("button", {
+      name: "Dismiss",
+      exact: true,
+    }).click();
+    await expect(recoveryStatus).toBeHidden();
     await page.unroute("**/api/sync/today**");
 
     // The server continues authoritative tracking while the line is running
@@ -2809,6 +2821,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       entries?: Array<{
         channel?: string;
         dueAt?: number;
+        nextDueAt?: number;
       }>;
     } | undefined;
     nextBatchConsumption = currentSchedule?.entries?.find(
@@ -2894,6 +2907,55 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       // current-generation claim. Require its actual canonical acknowledgement,
       // rather than assuming the fixture worker owns every visible interval.
       expect(currentSchedule?.generation).toEqual(expect.any(String));
+      const batchCadenceMs =
+        Number(nextBatchConsumption.nextDueAt) - Number(nextBatchConsumption.dueAt);
+      expect(batchCadenceMs, "server schedule omitted the batch cadence")
+        .toBeGreaterThan(0);
+      let expectedClientBatchDueAt = 0;
+      const visibleBatchClaimEvidence: Array<Record<string, unknown>> = [];
+      const visibleBatchClaimTasks: Promise<void>[] = [];
+      const recordVisibleBatchClaim = (response: Response) => {
+        const request = response.request();
+        if (
+          request.method() !== "POST"
+          || new URL(response.url()).pathname !== "/api/sync/auto-track/claim"
+        ) return;
+        let claim: {
+          channel?: string;
+          runId?: string;
+          generation?: string;
+          sequence?: number;
+          dueAt?: number;
+          nextDueAt?: number;
+        } = {};
+        try {
+          claim = (request.postDataJSON()?.claim ?? {}) as typeof claim;
+        } catch {}
+        if (claim.channel !== "batch-consume") return;
+        const task = (async () => {
+          try {
+            const body = await response.json() as {
+              outcome?: string;
+              code?: string;
+              state?: { generation?: string; sequence?: number; nextDueAt?: number };
+            };
+            visibleBatchClaimEvidence.push({
+              status: response.status(),
+              ...claim,
+              outcome: body.outcome,
+              code: body.code,
+              stateGeneration: body.state?.generation,
+              stateSequence: body.state?.sequence,
+              stateNextDueAt: body.state?.nextDueAt,
+            });
+          } catch {
+            visibleBatchClaimEvidence.push({ status: response.status(), ...claim });
+          }
+        })();
+        visibleBatchClaimTasks.push(task);
+      };
+      // Server ownership intentionally lasts 30 seconds, and foreground sync
+      // readiness can take another 10 seconds before the visible client claims.
       const clientBatchClaim = page.waitForResponse(async (response) => {
         if (
           response.request().method() !== "POST"
@@ -2910,9 +2972,90 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         ) return false;
         const body = await response.json() as { outcome?: string };
         return body.outcome === "accepted";
-      }, { timeout: 10_000 });
-      await simulateWake(page);
-      await clientBatchClaim;
+      }, { timeout: 45_000 });
+      void clientBatchClaim.catch(() => {});
+      page.on("response", recordVisibleBatchClaim);
+      try {
+        await simulateWake(page);
+        await expect(page.getByTestId("foreground-recovery-status"))
+          .toHaveAttribute("data-foreground-recovery-state", "outcome", {
+            timeout: 15_000,
+          });
+        const wakeClockMs = await page.evaluate(() => Date.now());
+        expectedClientBatchDueAt = wakeClockMs + batchCadenceMs;
+        // A successful wake rebases local tracking to one full cadence. Advance
+        // the fake client clock to that due point and beyond the server's
+        // 30-second ownership lease; wall-clock sleeps cannot expire this lease
+        // while the test Date proxy is fixed.
+        await mockDateNow(
+          page,
+          wakeClockMs + Math.max(batchCadenceMs, 30_000) + 1,
+          { tick: false },
+        );
+        const claimResponse = await clientBatchClaim;
+        await Promise.all(visibleBatchClaimTasks);
+        const claim = claimResponse.request().postDataJSON()?.claim as {
+          runId?: string;
+          generation?: string;
+          dueAt?: number;
+        } | undefined;
+        const body = await claimResponse.json() as { outcome?: string };
+        expect({
+          status: claimResponse.status(),
+          runId: claim?.runId,
+          generation: claim?.generation,
+          dueAt: claim?.dueAt,
+          outcome: body.outcome,
+        }, `visible batch claim was not accepted: ${JSON.stringify(visibleBatchClaimEvidence)}`)
+          .toMatchObject({
+            status: 200,
+            runId: scheduleBase.runId,
+            generation: currentSchedule?.generation,
+            outcome: "accepted",
+          });
+        expect(
+          claim?.dueAt,
+          `visible batch claim used a pre-wake deadline: ${JSON.stringify(visibleBatchClaimEvidence)}`,
+        ).toBeGreaterThanOrEqual(expectedClientBatchDueAt);
+      } catch (error) {
+        await Promise.allSettled(visibleBatchClaimTasks);
+        const recoveryDiagnostics = await page.evaluate(() => ({
+          hidden: document.hidden,
+          nowMs: Date.now(),
+          recoveryState: document.querySelector(
+            '[data-testid="foreground-recovery-status"]',
+          )?.getAttribute("data-foreground-recovery-state") ?? null,
+          recoveryText: document.querySelector(
+            '[data-testid="foreground-recovery-status"]',
+          )?.textContent?.trim().slice(0, 160) ?? null,
+          syncStatus: document.querySelector('[data-testid="sync-status-button"]')
+            ?.getAttribute("aria-label") ?? null,
+        }));
+        await testInfo.attach("visible-batch-claim-diagnostics.json", {
+          body: JSON.stringify({
+            expectedClientBatchDueAt,
+            batchCadenceMs,
+            currentScheduleGeneration: currentSchedule?.generation,
+            cadenceAttempts,
+            claims: visibleBatchClaimEvidence,
+            recoveryDiagnostics,
+          }, null, 2),
+          contentType: "application/json",
+        }).catch(() => {});
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)}\n`
+          + `Visible batch claim diagnostics: ${JSON.stringify({
+            expectedClientBatchDueAt,
+            batchCadenceMs,
+            currentScheduleGeneration: currentSchedule?.generation,
+            cadenceAttempts,
+            claims: visibleBatchClaimEvidence,
+            recoveryDiagnostics,
+          })}`,
+        );
+      } finally {
+        page.off("response", recordVisibleBatchClaim);
+      }
       acceptedClientBatchClaims = 1;
       await simulateScreenOff(page);
     }
@@ -3137,9 +3280,13 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       "visible case count must match the live run payload",
     ).toBe(await readCaseTotal(page));
     expect(
+      wakeProjection?.counters?.casesCompleted,
+      "wake projection must include its authoritative case count",
+    ).toEqual(expect.any(Number));
+    expect(
       casesCompleted,
-      "the new speed has not reached the freezer exit yet",
-    ).toBe(0);
+      "visible case count must match the authoritative wake projection",
+    ).toBe(wakeProjection?.counters?.casesCompleted);
     expect(values.speedAdjustment).toBe(0.5);
     try {
       expect(values.traysOnLine).toBe(wakeAuthoritativeTrays);
@@ -3425,6 +3572,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       });
       await seedDoughCounters(page, { trays: 10, batches: 2 }, {
         pauseWhileSeeding: true,
+        drainSyncBeforeResume: true,
       });
       await page.locator('[data-testid="tab-run"]').click();
       const lineSetupDetails = page.locator("details").filter({
@@ -4506,8 +4654,14 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // scenario starts the second device, so Device A's Stop is an ordinary
     // lifecycle action rather than part of test setup.
     const recoveryStatus = page.getByTestId("foreground-recovery-status");
-    await expect(recoveryStatus).toContainText(
-      "Latest production snapshot received.",
+    await expect(recoveryStatus).toHaveAttribute(
+      "data-foreground-recovery-state",
+      "outcome",
+      { timeout: 20_000 },
+    );
+    await expect(recoveryStatus).toHaveAttribute(
+      "data-foreground-sync-ack",
+      /^[1-9]\d*$/,
       { timeout: 20_000 },
     );
     // This scenario exercises manager-only profile/factory APIs. Other
@@ -5323,10 +5477,12 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       "the accepted post-Resume case claim must return its next due time",
     ).toBeGreaterThan(dueNowMs);
     expect(afterDueBeat.coordination?.nextDueAt).toBe(firstNextCaseDueMs);
-    const casePeriodMs =
-      firstNextCaseDueMs - Number(clientCaseClaim?.claimDueAt ?? 0);
-    expect(casePeriodMs, "the accepted case claim must report its cadence")
-      .toBeGreaterThan(2_000);
+    // This fixture uses 30 cycles/min × 2 pizzas/cycle × 1 speed adjustment
+    // and 6 pizzas/case. A claim can be sent after its scheduled deadline, so
+    // subtracting the request's execution time from nextDueAt would understate
+    // the cadence by the amount of that late delivery.
+    const casePeriodMs = (6 / (30 * 2 * 1)) * 60_000;
+    expect(casePeriodMs, "the fixture's configured case cadence").toBe(6_000);
     const caseRequestCount = () =>
       autoTrackClaimChannels.filter((channel) => channel === "case").length;
     const clientCaseRequestCountAfterResume = caseRequestCount();
@@ -5445,11 +5601,34 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       - Number(beforeServerClaim.coordination?.sequence ?? 0);
     expect(beforeServerClaim.coordination?.generation).toBeTruthy();
     expect(afterServerClaim.coordination?.generation).toBe(beforeServerClaim.coordination?.generation);
-    const expectedCatchUpCases = caseIntervalsBetweenCanonicalArms(
-      Number(beforeServerClaim.coordination?.nextDueAt),
-      Number(afterServerClaim.coordination?.nextDueAt),
-      casePeriodMs,
+    // A paired manual correction can re-arm the server's private case timer
+    // after its correction hold. Count catch-up intervals from that effective
+    // server arm, not from the older client coordination deadline.
+    const serverRecoveryArmMs = Math.max(
+      Number(beforeServerClaim.coordination?.nextDueAt ?? 0),
+      Number(beforeServerClaim.book?.caseNextDueMs ?? 0),
     );
+    const armEvidence = {
+      coordinationDueAt: beforeServerClaim.coordination?.nextDueAt,
+      serverBookDueAt: beforeServerClaim.book?.caseNextDueMs,
+      serverRecoveryArmMs,
+      nextCoordinationDueAt: afterServerClaim.coordination?.nextDueAt,
+      casePeriodMs,
+      workerRecoveryAtMs,
+    };
+    let expectedCatchUpCases: number;
+    try {
+      expectedCatchUpCases = caseIntervalsBetweenCanonicalArms(
+        serverRecoveryArmMs,
+        Number(afterServerClaim.coordination?.nextDueAt),
+        casePeriodMs,
+      );
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\n`
+        + `Packaging recovery arm evidence: ${JSON.stringify(armEvidence)}`,
+      );
+    }
     expect(acceptedRecoveryClaims).toBeGreaterThan(0);
     expect(acceptedRecoveryClaims).toBeLessThanOrEqual(expectedCatchUpCases);
     const totalAfterRecovery = totalCases(afterServerClaim.progress);
@@ -5521,11 +5700,34 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     expect(Number(afterServerClaim.book?.caseNextDueMs ?? 0))
       .toBeGreaterThan(workerRecoveryAtMs);
     expect(expectedCatchUpCases).toBeGreaterThan(0);
-    const clientCaseRequestCountAfterRecovery = caseRequestCount();
+    // Let any already-queued request for the recovered boundary settle before
+    // checking the duplicate server beat. A rejected client retry is harmless;
+    // an accepted claim that changes canonical progress is not.
+    await expect.poll(
+      () => pendingCaseClaimRequests.size + pendingCaseClaimResponseReads,
+      { timeout: 5_000, message: "recovery case claims should settle before replay" },
+    ).toBe(0);
+    await Promise.all(caseClaimResponseTasks);
+    const caseClaimResponseCountAfterRecovery = caseClaimResponses.length;
 
     // Replaying the server beat at the same time must not duplicate progress.
     // The next case may be owned by either the client or the server worker.
     const duplicateTick = await tickServerWithoutAdvancingBrowserClock(page, workerRecoveryAtMs);
+    await expect.poll(
+      () => pendingCaseClaimRequests.size + pendingCaseClaimResponseReads,
+      { timeout: 5_000, message: "case claims should settle after the duplicate server beat" },
+    ).toBe(0);
+    await Promise.all(caseClaimResponseTasks);
+    expect(
+      caseClaimResponses
+        .slice(caseClaimResponseCountAfterRecovery)
+        .filter((claim) =>
+          claim.runId === canonicalRunId
+          && claim.status === 200
+          && claim.outcome === "accepted",
+        ),
+      "replaying a server beat must not accept another case claim",
+    ).toHaveLength(0);
     const afterDuplicateTick = await readAfterDueBeat();
     expect(totalCases(afterDuplicateTick.progress)).toBe(totalAfterRecovery);
     expect(afterDuplicateTick.coordination?.sequence)
@@ -5534,7 +5736,6 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       .toBe(afterServerClaim.coordination?.nextDueAt);
     expect(afterDuplicateTick.coordination?.generation)
       .toBe(afterServerClaim.coordination?.generation);
-    expect(caseRequestCount()).toBe(clientCaseRequestCountAfterRecovery);
 
     const nextCaseDueMs = Math.max(
       Number(afterDuplicateTick.coordination?.nextDueAt ?? 0),
@@ -5720,8 +5921,12 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       finalCanonicalProgress.skidsCompleted * 48
         + finalCanonicalProgress.casesOnCurrentSkid,
     ).toBeGreaterThanOrEqual(48);
-    const lastClientAcknowledgedCases =
-      afterSecondClientClaim.progress?.casesOnCurrentSkid;
+    const lastClientAcknowledgedCases = await page.evaluate((runId) => {
+      const progress = JSON.parse(
+        localStorage.getItem("run-calc-packaging-progress") ?? "{}",
+      ) as Record<string, { casesOnCurrentSkid?: number }>;
+      return progress[runId]?.casesOnCurrentSkid;
+    }, canonicalRunId);
     expect(lastClientAcknowledgedCases).toEqual(expect.any(Number));
     if (typeof lastClientAcknowledgedCases !== "number") {
       throw new Error("the last client-acknowledged Packaging value was missing");

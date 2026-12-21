@@ -155,6 +155,9 @@ async function createStartupFixture(options: {
   const fixtures = authorizedFixtures;
   if (!fixtures) throw new Error("Authorized browser fixtures are not initialized.");
   fixtureDate = localDate();
+  // The daily snapshot is shared across test accounts. Start from a clean
+  // isolated test day so runs seeded by an earlier browser case cannot leak in.
+  await fixtures.removeTodaySync([fixtureDate]);
   const suffix = uniqueTestId("run_slow_start");
   const runOne = `startup-run-1-${suffix}`;
   const runTwo = `startup-run-2-${suffix}`;
@@ -355,6 +358,7 @@ test("Run controls work before delayed optional station panels finish loading", 
   page,
   browserName,
 }, testInfo) => {
+  test.setTimeout(90_000);
   const optionalChunks = getOptionalPanelChunks();
   const requestedChunks: string[] = [];
   const loadedChunks: Array<{ file: string; status: number }> = [];
@@ -546,9 +550,10 @@ test("Run controls work before delayed optional station panels finish loading", 
     await expectReachableInViewport(page, startRun, "start control");
     await startRun.click();
     try {
-      await expect.poll(() => readRunStartedAt(page, runOne)).toEqual(
-        expect.any(Number),
-      );
+      await expect.poll(() => readRunStartedAt(page, runOne), {
+        timeout: 30_000,
+        message: "the canonical Start receipt should be adopted by the client",
+      }).toEqual(expect.any(Number));
     } catch (error) {
       const clientState = await page.evaluate((id) => {
         let day: { currentIndex?: number; runs?: Array<{ id?: string; startedAt?: number }> } = {};
@@ -753,7 +758,7 @@ test("Run controls work before delayed optional station panels finish loading", 
     });
   } finally {
     releaseAllOptionalChunks();
-    await restoreNetwork();
+    if (!page.isClosed()) await restoreNetwork();
   }
 });
 

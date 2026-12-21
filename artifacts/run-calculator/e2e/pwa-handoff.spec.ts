@@ -1830,6 +1830,10 @@ test.describe("PWA update handoff", () => {
     const server = await startVersionedServer({
       old: fixture.oldDir,
       new: fixture.newDir,
+    }, undefined, {
+      sessionRecovery: true,
+      sessionRecoveryRunId: "pwa-offline-start-run",
+      completeHomeFixture: true,
     });
 
     try {
@@ -1844,21 +1848,20 @@ test.describe("PWA update handoff", () => {
       const offlineFeatureChunkGroups = {
         "live run and app shell": ["home-"],
         "manager and setup tools": [
-          "DeferredManagementSurface-",
+          "ManageSettingsDialog-",
+          "SetupProfileEditor-",
           "StaffManagementSurface-",
           "MixesManager-",
           "ProductionRulesManager-",
           "FreezerPullItemsManager-",
-          "CycleCountManager-",
           "CheeseRecipesManager-",
           "DieLineDefaultsManager-",
           "NamedRecipesManager-",
         ],
         "warehouse and inventory": ["WarehouseTabContent-", "InventoryTab-"],
-        "quality, incidents, and downtime": [
+        "quality and data health": [
           "QcWorkflowTab-",
-          "IncidentsTab-",
-          "DowntimeTrendsTab-",
+          "DataHealthWorkspace-",
         ],
         "workbook export": ["runExcel-", "xlsx-"],
         "workbook and recipe imports": [
@@ -1920,7 +1923,11 @@ test.describe("PWA update handoff", () => {
           stagedItems: {},
         }));
       });
+      const initialHomeResponse = page.waitForResponse((response) =>
+        new URL(response.url()).pathname === "/api/sync/today" && response.status() === 200,
+      );
       await page.goto(server.baseUrl, { waitUntil: "domcontentloaded" });
+      await initialHomeResponse;
       await expect(page.getByRole("button", { name: "STOP RUN" })).toBeVisible();
       const installContract = await page.evaluate(async () => {
         const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
@@ -2050,8 +2057,13 @@ test.describe("PWA update handoff", () => {
       await page.goto("about:blank");
       await page.goto(server.baseUrl, { waitUntil: "domcontentloaded" });
       await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+      // A service-worker controller can arrive before the authenticated Home
+      // startup finishes. Keep connectivity available until the active run is
+      // restored, then verify the same run remains usable offline.
+      const stopRunButton = page.getByRole("button", { name: "STOP RUN" });
+      await expect(stopRunButton).toBeVisible({ timeout: 20_000 });
       await page.context().setOffline(true);
-      await expect(page.getByRole("button", { name: "STOP RUN" })).toBeVisible();
+      await expect(stopRunButton).toBeVisible();
       await page.goto("about:blank");
       await page.goto(server.baseUrl, { waitUntil: "domcontentloaded" });
       await expect(page.locator("body")).toHaveAttribute("data-pwa-smoke-build", "old");
@@ -2586,16 +2598,11 @@ test.describe("PWA update handoff", () => {
 
   test("keeps an authentication-blocked offline intent private across account switches", async ({
     page,
+    browserName,
   }) => {
     const pageErrors: string[] = [];
     const expectedExternalFontErrors: string[] = [];
-    page.on("pageerror", (error) => {
-      if (error.message.includes("fonts.googleapis.com/css2")) {
-        expectedExternalFontErrors.push(error.message);
-      } else {
-        pageErrors.push(error.message);
-      }
-    });
+    const classifiedWebKitBackgroundPaths: string[] = [];
     const server = await startVersionedServer(
       { old: fixture.oldDir, new: fixture.newDir },
       undefined,
@@ -2605,6 +2612,23 @@ test.describe("PWA update handoff", () => {
         sessionRecoveryRunId: "pwa-account-switch-run",
       },
     );
+    page.on("pageerror", (error) => {
+      if (error.message.includes("fonts.googleapis.com/css2")) {
+        expectedExternalFontErrors.push(error.message);
+        return;
+      }
+      // WebKit can surface a same-origin, best-effort incident-count read as
+      // an access-control page error while offline recovery changes accounts.
+      // Classify only that exact fixture-origin path; other browser errors fail.
+      const path = expectedWebKitIncidentDiagnosticPath(
+        error,
+        browserName,
+        ["/api/incidents"],
+        server.baseUrl,
+      );
+      if (path) classifiedWebKitBackgroundPaths.push(path);
+      else pageErrors.push(error.message);
+    });
 
     try {
       await page.route("https://fonts.googleapis.com/**", (route) =>
@@ -2757,6 +2781,7 @@ test.describe("PWA update handoff", () => {
         appliedIntentUsers: ["pwa-session-user"],
       });
       expect(pageErrors).toEqual([]);
+      expect(classifiedWebKitBackgroundPaths.every((path) => path === "/api/incidents")).toBe(true);
       expect(server.fixtureErrors()).toEqual([]);
       expect(expectedExternalFontErrors.every((message) =>
         message.includes("fonts.googleapis.com/css2?family=Inter"),
@@ -3040,6 +3065,7 @@ test.describe("PWA update handoff", () => {
         sessionRecovery: true,
         sessionRecoveryIntentOutbox: true,
         sessionRecoveryRunId: "pwa-permission-recovery-run",
+        masterDataBootstrap: true,
       },
     );
     server.setIntentPermissionGranted(false);
@@ -4554,18 +4580,23 @@ test.describe("PWA update handoff", () => {
   }) => {
     const pageErrors: string[] = [];
     const successfulOrigins = new Set<string>();
+    const classifiedWebKitBackgroundPaths: string[] = [];
+    const classifiedOfflineBackgroundPaths: string[] = [];
+    const offlineBackgroundReads = new Set([
+      "/api/applicator-batch-evidence",
+      "/api/factory-data",
+      "/api/master-data/bootstrap",
+    ]);
+    const offlineCandidates = new Map<string, number>();
+    const inFlightReads = new Set<Request>();
+    let intentionalOffline = false;
+    let offlineDiagnosticWindowUntil = 0;
     page.on("response", (response) => {
       if (response.ok()) successfulOrigins.add(new URL(response.url()).origin);
     });
     const exitReads = await observeWebKitExitReads(page, browserName, pageErrors, (error) => error.message);
     const consumeUnload = await observeWebKitUnloadTelemetry(page, browserName, successfulOrigins);
     const recordedExitDiagnostics: string[] = [];
-    page.on("pageerror", (error) => {
-      if (exitReads.recordIfCandidate(error)) return;
-      const telemetry = consumeUnload(error);
-      if (telemetry) { recordedExitDiagnostics.push(telemetry); return; }
-      pageErrors.push(error.message);
-    });
     const server = await startVersionedServer(
       { old: fixture.oldDir, new: fixture.newDir },
       undefined,
@@ -4577,6 +4608,52 @@ test.describe("PWA update handoff", () => {
         initialUserId: "pwa-session-manager",
       },
     );
+    const fixtureOrigin = new URL(server.baseUrl).origin;
+    const addOfflineCandidate = (pathname: string) => {
+      offlineCandidates.set(pathname, (offlineCandidates.get(pathname) ?? 0) + 1);
+    };
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (
+        request.method() !== "GET"
+        || url.origin !== fixtureOrigin
+        || !offlineBackgroundReads.has(url.pathname)
+      ) return;
+      inFlightReads.add(request);
+      if (intentionalOffline) addOfflineCandidate(url.pathname);
+    });
+    page.on("requestfinished", (request) => inFlightReads.delete(request));
+    page.on("requestfailed", (request) => inFlightReads.delete(request));
+    page.on("pageerror", (error) => {
+      if (exitReads.recordIfCandidate(error)) return;
+      const telemetry = consumeUnload(error);
+      if (telemetry) { recordedExitDiagnostics.push(telemetry); return; }
+      const path = expectedWebKitIncidentDiagnosticPath(
+        error,
+        browserName,
+        ["/api/incidents"],
+        server.baseUrl,
+      );
+      if (path) classifiedWebKitBackgroundPaths.push(path);
+      else {
+        const offlinePath = expectedWebKitIncidentDiagnosticPath(
+          error,
+          browserName,
+          [...offlineBackgroundReads],
+          server.baseUrl,
+        );
+        const remaining = offlinePath ? offlineCandidates.get(offlinePath) ?? 0 : 0;
+        const withinOfflineWindow = intentionalOffline
+          || Date.now() <= offlineDiagnosticWindowUntil;
+        if (offlinePath && withinOfflineWindow) {
+          if (remaining === 1) offlineCandidates.delete(offlinePath);
+          else if (remaining > 1) offlineCandidates.set(offlinePath, remaining - 1);
+          classifiedOfflineBackgroundPaths.push(offlinePath);
+        } else {
+          pageErrors.push(error.message);
+        }
+      }
+    });
 
     try {
       await page.route("https://fonts.googleapis.com/**", (route) =>
@@ -4594,6 +4671,17 @@ test.describe("PWA update handoff", () => {
       await expect.poll(() => server.fieldCheckObservations().length).toBeGreaterThan(0);
 
       server.failNextFieldCheckObservations();
+      intentionalOffline = true;
+      for (const request of inFlightReads) {
+        const url = new URL(request.url());
+        if (
+          request.method() === "GET"
+          && url.origin === fixtureOrigin
+          && offlineBackgroundReads.has(url.pathname)
+        ) {
+          addOfflineCandidate(url.pathname);
+        }
+      }
       await page.context().setOffline(true);
       await page.evaluate(() => window.dispatchEvent(new CustomEvent(
         "calculator-field-check-signal",
@@ -4618,6 +4706,10 @@ test.describe("PWA update handoff", () => {
         originScope: "live:pwa-session-manager",
       });
       await page.context().setOffline(false);
+      intentionalOffline = false;
+      // WebKit may deliver a CORS-style diagnostic after the offline request
+      // fails, even when it emitted no corresponding Playwright request event.
+      offlineDiagnosticWindowUntil = Date.now() + 2_000;
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
       await expect.poll(() => server.fieldCheckRequests().filter((request) =>
         request.status === 503,
@@ -4691,9 +4783,19 @@ test.describe("PWA update handoff", () => {
         body: JSON.stringify({ recordedExitDiagnostics, reads: exitReads.summary() }),
         contentType: "application/json",
       });
+      await test.info().attach("offline-background-network-diagnostics.json", {
+        body: JSON.stringify({ paths: classifiedOfflineBackgroundPaths }),
+        contentType: "application/json",
+      });
       expect(pageErrors).toEqual([]);
+      expect(classifiedWebKitBackgroundPaths.every((path) => path === "/api/incidents")).toBe(true);
+      expect(classifiedOfflineBackgroundPaths.every((path) =>
+        offlineBackgroundReads.has(path),
+      )).toBe(true);
       expect(server.fixtureErrors()).toEqual([]);
     } finally {
+      intentionalOffline = false;
+      offlineDiagnosticWindowUntil = Date.now() + 2_000;
       if (!page.isClosed()) await page.context().setOffline(false);
       await server.close();
     }

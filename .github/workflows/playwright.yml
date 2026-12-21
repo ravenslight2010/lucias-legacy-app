@@ -77,10 +77,6 @@ jobs:
     name: Cold Chromium and WebKit setup
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      # Do not read or write the full-matrix cache. This path starts empty even
-      # if the runner image later begins shipping a Playwright browser cache.
-      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-cold-browsers
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,6 +102,9 @@ jobs:
               sudo mv "$source" "$source.disabled"
             fi
           done
+        shell: bash
+      - name: Set isolated Playwright browser directory
+        run: echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/playwright-cold-browsers" >> "$GITHUB_ENV"
         shell: bash
       - name: Prepare empty Playwright browser directory
         run: |
@@ -153,8 +152,7 @@ jobs:
       matrix: ${{ fromJSON(needs.browser-matrix.outputs.matrix) }}
     services:
       postgres:
-        # Docker's verified ECR Public mirror avoids Docker Hub pull throttling.
-        image: public.ecr.aws/docker/library/postgres:16
+        image: postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -325,6 +323,10 @@ jobs:
                 selection="$(node scripts/webkit-shard-selection.mjs "$LANE_SHARD")"
                 mapfile -t shard_args <<< "$selection"
                 args+=("${shard_args[@]}")
+              elif [[ "$LANE_CONFIG" == "ci" ]]; then
+                selection="$(node scripts/chromium-shard-selection.mjs "$LANE_SHARD")"
+                mapfile -t shard_args <<< "$selection"
+                args+=("${shard_args[@]}")
               else
                 args+=(--shard "$LANE_SHARD")
               fi
@@ -358,6 +360,7 @@ jobs:
         env:
           CI_BROWSER_ENGINE: ${{ matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}
           CI_BROWSER_SHARD: ${{ matrix.shard || 'unsharded' }}
+          CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'measured' }}
           PLAYWRIGHT_JSON_REPORT: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit-results.json' || 'playwright-report/ci-results.json' }}
           PLAYWRIGHT_CACHE_HIT: ${{ steps.browser-cache.outputs.cache-hit }}
           PLAYWRIGHT_CACHE_MATCHED_KEY: ${{ steps.browser-cache.outputs.cache-matched-key }}

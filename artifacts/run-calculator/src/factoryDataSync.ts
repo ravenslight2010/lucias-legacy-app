@@ -36,6 +36,7 @@ let scopeEpoch = 0;
 let generation = 0;
 let readOrder = 0;
 let appliedReadOrder = 0;
+let reconnectFlushRequested = false;
 const readReceipts = new WeakMap<object, { epoch: number; order: number; writeEpoch: string }>();
 let adoptedWriteEpoch = "unbound";
 let memoryQueue: FactoryQueueOp[] | null = null;
@@ -49,7 +50,7 @@ export type FactoryDataMap = Record<string, FactoryDataEntry>;
 export function setFactoryDataIdentity(identity: string | null, writable: boolean): void {
   if (identity === scopeIdentity && writable === canWrite) return;
   scopeIdentity = identity; canWrite = writable; scopeEpoch++; adoptedWriteEpoch = "unbound";
-  memoryQueue = null; flushInFlight = null; settings.clear();
+  memoryQueue = null; flushInFlight = null; reconnectFlushRequested = false; settings.clear();
   setFactoryDirectoryIdentity(identity);
   notifyFactoryDirectory();
 }
@@ -268,13 +269,25 @@ export function flushFactoryQueue(): Promise<void> {
         cleanLegacy(op.key, body.value);
       }
     } catch { /* Durable operation remains pending for reconnect. */ }
-    finally { if (epoch === scopeEpoch) flushInFlight = null; }
+  }).finally(() => {
+    if (epoch !== scopeEpoch) return;
+    flushInFlight = null;
+    if (reconnectFlushRequested) {
+      reconnectFlushRequested = false;
+      void flushFactoryQueue();
+    }
   });
   flushInFlight = request;
   return request;
 }
 if (typeof window !== "undefined") {
-  window.addEventListener("online", () => { void flushFactoryQueue(); });
+  window.addEventListener("online", () => {
+    if (flushInFlight) {
+      reconnectFlushRequested = true;
+      return;
+    }
+    void flushFactoryQueue();
+  });
 }
 function cleanLegacy(key: string, canonical: unknown): void {
   if (!MEMORY_DIRECTORY_KEYS.has(key)) return;
@@ -464,5 +477,6 @@ export async function runFactoryKvMigration(serverData: FactoryDataMap): Promise
 export function resetFactoryDataSyncForTests(): void {
   scopeIdentity = null; canWrite = false; scopeEpoch++; generation = 0;
   adoptedWriteEpoch = "unbound";
-  memoryQueue = null; flushInFlight = null; settings.clear(); resetFactoryDirectoryForTests();
+  memoryQueue = null; flushInFlight = null; reconnectFlushRequested = false;
+  settings.clear(); resetFactoryDirectoryForTests();
 }

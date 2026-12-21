@@ -65,7 +65,6 @@ await Promise.all([
   "toggleStagedItem",
   "persistSubstitutions",
   "moveRun",
-  "applyScheduleOrder",
   "LiveRunHandoffGuard",
 ].map((name) => precompileFunction(name)));
 
@@ -127,6 +126,8 @@ function harness() {
     syncPushGenerationRef: { current: 1 },
     setSyncPendingCount: pending,
     recordSyncEvent: vi.fn(),
+    getStoredResetEpoch: () => initial.resetAt,
+    synchronizationStateMachineRef: { current: { phase: "idle" } },
     SYNC_EDIT_DEBOUNCE_MS: 120,
     todayStr: () => initial.date,
     doFetch,
@@ -162,25 +163,7 @@ function orderHarness() {
     ...h,
     toast,
     move: loadFunction("moveRun", h.bindings) as (from: number, to: number) => void,
-    suggest: loadFunction("applyScheduleOrder", h.bindings) as (
-      ids: string[],
-    ) => { ok: boolean; message: string; undo?: () => void },
   };
-}
-
-function acknowledgeSuggestedOrder(h: ReturnType<typeof orderHarness>) {
-  const result = h.suggest(["run-b", "run-a"]);
-  if (!result.undo) throw new Error("Expected an order Undo");
-  // Adopt the rendered state explicitly to isolate Undo from the forward
-  // producer's separate synchronous-reference regression.
-  h.dayStateRef.current = h.setDayState.mock.lastCall?.[0];
-  vi.runAllTimers();
-  (h.bindings.lastSyncSigRef as { current: string }).current =
-    JSON.stringify(h.dayStateRef.current);
-  h.doFetch.mockClear();
-  h.setDayState.mockClear();
-  h.saveDayState.mockClear();
-  return result.undo;
 }
 
 describe("Home day-overlay edits reach the real sync queue before React effects", () => {
@@ -212,7 +195,7 @@ describe("Home day-overlay edits reach the real sync queue before React effects"
     });
   });
 
-describe("Run-order edits and order-only Undo use the current snapshot", () => {
+describe("Run-order edits use the current snapshot", () => {
   it("manual ordering retains the latest rows and selected run before React catches up", () => {
     const h = orderHarness();
     const latest = structuredClone(h.dayStateRef.current);
@@ -227,27 +210,6 @@ describe("Run-order edits and order-only Undo use the current snapshot", () => {
     });
     expect(h.dayStateRef.current.currentIndex).toBe(0);
     expect(h.doFetch.mock.calls[0][0]).toEqual(h.dayStateRef.current);
-  });
-
-  it("suggested ordering retains a new run and later fields instead of restoring rendered rows", () => {
-    const h = orderHarness();
-    const latest = structuredClone(h.dayStateRef.current);
-    latest.runs[0].casesDone = 4;
-    latest.runs.push({ id: "run-c", brand: "New", casesDone: 2 });
-    latest.currentIndex = 2;
-    h.dayStateRef.current = latest;
-    const result = h.suggest(["run-b", "run-a"]);
-    vi.runAllTimers();
-    expect(h.dayStateRef.current.runs.map((run) => run.id))
-      .toEqual(["run-b", "run-a", "run-c"]);
-    expect(h.dayStateRef.current.runs[1].casesDone).toBe(4);
-    expect(h.dayStateRef.current.currentIndex).toBe(2);
-    result.undo?.();
-    vi.runAllTimers();
-    expect(h.dayStateRef.current.runs.map((run) => run.id))
-      .toEqual(["run-a", "run-b", "run-c"]);
-    expect(h.dayStateRef.current.runs[0].casesDone).toBe(4);
-    expect(h.dayStateRef.current.currentIndex).toBe(2);
   });
 
   it("refuses stale positional moves rather than moving a different run", () => {
@@ -273,7 +235,6 @@ describe("Run-order edits and order-only Undo use the current snapshot", () => {
       if (boundary === "reset") latest.resetAt = 456;
       h.dayStateRef.current = latest;
       h.move(0, 1);
-      expect(h.suggest(["run-b", "run-a"]).ok).toBe(false);
       vi.runAllTimers();
       expect(h.dayStateRef.current).toEqual(latest);
       expect(h.saveDayState).not.toHaveBeenCalled();
@@ -293,88 +254,8 @@ describe("Run-order edits and order-only Undo use the current snapshot", () => {
     expect(h.initial.runs.map((run) => run.id)).toEqual(["run-a", "run-b"]);
   });
 
-  it("dispatches a suggested order without relying on a later render or edit", () => {
+  it("does not publish an out-of-bounds move", () => {
     const h = orderHarness();
-    expect(h.suggest(["run-b", "run-a"]).ok).toBe(true);
-    vi.runAllTimers();
-    expect(h.doFetch).toHaveBeenCalledTimes(1);
-    expect(h.dayStateRef.current.runs.map((run) => run.id))
-      .toEqual(["run-b", "run-a"]);
-    expect(h.dayStateRef.current.currentIndex).toBe(1);
-  });
-
-  it("dispatches Undo after the suggested order was acknowledged", () => {
-    const h = orderHarness();
-    const undo = acknowledgeSuggestedOrder(h);
-    undo();
-    vi.runAllTimers();
-    expect(h.doFetch).toHaveBeenCalledTimes(1);
-    expect(h.doFetch.mock.calls[0][0].runs.map((run: { id: string }) => run.id))
-      .toEqual(["run-a", "run-b"]);
-    expect(h.dayStateRef.current.currentIndex).toBe(0);
-    expect(h.toast).not.toHaveBeenCalled();
-  });
-
-  it("Undo changes order only, retaining later values and the currently selected run", () => {
-    const h = orderHarness();
-    const undo = acknowledgeSuggestedOrder(h);
-    h.dayStateRef.current.runs[0] = {
-      ...h.dayStateRef.current.runs[0], casesDone: 7, brand: "Updated",
-    };
-    h.dayStateRef.current.currentIndex = 0; // The operator now selected run-b.
-    undo();
-    vi.runAllTimers();
-    const restored = h.dayStateRef.current;
-    expect(restored.runs.map((run) => run.id)).toEqual(["run-a", "run-b"]);
-    expect(restored.runs[1]).toMatchObject({
-      id: "run-b", casesDone: 7, brand: "Updated",
-    });
-    expect(restored.currentIndex).toBe(1);
-    expect(restored.resetAt).toBe(h.initial.resetAt);
-    expect(h.doFetch.mock.calls[0][0]).toEqual(restored);
-  });
-
-  it.each(["added", "removed", "replaced", "renamed"] as const)(
-    "refuses Undo after a run was %s, without partially saving",
-    (change) => {
-      const h = orderHarness();
-      const undo = acknowledgeSuggestedOrder(h);
-      const third = { id: "run-c", brand: "New", casesDone: 0 };
-      if (change === "added") h.dayStateRef.current.runs.push(third);
-      if (change === "removed") h.dayStateRef.current.runs.splice(0, 1);
-      if (change === "replaced") h.dayStateRef.current.runs[0] = third;
-      if (change === "renamed") h.dayStateRef.current.runs[0].id = third.id;
-      h.dayStateRef.current.currentIndex = 0;
-      const latest = structuredClone(h.dayStateRef.current);
-      undo();
-      vi.runAllTimers();
-      expect(h.dayStateRef.current).toEqual(latest);
-      expect(h.setDayState).not.toHaveBeenCalled();
-      expect(h.saveDayState).not.toHaveBeenCalled();
-      expect(h.doFetch).not.toHaveBeenCalled();
-      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({
-        title: "Run order changed",
-      }));
-    },
-  );
-
-  it("refuses Undo after another reorder instead of overwriting newer work", () => {
-    const h = orderHarness();
-    const undo = acknowledgeSuggestedOrder(h);
-    h.dayStateRef.current.runs.reverse();
-    h.dayStateRef.current.currentIndex = 0;
-    const latest = structuredClone(h.dayStateRef.current);
-    undo();
-    vi.runAllTimers();
-    expect(h.dayStateRef.current).toEqual(latest);
-    expect(h.saveDayState).not.toHaveBeenCalled();
-    expect(h.doFetch).not.toHaveBeenCalled();
-    expect(h.toast).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not publish an unchanged suggested order or an out-of-bounds move", () => {
-    const h = orderHarness();
-    expect(h.suggest(["run-a", "run-b"]).undo).toBeUndefined();
     h.move(0, -1);
     h.move(0, 2);
     vi.runAllTimers();
@@ -382,27 +263,6 @@ describe("Run-order edits and order-only Undo use the current snapshot", () => {
     expect(h.doFetch).not.toHaveBeenCalled();
   });
 
-  it.each(["date", "reset", "scope"] as const)(
-    "refuses an old order Undo after the %s boundary changes",
-    (boundary) => {
-      const h = orderHarness();
-      const undo = acknowledgeSuggestedOrder(h);
-      if (boundary === "date") h.dayStateRef.current.date = "2026-11-02";
-      if (boundary === "reset") h.dayStateRef.current.resetAt = 456;
-      if (boundary === "scope") {
-        (h.bindings.operationalRevisionScopeRef as { current: string }).current =
-          "sandbox:different-fixture:2026-11-01:123";
-      }
-      const latest = structuredClone(h.dayStateRef.current);
-      undo();
-      vi.runAllTimers();
-      expect(h.dayStateRef.current).toEqual(latest);
-      expect(h.setDayState).not.toHaveBeenCalled();
-      expect(h.saveDayState).not.toHaveBeenCalled();
-      expect(h.doFetch).not.toHaveBeenCalled();
-      expect(h.toast).toHaveBeenCalledTimes(1);
-    },
-  );
 });
 
   it("publishes an explicit unchecked tombstone after a rapid local check/uncheck", () => {

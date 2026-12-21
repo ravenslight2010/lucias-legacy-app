@@ -12,7 +12,6 @@ import type InventoryTab from "../components/InventoryTab";
 import type MixesManager from "../components/MixesManager";
 import type ProductionRulesManager from "../components/ProductionRulesManager";
 import type FreezerPullItemsManager from "../components/FreezerPullItemsManager";
-import type CycleCountManager from "../components/CycleCountManager";
 import type CheeseRecipesManager from "../components/CheeseRecipesManager";
 import type DieLineDefaultsManager from "../components/DieLineDefaultsManager";
 import type NamedRecipesManager from "../components/NamedRecipesManager";
@@ -121,8 +120,6 @@ const loadProductionRulesManager: ModuleLoader<typeof ProductionRulesManager> = 
   import("../components/ProductionRulesManager");
 const loadFreezerPullItemsManager: ModuleLoader<typeof FreezerPullItemsManager> = () =>
   import("../components/FreezerPullItemsManager");
-const loadCycleCountManager: ModuleLoader<typeof CycleCountManager> = () =>
-  import("../components/CycleCountManager");
 const loadCheeseRecipesManager: ModuleLoader<typeof CheeseRecipesManager> = () =>
   import("../components/CheeseRecipesManager");
 const loadDieLineDefaultsManager: ModuleLoader<typeof DieLineDefaultsManager> = () =>
@@ -142,7 +139,6 @@ export function preloadManagementEditors(): void {
   void Promise.all([
     loadProductionRulesManager(),
     loadFreezerPullItemsManager(),
-    loadCycleCountManager(),
     loadCheeseRecipesManager(),
     loadDieLineDefaultsManager(),
     loadNamedRecipesManager(),
@@ -189,18 +185,6 @@ export function DeferredFreezerPullItemsManager(
     <DeferredSurface
       label="freezer pull items"
       load={loadFreezerPullItemsManager}
-      componentProps={props}
-    />
-  );
-}
-
-export function DeferredCycleCountManager(
-  props: ComponentProps<typeof CycleCountManager>,
-) {
-  return (
-    <DeferredSurface
-      label="cycle-count schedules"
-      load={loadCycleCountManager}
       componentProps={props}
     />
   );

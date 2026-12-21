@@ -130,8 +130,6 @@ async function main() {
     DATABASE_POOL_MAX: "10",
     E2E_TEST_DB: "1",
     E2E_APPROVED_DESTRUCTIVE_MODE: "1",
-    IMPORT_GOLD_ENABLED: "false",
-    IMPORT_GOLD_LOCAL_ENABLED: "false",
   });
 
   run("bash", ["scripts/src/run-project-pnpm.sh", "--filter", "@workspace/db", "run", "push-force"], {

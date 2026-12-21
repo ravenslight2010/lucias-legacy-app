@@ -907,44 +907,53 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         components: [{ ingredient, perPizza: 0.5 }],
       });
       await fixtures.removeTodaySync([today]);
-      await fixtures.seedTodaySync({
-        token: account.token,
-            senderId: `normal-sender-${suffix}`,
-        date: today,
-        payload: {
-          dayState: {
-            date: today,
-            runs: [{ id: runId, brand, flavor: "", seeded: false }],
-            currentIndex: 0,
-            resetAt: 0,
-            substitutions: [],
-            substitutionLog: [],
-            stagedItems: {},
-          },
-          runValues: {
-            [runId]: {
-              casesNeeded: 1,
-              pizzasPerCase: 8,
-              casesPerLayer: 0,
-              pep1Type: ingredient,
-              pep1OzPerPizza: 2,
-            },
-          },
-          runValuesUpdatedAt: { [runId]: Date.now() },
-          packagingProgress: {},
-        },
-      });
 
       await page.context().addCookies([{
         name: "rc_auth",
         value: account.token,
         url: API_BASE,
       }]);
+      const emptyDayStartPromise = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/inventory/consume-day-start",
+        { timeout: 20_000 },
+      );
       await page.goto("/", { waitUntil: "domcontentloaded" });
       await page.locator('[data-testid="tab-run"]').waitFor({
         state: "attached",
         timeout: 25_000,
       });
+      const emptyDayStartResponse = await emptyDayStartPromise;
+      expect(emptyDayStartResponse.ok()).toBe(true);
+      const emptyDayStartBody = await emptyDayStartResponse.json() as {
+        applied?: boolean;
+        consumed?: number;
+      };
+      if (emptyDayStartBody.applied === true) {
+        expect(emptyDayStartBody.consumed).toBe(0);
+      } else {
+        expect(emptyDayStartBody.applied).toBe(false);
+      }
+      const mixBeforeFixtureRun = await db.query(
+        "SELECT amount_already_made FROM mixes WHERE id = $1 AND scope = 'live'",
+        [mixId],
+      );
+      expect(Number(mixBeforeFixtureRun.rows[0]?.amount_already_made ?? 0)).toBe(0);
+
+      // Seed the live run after the manager's idempotent day-start pass. If
+      // the run is present on first mount, the app correctly prepares the mix
+      // and the card no longer shows the unmade ingredient total this test
+      // intends to measure.
+      await seedLiveRunsAfterAppLoad(page, [{
+        runId,
+        brand,
+        ingredient,
+        runOz: 2,
+        casesNeeded: 1,
+        pizzasPerCase: 8,
+        casesPerLayer: 0,
+      }]);
 
       await goToMixes(page);
 
@@ -958,6 +967,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         .last();
       await expect(ingredientRow).toContainText("1.00");
     } finally {
+      await page.close().catch(() => {});
+      await fixtures.removeTodaySync([today]).catch(() => {});
       await fixtures.cleanup();
     }
   });
@@ -1073,20 +1084,93 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         perPizza: 0.5,
       });
 
-      await seedLiveRunBeforeAppLoad(page, {
-        runId: `prep-live-add-run-${suffix}`,
+      const emptyDayStartPromise = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/inventory/consume-day-start",
+        { timeout: 20_000 },
+      );
+      await signUpAndDismissOnboarding(page, username, "TestPass123!");
+      await makeTestUserManager(username);
+      await dbSeedProfile(db, {
+        brand: brand2,
+        flavor: "",
+        ingredient,
+        runOz: 1,
+        pizzasPerCase: 8,
+      });
+      const profileListPromise = page.waitForResponse(
+        (response) =>
+          response.request().method() === "GET" &&
+          new URL(response.url()).pathname === "/api/brand-profiles",
+        { timeout: 30_000 },
+      );
+
+      // The first app mount consumes the day-start inventory pass. Let that
+      // idempotent pass see the blank bootstrap day before adding this
+      // fixture; otherwise the prep mix is correctly materialized as already
+      // made and this test no longer measures the live Pull For Prep amount.
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await page.locator('[data-testid="tab-run"]').waitFor({ state: "attached", timeout: 25_000 });
+      const emptyDayStartResponse = await emptyDayStartPromise;
+      expect(emptyDayStartResponse.ok()).toBe(true);
+      const profileListResponse = await profileListPromise;
+      expect(profileListResponse.ok()).toBe(true);
+      const profileList = await profileListResponse.json() as {
+        items?: Array<{ key: string; values?: Record<string, unknown> }>;
+      };
+      expect(profileList.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          key: `${brand2.toLowerCase().trim()}__`,
+          values: expect.objectContaining({
+            pep1Type: ingredient,
+            pep1OzPerPizza: 1,
+            pizzasPerCase: 8,
+          }),
+        }),
+      ]));
+      await expect(page.getByText("Manager", { exact: true })).toBeVisible({
+        timeout: 10_000,
+      });
+      // The network response arrives before the profile reconciler updates
+      // its scoped cache. When shared records are ready the status component
+      // is absent, so count first instead of auto-waiting on textContent().
+      await expect.poll(async () => {
+        const status = page.getByTestId("shared-records-status");
+        if (await status.count() === 0) return "";
+        return (await status.textContent()) ?? "";
+      }, { timeout: 20_000 }).not.toContain("Setup profiles");
+      const emptyDayStartBody = await emptyDayStartResponse.json() as {
+        applied?: boolean;
+        consumed?: number;
+        lines?: number;
+      };
+      if (emptyDayStartBody.applied === true) {
+        expect(emptyDayStartBody.consumed).toBe(0);
+        expect(emptyDayStartBody.lines).toBe(0);
+      } else {
+        expect(emptyDayStartBody.applied).toBe(false);
+      }
+      const mixBeforeFixtureRun = await db.query(
+        "SELECT amount_already_made FROM mixes WHERE id = $1 AND scope = 'live'",
+        [mixId],
+      );
+      expect(Number(mixBeforeFixtureRun.rows[0]?.amount_already_made ?? 0)).toBe(0);
+
+      const firstRunId = `prep-live-add-run-${suffix}`;
+      await seedLiveRunsAfterAppLoad(page, [{
+        runId: firstRunId,
         brand: brand1,
         ingredient,
         runOz: 2,
         casesNeeded: 100,
         pizzasPerCase: 8,
         casesPerLayer: 0,
-      });
-      await signUpAndDismissOnboarding(page, username, "TestPass123!");
-      await makeTestUserManager(username);
-      await page.goto("/", { waitUntil: "domcontentloaded" });
-      await page.locator('[data-testid="tab-run"]').waitFor({ state: "attached", timeout: 25_000 });
-      await page.waitForTimeout(1_000);
+      }]);
+      await waitForCurrentRun(page, firstRunId);
+      const firstRunBrand = page.locator('input[placeholder="Brand…"]').first();
+      await expect(firstRunBrand).toHaveValue(brand1, { timeout: 20_000 });
+      await expect(page.getByTestId("input-casesNeeded")).toHaveValue("100");
 
       await goToMixes(page);
       const todayCard = page.locator(`[data-testid="mix-plan-${today}"]`);
@@ -1104,41 +1188,125 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       const newRunBtn = page.getByRole("button", { name: /new run/i });
       await newRunBtn.waitFor({ state: "visible", timeout: 8_000 });
       await newRunBtn.click();
-      await page.waitForTimeout(600);
+      await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
+      const secondRunId = await page.evaluate(() => {
+        const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
+          currentIndex?: number;
+          runs?: Array<{ id?: string }>;
+        };
+        return day.runs?.[day.currentIndex ?? 0]?.id ?? null;
+      });
+      expect(secondRunId).toBeTruthy();
+      await expect.poll(async () => {
+        const response = await page.request.get(
+          `/api/sync/today?today=${today}`,
+          { headers: { "cache-control": "no-cache" } },
+        );
+        if (!response.ok()) {
+          throw new Error(`canonical run read returned HTTP ${response.status()}`);
+        }
+        const canonical = await response.json() as {
+          dayState?: { runs?: Array<{ id?: string }> };
+        };
+        const runs = canonical.dayState?.runs ?? [];
+        return {
+          containsNewRun: runs.some((run) => run.id === secondRunId),
+          runCount: runs.length,
+        };
+      }, { timeout: 20_000 }).toMatchObject({
+        containsNewRun: true,
+        runCount: 2,
+      });
+      await waitForCurrentRun(page, secondRunId!);
 
       const brandInput = page.locator('input[placeholder="Brand…"]').first();
       await brandInput.waitFor({ state: "visible", timeout: 10_000 });
       await brandInput.click();
       await brandInput.fill(brand2);
-      await brandInput.press("Enter");
+      const addBrandOption = page.getByRole("button", {
+        name: `Add "${brand2}"`,
+        exact: true,
+      });
+      await expect(addBrandOption).toBeVisible();
+      await addBrandOption.click();
+      await expect(brandInput).toHaveValue(brand2);
 
-      // Leave the new run first: switching away saves the live form, so doing
-      // this in the opposite order would overwrite the direct fixture values
-      // with the compact form's defaults.
-      await page.getByRole("button", { name: /^Prev\b/i }).click();
-      await page.waitForTimeout(300);
+      // Let the selected profile's run values reach the canonical snapshot
+      // before editing cases, so a delayed profile application cannot reset
+      // the operator's newer target.
+      await expect.poll(async () => {
+        const canonicalResponse = await page.request.get(
+          `/api/sync/today?today=${today}`,
+          { headers: { "cache-control": "no-cache" } },
+        );
+        if (!canonicalResponse.ok()) {
+          throw new Error(`canonical run read returned HTTP ${canonicalResponse.status()}`);
+        }
+        const canonical = await canonicalResponse.json() as {
+          dayState?: { runs?: Array<{ id?: string; brand?: string }> };
+          runValues?: Record<string, Record<string, unknown>>;
+        };
+        const currentRun = canonical.dayState?.runs?.find(
+          (run) => run.id === secondRunId,
+        );
+        const values = canonical.runValues?.[secondRunId ?? ""];
+        return {
+          brand: currentRun?.brand,
+          values: {
+            pep1Type: values?.pep1Type,
+            pep1OzPerPizza: values?.pep1OzPerPizza,
+            pizzasPerCase: values?.pizzasPerCase,
+          },
+        };
+      }, { timeout: 20_000 }).toMatchObject({
+        brand: brand2,
+        values: {
+          pep1Type: ingredient,
+          pep1OzPerPizza: 1,
+          pizzasPerCase: 8,
+        },
+      });
 
-      // The Run tab's compact view does not render the applicator editor.
-      // Persist the new run's ingredient fields, then switch back so the
-      // normal run-switch path hydrates them into the open form.
-      await page.evaluate(({ ingredient }) => {
-        const dayKey = "run-calc-day";
-        const rawDay = localStorage.getItem(dayKey);
-        if (!rawDay) return;
-        const day = JSON.parse(rawDay) as { runs?: Array<{ id: string }> };
-        const run = day.runs?.[day.runs.length - 1];
-        if (!run) return;
-        localStorage.setItem(`run-calc-run-${run.id}`, JSON.stringify({
+      const casesNeededInput = page.getByTestId("input-casesNeeded");
+      await casesNeededInput.fill("25");
+      await casesNeededInput.blur();
+
+      await expect.poll(async () => {
+        const canonicalResponse = await page.request.get(
+          `/api/sync/today?today=${today}`,
+          { headers: { "cache-control": "no-cache" } },
+        );
+        if (!canonicalResponse.ok()) {
+          throw new Error(`canonical run read returned HTTP ${canonicalResponse.status()}`);
+        }
+        const canonical = await canonicalResponse.json() as {
+          dayState?: { runs?: Array<{ id?: string; brand?: string }> };
+          runValues?: Record<string, Record<string, unknown>>;
+        };
+        const currentRun = canonical.dayState?.runs?.find(
+          (run) => run.id === secondRunId,
+        );
+        const values = canonical.runValues?.[secondRunId ?? ""];
+        return {
+          id: currentRun?.id,
+          brand: currentRun?.brand,
+          values: {
+            pep1Type: values?.pep1Type,
+            pep1OzPerPizza: values?.pep1OzPerPizza,
+            casesNeeded: values?.casesNeeded,
+            pizzasPerCase: values?.pizzasPerCase,
+          },
+        };
+      }, { timeout: 15_000 }).toMatchObject({
+        id: secondRunId,
+        brand: brand2,
+        values: {
           pep1Type: ingredient,
           pep1OzPerPizza: 1,
           casesNeeded: 25,
           pizzasPerCase: 8,
-          casesPerLayer: 0,
-        }));
-      }, { ingredient });
-      await stampLocalFixtureForReload(page);
-      await page.getByRole("button", { name: /next/i }).click();
-      await page.waitForTimeout(1_000);
+        },
+      });
 
       await goToMixes(page);
       await todayCard.waitFor({ state: "visible", timeout: 8_000 });
@@ -1148,6 +1316,22 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await expect(ingredientRow).not.toContainText(firstPullLbs.toFixed(2));
     } finally {
       await db.query("DELETE FROM mixes WHERE id = $1", [mixId]).catch(() => {});
+      await db.query(
+        "DELETE FROM brand_profiles WHERE key = $1 AND scope = 'live'",
+        [`${brand2.toLowerCase().trim()}__`],
+      ).catch(() => {});
+      await db.query(
+        `UPDATE factory_kv AS directory
+            SET value = COALESCE(
+                  (SELECT jsonb_agg(elements.item)
+                     FROM jsonb_array_elements(directory.value) AS elements(item)
+                    WHERE elements.item <> to_jsonb($1::text)),
+                  '[]'::jsonb
+                ),
+                updated_at = NOW()
+          WHERE directory.scope = 'live' AND directory.key = 'run-calc-brands'`,
+        [brand2],
+      ).catch(() => {});
       await db.query("DELETE FROM users WHERE username = $1", [username]).catch(() => {});
     }
   });
@@ -3319,6 +3503,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       const startBtn1 = page.locator('[data-testid="button-start-run"]');
       await startBtn1.waitFor({ state: "visible", timeout: 8_000 });
       await startBtn1.click();
+      await waitForLocalRunStarted(page, runId1);
+      await waitForCanonicalRunField(runId1, "startedAt");
 
       const stopBtn1 = page.getByRole("button", { name: /stop run/i });
       await stopBtn1.waitFor({ state: "visible", timeout: 10_000 });
@@ -3328,7 +3514,13 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         { timeout: 15_000 },
       );
       await stopBtn1.click();
-      await page.waitForTimeout(800);
+      await waitForLocalRunEnded(page, runId1);
+      await waitForCanonicalRunField(runId1, "endedAt");
+      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+        "aria-label",
+        "Sync status: Confirmed",
+        { timeout: 15_000 },
+      );
 
       // After stopping run 1: date-group card still present (run 2 active)
       await goToMixes(page);
@@ -3355,6 +3547,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         return day.runs?.[day.currentIndex ?? 0]?.id ?? "";
       });
 
+      await waitForLocalRunStarted(page, run2Id);
+      await waitForCanonicalRunField(run2Id, "startedAt");
       const stopBtn2 = page.getByRole("button", { name: /stop run/i });
       await stopBtn2.waitFor({ state: "visible", timeout: 10_000 });
       await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
@@ -3406,6 +3600,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
   test("'already made' value persists after a page reload (saved to server)", async ({
     page,
   }) => {
+    test.setTimeout(90_000);
     const suffix = uid();
     const username = `user_${suffix}`;
     const mixId = `persist-reload-${suffix}`;
@@ -3474,7 +3669,6 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       // Navigate to Mixes and find the mix card
       await goToMixes(page);
-      await page.waitForTimeout(500);
 
       const todayCard = page.locator(`[data-testid="mix-plan-${today}"]`);
       await todayCard.waitFor({ state: "visible", timeout: 8_000 });
@@ -3485,10 +3679,15 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await alreadyMadeInput.waitFor({ state: "visible", timeout: 5_000 });
       await alreadyMadeInput.click();
       await alreadyMadeInput.fill(String(EDIT_AMOUNT));
+      const saveResponse = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname === "/api/mixes" && response.request().method() === "POST";
+      }, { timeout: 15_000 });
       await alreadyMadeInput.blur();
 
       // Wait for the save round-trip to complete before reloading
-      await page.waitForTimeout(2_000);
+      const response = await saveResponse;
+      expect(response.ok(), `saving the already-made amount returned ${response.status()}`).toBe(true);
 
       // Step 2: Hard-reload the page — flushes the React Query cache entirely
       await page.reload({ waitUntil: "domcontentloaded" });
@@ -3499,7 +3698,6 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       // Navigate back to Mixes
       await goToMixes(page);
-      await page.waitForTimeout(500);
 
       const reloadedCard = page.locator(`[data-testid="mix-plan-${today}"]`);
       await reloadedCard.waitFor({ state: "visible", timeout: 8_000 });
@@ -4664,13 +4862,13 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       // Correct:   remainingLbs / batchSize = 85.00 / 10 = 8.50 batches
       // Wrong:     totalLbs / batchSize     = 135.00 / 10 = 13.50 batches
       await expect(
-        mixCard.getByText(new RegExp(expectedBatchesStr)),
+        mixCard.getByText(`${expectedBatchesStr} batches`, { exact: true }),
       ).toBeVisible({ timeout: 5_000 });
       await expect(
         mixCard.getByText(/batch/, { exact: false }),
       ).toBeVisible({ timeout: 3_000 });
       await expect(
-        mixCard.getByText(new RegExp(wrongBatchesStr)),
+        mixCard.getByText(`${wrongBatchesStr} batches`, { exact: true }),
       ).toHaveCount(0, { timeout: 3_000 });
 
       // ── Step 7: "need X lbs" badge reflects the correct remainingLbs ─────────

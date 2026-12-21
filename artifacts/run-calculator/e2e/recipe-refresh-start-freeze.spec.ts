@@ -113,13 +113,19 @@ async function openRecipeSettings(
   const dialog = await existingDialog.isVisible()
     ? existingDialog
     : await openSettings(page);
+  await dialog.getByRole("button", { name: "Recipes", exact: true }).click();
+  await expect(
+    dialog.getByRole("button", { name: "Recipes", exact: true }),
+  ).toHaveClass(/bg-primary text-primary-foreground/);
   const label =
     kind === "mixes"
       ? "Mix Recipes"
       : kind === "cheese"
         ? "Cheese"
         : kind[0].toUpperCase() + kind.slice(1);
-  await dialog.getByRole("button", { name: label, exact: true }).click();
+  const recipeTab = dialog.getByRole("button", { name: label, exact: true });
+  await recipeTab.click();
+  await expect(recipeTab).toHaveClass(/bg-primary\/15/);
   const searchPlaceholder = {
     dough: "Search dough recipes by name or ingredient…",
     sauce: "Search sauce recipes by name or ingredient…",
@@ -512,6 +518,11 @@ async function readIngredientDetail(
 
 async function openRunIngredientDetailDialog(page: Page, runId: string) {
   await openSummary(page);
+  const detail = page.getByRole("dialog", { name: /Ingredient Detail/ });
+  // A closed Radix dialog can remain mounted briefly during its exit
+  // animation. Do not start the next detail click while its overlay is still
+  // finishing that transition, especially after repeated WebKit reloads.
+  await expect(detail).toHaveCount(0);
   const button = page
     .getByTestId(`run-summary-${runId}`)
     .getByRole("button", { name: "Ingredient Detail" });
@@ -522,8 +533,7 @@ async function openRunIngredientDetailDialog(page: Page, runId: string) {
     element.scrollIntoView({ block: "center", inline: "nearest" }),
   );
   await button.click();
-  const detail = page.getByRole("dialog", { name: /Ingredient Detail/ });
-  await expect(detail).toBeVisible();
+  await expect(detail).toBeVisible({ timeout: 10_000 });
   return detail;
 }
 
@@ -1700,7 +1710,7 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     const runValueStorageKey = `run-calc-run-${upcomingRunId}`;
     await Promise.all([page, peer].map((targetPage) =>
       targetPage.addInitScript((storageKey) => {
-        const writes: Array<{ at: number; rows: number[] | null }> = [];
+        const writes: Array<{ at: number; field: string | null; rows: number[] | null }> = [];
         Object.defineProperty(window, "__e2eRecipeRowWrites", {
           configurable: true,
           value: writes,
@@ -1710,13 +1720,23 @@ for (const scenario of sharedRecipeFreezeScenarios) {
           if (key === storageKey) {
             try {
               const parsed = JSON.parse(value) as {
+                app1CheeseRecipe?: Array<{ lbs?: unknown }>;
                 frontlineRecipe?: Array<{ lbs?: unknown }>;
               };
+              const field = Array.isArray(parsed.app1CheeseRecipe)
+                ? "app1CheeseRecipe"
+                : Array.isArray(parsed.frontlineRecipe)
+                  ? "frontlineRecipe"
+                  : null;
+              const rows = field === "app1CheeseRecipe"
+                ? parsed.app1CheeseRecipe
+                : field === "frontlineRecipe"
+                  ? parsed.frontlineRecipe
+                  : null;
               writes.push({
                 at: Date.now(),
-                rows: Array.isArray(parsed.frontlineRecipe)
-                  ? parsed.frontlineRecipe.map((row) => Number(row.lbs))
-                  : null,
+                field,
+                rows: rows?.map((row) => Number(row.lbs)) ?? null,
               });
               if (writes.length > 12) writes.shift();
             } catch {
@@ -1777,6 +1797,22 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       ]);
       // Let each page acknowledge its initial canonical baseline before the
       // recipe edit, so a delayed startup snapshot cannot overwrite the edit.
+      await Promise.all([
+        waitForSyncWritesToSettle(page),
+        waitForSyncWritesToSettle(peer),
+      ]);
+      // Selecting a run can backfill catalog identities into its recipe rows.
+      // Settle that separate metadata write on the upcoming run before testing
+      // the shared recipe refresh so it cannot race the acknowledged mix save.
+      await page.getByTestId("tab-run").click();
+      await page.getByRole("button", { name: "Select run 2", exact: true }).click();
+      await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
+      await Promise.all([
+        waitForSyncWritesToSettle(page),
+        waitForSyncWritesToSettle(peer),
+      ]);
+      await page.getByRole("button", { name: "Select run 1", exact: true }).click();
+      await expect(page.getByText("Run 1 of 2", { exact: true })).toBeVisible();
       await Promise.all([
         waitForSyncWritesToSettle(page),
         waitForSyncWritesToSettle(peer),
@@ -1941,7 +1977,11 @@ for (const scenario of sharedRecipeFreezeScenarios) {
           const [sourceWrites, peerWrites] = await Promise.all([page, peer].map(
             (targetPage) => targetPage.evaluate(() =>
               (window as typeof window & {
-                __e2eRecipeRowWrites?: Array<{ at: number; rows: number[] | null }>;
+                __e2eRecipeRowWrites?: Array<{
+                  at: number;
+                  field: string | null;
+                  rows: number[] | null;
+                }>;
               }).__e2eRecipeRowWrites ?? [],
             ),
           ));
@@ -2032,7 +2072,11 @@ for (const scenario of sharedRecipeFreezeScenarios) {
                 pendingValues: read(`run-calc-run-${runId}`, null),
                 recipeRowWrites: (
                   window as typeof window & {
-                    __e2eRecipeRowWrites?: Array<{ at: number; rows: number[] | null }>;
+                    __e2eRecipeRowWrites?: Array<{
+                      at: number;
+                      field: string | null;
+                      rows: number[] | null;
+                    }>;
                   }
                 ).__e2eRecipeRowWrites ?? [],
               };
@@ -2116,6 +2160,25 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       ).toBeVisible({
         timeout: 20_000,
       });
+      // The source page has adopted Start after its reload. Make the peer
+      // adopt the same server-owned lifecycle before editing the shared
+      // recipe; otherwise it can still treat the started run as pending.
+      await expect
+        .poll(() => serverRunHasStarted(peer, currentRunId), {
+          timeout: 20_000,
+          message: "Start did not reach canonical sync state for the peer",
+        })
+        .toBe(true);
+      await reloadAfterMasterBootstrap(peer);
+      await peer.getByTestId("tab-run").click();
+      await expect(peer.getByTestId("run-identity")).toHaveAttribute(
+        "data-run-id",
+        currentRunId,
+      );
+      await expect(
+        peer.getByRole("button", { name: /pause.?run/i }),
+      ).toBeVisible({ timeout: 20_000 });
+      await waitForSyncWritesToSettle(peer);
       await page.waitForTimeout(1_500);
       const startedSnapshot = await readIngredientDetail(page, currentRunId);
       const peerStartedSnapshot = await readIngredientDetail(
@@ -2348,6 +2411,18 @@ for (const scenario of sharedRecipeFreezeScenarios) {
       "Transport connected · Confirmed",
       { timeout: 25_000 },
     );
+    await waitForSyncWritesToSettle(page);
+
+    // Selecting a run can backfill catalog IDs into its recipe rows. Prime the
+    // unrelated run before capturing its canonical baseline so that this
+    // metadata-only hydration cannot be mistaken for the delayed refresh.
+    await page.getByTestId("tab-run").click();
+    await page.getByRole("button", { name: "Select run 2", exact: true }).click();
+    await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
+    await waitForSyncWritesToSettle(page);
+    await page.getByRole("button", { name: "Select run 1", exact: true }).click();
+    await expect(page.getByText("Run 1 of 2", { exact: true })).toBeVisible();
+    await waitForSyncWritesToSettle(page);
 
     const originalBefore = await readIngredientDetail(page, originalRunId);
     const switchedBefore = await readIngredientDetail(page, switchedRunId);
@@ -2809,6 +2884,10 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
     password: PASSWORD,
     capabilities: DEFAULT_MANAGER_CAPABILITIES,
   });
+  await fixtures.seedFactoryDirectoryBrands(account, {
+    [activeBrand]: [activeFlavor],
+    [pendingBrand]: [pendingFlavor],
+  });
 
   const baseValues = {
     casesNeeded: 100,
@@ -3004,6 +3083,12 @@ test("remembered plain ingredient batch weights survive a fresh sign-in", async 
   const freshPage = await freshContext.newPage();
   try {
     await signIn(freshPage, username);
+    const refreshedSession = (await freshContext.cookies()).find(
+      (cookie) => cookie.name === "rc_auth",
+    );
+    expect(refreshedSession?.value).toBeTruthy();
+    account.token = refreshedSession!.value;
+    account.cookieHeader = { Cookie: `rc_auth=${refreshedSession!.value}` };
     await freshPage.getByTestId("tab-run").click();
     await freshPage.getByRole("button", { name: "Select run 1" }).click();
     await expect(

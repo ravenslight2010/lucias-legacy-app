@@ -2,7 +2,12 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type { LaunchOptions } from "@playwright/test";
 
-const NIX_LIBRARY_ATTRIBUTES = ["gcc.cc.lib", "libglvnd", "x264.lib"] as const;
+const NIX_LIBRARY_ATTRIBUTES = [
+  "gcc.cc.lib",
+  "libglvnd",
+  "x264.lib",
+  "libwpe-fdo",
+] as const;
 
 function resolveNixLibraryPath(): string | undefined {
   const configured = process.env.PLAYWRIGHT_WEBKIT_LIBRARY_PATH?.trim();
@@ -58,6 +63,25 @@ function resolveGioModulePath(): string | undefined {
   );
 }
 
+function resolveOpenSslCryptoPath(): string {
+  const configured = process.env.PLAYWRIGHT_WEBKIT_OPENSSL_CRYPTO?.trim();
+  if (configured) return configured;
+
+  try {
+    const outputPath = execFileSync(
+      "nix",
+      ["eval", "--raw", "nixpkgs#openssl.out.outPath"],
+      { encoding: "utf8" },
+    ).trim();
+    return `${outputPath}/lib/libcrypto.so.3`;
+  } catch (error) {
+    throw new Error(
+      "Unable to load WebKit's matching OpenSSL 3 library from nixpkgs.",
+      { cause: error },
+    );
+  }
+}
+
 export function webkitLaunchOptions(): LaunchOptions {
   const nixLibraryPath = resolveNixLibraryPath();
   // An undefined project option inherits the shared Chromium executable.
@@ -65,6 +89,7 @@ export function webkitLaunchOptions(): LaunchOptions {
   if (!nixLibraryPath) return {};
 
   const gioModulePath = resolveGioModulePath();
+  const opensslCryptoPath = resolveOpenSslCryptoPath();
   const libraryPath = [
     nixLibraryPath,
     process.env.LD_LIBRARY_PATH,
@@ -88,6 +113,12 @@ export function webkitLaunchOptions(): LaunchOptions {
       ...process.env,
       LD_LIBRARY_PATH: libraryPath,
       GIO_EXTRA_MODULES: gioModulePath,
+      // The preload must reach only MiniBrowser. The shell wrapper resolves
+      // Nix paths before setting LD_PRELOAD so Node and the nix CLI keep their
+      // own OpenSSL versions.
+      PLAYWRIGHT_WEBKIT_LD_PRELOAD: opensslCryptoPath,
+      EGL_PLATFORM: process.env.EGL_PLATFORM ?? "surfaceless",
+      LIBGL_ALWAYS_SOFTWARE: process.env.LIBGL_ALWAYS_SOFTWARE ?? "1",
       // Replit's Nix libraries are available to the browser process, but are
       // not registered in the host's Debian package database. Playwright's
       // runtime launch is the authoritative check in this environment.

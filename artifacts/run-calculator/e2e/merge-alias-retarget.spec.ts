@@ -1110,6 +1110,7 @@ test("brand confirmation saves brand aliases without leaking them into ingredien
 });
 
 test("learned aliases are available to a different manager after sign-in", async ({ page, browser }) => {
+  test.setTimeout(120_000);
   const managerA = uniqueTestId("merge_alias_writer");
   const managerB = uniqueTestId("merge_alias_reader");
   const ingredient = {

@@ -43,7 +43,7 @@ export function checkTypeScriptApiBoundary({ root = workspaceRoot } = {}) {
       .map((match) => match[1])
       .filter((specifier) => !supportedImports.has(specifier))
       .map((specifier) => ({
-        filePath: path.relative(root, filePath),
+        filePath: path.relative(root, filePath).split(path.sep).join("/"),
         specifier,
       }));
   });

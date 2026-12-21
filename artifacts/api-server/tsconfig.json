@@ -11,16 +11,10 @@
       "path": "../../lib/ai-memory"
     },
     {
-      "path": "../../lib/anomaly"
-    },
-    {
       "path": "../../lib/api-zod"
     },
     {
       "path": "../../lib/cheese-recipes"
-    },
-    {
-      "path": "../../lib/cycle-count"
     },
     {
       "path": "../../lib/day-summary"
@@ -36,9 +30,6 @@
     },
     {
       "path": "../../lib/factory-constants"
-    },
-    {
-      "path": "../../lib/incident-cluster"
     },
     {
       "path": "../../lib/ingredient-catalog"
@@ -69,9 +60,6 @@
     },
     {
       "path": "../../lib/production-rules"
-    },
-    {
-      "path": "../../lib/schedule-optimize"
     },
     {
       "path": "../../lib/spec-import"

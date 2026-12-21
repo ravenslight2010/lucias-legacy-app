@@ -63,7 +63,6 @@ function actionBadgeClass(action: string): string {
 }
 
 function actionLabel(action: string): string {
-  if (action === "import_gold_case_deleted") return "Gold Lab case deleted";
   return action;
 }
 
@@ -231,7 +230,7 @@ export default function AuditLogCard() {
               className="h-7 text-xs w-48"
             />
             <datalist id={actionOptionsId}>
-              {[...new Set(["role_changed", "factory_reset", "import_gold_case_deleted", ...logs.map((log) => log.action)])]
+              {[...new Set(["role_changed", "factory_reset", ...logs.map((log) => log.action)])]
                 .sort().map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}
             </datalist>
           </div>

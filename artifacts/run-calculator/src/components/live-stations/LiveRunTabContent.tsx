@@ -247,7 +247,6 @@ import {
   dieDefaultsKey,
   dieLineDefaultsFor,
 } from "../../dieDefaults";
-import RunInsightsCard from "../../components/RunInsightsCard";
 import { MIX_SEED } from "../../mixSeed";
 import ProfileDataHealthCard from "../../components/ProfileDataHealthCard";
 import ProfileNameLinkCleanupCard from "../../components/ProfileNameLinkCleanupCard";
@@ -288,10 +287,6 @@ import {
   addSpecMixesIfAbsent,
   type Mix,
 } from "@workspace/mixes";
-import {
-  buildCycleCountDueList,
-  DEFAULT_CYCLE_COUNT_SECTIONS,
-} from "@workspace/cycle-count";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cachedProfileKeys } from "../../profileCache";
 import RecipeSubstitutionBadge from "../../components/RecipeSubstitutionBadge";
@@ -414,7 +409,6 @@ import {
   ArrowDown,
   ArrowRight,
   GripVertical,
-  Maximize2,
   Minimize2,
   TrendingUp,
   MessageSquare,
@@ -529,7 +523,7 @@ export const LiveRunTabContent = memo(function LiveRunTabContent() {
     setConfirmRemoveBlanks, setConfirmRemoveRun, setDayState, setDoughSubTab,
     setFlavorInput, setManageCategory, setManageInput, setPinChangeMsg,
     setPauseDecisionRunId, setPauseTunnelPolicy, setRunBrandFlavor, setShowBrandDrop, setShowFlavorDrop,
-    setShowGlance, setShowManageDialog, setShowReorderDialog, setShowStopDialog,
+    setShowManageDialog, setShowReorderDialog, setShowStopDialog,
     setStopNotes, setStopReason, showBrandDrop, showFlavorDrop, startRun, swipeCue,
     switchToRun, toggleAck, upcomingRunLabels, v, ve,
   } = hx;
@@ -670,16 +664,6 @@ export const LiveRunTabContent = memo(function LiveRunTabContent() {
                     <GripVertical className="w-3.5 h-3.5" />
                   </button>
                 )}
-                {(runStatus === "running" || runStatus === "paused") && (
-                  <button
-                    type="button"
-                    onClick={() => setShowGlance(true)}
-                    title="Glance view — large numbers for distance viewing"
-                    className="h-6 w-6 flex items-center justify-center rounded border border-border/50 text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
-                  >
-                    <Maximize2 className="w-3 h-3" />
-                  </button>
-                )}
                 {isSupervisor && blankRunIds.length > 0 && (
                   <button
                     type="button"
@@ -752,7 +736,17 @@ export const LiveRunTabContent = memo(function LiveRunTabContent() {
                       }
                       if (e.key === "Escape") setShowBrandDrop(false);
                     }}
-                    onBlur={() => setTimeout(() => { if (!confirmDeleteBrandRef.current) setShowBrandDrop(false); }, 150)}
+                    onBlur={(event: any) => {
+                      const input = event.currentTarget as HTMLInputElement;
+                      setTimeout(() => {
+                        if (
+                          document.activeElement !== input &&
+                          !confirmDeleteBrandRef.current
+                        ) {
+                          setShowBrandDrop(false);
+                        }
+                      }, 150);
+                    }}
                   />
                   {showBrandDrop && (
                     <div ref={brandScrollKeep.listRef} onScroll={brandScrollKeep.onScroll} className="absolute z-50 top-full mt-1 left-0 w-44 bg-popover border border-border rounded-md shadow-lg py-1 max-h-52 overflow-y-auto overscroll-contain">
@@ -826,7 +820,17 @@ export const LiveRunTabContent = memo(function LiveRunTabContent() {
                       }
                       if (e.key === "Escape") setShowFlavorDrop(false);
                     }}
-                    onBlur={() => setTimeout(() => { if (!confirmDeleteFlavorRef.current) setShowFlavorDrop(false); }, 150)}
+                    onBlur={(event: any) => {
+                      const input = event.currentTarget as HTMLInputElement;
+                      setTimeout(() => {
+                        if (
+                          document.activeElement !== input &&
+                          !confirmDeleteFlavorRef.current
+                        ) {
+                          setShowFlavorDrop(false);
+                        }
+                      }, 150);
+                    }}
                   />
                   {showFlavorDrop && (
                     <div ref={flavorScrollKeep.listRef} onScroll={flavorScrollKeep.onScroll} className="absolute z-50 top-full mt-1 left-0 w-44 bg-popover border border-border rounded-md shadow-lg py-1 max-h-52 overflow-y-auto overscroll-contain">

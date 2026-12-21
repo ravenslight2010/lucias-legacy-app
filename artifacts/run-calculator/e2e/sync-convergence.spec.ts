@@ -1095,7 +1095,7 @@ test("frontline supply recovers across runs and converges with a second tab", as
     await expect(page.getByTestId("pause-run")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
       "title",
-      "Sync connected",
+      "Transport connected · Confirmed",
       { timeout: 20_000 },
     );
     await page.getByTestId("tab-packaging").click();
@@ -1815,7 +1815,8 @@ test(
 
     const syncButton = page.locator('button[title^="Transport connected · "]');
     await syncButton.click();
-    await expect(page.getByText("Your local change is retained on this device.")).toBeVisible();
+    // The status may already have advanced from Pending to Retrying when the
+    // popover opens; the retained write count and retry action are invariant.
     await expect(page.getByText("Pending writes")).toBeVisible();
     await expect(page.getByText("Retry latest retained change")).toBeVisible();
 

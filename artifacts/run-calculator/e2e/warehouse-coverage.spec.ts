@@ -18,6 +18,7 @@ import {
   uniqueTestId,
 } from "./isolation";
 import { captureNavigationPageErrors } from "./breakPlanningEvidence";
+import { DEFAULT_VALUES } from "../src/types";
 import {
   trackPageErrorsWithReloadProof,
   verifyReloadDiagnostics,
@@ -120,40 +121,61 @@ async function openInventory(page: Page, expectCoverage = true): Promise<void> {
 }
 
 async function seedRun(page: Page, runId: string): Promise<void> {
-  await page.waitForLoadState("domcontentloaded");
-  await expect(page).toHaveURL(/\/(?:#.*)?$/);
+  const date = localDate();
+  const seededAt = Date.now();
+  const values = {
+    ...DEFAULT_VALUES,
+    casesNeeded: 1,
+    pizzasPerCase: 10,
+    app1Type: fixture.ingredientName,
+    app1OzPerPizza: 1,
+  };
+  await authorizedFixtures.seedCanonicalTodaySnapshot({
+    token: managerToken,
+    senderId: uniqueTestId("warehouse-coverage-seed"),
+    date,
+    payload: {
+      syncVersion: 1,
+      completeness: "complete",
+      dayState: {
+        date,
+        runs: [{
+          id: runId,
+          brand: "Warehouse E2E",
+          flavor: "Coverage",
+          casesNeeded: 1,
+        }],
+        currentIndex: 0,
+        resetAt: 0,
+      },
+      runValues: { [runId]: values },
+      runValuesUpdatedAt: { [runId]: seededAt },
+    },
+  });
   await page.addInitScript(
-    ({ id, ingredientName }) => {
+    ({ id, date, seededAt, values }) => {
       if (sessionStorage.getItem("warehouse-coverage-seed-applied") === "1") return;
       sessionStorage.setItem("warehouse-coverage-seed-applied", "1");
-      const now = new Date();
-      const date = [
-        now.getFullYear(),
-        String(now.getMonth() + 1).padStart(2, "0"),
-        String(now.getDate()).padStart(2, "0"),
-      ].join("-");
-      const values = {
-        casesNeeded: 1,
-        pizzasPerCase: 10,
-        app1Type: ingredientName,
-        app1OzPerPizza: 1,
-      };
       localStorage.setItem(`run-calc-run-${id}`, JSON.stringify(values));
       localStorage.setItem(
         "run-calc-day",
         JSON.stringify({
           date,
-          runs: [{ id, brand: "Warehouse E2E", flavor: "Coverage", casesNeeded: 1 }],
+          runs: [{
+            id,
+            brand: "Warehouse E2E",
+            flavor: "Coverage",
+            casesNeeded: 1,
+          }],
           runValues: { [id]: values },
+          runValuesUpdatedAt: { [id]: seededAt },
           currentIndex: 0,
           resetAt: 0,
         }),
       );
     },
-    { id: runId, ingredientName: fixture.ingredientName },
+    { id: runId, date, seededAt, values },
   );
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
 }
 
 type SwitchoverFixture = {
@@ -759,8 +781,8 @@ test("shows capped offsite transfer guidance and hides it when onsite stock cove
   try {
     await db.connect();
     await seedInventory(db);
-    await openAuthenticated(page, managerToken);
     await seedRun(page, runId);
+    await openAuthenticated(page, managerToken);
     await openInventory(page);
 
     const coverage = page.getByTestId("warehouse-coverage");
@@ -956,8 +978,8 @@ test("keeps capped offsite transfer guidance readable on a phone", async ({
   try {
     await db.connect();
     await seedInventory(db);
-    await openAuthenticated(page, managerToken);
     await seedRun(page, runId);
+    await openAuthenticated(page, managerToken);
     await openInventory(page);
 
     const coverage = page.getByTestId("warehouse-coverage");
@@ -1075,8 +1097,8 @@ test("keeps capped offsite transfer guidance readable on a tablet", async ({
   try {
     await db.connect();
     await seedInventory(db);
-    await openAuthenticated(page, managerToken);
     await seedRun(page, runId);
+    await openAuthenticated(page, managerToken);
     await openInventory(page);
 
     const coverage = page.getByTestId("warehouse-coverage");

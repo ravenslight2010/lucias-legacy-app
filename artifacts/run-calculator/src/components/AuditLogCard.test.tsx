@@ -48,13 +48,13 @@ function renderAuditLogCard() {
 }
 
 describe("AuditLogCard action labels", () => {
-  it("shows a manager-facing label for Gold Lab case deletions", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => auditResponse("import_gold_case_deleted")));
+  it("shows the current audit action instead of a retired label", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => auditResponse("import_preview_applied")));
 
     renderAuditLogCard();
 
-    expect(await screen.findByText("Gold Lab case deleted")).toBeTruthy();
-    expect(screen.queryByText("import_gold_case_deleted")).toBeNull();
+    expect(await screen.findByText("import_preview_applied")).toBeTruthy();
+    expect(screen.queryByText("Gold Lab case deleted")).toBeNull();
   });
 });
 

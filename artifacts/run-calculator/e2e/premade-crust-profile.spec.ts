@@ -99,39 +99,22 @@ async function selectBrandAndFlavor(
   brand: string,
   flavor: string,
 ): Promise<void> {
+  await ensureLineSetupOpen(page);
   const brandInput = page.locator('input[placeholder="Brand…"]');
   await brandInput.click();
-  const brandOption = page.getByRole("button", { name: brand, exact: true });
-  if (await brandOption.isVisible().catch(() => false)) {
-    await brandOption.click();
-  } else {
-    await expect(brandInput).toBeEditable();
-    await brandInput.fill(brand);
-    const addBrandOption = page.getByRole("button", { name: `Add "${brand}"`, exact: true });
-    if (await addBrandOption.isVisible().catch(() => false)) {
-      await addBrandOption.click();
-    } else {
-      await brandInput.press("Enter");
-    }
-  }
+  await expect(brandInput).toBeEditable();
+  // The brand menu is backed by live-synced lists and can re-render while the
+  // pointer is targeting an option. Enter selects an existing brand through
+  // the same app handler without depending on a transient menu node.
+  await brandInput.fill(brand);
+  await brandInput.press("Enter");
   await expect(brandInput).toHaveValue(brand);
 
   const flavorInput = page.locator('input[placeholder="Flavor…"]');
   await flavorInput.click();
-  const flavorOption = page.getByRole("button", { name: flavor, exact: true });
-  if (await flavorOption.isVisible().catch(() => false)) {
-    await flavorOption.click();
-  } else {
-    await expect(flavorInput).toBeEditable();
-    await flavorInput.fill(flavor);
-    const addFlavorOption = page.getByRole("button", { name: `Add "${flavor}"`, exact: true });
-    if (await addFlavorOption.isVisible().catch(() => false)) {
-      await addFlavorOption.click();
-    } else {
-      await flavorInput.press("Enter");
-    }
-  }
-  await ensureLineSetupOpen(page);
+  await expect(flavorInput).toBeEditable();
+  await flavorInput.fill(flavor);
+  await flavorInput.press("Enter");
 }
 
 let db: Client;
@@ -247,8 +230,10 @@ test("marked profile selects Crust for a new run, not an already-started run", a
     releaseBootstrap = resolve;
   });
   let allowBootstrap = false;
+  let blockedBootstrapRequests = 0;
   await page.route("**/api/master-data/bootstrap", async (route) => {
     if (!allowBootstrap) {
+      blockedBootstrapRequests += 1;
       await bootstrapGate;
       if (!allowBootstrap) {
         await route.fulfill({
@@ -271,7 +256,10 @@ test("marked profile selects Crust for a new run, not an already-started run", a
   await page.getByRole("button", { name: "New Run", exact: true }).click();
   await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
   await selectBrandAndFlavor(page, brand, flavor);
-  await expect(page.getByText("Checking shared recipe status", { exact: true })).toBeVisible();
+  await expect.poll(() => blockedBootstrapRequests, {
+    timeout: 10_000,
+    message: "the recipe status lookup should remain blocked until retry",
+  }).toBeGreaterThan(0);
   await expect(doughButton).toHaveClass(/bg-background/);
   await expect(crustButton).not.toHaveClass(/bg-background/);
   await expect(page.locator('input[placeholder="Flavor…"]')).toHaveValue("");

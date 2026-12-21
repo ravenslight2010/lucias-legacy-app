@@ -836,13 +836,11 @@
       "source": "artifacts/api-server/src/routes/cycleCount.integration.test.ts",
       "sourceSha256": "9fb9408220462b68bd364f9b9796a2bac8f7c0acce79444ef3b99210fb1a707a",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/cycleCount.integration.test.ts",
-      "status": "retained-version-differs",
-      "evidence": [
-        "artifacts/api-server/src/routes/cycleCount.integration.test.ts"
-      ],
+      "status": "retired-v1-feature",
+      "evidence": [],
       "targetBaseSha256": "eeac869d029f6e15859313275b49ea4d2f5439b2109b0f78cbb59dd311c82163",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Same-path native suite already exists but differs. Source-only titles are listed for review, not automatically copied: several source expectations conflict with newer legacy fixes or removed features."
+      "reason": "The cycle-count API and workflow were removed together; this historical test no longer maps to an active route."
     },
     {
       "source": "artifacts/api-server/src/routes/deniedMerges.integration.test.ts",
@@ -1211,15 +1209,13 @@
       "source": "artifacts/api-server/src/routes/runSuggestions.integration.test.ts",
       "sourceSha256": "5635ef3e4d9494866b2a0bc2edcf1798ea0adeb8f9e27a34c634ffcae7419230",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/runSuggestions.integration.test.ts",
-      "status": "retained-version-differs",
-      "evidence": [
-        "artifacts/api-server/src/routes/runSuggestions.integration.test.ts"
-      ],
+      "status": "retired-v1-feature",
+      "evidence": [],
       "targetBaseSha256": "8b429e557290d2377cfe3d623773368cf9024b94325272eeaca69cf390fcc21c",
       "sourceTitlesNotFoundAtSamePath": [
         "staff observe creates a pending suggestion with the deterministic fallback narrative"
       ],
-      "reason": "Same-path native suite already exists but differs. Source-only titles are listed for review, not automatically copied: several source expectations conflict with newer legacy fixes or removed features."
+      "reason": "The optional AI run-suggestion route was removed; this historical integration test no longer maps to an active endpoint."
     },
     {
       "source": "artifacts/api-server/src/routes/sandboxIsolation.integration.test.ts",
@@ -1489,15 +1485,13 @@
       "source": "artifacts/run-calculator/e2e/ai-outage-reviewability.spec.ts",
       "sourceSha256": "e99d00cf74ba71040f56c0381e5a4463290162205a34a9eece56396e2fadaa1b",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/e2e/ai-outage-reviewability.spec.ts",
-      "status": "retained-version-differs",
-      "evidence": [
-        "artifacts/run-calculator/e2e/ai-outage-reviewability.spec.ts"
-      ],
+      "status": "retired-v1-feature",
+      "evidence": [],
       "targetBaseSha256": "6c69229b4a64d024b50deb031b3b46d577410bec1c46f049d3797f07e4d627cf",
       "sourceTitlesNotFoundAtSamePath": [
         "keeps manager production data reviewable when optional AI is unavailable"
       ],
-      "reason": "Same-path native suite already exists but differs. Source-only titles are listed for review, not automatically copied: several source expectations conflict with newer legacy fixes or removed features."
+      "reason": "The optional AI review surface was removed; this historical outage scenario no longer maps to an active screen."
     },
     {
       "source": "artifacts/run-calculator/e2e/compact-run-strip.spec.ts",
@@ -1711,13 +1705,11 @@
       "source": "artifacts/run-calculator/e2e/run-insights.spec.ts",
       "sourceSha256": "74683214e57c61d6555001ef2fe2c919d3f93d2b4da608ef29a769ce2fdba0e2",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/e2e/run-insights.spec.ts",
-      "status": "retained-version-differs",
-      "evidence": [
-        "artifacts/run-calculator/e2e/run-insights.spec.ts"
-      ],
+      "status": "retired-v1-feature",
+      "evidence": [],
       "targetBaseSha256": "22a1ada71e3251f34f84cf8654e08b9fe1a8f6a8aa66f9228a89574a1e1d7a14",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Same-path native suite already exists but differs. Source-only titles are listed for review, not automatically copied: several source expectations conflict with newer legacy fixes or removed features."
+      "reason": "The Run Insights product surface and its supporting logic were removed; this historical browser suite is no longer applicable."
     },
     {
       "source": "artifacts/run-calculator/e2e/screen-off-wake.spec.ts",
@@ -2208,13 +2200,11 @@
       "source": "artifacts/run-calculator/src/components/__tests__/GetStartedOnboarding.test.tsx",
       "sourceSha256": "25da9418ba69a488d491a574ca3e0e823a17d668cfe9eba58b198f61507ad264",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/components/__tests__/GetStartedOnboarding.test.tsx",
-      "status": "retained-version-differs",
-      "evidence": [
-        "artifacts/run-calculator/src/components/__tests__/GetStartedOnboarding.test.tsx"
-      ],
+      "status": "retired-v1-feature",
+      "evidence": [],
       "targetBaseSha256": "a999bcce4d4efc5dae06ef0820d233d741be0cd17628de82fa7b6257fa8acb55",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Same-path native suite already exists but differs. Source-only titles are listed for review, not automatically copied: several source expectations conflict with newer legacy fixes or removed features."
+      "reason": "The former Get Started dialog and its component-level flows were removed; onboarding persistence remains separate from this retired UI test."
     },
     {
       "source": "artifacts/run-calculator/src/components/__tests__/PremixImportDialog.mergeReimport.test.tsx",
@@ -2244,13 +2234,11 @@
       "source": "artifacts/run-calculator/src/components/__tests__/RunInsightsCard.warning.test.tsx",
       "sourceSha256": "7b7d6fe76683d10e54da082d596abaea9e2a1613d2bb998620b77a55859f71a4",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/components/__tests__/RunInsightsCard.warning.test.tsx",
-      "status": "retained-identical",
-      "evidence": [
-        "artifacts/run-calculator/src/components/__tests__/RunInsightsCard.warning.test.tsx"
-      ],
+      "status": "retired-v1-feature",
+      "evidence": [],
       "targetBaseSha256": "7b7d6fe76683d10e54da082d596abaea9e2a1613d2bb998620b77a55859f71a4",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Same executable file already exists at the pinned legacy baseline; not duplicated."
+      "reason": "The Run Insights card was removed with the retired insights feature; its component test no longer applies."
     },
     {
       "source": "artifacts/run-calculator/src/components/__tests__/SpecImportDialog.mergedAway.test.tsx",
@@ -2400,25 +2388,29 @@
       "source": "artifacts/run-calculator/src/contexts/__tests__/LiveTabMemo.snappy.test.tsx",
       "sourceSha256": "927345384abd12d60c1b6cc90bee5d005a32f837349e308dee2164ab4f288c3e",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/contexts/__tests__/LiveTabMemo.snappy.test.tsx",
-      "status": "retained-version-differs",
+      "status": "architecture-specific",
       "evidence": [
-        "artifacts/run-calculator/src/contexts/__tests__/LiveTabMemo.snappy.test.tsx"
+        "artifacts/run-calculator/src/contexts/__tests__/HomeTabCtx.tab-switch.test.tsx",
+        "artifacts/run-calculator/src/contexts/__tests__/HomeRunSummaryCtx.memo.test.tsx",
+        "artifacts/run-calculator/src/contexts/__tests__/useLiveRun-allowed-callers.test.ts"
       ],
       "targetBaseSha256": "eb5fd1e1650cf6ad900535c10d4f8eaa399b4ff3c07262d62b48de24a6fbe0ea",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Same-path native suite already exists but differs. Source-only titles are listed for review, not automatically copied: several source expectations conflict with newer legacy fixes or removed features."
+      "reason": "The former monolithic LiveTabMemo harness targets the removed context architecture; focused tab-switch, memoization, and live-run tests now cover its active guarantees."
     },
     {
       "source": "artifacts/run-calculator/src/contexts/__tests__/LiveTabMemo.suite7.assertionStrength.test.ts",
       "sourceSha256": "fe8c7d894eaa851e29a0da6f6ccd026b9e3442de70634d4d056121b106b09b3d",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/contexts/__tests__/LiveTabMemo.suite7.assertionStrength.test.ts",
-      "status": "retained-identical",
+      "status": "architecture-specific",
       "evidence": [
-        "artifacts/run-calculator/src/contexts/__tests__/LiveTabMemo.suite7.assertionStrength.test.ts"
+        "artifacts/run-calculator/src/contexts/__tests__/HomeTabCtx.tab-switch.test.tsx",
+        "artifacts/run-calculator/src/contexts/__tests__/HomeRunSummaryCtx.memo.test.tsx",
+        "artifacts/run-calculator/src/contexts/__tests__/useLiveRun-allowed-callers.test.ts"
       ],
       "targetBaseSha256": "fe8c7d894eaa851e29a0da6f6ccd026b9e3442de70634d4d056121b106b09b3d",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Same executable file already exists at the pinned legacy baseline; not duplicated."
+      "reason": "This assertion-strength check depended on the removed LiveTabMemo harness; the active context behavior is exercised by focused tests."
     },
     {
       "source": "artifacts/run-calculator/src/contexts/__tests__/TickBar.animation.test.tsx",
@@ -2448,13 +2440,11 @@
       "source": "artifacts/run-calculator/src/cycleCount.test.ts",
       "sourceSha256": "9c76ec95d15f1fa5e015826b3618e4582aa2719a2edd1088b4bc88a1944c1b3d",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/cycleCount.test.ts",
-      "status": "retained-identical",
-      "evidence": [
-        "artifacts/run-calculator/src/cycleCount.test.ts"
-      ],
+      "status": "retired-v1-feature",
+      "evidence": [],
       "targetBaseSha256": "9c76ec95d15f1fa5e015826b3618e4582aa2719a2edd1088b4bc88a1944c1b3d",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Same executable file already exists at the pinned legacy baseline; not duplicated."
+      "reason": "The cycle-count workflow was removed; its former client-side test no longer maps to active behavior."
     },
     {
       "source": "artifacts/run-calculator/src/deleteUndeleteStamps.test.ts",
@@ -2934,13 +2924,11 @@
       "source": "artifacts/run-calculator/src/hooks/usePresentationCast.test.ts",
       "sourceSha256": "75dd38f83da68b7c92c4bcd18dabcbe0c29faaf8ccdd8f903d599b467df1a972",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/hooks/usePresentationCast.test.ts",
-      "status": "retained-version-differs",
-      "evidence": [
-        "artifacts/run-calculator/src/hooks/usePresentationCast.test.ts"
-      ],
+      "status": "retired-v1-feature",
+      "evidence": [],
       "targetBaseSha256": "7ecc253d7832e1d0db3f40d7bcd13aeb282c6f6abc6423f392dbb8d4655bdfe9",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Same-path native suite already exists but differs. Source-only titles are listed for review, not automatically copied: several source expectations conflict with newer legacy fixes or removed features."
+      "reason": "The presentation-casting workflow was removed; its former hook test no longer maps to active behavior."
     },
     {
       "source": "artifacts/run-calculator/src/importAccess.test.ts",
@@ -3804,13 +3792,11 @@
       "source": "artifacts/run-calculator/src/runInsights.test.ts",
       "sourceSha256": "b708c6e41190b37184b42c28cdcafcaedc38679eb565997edaab4d44e7684a26",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/run-calculator/src/runInsights.test.ts",
-      "status": "retained-version-differs",
-      "evidence": [
-        "artifacts/run-calculator/src/runInsights.test.ts"
-      ],
+      "status": "retired-v1-feature",
+      "evidence": [],
       "targetBaseSha256": "07eac0f5a629b9ca10e147779f673c8379973d4d5d4a47bd394dc46dca9904c6",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Same-path native suite already exists but differs. Source-only titles are listed for review, not automatically copied: several source expectations conflict with newer legacy fixes or removed features."
+      "reason": "The Run Insights calculations and route were removed; this historical unit suite no longer maps to active logic."
     },
     {
       "source": "artifacts/run-calculator/src/runValueStampGuard.test.ts",
@@ -4596,15 +4582,13 @@
       "source": "lib/anomaly/src/index.test.ts",
       "sourceSha256": "504964aac0866db1f9ff566f9c62edf78fc9fa1461e9439078805231c194f72e",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/lib/anomaly/src/index.test.ts",
-      "status": "retained-version-differs",
-      "evidence": [
-        "lib/anomaly/src/index.test.ts"
-      ],
+      "status": "retired-v1-feature",
+      "evidence": [],
       "targetBaseSha256": "c3a416bdb7def534651c2ea5337ff96124c33c6da50d9edf5d695d758a3eb9a1",
       "sourceTitlesNotFoundAtSamePath": [
         "lists flagged anomalies"
       ],
-      "reason": "Same-path native suite already exists but differs. Source-only titles are listed for review, not automatically copied: several source expectations conflict with newer legacy fixes or removed features."
+      "reason": "The anomaly-analysis library was removed with operational AI; its historical test no longer maps to active logic."
     },
     {
       "source": "lib/api-spec/check-generated.test.sh",
@@ -4753,10 +4737,8 @@
       "source": "lib/incident-cluster/src/index.test.ts",
       "sourceSha256": "ed8d3c9d048a593de082451156acf584a0c1170c34a386cb33d1fcce004b881c",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/lib/incident-cluster/src/index.test.ts",
-      "status": "retained-version-differs",
-      "evidence": [
-        "lib/incident-cluster/src/index.test.ts"
-      ],
+      "status": "retired-v1-feature",
+      "evidence": [],
       "targetBaseSha256": "dced9c9e6a15683bbb22408af3d812bb1729c607987f6dfeae856460d4bb8aed",
       "sourceTitlesNotFoundAtSamePath": [
         "renders a compact line and flags recurrence",
@@ -4767,7 +4749,7 @@
         "normalizes bad severity from volume and clamps strings",
         "falls back gracefully on garbage input"
       ],
-      "reason": "Same-path native suite already exists but differs. Source-only titles are listed for review, not automatically copied: several source expectations conflict with newer legacy fixes or removed features."
+      "reason": "The incident-clustering library was removed with operational AI; its historical test no longer maps to active logic."
     },
     {
       "source": "lib/ingredient-catalog/src/index.test.ts",
@@ -5037,13 +5019,11 @@
       "source": "lib/schedule-optimize/src/index.test.ts",
       "sourceSha256": "17d68f2c2fe44890598714b947ac50c136a9550a224a85558dfbd6c8b9c5ff49",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/lib/schedule-optimize/src/index.test.ts",
-      "status": "retained-identical",
-      "evidence": [
-        "lib/schedule-optimize/src/index.test.ts"
-      ],
+      "status": "retired-v1-feature",
+      "evidence": [],
       "targetBaseSha256": "17d68f2c2fe44890598714b947ac50c136a9550a224a85558dfbd6c8b9c5ff49",
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Same executable file already exists at the pinned legacy baseline; not duplicated."
+      "reason": "The AI schedule-optimization library was removed; this historical test no longer maps to active logic."
     },
     {
       "source": "lib/scheduled-recipe-check/src/index.test.ts",

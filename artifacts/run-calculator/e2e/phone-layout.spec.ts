@@ -929,28 +929,24 @@ test.describe("phone layout smoke", () => {
       await assertPhoneLayout(page, "manager import controls", { skipModalOverlayCoverage: true });
       await assertKeyboardReachable(page, "manager import controls", 8);
 
-      // Close the manager surface, then open the real Guided Tour entry point
-      // so this journey verifies the tour rather than whichever dialog happens
-      // to remain mounted in the management portal.
+      // Close the manager surface and verify the current phone-sized overflow
+      // menu remains reachable after returning from Settings.
       await page.getByRole("button", { name: "Close settings", exact: true }).click();
       await expect(manageDialog).toBeHidden();
       await moreButton.click();
-      await page.getByRole("menuitem", { name: "Guided Tour", exact: true }).click();
-      const tour = page.locator('[role="dialog"][aria-modal="true"]');
-      await expect(tour).toBeVisible();
-      await assertOverlayActionHitTargets(
-        tour,
-        `Guided Tour at ${viewport.width}x${viewport.height}`,
-      );
-
-      await tour.getByRole("button", { name: "Next" }).click();
-      await assertOverlayActionHitTargets(
-        tour,
-        `Guided Tour second step at ${viewport.width}x${viewport.height}`,
-      );
-      await tour.getByRole("button", { name: "Back" }).click();
-      await tour.getByRole("button", { name: "Skip" }).click();
-      await expect(tour).toBeHidden();
+      const overflowMenu = page.getByRole("menu");
+      const summaryItem = overflowMenu.getByRole("menuitem", {
+        name: "Summary",
+        exact: true,
+      });
+      await expect(summaryItem).toBeVisible();
+      const summaryBounds = await summaryItem.boundingBox();
+      expect(summaryBounds?.height, "phone menu items need a usable touch target").toBeGreaterThanOrEqual(44);
+      await expect(
+        overflowMenu.getByRole("menuitem", { name: "Inventory", exact: true }),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(overflowMenu).toBeHidden();
     });
   }
 
@@ -1184,7 +1180,7 @@ test.describe("phone layout smoke", () => {
       await expect(
         startupSyncPanel.getByText("Operational baseline", { exact: true })
           .locator("xpath=following-sibling::strong[1]"),
-      ).toContainText(/^Confirmed/);
+      ).toHaveText("No command receipt");
       await syncStatus.click();
       const currentTestDate = await page.evaluate(() => new Date().toISOString().slice(0, 10));
       const readResetEpochState = async () => {
@@ -1246,7 +1242,7 @@ test.describe("phone layout smoke", () => {
       await expect(
         page.getByText("Operational baseline", { exact: true })
           .locator("xpath=following-sibling::strong[1]"),
-      ).toContainText(/^Confirmed/);
+      ).toHaveText("No command receipt");
       await syncStatus.click();
       const startRun = page.getByTestId("button-start-run");
       await assertRunActionTouchTarget(
@@ -2028,18 +2024,6 @@ test.describe("phone layout smoke", () => {
         content:
           "#replit-dev-banner { display: none !important; pointer-events: none !important; }",
       });
-
-      const screensButton = page.getByTitle("Cast to other screens");
-      await expect(screensButton).toBeVisible();
-      await screensButton.click();
-      const screensDialog = page.getByRole("dialog", { name: "Cast to Screens" });
-      await expect(screensDialog).toBeVisible();
-      await assertOverlayActionHitTargets(
-        screensDialog,
-        `Cast to Screens at ${viewport.width}x${viewport.height}`,
-      );
-      await screensDialog.getByRole("button", { name: "Close cast to screens" }).click();
-      await expect(screensDialog).toBeHidden();
 
       // Add a second disposable run so the run-list reorder workflow is
       // exercised from the same compact header action operators use.

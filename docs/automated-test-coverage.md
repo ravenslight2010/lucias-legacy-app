@@ -38,7 +38,7 @@ baseline, including restored shared-builder and tooling tests.
 | Build and source identity | API/web production builds, identity tests, workspace declaration/type checks | `ci.yml` |
 | Shared domain logic | Every shared package with a test command, live calculation, inventory, matching and aliases | `ci.yml` |
 | Importers | Available synthetic spec, dough/sauce, cheese, premix, shipping, schedule and reconciliation unit tests; API/import persistence tests | `ci.yml` |
-| Import review and application | Audited import, Import Gold, review/dialogs, authority checks and ordinary importer browser specs | `playwright.yml` |
+| Import review and application | Audited import review/dialogs, authority checks and ordinary importer browser specs | `playwright.yml` |
 | Database and auth | Disposable PostgreSQL API integration tests, role boundaries, session/security tests | `ci.yml` |
 | Sync and data loss | Dedicated server convergence tests plus browser recovery, lifecycle and authority lanes | Both CI and Playwright |
 | Browser engines | Full Chromium shards; focused authenticated WebKit journeys; **new Firefox desktop/narrow lifecycle and reconnect journeys** | `playwright.yml` |

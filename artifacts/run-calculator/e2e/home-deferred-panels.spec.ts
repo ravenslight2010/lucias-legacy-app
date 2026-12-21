@@ -252,7 +252,10 @@ async function openMore(page: Page, nextItem: string): Promise<void> {
 
 async function openMoreItem(page: Page, label: string): Promise<void> {
   await openMore(page, label);
-  await page.getByRole("menuitem", { name: label, exact: true }).click();
+  const menuItem = label === "Manager attention"
+    ? page.getByRole("menuitem", { name: /^Manager attention/ })
+    : page.getByRole("menuitem", { name: label, exact: true });
+  await menuItem.click();
 }
 
 async function expectDeferredPanel(
@@ -408,6 +411,12 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
     "Warehouse",
     page.getByTestId("warehouse-page-heading"),
   );
+  await page.getByText("Manage freezer-pull items", { exact: true }).click();
+  await expectDeferredPanel(
+    page,
+    "freezer-pull items",
+    page.getByText("Freezer-Pull Items", { exact: true }),
+  );
 
   await openMoreItem(page, "Setup");
   await expectDeferredPanel(
@@ -482,20 +491,15 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
   );
   await expect(page.getByText("Loading inventory…", { exact: true })).toHaveCount(0);
 
-  await openMoreItem(page, "Operations Insights");
-  await expect(page.getByTestId("button-anomaly-check")).toBeVisible();
-  await expect(page.getByTestId("spec-reconcile-panel")).toBeVisible();
-  await expect(page.getByTestId("import-history-panel")).toBeVisible();
+  await openMoreItem(page, "Manager attention");
+  const managerAttention = page.getByRole("dialog", { name: "Manager attention" });
+  await expect(managerAttention).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(managerAttention).toBeHidden();
 
-  await openMoreItem(page, "Reported issues");
-  await expect(
-    page.getByRole("heading", { name: "Reported issues", exact: true }),
-  ).toBeVisible();
-  await expect(page.getByText("Loading quality tools…", { exact: true })).toHaveCount(0);
-
-  await openMoreItem(page, "Downtime trends");
-  await expect(page.getByTestId("downtime-trends-tab")).toBeVisible();
-  await expect(page.getByText("Loading quality tools…", { exact: true })).toHaveCount(0);
+  await openMoreItem(page, "Manager action queue");
+  await expect(page.getByTestId("manager-action-queue")).toBeVisible();
+  await expect(page.getByText("Loading manager actions…", { exact: true })).toHaveCount(0);
 
   const scriptsBeforeQc = scriptRequests.length;
   await openMoreItem(page, "QC workflows & history");
@@ -584,23 +588,11 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
     "production rules",
     settingsDialog.getByText("Production Rules", { exact: true }),
   );
-  await settingsDialog.getByRole("button", { name: "Freezer Pull", exact: true }).click();
-  await expectDeferredPanel(
-    page,
-    "freezer pull items",
-    settingsDialog.getByText("Freezer-Pull Items", { exact: true }),
-  );
   await settingsDialog.getByRole("button", { name: "Die Defaults", exact: true }).click();
   await expectDeferredPanel(
     page,
     "die defaults",
     settingsDialog.getByTestId("die-line-defaults-manager"),
-  );
-  await settingsDialog.getByRole("button", { name: "Cycle Counts", exact: true }).click();
-  await expectDeferredPanel(
-    page,
-    "cycle-count schedules",
-    settingsDialog.getByText("Cycle-Count Schedules", { exact: true }),
   );
   await settingsDialog.getByRole("button", { name: "Staff", exact: true }).click();
   await expect(
@@ -622,12 +614,6 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
     settingsDialog.getByText("Sync conflict monitor", { exact: true }),
   ).toBeVisible();
   await expect(settingsDialog.getByText("Audit Log", { exact: true })).toBeVisible();
-  await settingsDialog.getByRole("button", { name: "AI Memory", exact: true }).click();
-  await expectDeferredPanel(
-    page,
-    "AI corrections",
-    settingsDialog.getByText("Name Equivalences", { exact: true }),
-  );
   await settingsDialog.getByRole("button", { name: "Close settings" }).click();
 
   // Line Map is an optional panel inside Run, loaded only after the control is
@@ -645,55 +631,41 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
     page.getByRole("heading", { name: "Production Line Map", exact: true }),
   ).toHaveCount(0);
 
-  // The Glance overlay is intentionally available only while a run is active.
-  // Start the empty run in this disposable fixture to exercise its supported
-  // first-open path without changing shared data.
+  // Stoppage Log is available once a run is active, and remains part of Summary.
   const startRunButton = page.getByTestId("button-start-run");
   await expect(startRunButton).toBeEnabled();
   await startRunButton.click();
   await expect(page.getByRole("button", { name: /PAUSE RUN/ })).toBeVisible();
-  await page.getByTitle("Glance view — large numbers for distance viewing").click();
-  await expectDeferredPanel(
-    page,
-    "glance view",
-    page.getByTestId("glance-now"),
-  );
-  await page.getByText("Tap anywhere to dismiss", { exact: true }).click();
-  await expect(page.getByTestId("glance-now")).toHaveCount(0);
 
-  // With the disposable run active, Stoppages has its real empty log content
-  // instead of the intentionally absent log for an idle, not-yet-started run.
-  await openMoreItem(page, "Stoppages");
+  // Stoppages is part of Summary in the current Home navigation.
+  await page.getByRole("button", { name: /^More/ }).click();
+  await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
   await expectDeferredPanel(
     page,
     "Stoppages",
     page.getByTestId("stoppage-log"),
   );
 
-  // Cast displays are also opened through the supported screen query route.
-  // Keep the interactive run page alive in the shared authenticated context;
-  // a full navigation here can cancel its background sync request.
-  const screenUrl = new URL(page.url());
-  screenUrl.search = "?screen=dashboard";
-  screenUrl.hash = "";
-  const dashboardPage = await page.context().newPage();
-  const dashboardPageErrors: string[] = [];
-  const dashboardPageErrorStacks: string[] = [];
-  dashboardPage.on("pageerror", (error) => {
-    dashboardPageErrors.push(error.message);
-    dashboardPageErrorStacks.push((error.stack ?? error.message).slice(0, 1_000));
+  // The supported direct diagnostic hash opens Summary without relying on
+  // retired standalone screen routes.
+  const summaryPage = await page.context().newPage();
+  const summaryPageErrors: string[] = [];
+  const summaryPageErrorStacks: string[] = [];
+  summaryPage.on("pageerror", (error) => {
+    summaryPageErrors.push(error.message);
+    summaryPageErrorStacks.push((error.stack ?? error.message).slice(0, 1_000));
   });
   try {
-    await dashboardPage.goto(screenUrl.toString(), { waitUntil: "domcontentloaded" });
-    await expect(dashboardPage.getByText("Production Dashboard", { exact: true })).toBeVisible({
-      timeout: 20_000,
-    });
+    const summaryUrl = new URL("/#sync-diagnostics", page.url());
+    await summaryPage.goto(summaryUrl.toString(), { waitUntil: "domcontentloaded" });
+    await expect(summaryPage).toHaveURL(/#sync-diagnostics$/);
+    await expect(summaryPage.getByTestId("summary-tools-header")).toBeVisible();
     expect(
-      dashboardPageErrors,
-      `Dashboard page error stacks: ${JSON.stringify(dashboardPageErrorStacks)}`,
+      summaryPageErrors,
+      `Summary page error stacks: ${JSON.stringify(summaryPageErrorStacks)}`,
     ).toEqual([]);
   } finally {
-    await dashboardPage.close();
+    await summaryPage.close();
   }
 
   expect(
@@ -1266,12 +1238,9 @@ test(acknowledgment === "valid"
       await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
       await page.context().setOffline(false);
       await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
-      if (testInfo.project.name === "webkit") {
-        // Playwright WebKit changes navigator.onLine without reliably emitting
-        // the browser's online event. Mirror Safari's event so the app's
-        // reconnect handler is exercised deterministically.
-        await page.evaluate(() => window.dispatchEvent(new Event("online")));
-      }
+      // Playwright's offline emulation does not emit the online event
+      // consistently across engines; exercise the reconnect handler directly.
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
     };
 
     try {
@@ -1351,10 +1320,16 @@ test(acknowledgment === "valid"
         // Retry on a later reconnect with exactly its original stamp/payload.
         rejectFirst = false;
         successfulAcknowledgments = 0;
+        const attemptsBeforeRetry = targetPutAttempts;
         await reconnectBrowser();
+        await expect.poll(() => targetPutAttempts, {
+          message: "the retained facility edit should be retried after the later reconnect",
+          timeout: 15_000,
+        }).toBeGreaterThan(attemptsBeforeRetry);
       }
       await expect.poll(() => successfulAcknowledgments, {
         message: "exactly one successful facility-data acknowledgment is expected",
+        timeout: 15_000,
       }).toBe(1);
       await expect.poll(async () => page.evaluate((storageKey) =>
         localStorage.getItem(storageKey), queueKey)).toBe("[]");

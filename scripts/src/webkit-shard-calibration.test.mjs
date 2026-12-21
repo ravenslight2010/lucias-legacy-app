@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   balanceWebkitCases, measuredWebkitCases, playwrightTestList, reviewedBrowserIdentities,
 } from "../../artifacts/run-calculator/scripts/webkit-shard-calibration.mjs";
+import { validateWebkitShardManifest } from "../../artifacts/run-calculator/scripts/webkit-shard-selection.mjs";
 
 const prefix = "artifacts/run-calculator/e2e/";
 const item = (file, title, durationMs) => ({
@@ -88,11 +89,43 @@ test("duration balancing is deterministic and preserves serial file ownership", 
   assert.throws(() => balanceWebkitCases([...cases, cases[0]], expected), /Duplicate/u);
 });
 
+test("measured WebKit inventories reject stale stored shard ownership", () => {
+  const cases = [
+    item("serial", "first", 50),
+    item("serial", "second", 50),
+    item("mix-plan", "parallel one", 25),
+    item("mix-plan", "parallel two", 25),
+    item("other", "case", 100),
+  ];
+  const expected = cases.map((c) => c.identity);
+  const manifest = {
+    schemaVersion: 1,
+    engine: "webkit",
+    playwrightVersion: "1.65.2",
+    runner: {
+      image: "ubuntu-24.04",
+      architecture: "x64",
+      nodeMajor: 26,
+      workers: 1,
+    },
+    sourceRun: "https://github.com/example/example/actions/runs/123",
+    sourceRevision: "a".repeat(40),
+    strategy: "longest-processing-time; whole-file except explicitly parallel Mix Plan cases",
+    shards: balanceWebkitCases(cases, expected),
+  };
+  manifest.shards[0].cases.push(...manifest.shards[1].cases.splice(0, 1));
+
+  assert.throws(
+    () => validateWebkitShardManifest(manifest, expected, "1.65.2"),
+    /Measured shard assignments do not match their complete duration inventory/u,
+  );
+});
+
 test("test lists preserve complete describe paths without location-number drift", () => {
   assert.equal(playwrightTestList([item("mix-plan", "group › case", 10)]),
     "mix-plan.spec.ts › group › case\n");
   assert.throws(() => playwrightTestList([{ identity: `${prefix}file.spec.ts :: bad\ncase` }]));
   const identities = reviewedBrowserIdentities();
-  assert.equal(identities.length, 251);
-  assert.equal(new Set(identities).size, 251);
+  assert.equal(identities.length, 241);
+  assert.equal(new Set(identities).size, 241);
 });

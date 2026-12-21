@@ -63,8 +63,6 @@ const ALLOWED_CALLERS = new Set<string>([
   // PauseTunnelDecision — its visible ten-second safety countdown must tick
   // while the paused Run/Floor view is open.
   "PauseTunnelDecision",
-  // GlanceOverlay was extracted to src/components/GlanceOverlay.tsx so it can
-  // be tested in isolation.  It is listed in ALLOWED_FILES below instead.
   // CompactRunStrip was extracted to src/components/CompactRunStrip.tsx so it
   // can be tested in isolation.  It is listed in ALLOWED_FILES below instead.
 ]);
@@ -84,22 +82,11 @@ const ALLOWED_FILES = new Set<string>([
   // contains useLiveRun() in the function body and type annotations.
   "contexts/LiveRunContext.tsx",
 
-  // GlanceOverlay.tsx — extracted from home.tsx so the real component can be
-  // imported and rendered in isolation by LiveTabMemo.snappy.test.tsx (Suite 5).
-  // It is the full-screen live-stats overlay that stays visible while manage
-  // dialogs are open, so it genuinely needs the per-second clock subscription.
-  "components/GlanceOverlay.tsx",
-
   // CompactRunStrip.tsx — extracted from home.tsx so the real component can be
   // imported and rendered in isolation by LiveTabMemo.snappy.test.tsx (Suite 11).
   // It is the persistent mini status bar shown on non-Run tabs while manage
   // dialogs are open, so it genuinely needs the per-second clock subscription.
   "components/CompactRunStrip.tsx",
-
-  // ScreenModeView.tsx — extracted station/TV cast screens render elapsed
-  // production counters and clocks, so their deliberate per-second updates
-  // are operator-visible rather than incidental subscription churn.
-  "components/ScreenModeView.tsx",
 
   // LineMapDashboard.tsx — the factory-floor line-map overview: zone status
   // badges, depletion countdowns, and next-batch timers all derive from

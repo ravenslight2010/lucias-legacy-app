@@ -4,12 +4,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AlertSettingsDialog from "./AlertSettingsDialog";
-import { fetchVapidPublicKey, getWebPushStatus, recoverWebPush } from "../webPush";
+import { enableWebPush, fetchVapidPublicKey, recoverWebPush } from "../webPush";
 
 vi.mock("../webPush", () => ({
   disableWebPush: vi.fn(),
   enableWebPush: vi.fn(),
   fetchVapidPublicKey: vi.fn(),
+  getInitialWebPushStatus: vi.fn(() => ({ state: "available", subscription: null })),
   getWebPushStatus: vi.fn(),
   recoverWebPush: vi.fn(),
 }));
@@ -26,7 +27,7 @@ describe("AlertSettingsDialog Web Push recovery", () => {
     const user = userEvent.setup();
     const onTogglePref = vi.fn();
     const onToggleFloorMode = vi.fn();
-    vi.mocked(getWebPushStatus).mockResolvedValue({
+    vi.mocked(enableWebPush).mockResolvedValue({
       state: "error",
       error: "Invalid push subscription",
       registrationRejected: true,
@@ -48,6 +49,7 @@ describe("AlertSettingsDialog Web Push recovery", () => {
       />,
     );
 
+    await user.click(screen.getByRole("button", { name: "Enable" }));
     expect(await screen.findByText(/server rejected this device’s saved notification subscription/i)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Restore this device" }));
     expect(screen.getByRole("alertdialog").textContent).toContain("Your account-level alert choices will stay unchanged.");
@@ -65,9 +67,8 @@ describe("AlertSettingsDialog Web Push recovery", () => {
   });
 
   it("restores the recovery option when the dialog is reopened", async () => {
-    vi.mocked(getWebPushStatus)
-      .mockResolvedValueOnce({ state: "enabled", subscription })
-      .mockResolvedValueOnce({
+    const user = userEvent.setup();
+    vi.mocked(enableWebPush).mockResolvedValue({
         state: "error",
         error: "The server rejected this device’s saved notification subscription.",
         registrationRejected: true,
@@ -75,6 +76,7 @@ describe("AlertSettingsDialog Web Push recovery", () => {
         subscriptionId: "saved-device-id",
         subscriptionWasExisting: true,
       });
+    vi.mocked(fetchVapidPublicKey).mockResolvedValue("test-public-key");
     const props = {
       onOpenChange: vi.fn(),
       prefs: {},
@@ -84,12 +86,13 @@ describe("AlertSettingsDialog Web Push recovery", () => {
     };
     const { rerender } = render(<AlertSettingsDialog {...props} open />);
 
-    await waitFor(() => expect(getWebPushStatus).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "Enable" }));
+    await screen.findByRole("button", { name: "Restore this device" });
     rerender(<AlertSettingsDialog {...props} open={false} />);
     rerender(<AlertSettingsDialog {...props} open />);
 
     expect(await screen.findByText(/server rejected this device’s saved notification subscription/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Restore this device" })).toBeTruthy();
-    expect(getWebPushStatus).toHaveBeenCalledTimes(2);
+    expect(enableWebPush).toHaveBeenCalledTimes(1);
   });
 });
