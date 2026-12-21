@@ -45,6 +45,41 @@ describe("summarizeScheduledDay", () => {
     expect(s.runs![1].plan.speedAdjustment).toBe(0.92);
   });
 
+  it("uses positive temporary timing overrides and ignores zero overrides", () => {
+    const summary = summarizeScheduledDay("2030-03-12", {
+      dayState: { runs: [{ id: "overridden" }, { id: "zero" }] },
+      runValues: {
+        overridden: {
+          cycleSpeed: 30,
+          crustsPerCycle: 4,
+          freezerTime: 45,
+          tempCycleSpeed: 24,
+          tempCrustsPerCycle: 6,
+          tempFreezerTime: 38,
+        },
+        zero: {
+          cycleSpeed: 30,
+          crustsPerCycle: 4,
+          freezerTime: 45,
+          tempCycleSpeed: 0,
+          tempCrustsPerCycle: 0,
+          tempFreezerTime: 0,
+        },
+      },
+    }, 1, true);
+
+    expect(summary.runs?.[0].plan).toMatchObject({
+      cycleSpeed: 24,
+      crustsPerCycle: 6,
+      freezerTime: 38,
+    });
+    expect(summary.runs?.[1].plan).toMatchObject({
+      cycleSpeed: 30,
+      crustsPerCycle: 4,
+      freezerTime: 45,
+    });
+  });
+
   it("tolerates malformed documents and legacy break shapes", () => {
     expect(summarizeScheduledDay("2030-01-01", null, 0, true)).toEqual({ date: "2030-01-01", runCount: 0, revision: 0, breaks: [], runs: [] });
     const legacy = summarizeScheduledDay("2030-01-01", { dayState: { runs: [], breaks: { break1: 20 } } }, 1, false);

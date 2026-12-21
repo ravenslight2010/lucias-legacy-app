@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import DayColumn from "./DayColumn";
 import {
@@ -31,7 +31,7 @@ export interface WeekBoardProps {
   /** Error text owned by the surrounding dialog (for example from a rejected move). */
   externalError?: string | null;
   /** Bump to force a reload after changes made outside the board. */
-  refreshKey?: number;
+  refreshKey?: number | string;
 }
 
 function applyLiveOrder(day: BoardDay | undefined, order: string[] | undefined): BoardDay | undefined {
@@ -47,12 +47,21 @@ export default function WeekBoard(props: WeekBoardProps): ReactElement {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [phoneDay, setPhoneDay] = useState<string | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const lastRefreshKey = useRef(props.refreshKey);
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (lastRefreshKey.current === props.refreshKey) return;
+    lastRefreshKey.current = props.refreshKey;
+    void reload();
+  }, [props.refreshKey, reload]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor),
   );
 
-  void props.refreshKey;
   const withRuns = useMemo(
     () => new Set([...days.values()].filter((d) => d.runs.length > 0).map((d) => d.date)),
     [days],
@@ -122,7 +131,7 @@ export default function WeekBoard(props: WeekBoardProps): ReactElement {
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="week-board">
       <div className="flex flex-wrap items-center gap-2 border-b border-border/40 px-4 py-3">
-        <h2 id="scheduled-days-dialog-title" className="mr-auto text-base font-bold">Week schedule</h2>
+        <h2 ref={headingRef} tabIndex={-1} id="scheduled-days-dialog-title" className="mr-auto text-base font-bold">Week schedule</h2>
         {onShowList ? (
           <button type="button" onClick={onShowList} className="rounded border border-border px-2 py-1 text-xs font-medium hover:bg-muted print:hidden">List view</button>
         ) : null}

@@ -2,9 +2,10 @@
 // The JSX moved here is kept behavior-identical to its original implementation.
 // @ts-nocheck
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { LINE_STOP_TIME_KEY } from "../types";
 import { getLineStopTime } from "../factoryDataSync";
+import { factoryDirectoryVersion, subscribeFactoryDirectory } from "../factoryDirectory";
 import { useContainedDialogFocus } from "../hooks/useContainedDialogFocus";
 import { useHomeCtx } from "../contexts/HomeCtx";
 import type { SharedMasterDataCategory, SharedMasterDataCommand } from "../sharedMasterDataUndo";
@@ -264,6 +265,14 @@ export default function ManageSettingsDialog(): ReactElement {
     resolveLegacyHistoryAfterReview,
   } = useHomeCtx();
   const [lineStopTime, setLineStopTime] = useState<string>(() => getLineStopTime());
+  const factoryDirectoryRevision = useSyncExternalStore(
+    subscribeFactoryDirectory,
+    factoryDirectoryVersion,
+    factoryDirectoryVersion,
+  );
+  useEffect(() => {
+    setLineStopTime(getLineStopTime());
+  }, [factoryDirectoryRevision]);
 
         // ListPanel / GroupedPanel are module-scope components (see top of
         // file) — do NOT define components inside this IIFE, they'd remount
