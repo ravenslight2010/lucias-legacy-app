@@ -5872,6 +5872,7 @@ export default function Home() {
   const [expandedScheduleDay, setExpandedScheduleDay] = useState<string | null>(null);
   const [scheduleView, setScheduleView] = useState<"board" | "list" | "editor" | "advanced">("list");
   const [scheduleEditorDate, setScheduleEditorDate] = useState("");
+  const [scheduleEditorBaselineLoading, setScheduleEditorBaselineLoading] = useState(false);
   const [scheduleCalendarOpen, setScheduleCalendarOpen] = useState(false);
   // True when the editor was opened on the LIVE day (Today card): the date is
   // locked so today's live run ids can't be copied onto another date's row.
@@ -5962,7 +5963,12 @@ export default function Home() {
   // save we may only treat a live run as removed if the editor showed it, while
   // lifecycle changes that happened after opening must still be preserved.
   const scheduleEditorLoadedRunsRef = useRef<RunMeta[]>([]);
+  const scheduleEditorSaveBaselineRef = useRef<{ date: string; runs: RunMeta[] } | null>(null);
+  const scheduleEditorBaselineRequestRef = useRef(0);
   async function openScheduleEditor(date?: string) {
+    const baselineRequestId = ++scheduleEditorBaselineRequestRef.current;
+    setScheduleEditorBaselineLoading(false);
+    scheduleEditorSaveBaselineRef.current = null;
     setScheduleAdvancedRunId(null);
     setScheduleCalendarOpen(false);
     setScheduleBreaksExpanded(false);
@@ -5981,6 +5987,7 @@ export default function Home() {
       setScheduleEditorDate(date);
       setScheduleEditorRuns(runs);
       scheduleEditorLoadedRunsRef.current = dayState.runs.map((run) => ({ ...run }));
+      scheduleEditorSaveBaselineRef.current = { date, runs: dayState.runs.map((run) => ({ ...run })) };
       setScheduleEditorIsLiveDay(true);
       setScheduleView("editor");
       return;
@@ -5990,6 +5997,7 @@ export default function Home() {
         const res = await fetch(`/api/sync/${date}`);
         if (res.ok) {
           const payload = await res.json() as SyncPayload | null;
+          if (baselineRequestId !== scheduleEditorBaselineRequestRef.current) return;
           if (payload?.dayState) {
             const storedVals = (payload.runValues ?? {}) as Record<string, FormValues>;
             setScheduleEditorRunValues(storedVals);
@@ -6002,6 +6010,10 @@ export default function Home() {
               })
             );
             scheduleEditorLoadedRunsRef.current = payload.dayState.runs.map((run) => ({ ...run }));
+            scheduleEditorSaveBaselineRef.current = {
+              date,
+              runs: payload.dayState.runs.map((run) => ({ ...run })),
+            };
             setScheduleEditorIsLiveDay(false);
             setScheduleView("editor");
             return;
@@ -6009,18 +6021,51 @@ export default function Home() {
         }
       } catch {}
     }
+    if (baselineRequestId !== scheduleEditorBaselineRequestRef.current) return;
     const newId = genId();
     setScheduleEditorRunValues({ [newId]: { ...DEFAULT_VALUES } });
     setScheduleEditorBreaks(defaultDayBreaks());
-    setScheduleEditorDate(todayStr());
+    const today = todayStr();
+    setScheduleEditorDate(today);
     setScheduleEditorRuns([{ id: newId, brand: "", flavor: "", casesNeeded: 0 }]);
     scheduleEditorLoadedRunsRef.current = [];
+    scheduleEditorSaveBaselineRef.current = { date: today, runs: [] };
     setScheduleEditorIsLiveDay(false);
     setScheduleView("editor");
   }
+  const selectScheduleEditorDate = useEvent(async (date: string) => {
+    const requestId = ++scheduleEditorBaselineRequestRef.current;
+    setScheduleEditorDate(date);
+    setScheduleError(null);
+    if (date === todayStr()) {
+      scheduleEditorSaveBaselineRef.current = {
+        date,
+        runs: dayState.runs.map((run) => ({ ...run })),
+      };
+      setScheduleEditorIsLiveDay(true);
+      setScheduleEditorBaselineLoading(false);
+      return;
+    }
+
+    scheduleEditorSaveBaselineRef.current = null;
+    setScheduleEditorIsLiveDay(false);
+    setScheduleEditorBaselineLoading(true);
+    const loaded = await fetchSchedulePayload(date);
+    if (requestId !== scheduleEditorBaselineRequestRef.current) return;
+    if (!loaded.available) {
+      setScheduleError("Couldn't verify the selected date's current run list. Saving is blocked until it can be loaded.");
+      setScheduleEditorBaselineLoading(false);
+      return;
+    }
+    scheduleEditorSaveBaselineRef.current = {
+      date,
+      runs: loaded.payload?.dayState?.runs.map((run) => ({ ...run })) ?? [],
+    };
+    setScheduleEditorBaselineLoading(false);
+  });
   async function saveScheduledDay() {
     const { saveScheduledDay: run } = await loadHomeDeferredActions();
-    return run({ buildSyncPayload, consumeCanonicalSyncWriteResponse, currentRunId, dayStateRef, fetchSchedulePayload, form, lastFormRunIdRef, pushTodayCanonical, resetFieldArrays, scheduleEditorBreaks, scheduleEditorDate, scheduleEditorLoadedRunsRef, scheduleEditorRuns, scheduleEditorRunValues, setDayState, setScheduleAdvancedRunId, setScheduledDays, setScheduleError, setScheduleSaving, setScheduleView });
+    return run({ buildSyncPayload, consumeCanonicalSyncWriteResponse, currentRunId, dayStateRef, fetchSchedulePayload, form, lastFormRunIdRef, pushTodayCanonical, resetFieldArrays, scheduleEditorBaselineLoading, scheduleEditorSaveBaselineRef, scheduleEditorBreaks, scheduleEditorDate, scheduleEditorRuns, scheduleEditorRunValues, setDayState, setScheduleAdvancedRunId, setScheduledDays, setScheduleError, setScheduleSaving, setScheduleView });
   }
   async function deleteScheduledDay(date: string) {
     if (scheduleDeletingDate) return;
@@ -12815,7 +12860,7 @@ export default function Home() {
     // Drop any empty placeholder rows so the imported rows don't leave a blank
     // run that blocks the Save Schedule validation.
     setScheduleEditorRuns(prev => [...prev.filter(r => r.brand || r.casesNeeded), ...newRuns]);
-    if (payload.date) setScheduleEditorDate(payload.date);
+    if (payload.date) void selectScheduleEditorDate(payload.date);
     setShowImportDialog(false);
     setImportResult(null);
     setImportIntoEditor(false);
@@ -13475,7 +13520,7 @@ export default function Home() {
     mgPresetRows, mgSelectedPreset, mgStandaloneInput, mixIngredients, mixMakeDay, mixNameBrandTags,
     mixRecipeNames, mixes, moveRecipeName, moveRecipePresetKey, moveRun, nameCleanupRef,
     nameConsolidationRef, namedPoolSnapRef, newPin, newPinConfirm, newReasonInput, nextRunDieType,
-    noFacilityPin, noteChange, openScheduleEditor, openSetupEditor, pauseDecisionRunId, pauseRun, pendingForegroundStopRunId, pendingForegroundRunControl, pendingMixPushRef,
+    noFacilityPin, noteChange, openScheduleEditor, selectScheduleEditorDate, openSetupEditor, pauseDecisionRunId, pauseRun, pendingForegroundStopRunId, pendingForegroundRunControl, pendingMixPushRef,
     pendingResetCount, pep1ShowB, pep2ShowB, pepTypes, performScheduleMove, persistFloorModeEnabled,
     persistNotificationPrefs, persistSubstitutions, phantomNameHealRef, pinChangeMsg, pinError, pinInput,
     premixImportApplying, premixImportError, premixImportGenRef, premixImportInputRef, premixImportLoading, premixImportPrepared,
@@ -13492,7 +13537,7 @@ export default function Home() {
     replaceDough, replaceFrontline, resetFieldArrays, resetMergeForm,
     resumeRun, revalidate, role, ruleViolations, runStatus, runSummaryStatsById, runToTime, runValuesById,
     saucePoolDrift, sauceRecipesList, sauceWeightsOpen, saveCatalogEntry, saveScheduledDay,
-    savedFlashRef, savedFlashTimer, scheduleAdvancedRunId, scheduleDeleteConfirm, scheduleDeletingDate, scheduleEditorDate, scheduleEditorIsLiveDay,
+    savedFlashRef, savedFlashTimer, scheduleAdvancedRunId, scheduleDeleteConfirm, scheduleDeletingDate, scheduleEditorBaselineLoading, scheduleEditorDate, scheduleEditorIsLiveDay,
     scheduleEditorLoadedRunsRef, scheduleEditorRunValues, scheduleEditorRuns, scheduleImportInputRef, scheduleMove, scheduleMoveDate,
     scheduleMoving, schedulePush, scheduleSaving, scheduleView, scheduledDays, screenMode,
     serverCheeseByName, serverCheeseNames, serverCheeseRowsByName, serverDoughNames, serverDoughRowsByName, serverDoughTrayByName,
@@ -13595,7 +13640,7 @@ export default function Home() {
     premixImportPrepared, premixImportProgress, productionStartTime, productionRules,
     promotingRecipeKind, productionStartTime, pauseDecisionRunId, role, ruleViolations,
     runStatus, runSummaryStatsById, runToTime, runValuesById, saucePoolDrift, sauceRecipesList, sauceWeightsOpen,
-    scheduleAdvancedRunId, scheduleDeleteConfirm, scheduleDeletingDate, scheduleEditorDate,
+    scheduleAdvancedRunId, scheduleDeleteConfirm, scheduleDeletingDate, scheduleEditorBaselineLoading, scheduleEditorDate,
     scheduleEditorIsLiveDay, scheduleEditorRunValues, scheduleEditorRuns,
     scheduleMove, scheduleMoveDate, scheduleMoving, scheduleSaving,
     scheduleView, scheduledDays, screenMode,
