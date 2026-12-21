@@ -143,6 +143,7 @@ export function createUpdateCoordinator(options: {
     guard: () => boolean = options.safe,
     verifyBeforeReload?: () => Promise<boolean>,
   ) => {
+    if (busy && activeCheck) await activeCheck;
     if (busy) return;
     if (!guard()) { publish("blocked", "safety"); return; }
     if (!state.target || state.target === running || ["failed", "offline"].includes(state.phase)) await check();

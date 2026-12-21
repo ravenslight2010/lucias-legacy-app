@@ -14,6 +14,7 @@ export const DEFERRED_HOME_MODULE_SUFFIXES = [
   "/src/components/ShippingImportDialog.tsx",
   "/src/components/RecipeGuideImportDialog.tsx",
   "/src/components/CheeseImportDialog.tsx",
+  "/src/components/SpecReconcilePanel.tsx",
   "/src/components/MixedImportReviewQueue.tsx",
   "/src/components/SyncConflictStatsCard.tsx",
   "/src/components/AuditLogCard.tsx",

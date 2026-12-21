@@ -71,9 +71,12 @@ async function addOption(
   await expect(picker).toBeVisible();
   const search = picker.getByPlaceholder("Search or add…");
   await search.fill(optionName);
-  await picker
-    .getByRole("button", { name: new RegExp(`^Add .*${escapeRegExp(optionName)}`) })
-    .click();
+  await activate(
+    picker.getByRole("button", {
+      name: new RegExp(`^Add .*${escapeRegExp(optionName)}`),
+    }),
+    touch,
+  );
   if (touch) {
     await expect(picker).toBeHidden();
     await expect(trigger).toBeFocused();
@@ -97,9 +100,12 @@ async function pickOrAddNamedValue(
   await picker.getByPlaceholder("Search or add…").last().fill(value);
   const existing = picker.getByRole(touch ? "option" : "button", { name: value, exact: true });
   if (await existing.count()) {
-    await existing.click();
+    await activate(existing, touch);
   } else {
-    await picker.getByRole("button", { name: new RegExp(`^Add .*${escapeRegExp(value)}`) }).click();
+    await activate(
+      picker.getByRole("button", { name: new RegExp(`^Add .*${escapeRegExp(value)}`) }),
+      touch,
+    );
   }
   if (touch) {
     await expect(picker).toBeHidden();
