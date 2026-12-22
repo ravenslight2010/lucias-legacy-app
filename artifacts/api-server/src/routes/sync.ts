@@ -1,5 +1,6 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { isDeepStrictEqual } from "node:util";
+import { summarizeScheduledDay } from "../lib/scheduledDaySummary";
 import { hasOperationalSnapshotMutation } from "../lib/operationalSnapshotAuthority";
 import { isExactOperationalCommandRetry } from "../lib/operationalCommandIdentity";
 import {
@@ -25,6 +26,7 @@ import { currentScope, runWithScope, type Scope } from "../lib/requestScope";
 import {
   isTodayScheduleSwapAllowed,
   moveEntries,
+  reorderEntries,
   relocateValues,
   swapDateScopedScheduleState,
 } from "@workspace/schedule-move";
@@ -3186,35 +3188,35 @@ router.post("/sync/e2e/auto-track-tick", async (req: Request, res: Response): Pr
 
 router.get("/sync/scheduled", async (req: Request, res: Response): Promise<void> => {
   const includeRuns = req.query.include === "runs";
+  // `includeToday=1` lets the schedule board show the live day as its first
+  // column. Without it the response is unchanged: only days after today.
+  const includeToday = req.query.includeToday === "1";
+  const from = typeof req.query.from === "string" && isValidDate(req.query.from) ? req.query.from : null;
+  const to = typeof req.query.to === "string" && isValidDate(req.query.to) ? req.query.to : null;
   // "Future" is relative to the CLIENT's local date (see clientToday): filtering
   // by the server's UTC date would make a user behind UTC lose their local
   // "tomorrow" a day early.
+  const today = clientToday(req);
+  const lowerBound = includeToday ? gte(dailySyncTable.date, today) : gt(dailySyncTable.date, today);
+  // The board sends a bounded week explicitly and needs past days within that
+  // window. Keep the legacy future-only default for unbounded requests.
+  const hasExplicitRange = from !== null && to !== null;
+  const conditions = [
+    ...(hasExplicitRange ? [] : [lowerBound]),
+    eq(dailySyncTable.scope, currentScope()),
+  ];
+  if (from) conditions.push(gte(dailySyncTable.date, from));
+  if (to) conditions.push(lte(dailySyncTable.date, to));
   const rows = await db
     .select()
     .from(dailySyncTable)
-    .where(and(gt(dailySyncTable.date, clientToday(req)), eq(dailySyncTable.scope, currentScope())))
+    .where(and(...conditions))
     .orderBy(asc(dailySyncTable.date));
 
   res.json(
-    rows.map(r => {
-      const data = r.data as any;
-      const runs: Array<{ brand: string; flavor: string }> = data?.dayState?.runs ?? [];
-
-      const runValues: Record<string, any> = data?.runValues ?? {};
-      const base: Record<string, unknown> = {
-        date: r.date,
-        runCount: runs.length,
-      };
-      if (includeRuns) {
-        base.runs = runs.map((run: any) => ({
-          id: run.id ?? "",
-          brand: run.brand ?? "",
-          flavor: run.flavor ?? "",
-          casesNeeded: runValues[run.id]?.casesNeeded ?? 0,
-          dieType: runValues[run.id]?.dieType ?? "",
-        }));
-      }
-      return base;
+    rows.map((r) => {
+      const summary = summarizeScheduledDay(r.date, r.data, r.canonicalRevision ?? 0, includeRuns);
+      return summary;
     })
   );
 });
@@ -3533,6 +3535,122 @@ router.post(
     } catch (error) {
       req.log.error({ err: error }, "Failed to move scheduled runs");
       res.status(500).json({ error: "Failed to move scheduled runs" });
+    }
+  },
+);
+
+// Reorder the runs of one FUTURE scheduled day. Today's order is changed through
+// the live day-state path (the Run tab), so today and past dates are refused here.
+router.post(
+  "/sync/schedule-reorder",
+  requireCapability("manage-factory-settings"),
+  async (req: Request, res: Response): Promise<void> => {
+    const body = req.body as Record<string, unknown> | null;
+    const date = body?.date;
+    const expectedRevision = body?.expectedRevision;
+    const expectedEpoch = body?.resetEpoch;
+    const orderedIds = body?.orderedRunIds;
+    const senderId = typeof body?.senderId === "string" ? body.senderId.slice(0, 160) : "";
+    if (
+      typeof date !== "string" || !isValidDate(date)
+      || !Number.isSafeInteger(expectedRevision) || Number(expectedRevision) < 0
+      || !Number.isSafeInteger(expectedEpoch) || Number(expectedEpoch) < 0
+      || !Array.isArray(orderedIds)
+      || orderedIds.length === 0
+      || orderedIds.length > 100
+      || !orderedIds.every((id) => typeof id === "string" && /^[A-Za-z0-9:_-]{1,160}$/.test(id))
+    ) {
+      res.status(400).json({ error: "Invalid schedule reorder request" });
+      return;
+    }
+
+    const scope = currentScope();
+    const nowMs = Date.now();
+    const today = facilityDate(nowMs);
+    if (date <= today) {
+      res.status(400).json({ error: "Only future days can be reordered here", code: "SCHEDULE_DATE_NOT_FUTURE" });
+      return;
+    }
+
+    try {
+      const result = await db.transaction(async (tx) => {
+        await tx.insert(dataResetTable).values({ scope, epoch: 0, resetAt: new Date(nowMs) })
+          .onConflictDoNothing();
+        const [reset] = await tx.select().from(dataResetTable)
+          .where(eq(dataResetTable.scope, scope)).for("update");
+        if ((reset?.epoch ?? 0) !== Number(expectedEpoch)) return { kind: "stale-epoch" as const };
+
+        const [row] = await tx.select().from(dailySyncTable)
+          .where(and(eq(dailySyncTable.scope, scope), eq(dailySyncTable.date, date)))
+          .for("update");
+        if (!row) return { kind: "missing" as const };
+        const currentRevision = row.canonicalRevision ?? 0;
+        if (currentRevision !== Number(expectedRevision)) {
+          return { kind: "revision-conflict" as const, revision: currentRevision };
+        }
+
+        const document = completeSyncData(row.data);
+        if (
+          !document || typeof document !== "object" || Array.isArray(document)
+          || !isSyncRecord((document as Record<string, unknown>).dayState)
+        ) return { kind: "invalid" as const };
+        const doc = document as Record<string, unknown>;
+        const day = doc.dayState as Record<string, unknown>;
+        const rawRuns = Array.isArray(day.runs) ? day.runs : [];
+        if (rawRuns.some((run) => !isSyncRecord(run) || typeof run.id !== "string")) {
+          return { kind: "invalid" as const };
+        }
+        const runs = rawRuns as Array<Record<string, unknown> & { id: string }>;
+        if (runs.some((run) => run.startedAt != null || run.endedAt != null)) {
+          return { kind: "started-run" as const };
+        }
+        const reordered = reorderEntries(runs, orderedIds as string[]);
+        if (!reordered) return { kind: "selection-changed" as const };
+
+        // Keep the current-run pointer on the same run after the move.
+        const currentIndex = typeof day.currentIndex === "number" ? day.currentIndex : 0;
+        const pointed = runs[currentIndex];
+        const nextIndex = pointed ? Math.max(0, reordered.indexOf(pointed)) : 0;
+        const next = {
+          ...doc,
+          dayState: { ...day, runs: reordered, currentIndex: nextIndex, date },
+        };
+        const canonical = completeSyncData(next) as Record<string, unknown>;
+        const nextRevision = currentRevision + 1;
+        await tx.update(dailySyncTable).set({
+          data: canonical as any,
+          canonicalRevision: nextRevision,
+          updatedAt: new Date(nowMs),
+        }).where(and(eq(dailySyncTable.scope, scope), eq(dailySyncTable.date, date)));
+        await replaceFreezerAlertProjection(tx, scope, date, canonical);
+        await appendSyncOutboxEvent(tx, {
+          kind: "day-state", scope, date, senderId, canonicalRevision: nextRevision,
+        });
+        return { kind: "reordered" as const, revision: nextRevision };
+      });
+
+      if (result.kind === "stale-epoch") {
+        res.status(409).json({ error: "The schedule changed during reset", code: "SYNC_RESET_CHANGED" });
+      } else if (result.kind === "missing") {
+        res.status(404).json({ error: "That scheduled day is no longer available", code: "SCHEDULE_DAY_NOT_FOUND" });
+      } else if (result.kind === "revision-conflict") {
+        res.status(409).json({
+          error: "The day changed before the new order could be saved",
+          code: "SCHEDULE_REVISION_CONFLICT",
+          revision: result.revision,
+        });
+      } else if (result.kind === "invalid") {
+        res.status(409).json({ error: "That scheduled day could not be safely reordered", code: "SCHEDULE_DAY_INVALID" });
+      } else if (result.kind === "started-run") {
+        res.status(409).json({ error: "A day with a started run cannot be reordered here", code: "SCHEDULE_RUN_ALREADY_STARTED" });
+      } else if (result.kind === "selection-changed") {
+        res.status(409).json({ error: "The runs on that day changed; reload and try again", code: "SCHEDULE_RUN_SELECTION_CHANGED" });
+      } else {
+        res.json({ reordered: true, revision: result.revision });
+      }
+    } catch (error) {
+      req.log.error({ err: error }, "Failed to reorder scheduled runs");
+      res.status(500).json({ error: "Failed to reorder scheduled runs" });
     }
   },
 );

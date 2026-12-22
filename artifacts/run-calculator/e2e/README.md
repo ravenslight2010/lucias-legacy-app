@@ -23,7 +23,7 @@ see [Automated V1 test coverage](../../../docs/automated-test-coverage.md).
 | `playwright.pwa-morning.config.ts` | isolated account, disposable database | tablet-sized stale-day → one sign-in → mount-time rollover smoke; attaches request and browser-log evidence |
 | `playwright.smoke.config.ts` | cross-device release signal | runs the compact sign-in → start/pause/resume → reload → one failed sync pull → online recovery journey at desktop and phone sizes |
 | `playwright.webkit.config.ts` | bounded cross-browser release signal | runs only `release-webkit-smoke.spec.ts` in Desktop Safari/WebKit: authentication/current-run lifecycle, failed sync pull recovery, and manager report preview; retains revision-bound JSON evidence |
-| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 241-case CI inventory as Chromium (240 reviewed release identities plus one CI-only archive test), with independent shards, database services, HTML/JSON reports, and failure artifacts |
+| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 241-case CI inventory as Chromium (240 reviewed release identities plus one CI-only archive test), with independent shards, database services, HTML/JSON reports, and failure artifacts; this is not physical iOS Safari evidence |
 
 The phone and PWA configs intentionally do not extend the main config. This
 prevents destructive live-day setup from being inherited by independent layout
@@ -315,8 +315,9 @@ discovery with the owner-reviewed case identities and verify that every case is
 assigned exactly once across its engine's four shards. CI job summaries report
 per-shard outcomes, wall time, summed test-attempt time, and whether browser
 setup used a cold cache, a compatible restored cache, or an exact warm hit.
-These are Playwright WebKit results and do not claim native iOS behavior. The
-current reviewed contract contains 241 cases. The checked-in
+These are Playwright WebKit results, not physical iPhone or iPad Safari
+validation, and do not claim native iOS behavior. The current reviewed contract
+contains 241 cases. The checked-in
 WebKit timing manifest was calibrated from the successful four-shard
 [run 50451600724](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/50451600724)
 at revision `031005cc673b210e0e9a56c3345d9765d4817044`. Its built-in shard counts

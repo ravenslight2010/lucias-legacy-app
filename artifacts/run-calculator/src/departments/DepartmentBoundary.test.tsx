@@ -63,7 +63,7 @@ describe("department composition boundaries", () => {
             summary={<span>summary surface</span>}
           />
           <WarehouseInventoryDepartment inventory={<span>inventory surface</span>} />
-          <ManagementDepartment />
+          <ManagementDepartment setup={<span>setup surface</span>} />
         </Tabs>
       </DepartmentProvider>,
     );

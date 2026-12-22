@@ -23,24 +23,33 @@ function fixture(expected) {
   };
 }
 
-test("measured manifests reject stale versions, missing cases and tampered balancing", () => {
+test("measured manifests reject invalid provenance and inventories, and rebalance stale ownership", () => {
   const expected = Array.from({ length: 8 }, (_, i) =>
     `artifacts/run-calculator/e2e/fixture-${i}.spec.ts :: suite › case`);
   const manifest = fixture(expected);
-  assert.equal(validateWebkitShardManifest(manifest, expected, "1.65.2"), manifest);
+  const validated = validateWebkitShardManifest(manifest, expected, "1.65.2");
+  assert.notEqual(validated, manifest);
+  assert.deepEqual(validated.shards, manifest.shards);
   for (const mutate of [
     (m) => { m.playwrightVersion = "1.65.1"; },
     (m) => { m.runner.image = "ubuntu-22.04"; },
     (m) => { m.sourceRun = ""; },
     (m) => { m.shards[0].cases.pop(); },
     (m) => { m.shards[0].cases.push(m.shards[1].cases[0]); },
-    (m) => { m.shards[0].estimatedTestMs += 1; },
-    (m) => { [m.shards[0].cases, m.shards[1].cases] = [m.shards[1].cases, m.shards[0].cases]; },
   ]) {
     const changed = structuredClone(manifest);
     mutate(changed);
     assert.throws(() => validateWebkitShardManifest(changed, expected, "1.65.2"));
   }
+
+  const staleOwnership = structuredClone(manifest);
+  [staleOwnership.shards[0].cases, staleOwnership.shards[1].cases] = [
+    staleOwnership.shards[1].cases,
+    staleOwnership.shards[0].cases,
+  ];
+  staleOwnership.shards[0].estimatedTestMs += 1;
+  const rebalanced = validateWebkitShardManifest(staleOwnership, expected, "1.65.2");
+  assert.deepEqual(rebalanced.shards, manifest.shards);
 });
 
 test("measured selection materializes the exact full contract without a second builtin shard", () => {

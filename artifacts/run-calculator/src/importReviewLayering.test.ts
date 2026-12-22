@@ -8,7 +8,7 @@ describe("nested mixed-import review layers", () => {
     const home = readFileSync(resolve(process.cwd(), "src/pages/home.tsx"), "utf8");
     const schedule = readFileSync(resolve(process.cwd(), "src/components/ScheduledDaysDialog.tsx"), "utf8");
     const dialog = readFileSync(resolve(process.cwd(), "src/components/ui/dialog.tsx"), "utf8");
-    expect(home).toContain("showScheduleDialog && canManageFactorySettings && <DeferredScheduledDaysDialog");
+    expect(home).toContain("showScheduleDialog && <DeferredScheduledDaysDialog");
     expect(schedule).toContain("<DialogLayerProvider value={80}>");
     expect(dialog).toContain('React.createContext<number | undefined>(undefined)');
     expect(dialog).toContain('<DialogOverlay style={zIndex === undefined ? undefined : { zIndex }}');

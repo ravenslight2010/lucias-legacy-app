@@ -71,9 +71,10 @@ export default defineConfig({
     "webkit-https.spec.ts",
     "recipe-picker-webkit.spec.ts",
   ],
-  // Keep focused phone-layout and other focused regressions outside the fixed
-  // full-browser contract. Their selected automated lanes are listed in the
-  // browser matrix, rather than relying on operator CLI grep flags. Three
+  // Physical Android checks run through the dedicated device lane. Keep the
+  // phone-layout checks, Android-only sync checks, and other focused regressions
+  // outside the fixed full-browser contract; their selected automated lanes are
+  // listed in the browser matrix rather than relying on CLI grep flags. Three
   // previously reviewed PWA sentinels remain included; other handoff cases
   // belong to playwright.pwa.config.ts.
   // The reviewed 240-case release contract includes the

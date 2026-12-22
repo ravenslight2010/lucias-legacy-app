@@ -1150,6 +1150,10 @@ export const checkUsernameAvailable = (username: string) =>
   api<{ available: boolean }>(
     `/auth/username-available?username=${encodeURIComponent(username)}`,
   );
+// Public (signed-out). True only when the server allows the sandbox account,
+// so the sign-in page can hide the test-user shortcut on a production server.
+export const checkSandboxAvailable = () =>
+  api<{ available: boolean }>("/auth/sandbox-available");
 export const signOutRequest = () =>
   api<null>("/auth/sign-out", { method: "POST" });
 export const changePasswordRequest = (

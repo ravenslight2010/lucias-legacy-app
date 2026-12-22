@@ -212,7 +212,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     });
     assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === `webkit-full-${n}`), {
       lane: `webkit-full-${n}`, config: "webkit-ci", shard: `${n}/4`, browsers: "webkit",
-      browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured",
+      browser_cache: "webkit", shard_strategy: "measured",
     });
   }
   assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === "compatibility"), {
@@ -243,7 +243,8 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /matrix\.browsers/);
   assert.match(source, /Verify complete Chromium shard inventory/);
   assert.match(source, /Verify complete Playwright WebKit shard inventory/);
-  assert.match(source, /PWTEST_SHARD_WEIGHTS: \$\{\{ matrix\.shard_weights \|\| '19:3:14:14' \}\}/);
+  assert.match(source, /node scripts\/chromium-shard-selection\.mjs "\$LANE_SHARD"/);
+  assert.doesNotMatch(source, /PWTEST_SHARD_WEIGHTS/);
   assert.match(source, /matrix\.lane == 'chromium-1'/);
   assert.match(source, /Select complete lanes for this run/);
   assert.match(source, /browser-ci-matrix\.mjs/);
@@ -472,8 +473,8 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
   assert.ok(captures.every((lane) => lane.baseline_capture && !lane.shard));
   assert.ok(browserCiMatrix().include.every((lane) => !lane.baseline_capture));
   const repairs = browserCiMatrix("baseline-repairs").include;
-  assert.equal(repairs.length, 10);
-  assert.equal(repairs.filter((lane) => !lane.diagnostic_spec).length, 8);
+  assert.equal(repairs.length, 9);
+  assert.equal(repairs.filter((lane) => !lane.diagnostic_spec).length, 7);
   assert.ok(repairs.filter((lane) => !lane.diagnostic_spec)
     .every((lane) => BROWSER_CI_LANES.includes(lane) && !lane.shard));
   assert.deepEqual(repairs.filter((lane) => lane.diagnostic_spec).map((lane) => lane.config),

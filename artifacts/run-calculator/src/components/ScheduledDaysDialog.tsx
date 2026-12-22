@@ -1,9 +1,11 @@
 // The Home context intentionally remains a broad, application-owned runtime bag.
 // The JSX moved here is kept behavior-identical to its original implementation.
 // @ts-nocheck
-import type { ReactElement } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 import { useHomeCtx } from "../contexts/HomeCtx";
 import type { DayBreaks, FormValues } from "../types";
+import WeekBoard from "../scheduleBoard/WeekBoard";
+import { getLineStopTime } from "../factoryDataSync";
 
 export default function ScheduledDaysDialog(): ReactElement | null {
   const {
@@ -13,10 +15,14 @@ export default function ScheduledDaysDialog(): ReactElement | null {
     role,
     HOME_DIALOG_CARD_SCROLL_CLASS,
     scheduleView,
+    canManageFactorySettings,
+    moveRun,
+    clientId,
     CalendarPlus,
     X,
     isManager,
     scheduledDays,
+    runValuesById,
     scheduledAttentionState,
     scheduledLoadError,
     refreshScheduledDays,
@@ -78,7 +84,10 @@ export default function ScheduledDaysDialog(): ReactElement | null {
     calculateDayTimeline,
     productionStartTime,
     buildProgressAwareTimelineRuns,
+    scheduleEditorBaselineLoading,
     scheduleEditorLoadedRunsRef,
+    scheduleWriteAcknowledgementVersion,
+    selectScheduleEditorDate,
     dayState,
     currentRunId,
     form,
@@ -113,16 +122,59 @@ export default function ScheduledDaysDialog(): ReactElement | null {
     frontlineRecipeNames,
     frontlineIngredients,
   } = useHomeCtx();
+  const boardMode = scheduleView === "board" || canManageFactorySettings === false;
+  const liveToday = todayStr();
+  const liveRuns = dayState?.runs ?? [];
+  const listHeadingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!boardMode && scheduleView === "list") listHeadingRef.current?.focus();
+  }, [boardMode, scheduleView]);
+  const refreshKey = JSON.stringify({
+    scheduleWriteAcknowledgementVersion,
+    scheduled: scheduledDays.map((day) => [day.date, day.revision ?? 0, day.runCount]),
+    todayBreaks: dayState?.breaks ?? [],
+    todayRuns: liveRuns.map((run) => {
+      const values = runValuesById.get(run.id) ?? {};
+      return [
+        run.id, run.brand, run.flavor, run.subTab, run.startedAt ?? null, run.endedAt ?? null,
+        values.casesNeeded, values.dieType, values.allergen,
+        values.pizzasPerCase, values.approxLineSpeed, values.crustsPerCycle, values.cycleSpeed,
+        values.speedAdjustment, values.freezerTime, values.preTunnelMin, values.postTunnelMin,
+        values.pressOvenMin, values.frontlineMin,
+        values.tempCycleSpeed, values.tempCrustsPerCycle, values.tempFreezerTime,
+      ];
+    }),
+  });
 
   return (
           <DialogLayerProvider value={80}>
           <div className={HOME_DIALOG_OVERLAY_CLASS} onClick={() => setShowScheduleDialog(false)}>
-            <div role="dialog" aria-modal="true" aria-labelledby="scheduled-days-dialog-title" className={`${HOME_DIALOG_CARD_SCROLL_CLASS} bg-background border border-border rounded-xl shadow-2xl w-full max-w-md flex flex-col`} onClick={e => e.stopPropagation()}>
-              {scheduleView === "list" ? (
+            <div role="dialog" aria-modal="true" aria-labelledby="scheduled-days-dialog-title" className={`${HOME_DIALOG_CARD_SCROLL_CLASS} bg-background border border-border rounded-xl shadow-2xl w-full ${boardMode ? "max-w-6xl" : "max-w-md"} flex flex-col`} onClick={e => e.stopPropagation()}>
+              {boardMode ? (
+                <WeekBoard
+                  today={liveToday}
+                  canEdit={canManageFactorySettings}
+                  productionStart={productionStartTime}
+                  lineStopTarget={getLineStopTime()}
+                  senderId={clientId?.current ?? ""}
+                  onMoveRun={(from, runId, to) => performScheduleMove(from, { runId }, to)}
+                  onReorderToday={(runId, delta) => {
+                    const idx = liveRuns.findIndex((r) => r.id === runId);
+                    if (idx >= 0) moveRun(idx, idx + delta);
+                  }}
+                  todayLiveOrder={liveRuns.map((r) => r.id)}
+                  refreshKey={refreshKey}
+                  onOpenDay={canManageFactorySettings ? (date) => openScheduleEditor(date) : undefined}
+                  onShowList={canManageFactorySettings ? () => setScheduleView("list") : undefined}
+                  onClose={() => setShowScheduleDialog(false)}
+                  externalError={scheduleError}
+                />
+              ) : scheduleView === "list" ? (
                 <>
                   <div className="flex items-center gap-2 px-5 py-4 border-b border-border/40">
                     <CalendarPlus className="w-5 h-5 text-primary shrink-0" />
-                    <h2 id="scheduled-days-dialog-title" className="text-base font-bold flex-1">Scheduled Days</h2>
+                    <h2 ref={listHeadingRef} tabIndex={-1} id="scheduled-days-dialog-title" className="text-base font-bold flex-1">Scheduled Days</h2>
+                    <button type="button" onClick={() => setScheduleView("board")} className="rounded border border-border px-2 py-1 text-xs font-medium hover:bg-muted">Week board</button>
                     <button type="button" aria-label="Close scheduled days" onClick={() => setShowScheduleDialog(false)} className="text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button>
                   </div>
                   <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 space-y-3 min-h-0">
@@ -566,7 +618,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                           <Button
                             type="button"
                             variant="outline"
-                            disabled={scheduleEditorIsLiveDay}
+                            disabled={scheduleEditorIsLiveDay || scheduleEditorBaselineLoading || scheduleSaving}
                             aria-label="Choose production date"
                             data-testid="schedule-date-trigger"
                             data-date-value={scheduleEditorDate}
@@ -598,7 +650,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                               const year = date.getFullYear();
                               const month = String(date.getMonth() + 1).padStart(2, "0");
                               const day = String(date.getDate()).padStart(2, "0");
-                              setScheduleEditorDate(`${year}-${month}-${day}`);
+                              void selectScheduleEditorDate(`${year}-${month}-${day}`);
                               setScheduleCalendarOpen(false);
                             }}
                           />
@@ -870,11 +922,11 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                       </button>
                       <button
                         type="button"
-                        disabled={!scheduleEditorDate || scheduleSaving || scheduleEditorRuns.length === 0 || scheduleEditorRuns.some(r => !r.brand)}
+                        disabled={!scheduleEditorDate || scheduleSaving || scheduleEditorBaselineLoading || scheduleEditorRuns.length === 0 || scheduleEditorRuns.some(r => !r.brand)}
                         onClick={saveScheduledDay}
                         className="flex-1 py-2 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        {scheduleSaving ? "Saving…" : "Save Schedule"}
+                        {scheduleEditorBaselineLoading ? "Loading date…" : scheduleSaving ? "Saving…" : "Save Schedule"}
                       </button>
                     </div>
                   </div>
