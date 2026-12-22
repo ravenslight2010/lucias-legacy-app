@@ -16,7 +16,7 @@ const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const API_BASE = requireLocalFixtureApiOrigin(
   "Premade crust profile browser fixture",
-  process.env.PLAYWRIGHT_BASE_URL ?? `https://${process.env.REPLIT_DEV_DOMAIN}`,
+  process.env.PLAYWRIGHT_API_BASE_URL,
 );
 const recipeIds = new Set<string>();
 
