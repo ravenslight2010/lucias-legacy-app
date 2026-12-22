@@ -1,4 +1,5 @@
 import { estimateRun, resolveLineTiming } from "@workspace/live-calc";
+import { changeoversForDay, DEFAULT_CHANGEOVER_MINUTES, type Changeover, type ChangeoverMinutes } from "./changeover";
 import { allergenSequenceWarnings, normalizeAllergen, type AllergenSequenceWarning } from "@workspace/allergen";
 
 /** Per-run planning values the server returns for the board (a subset of the run's saved setup). */
@@ -14,6 +15,8 @@ export interface BoardPlan {
   postTunnelMin?: number;
   pressOvenMin?: number;
   frontlineMin?: number;
+  sauce?: string;
+  toppings?: string[];
 }
 
 export interface BoardRun {
@@ -52,6 +55,9 @@ export interface DayClocks {
   status: DayStatus;
   productionMin: number;
   breakMin: number;
+  /** Gaps between consecutive runs (all consecutive pairs, in run order). */
+  changeovers: Changeover[];
+  changeoverMin: number;
   drainMin: number | null;
   includedRunIds: string[];
   missingRuns: MissingRun[];
@@ -63,6 +69,8 @@ export interface DayClockOptions {
   lineStopTargetMin: number;
   /** Minutes past the target that still counts as amber. */
   amberWindowMin?: number;
+  /** Changeover minutes; defaults to DEFAULT_CHANGEOVER_MINUTES. */
+  changeover?: ChangeoverMinutes;
 }
 
 export const DEFAULT_PRODUCTION_START_MIN = 7 * 60;
@@ -135,7 +143,7 @@ function timingFor(run: BoardRun): { timing: RunTiming | null; missing: string[]
  * The two clocks for one planned day.
  *
  * Line stop = production start + sum of each run's production time + enabled
- * breaks. Line clear = line stop + the last run's full line transit. Only the
+ * breaks + the changeover gaps between consecutive runs. Line clear = line stop + the last run's full line transit. Only the
  * line stop is compared with the target; line clear is informational because
  * packaging is done once the line timer clears.
  */
@@ -171,6 +179,9 @@ export function computeDayClocks(
     0,
   );
 
+  const changeovers = changeoversForDay(runs, options.changeover ?? DEFAULT_CHANGEOVER_MINUTES);
+  const changeoverMin = changeovers.reduce((sum, c) => sum + c.minutes, 0);
+
   if (included.length === 0) {
     return {
       lineStopMin: null,
@@ -179,6 +190,8 @@ export function computeDayClocks(
       status: "empty",
       productionMin: 0,
       breakMin,
+      changeovers,
+      changeoverMin,
       drainMin: null,
       includedRunIds: [],
       missingRuns,
@@ -187,7 +200,7 @@ export function computeDayClocks(
   }
 
   const productionMin = included.reduce((sum, item) => sum + item.timing.productionMin, 0);
-  const lineStopMin = options.productionStartMin + productionMin + breakMin;
+  const lineStopMin = options.productionStartMin + productionMin + breakMin + changeoverMin;
   const drainMin = lastRunTimingKnown ? included[included.length - 1].timing.drainMin : null;
   const lineClearMin = drainMin === null ? null : lineStopMin + drainMin;
   const slackMin = options.lineStopTargetMin - lineStopMin;
@@ -200,6 +213,8 @@ export function computeDayClocks(
     status,
     productionMin,
     breakMin,
+    changeovers,
+    changeoverMin,
     drainMin,
     includedRunIds: included.map((item) => item.run.id),
     missingRuns,

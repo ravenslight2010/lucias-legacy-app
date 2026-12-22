@@ -31,6 +31,8 @@ function normalizePlan(value: unknown): BoardPlan {
     postTunnelMin: optNum(p.postTunnelMin),
     pressOvenMin: optNum(p.pressOvenMin),
     frontlineMin: optNum(p.frontlineMin),
+    sauce: text(p.sauce).trim(),
+    toppings: Array.isArray(p.toppings) ? p.toppings.filter((t): t is string => typeof t === "string") : [],
   };
 }
 
