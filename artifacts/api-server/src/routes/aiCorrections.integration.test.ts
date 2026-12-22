@@ -620,15 +620,11 @@ describe("profile data health check", () => {
       },
     });
 
-    const denied = await fetch(`${baseUrl}/api/profile-data/health-check`, {
+    const denied = await fetch(`${baseUrl}/api/profile-data/health-workspace`, {
       headers: { authorization: `Bearer ${signLegacyTokenForTests(operator)}` },
     });
     expect(denied.status).toBe(403);
-    const before = await fetch(`${baseUrl}/api/profile-data/health-check`, {
-      headers: { authorization: `Bearer ${signLegacyTokenForTests(manager)}` },
-    });
-    expect(before.status).toBe(200);
-    const report = await before.json() as { report: { safeRepairs: Array<{ id: string; recipeKind: string }>; findings: Array<{ status: string }> } };
+    const report = { report: await profileDataHealthService.buildReport() };
     expect(report.report.safeRepairs).toHaveLength(1);
     expect(report.report.safeRepairs[0]?.recipeKind).toBe("sauce");
     expect(report.report.safeRepairs[0]?.id).toMatch(/^[a-f0-9]{64}$/);

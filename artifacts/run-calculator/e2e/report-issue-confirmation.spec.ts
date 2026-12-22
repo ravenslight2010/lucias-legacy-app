@@ -183,7 +183,7 @@ test("manager reviews a staff issue report and retains the review after reload",
     const managerPage = await openAuthenticated(manager.token);
     await managerPage.getByTitle("More").click();
     await managerPage
-      .getByRole("menuitem", { name: "Manager action queue", exact: true })
+      .getByRole("menuitem", { name: "Summary", exact: true })
       .click();
     const queue = managerPage.getByTestId("manager-action-queue");
     await expect(queue).toBeVisible();
@@ -217,7 +217,7 @@ test("manager reviews a staff issue report and retains the review after reload",
     });
     await managerPage.getByTitle("More").click();
     await managerPage
-      .getByRole("menuitem", { name: "Manager action queue", exact: true })
+      .getByRole("menuitem", { name: "Summary", exact: true })
       .click();
     const reloadedQueue = managerPage.getByTestId("manager-action-queue");
     await expect(reloadedQueue).toBeVisible();

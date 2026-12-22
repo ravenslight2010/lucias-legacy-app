@@ -1063,13 +1063,10 @@
       "source": "artifacts/api-server/src/routes/labelVerify.test.ts",
       "sourceSha256": "d41250a0439607016eadd635583a77c99d05a6a5db3bfa532e74689709de235f",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/labelVerify.test.ts",
-      "status": "retained-identical",
-      "evidence": [
-        "artifacts/api-server/src/routes/labelVerify.test.ts"
-      ],
-      "targetBaseSha256": "d41250a0439607016eadd635583a77c99d05a6a5db3bfa532e74689709de235f",
+      "status": "retired-v1-feature",
+      "evidence": [],
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Same executable file already exists at the pinned legacy baseline; not duplicated."
+      "reason": "The AI quality check and label verification are switched off (the routes return 410). Their unused code and tests were removed."
     },
     {
       "source": "artifacts/api-server/src/routes/mergedAway.integration.test.ts",
@@ -1159,13 +1156,10 @@
       "source": "artifacts/api-server/src/routes/qualityPhoto.test.ts",
       "sourceSha256": "1d4f050ac833a09fcb626a5728fae8b6569750239dd74e5edfa9dfa6c73681dd",
       "sourceUrl": "https://github.com/ravenslight2010/Replit-v2-main/blob/b28f1264fa27b28013aca1f8339836908650bd8e/artifacts/api-server/src/routes/qualityPhoto.test.ts",
-      "status": "retained-identical",
-      "evidence": [
-        "artifacts/api-server/src/routes/qualityPhoto.test.ts"
-      ],
-      "targetBaseSha256": "1d4f050ac833a09fcb626a5728fae8b6569750239dd74e5edfa9dfa6c73681dd",
+      "status": "retired-v1-feature",
+      "evidence": [],
       "sourceTitlesNotFoundAtSamePath": [],
-      "reason": "Same executable file already exists at the pinned legacy baseline; not duplicated."
+      "reason": "The AI quality check and label verification are switched off (the routes return 410). Their unused code and tests were removed."
     },
     {
       "source": "artifacts/api-server/src/routes/rateLimitStore.integration.test.ts",

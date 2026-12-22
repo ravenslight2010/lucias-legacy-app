@@ -497,7 +497,7 @@ test("Home opens each deferred panel in the selected browser and viewport", asyn
   await page.keyboard.press("Escape");
   await expect(managerAttention).toBeHidden();
 
-  await openMoreItem(page, "Manager action queue");
+  await openMoreItem(page, "Summary");
   await expect(page.getByTestId("manager-action-queue")).toBeVisible();
   await expect(page.getByText("Loading manager actions…", { exact: true })).toHaveCount(0);
 

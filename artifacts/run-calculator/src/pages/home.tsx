@@ -316,8 +316,6 @@ import {
   type SyncDiagnosticKind,
   type SyncMeasurementTrigger,
 } from "../syncDiagnostics";
-import ProfileDataHealthCard from "../components/ProfileDataHealthCard";
-import ProfileNameLinkCleanupCard from "../components/ProfileNameLinkCleanupCard";
 import ManageRunsPanel from "../components/ManageRunsPanel";
 import IngredientAllergenMappingManager from "../components/IngredientAllergenMappingManager";
 import ReorderCard from "../components/ReorderCard";
@@ -14223,11 +14221,6 @@ export default function Home() {
                 <DropdownMenuItem onClick={() => setShowReportIssue(true)}>
                   <LifeBuoy className="w-4 h-4 mr-2" /> Report an issue
                 </DropdownMenuItem>
-                {isManager && (
-                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("summary")}>
-                    <ClipboardList className="w-4 h-4 mr-2" /> Manager action queue
-                  </DropdownMenuItem>
-                )}
                 {canAccessQcWorkflow && (
                   <DropdownMenuItem onSelect={() => queueHeaderNavigation("quality")}>
                     <ShieldCheck className="w-4 h-4 mr-2" /> QC workflows &amp; history

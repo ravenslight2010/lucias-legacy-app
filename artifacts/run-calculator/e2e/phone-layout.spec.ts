@@ -2509,7 +2509,7 @@ test.describe("phone layout smoke", () => {
       actionItemId = queue.rows[0].id as number;
 
       await page.getByRole("button", { name: "More", exact: true }).tap();
-      await page.getByRole("menuitem", { name: "Manager action queue", exact: true }).tap();
+      await page.getByRole("menuitem", { name: "Summary", exact: true }).tap();
       const queuePanel = page.getByTestId("manager-action-queue");
       await expect(queuePanel).toBeVisible();
       const queueTitle = queuePanel.getByText(/Physical device queue /).first();
