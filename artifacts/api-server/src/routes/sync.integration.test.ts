@@ -5164,6 +5164,69 @@ describe("GET /sync/scheduled — client-local-date filtering", () => {
     expect(days[0].runCount).toBe(1);
     expect(days[0].runs).toHaveLength(1);
   });
+
+  it("includes today, the canonical revision and per-run planning values for the schedule board", async () => {
+    const res = await fetch(`${baseUrl}/api/sync/scheduled?include=runs&includeToday=1&today=2030-03-10`, {
+      headers: authHeaders(),
+    });
+    expect(res.status).toBe(200);
+    const days = (await res.json()) as Array<{
+      date: string;
+      revision: number;
+      breaks: unknown[];
+      runs: Array<{ plan: { pizzasPerCase: number }; mode: string; allergen: string }>;
+    }>;
+    expect(days.map((d) => d.date)).toEqual(["2030-03-10", "2030-03-11", "2030-03-12"]);
+    for (const day of days) {
+      expect(Number.isSafeInteger(day.revision)).toBe(true);
+      expect(Array.isArray(day.breaks)).toBe(true);
+      for (const run of day.runs) {
+        expect(["dough", "crusts"]).toContain(run.mode);
+        expect(typeof run.allergen).toBe("string");
+        expect(typeof run.plan.pizzasPerCase).toBe("number");
+      }
+    }
+  });
+
+  it("limits the response to a from/to window and ignores malformed bounds", async () => {
+    const windowed = await fetch(
+      `${baseUrl}/api/sync/scheduled?includeToday=1&today=2030-03-10&from=2030-03-11&to=2030-03-11`,
+      { headers: authHeaders() },
+    );
+    expect(((await windowed.json()) as Array<{ date: string }>).map((d) => d.date)).toEqual(["2030-03-11"]);
+
+    const malformed = await fetch(
+      `${baseUrl}/api/sync/scheduled?includeToday=1&today=2030-03-10&from=bad&to=03/12/2030`,
+      { headers: authHeaders() },
+    );
+    expect(((await malformed.json()) as Array<{ date: string }>).map((d) => d.date)).toEqual([
+      "2030-03-10", "2030-03-11", "2030-03-12",
+    ]);
+  });
+
+  it("includes past days only inside an explicit bounded schedule range", async () => {
+    const currentWeek = await fetch(
+      `${baseUrl}/api/sync/scheduled?includeToday=1&today=2030-03-12&from=2030-03-10&to=2030-03-12`,
+      { headers: authHeaders() },
+    );
+    expect(((await currentWeek.json()) as Array<{ date: string }>).map((d) => d.date)).toEqual([
+      "2030-03-10", "2030-03-11", "2030-03-12",
+    ]);
+
+    const previousWeek = await fetch(
+      `${baseUrl}/api/sync/scheduled?today=2030-03-17&from=2030-03-10&to=2030-03-12`,
+      { headers: authHeaders() },
+    );
+    expect(((await previousWeek.json()) as Array<{ date: string }>).map((d) => d.date)).toEqual([
+      "2030-03-10", "2030-03-11", "2030-03-12",
+    ]);
+
+    const defaultWindow = await fetch(
+      `${baseUrl}/api/sync/scheduled?today=2030-03-12`,
+      { headers: authHeaders() },
+    );
+    expect(((await defaultWindow.json()) as Array<{ date: string }>).map((d) => d.date)).toEqual([]);
+  });
 });
 
 describe("POST /sync/schedule-swap — atomic date-scoped schedule exchange", () => {
@@ -5332,6 +5395,63 @@ describe("POST /sync/schedule-swap — atomic date-scoped schedule exchange", ()
       if (originalTimeZone === undefined) delete process.env.FACILITY_TIME_ZONE;
       else process.env.FACILITY_TIME_ZONE = originalTimeZone;
     }
+  });
+});
+
+describe("POST /sync/schedule-reorder — future-day run order", () => {
+  const date = "2030-04-10";
+  const dayData = {
+    dayState: {
+      date,
+      currentIndex: 0,
+      runs: [
+        { id: "first", brand: "First" },
+        { id: "second", brand: "Second" },
+        { id: "third", brand: "Third" },
+      ],
+    },
+    runValues: { first: { casesNeeded: 1 }, second: { casesNeeded: 2 }, third: { casesNeeded: 3 } },
+  };
+
+  function reorderRequest(
+    orderedRunIds: string[],
+    expectedRevision = 3,
+    headers: Record<string, string> = managerAuthHeaders(),
+    targetDate = date,
+  ) {
+    return fetch(`${baseUrl}/api/sync/schedule-reorder`, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({
+        date: targetDate, orderedRunIds, expectedRevision, resetEpoch: 0, senderId: "schedule-reorder-test",
+      }),
+    });
+  }
+
+  it("saves the new order, bumps the revision, and keeps run values with their runs", async () => {
+    await seedCanonicalSync(date, dayData, 3);
+    const response = await reorderRequest(["third", "first", "second"]);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ reordered: true, revision: 4 });
+    const row = await db.select().from(dailySyncTable)
+      .where(and(eq(dailySyncTable.scope, "live"), eq(dailySyncTable.date, date))).then((rows) => rows[0]);
+    expect((row.data as any).dayState.runs.map((run: any) => run.id)).toEqual(["third", "first", "second"]);
+    expect((row.data as any).dayState.currentIndex).toBe(1);
+    expect((row.data as any).runValues.third).toEqual({ casesNeeded: 3 });
+    expect(row.canonicalRevision).toBe(4);
+  });
+
+  it("rejects a stale revision, a changed run list, past dates, and non-managers", async () => {
+    await seedCanonicalSync(date, dayData, 3);
+    expect((await reorderRequest(["second", "first", "third"], 2)).status).toBe(409);
+    expect((await reorderRequest(["second", "first"])).status).toBe(409);
+    expect((await reorderRequest(["first", "first", "third"])).status).toBe(409);
+    expect((await reorderRequest(["first", "second", "third"], 3, managerAuthHeaders(), "2020-01-01")).status).toBe(400);
+    expect((await reorderRequest(["second", "first", "third"], 3, authHeaders())).status).toBe(403);
+    const row = await db.select().from(dailySyncTable)
+      .where(and(eq(dailySyncTable.scope, "live"), eq(dailySyncTable.date, date))).then((rows) => rows[0]);
+    expect((row.data as any).dayState.runs.map((run: any) => run.id)).toEqual(["first", "second", "third"]);
+    expect(row.canonicalRevision).toBe(3);
   });
 });
 

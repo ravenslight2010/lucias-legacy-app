@@ -1086,9 +1086,10 @@ test.describe("accessibility smoke", () => {
     await operatorPage.reload({ waitUntil: "domcontentloaded" });
     await operatorPage.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await operatorPage.getByRole("button", { name: "More" }).click();
+    // Schedule opens as a read-only week board for everyone signed in.
     await expect(
       operatorPage.getByRole("menuitem", { name: "Schedule", exact: true }),
-    ).toHaveCount(0);
+    ).toBeVisible();
     await operatorPage.getByRole("menuitem", { name: "Summary", exact: true }).click();
     const operatorTimeline = operatorPage.getByTestId("day-timeline");
     await expect(operatorTimeline).toBeVisible();

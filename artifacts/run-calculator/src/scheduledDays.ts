@@ -9,6 +9,7 @@ export type ScheduledRun = {
 export type ScheduledDay = {
   date: string;
   runCount: number;
+  revision?: number;
   runs: ScheduledRun[];
 };
 
@@ -55,6 +56,9 @@ export function normalizeScheduledDays(value: unknown): ScheduledDay[] {
     return [{
       date,
       runCount: asFiniteNumber(day?.runCount),
+      ...(typeof day?.revision === "number" && Number.isSafeInteger(day.revision) && day.revision >= 0
+        ? { revision: day.revision }
+        : {}),
       runs,
     }];
   });

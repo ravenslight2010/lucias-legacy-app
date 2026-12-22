@@ -30,6 +30,7 @@ import { recordPerformance } from "../performanceDiagnostics";
 import { runSharedRecipeRefresh, refreshNamedRecipeProfilesAndPropagate, orchestrateSharedRecipeRefresh, isSharedRecipeRefreshEligible } from "../profileRecipeRefresh";
 import { flushProfileQueueStrict, canonicalProfileKey, markProfileForceEdited } from "../profileServerSync";
 import { reconcileLiveScheduleSave } from "../scheduleLiveReconciliation";
+import { scheduleRunListChangedForDate } from "../scheduleEditorReconciliation";
 import { reconcileScheduleReimport } from "../scheduleReimport";
 import { normalizeScheduledDays, type ScheduledDay } from "../scheduledDays";
 import { normalizeSelectableName } from "../setupRecipeNames";
@@ -1433,8 +1434,10 @@ lastFormRunIdRef: React.MutableRefObject<string>;
 pushTodayCanonical: (payload: SyncPayload) => Promise<Response>;
 resetFieldArrays: (vals: FormValues) => void;
 scheduleEditorBreaks: DayBreaks;
-scheduleEditorDate: string;
+scheduleEditorBaselineLoading: boolean;
 scheduleEditorLoadedRunsRef: React.RefObject<RunMeta[]>;
+scheduleEditorDate: string;
+scheduleEditorSaveBaselineRef: React.RefObject<{ date: string; runs: RunMeta[] } | null>;
 scheduleEditorRuns: { id: string; brand: string; flavor: string; casesNeeded: number; }[];
 scheduleEditorRunValues: Record<string, FormValues>;
 setDayState: React.Dispatch<React.SetStateAction<DayState>>;
@@ -1446,9 +1449,18 @@ setScheduleView: React.Dispatch<React.SetStateAction<"list" | "editor" | "advanc
 };
 
 export async function saveScheduledDay(deps: SaveScheduledDayDeps) {
-  const { buildSyncPayload, consumeCanonicalSyncWriteResponse, currentRunId, dayStateRef, fetchSchedulePayload, form, lastFormRunIdRef, pushTodayCanonical, resetFieldArrays, scheduleEditorBreaks, scheduleEditorDate, scheduleEditorLoadedRunsRef, scheduleEditorRuns, scheduleEditorRunValues, setDayState, setScheduleAdvancedRunId, setScheduledDays, setScheduleError, setScheduleSaving, setScheduleView } = deps;
+  const { buildSyncPayload, consumeCanonicalSyncWriteResponse, currentRunId, dayStateRef, fetchSchedulePayload, form, lastFormRunIdRef, pushTodayCanonical, resetFieldArrays, scheduleEditorBaselineLoading, scheduleEditorLoadedRunsRef, scheduleEditorSaveBaselineRef, scheduleEditorBreaks, scheduleEditorDate, scheduleEditorRuns, scheduleEditorRunValues, setDayState, setScheduleAdvancedRunId, setScheduledDays, setScheduleError, setScheduleSaving, setScheduleView } = deps;
   if (!scheduleEditorDate) return;
   setScheduleError(null);
+  const saveBaseline = scheduleEditorSaveBaselineRef.current;
+  if (scheduleEditorBaselineLoading) {
+    setScheduleError("The selected date is still loading. Wait a moment, then save again.");
+    return;
+  }
+  if (!saveBaseline || saveBaseline.date !== scheduleEditorDate) {
+    setScheduleError("Couldn't verify the selected date's current run list. Re-select the date before saving.");
+    return;
+  }
   const invalidBreak = scheduleEditorBreaks.find((item) => item.enabled && (
     item.mode === "after-run"
       ? !item.runId || !scheduleEditorRuns.some((run) => run.id === item.runId)
@@ -1544,6 +1556,12 @@ export async function saveScheduledDay(deps: SaveScheduledDayDeps) {
     const scheduleBase = await fetchSchedulePayload(scheduleEditorDate);
     if (!scheduleBase.available || !scheduleBase.snapshotId) {
       setScheduleError("Couldn't load the latest plan before saving. Check your connection and try again.");
+      setScheduleSaving(false);
+      return;
+    }
+    const latestRuns = scheduleBase.payload?.dayState?.runs;
+    if (scheduleRunListChangedForDate(saveBaseline, scheduleEditorDate, latestRuns)) {
+      setScheduleError("The saved run list changed while this editor was open. Reopen the day before saving.");
       setScheduleSaving(false);
       return;
     }

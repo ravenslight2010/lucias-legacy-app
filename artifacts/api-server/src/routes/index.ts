@@ -336,7 +336,7 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
   ]),
   ...writes("capability-gated", "scoped", "allowed", "manage-factory-settings", [
     "PUT /factory-data", "POST /runs", "DELETE /runs/:id", "PUT /sync/:date", "DELETE /sync/:date",
-    "POST /sync/schedule-move", "POST /sync/schedule-swap",
+    "POST /sync/schedule-move", "POST /sync/schedule-swap", "POST /sync/schedule-reorder",
   ]),
   ...writes("manager-only", "live-only", "denied", "manage-staff", [
     "POST /roles", "PUT /roles/:name", "DELETE /roles/:name", "PUT /users/:userId/role",

@@ -10,10 +10,12 @@ describe("normalizeScheduledDays", () => {
     expect(normalizeScheduledDays([{
       date: "2030-06-15",
       runCount: 1,
+      revision: 9,
       runs: [{ id: "run-1", brand: "Acme", flavor: "Deluxe", casesNeeded: 120, dieType: "12\"" }],
     }])).toEqual([{
       date: "2030-06-15",
       runCount: 1,
+      revision: 9,
       runs: [{ id: "run-1", brand: "Acme", flavor: "Deluxe", casesNeeded: 120, dieType: "12\"" }],
     }]);
   });

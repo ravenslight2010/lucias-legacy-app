@@ -2,7 +2,10 @@
 // The JSX moved here is kept behavior-identical to its original implementation.
 // @ts-nocheck
 import type { ReactElement } from "react";
-import { useEffect } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { LINE_STOP_TIME_KEY } from "../types";
+import { getLineStopTime } from "../factoryDataSync";
+import { factoryDirectoryVersion, subscribeFactoryDirectory } from "../factoryDirectory";
 import { useContainedDialogFocus } from "../hooks/useContainedDialogFocus";
 import { useHomeCtx } from "../contexts/HomeCtx";
 import type { SharedMasterDataCategory, SharedMasterDataCommand } from "../sharedMasterDataUndo";
@@ -261,6 +264,15 @@ export default function ManageSettingsDialog(): ReactElement {
     Button,
     resolveLegacyHistoryAfterReview,
   } = useHomeCtx();
+  const [lineStopTime, setLineStopTime] = useState<string>(() => getLineStopTime());
+  const factoryDirectoryRevision = useSyncExternalStore(
+    subscribeFactoryDirectory,
+    factoryDirectoryVersion,
+    factoryDirectoryVersion,
+  );
+  useEffect(() => {
+    setLineStopTime(getLineStopTime());
+  }, [factoryDirectoryRevision]);
 
         // ListPanel / GroupedPanel are module-scope components (see top of
         // file) — do NOT define components inside this IIFE, they'd remount
@@ -1450,13 +1462,14 @@ export default function ManageSettingsDialog(): ReactElement {
                 {manageCategory === "times" && (
                   <div className="space-y-4">
                     <p className="text-xs text-muted-foreground">
-                      Factory-wide shift timing used by the dough &amp; sauce prep phase tracker.
+                      Factory-wide shift timing used by the dough &amp; sauce prep phase tracker. The line stop target is the time the last run should end; the schedule board compares each planned day with it.
                       {!canManageFactorySettings && <span className="ml-1 text-amber-500/80">Managers with factory-settings access can edit these.</span>}
                     </p>
                     <div className="space-y-3">
                       {([
                         { key: SHIFT_START_TIME_KEY, label: "Shift Start", value: shiftStartTime, set: setShiftStartTime },
                         { key: PRODUCTION_START_TIME_KEY, label: "Production Start", value: productionStartTime, set: setProductionStartTime },
+                        { key: LINE_STOP_TIME_KEY, label: "Line Stop Target (dough and crust)", value: lineStopTime, set: setLineStopTime },
                       ] as { key: string; label: string; value: string; set: (v: string) => void }[]).map(({ key, label, value, set }) => (
                         <div key={key}>
                           <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">

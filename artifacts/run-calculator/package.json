@@ -164,6 +164,7 @@
     "zod": "catalog:"
   },
   "dependencies": {
+    "@dnd-kit/core": "6.3.1",
     "@workspace/ai-memory": "workspace:*",
     "@workspace/allergen": "workspace:*",
     "@workspace/cheese-import": "workspace:*",
