@@ -48,6 +48,7 @@ import { aiCostLimit } from "../middlewares/costLimitMiddleware";
 import { requireAnyCapability, requireCapability } from "../middlewares/requireCapability";
 import { getOrCreateUserRole, getStaffMember } from "../lib/roles";
 import { sanitizeGuesses, validateIdentifyPhotoBody } from "./photoIdentify";
+import { photoDataUri } from "./photoVision";
 import {
   buildQualityPrompt,
   sanitizeAssessment,
@@ -837,6 +838,27 @@ router.post("/inventory/count-observations/:id/apply", requireCapability("manage
   res.json({ observation: observationResponse(result.closed), item: await loadItemResponse(result.item.id) });
 });
 
+// Every photo feature sends the model the same request shape; only the prompt
+// text differs.
+async function askPhotoModel(system: string, userText: string, dataUri: string): Promise<string> {
+  const response = await openai.chat.completions.create({
+    model: pickModel("full"),
+    max_completion_tokens: 8192,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: system },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: userText },
+          { type: "image_url", image_url: { url: dataUri } },
+        ],
+      },
+    ],
+  });
+  return response.choices[0]?.message?.content ?? "";
+}
+
 // ── Photo stock intake (AI vision) ───────────────────────────────────────────
 // Read-only: identifies incoming stock from a photo and returns suggested restock
 // entries. It never writes — the client must confirm each entry, which then goes
@@ -871,7 +893,7 @@ router.post(
   const candidateLines = cands
     .map((c) => `- key="${c.key}" name="${c.name}" unit="${c.unit}" category="${c.category}"`)
     .join("\n");
-  const dataUri = `data:${mimeType || "image/jpeg"};base64,${imageBase64}`;
+  const dataUri = photoDataUri(mimeType, imageBase64);
 
   const systemPrompt =
     "You are a stock-intake assistant for a frozen-pizza production facility. " +
@@ -897,24 +919,7 @@ router.post(
   const result = await fetchModelJsonWithRetry({
     label: "identify-photo vision",
     log: req.log,
-    call: async () => {
-      const response = await openai.chat.completions.create({
-        model: pickModel("full"),
-        max_completion_tokens: 8192,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: systemPrompt },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: userText },
-              { type: "image_url", image_url: { url: dataUri } },
-            ],
-          },
-        ],
-      });
-      return response.choices[0]?.message?.content ?? "";
-    },
+    call: () => askPhotoModel(systemPrompt, userText, dataUri),
   });
   if (!result.ok) {
     if (result.reason === "provider" || result.reason === "rate-limited") {
@@ -958,7 +963,7 @@ router.post(
       return;
     }
     const input = validation.data;
-    const dataUri = `data:${input.mimeType || "image/jpeg"};base64,${input.imageBase64}`;
+    const dataUri = photoDataUri(input.mimeType, input.imageBase64);
     const { system, userText } = buildQualityPrompt(input);
     const groundedUserText = await groundPromptWithMemory(req.log, userText, {
       facilityDomains: ["quality"],
@@ -966,22 +971,7 @@ router.post(
 
     let content = "";
     try {
-      const response = await openai.chat.completions.create({
-        model: pickModel("full"),
-        max_completion_tokens: 8192,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: system },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: groundedUserText },
-              { type: "image_url", image_url: { url: dataUri } },
-            ],
-          },
-        ],
-      });
-      content = response.choices[0]?.message?.content ?? "";
+      content = await askPhotoModel(system, groundedUserText, dataUri);
     } catch (err) {
       req.log.error({ err }, "quality-photo vision call failed");
       res.status(502).json({ error: "Vision provider error" });
@@ -1032,7 +1022,7 @@ router.post(
       return;
     }
     const input = validation.data;
-    const dataUri = `data:${input.mimeType || "image/jpeg"};base64,${input.imageBase64}`;
+    const dataUri = photoDataUri(input.mimeType, input.imageBase64);
     const { system, userText } = buildProductionSheetPrompt(input);
 
     // A malformed reply here means a whole paper sheet comes back with zero
@@ -1040,24 +1030,7 @@ router.post(
     const result = await fetchModelJsonWithRetry({
       label: "production-sheet-photo vision",
       log: req.log,
-      call: async () => {
-        const response = await openai.chat.completions.create({
-          model: pickModel("full"),
-          max_completion_tokens: 8192,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: system },
-            {
-              role: "user",
-              content: [
-                { type: "text", text: userText },
-                { type: "image_url", image_url: { url: dataUri } },
-              ],
-            },
-          ],
-        });
-        return response.choices[0]?.message?.content ?? "";
-      },
+      call: () => askPhotoModel(system, userText, dataUri),
     });
     if (!result.ok) {
       if (result.reason === "provider" || result.reason === "rate-limited") {
@@ -1106,27 +1079,12 @@ router.post(
     }
     const input = validation.data;
     const expected = expectedToMap(input.expected);
-    const dataUri = `data:${input.mimeType || "image/jpeg"};base64,${input.imageBase64}`;
+    const dataUri = photoDataUri(input.mimeType, input.imageBase64);
     const { system, userText } = buildLabelVerifyPrompt(input);
 
     let content = "";
     try {
-      const response = await openai.chat.completions.create({
-        model: pickModel("full"),
-        max_completion_tokens: 8192,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: system },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: userText },
-              { type: "image_url", image_url: { url: dataUri } },
-            ],
-          },
-        ],
-      });
-      content = response.choices[0]?.message?.content ?? "";
+      content = await askPhotoModel(system, userText, dataUri);
     } catch (err) {
       req.log.error({ err }, "label-verify vision call failed");
       res.status(502).json({ error: "Vision provider error" });

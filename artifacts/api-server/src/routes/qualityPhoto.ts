@@ -1,6 +1,11 @@
 import { QualityCheckPhotoBody } from "@workspace/api-zod";
 import * as z from "zod";
-import { MAX_IMAGE_BASE64_CHARS } from "./photoIdentify";
+import {
+  MAX_IMAGE_BASE64_CHARS,
+  clampConfidence,
+  clampText as clamp,
+  validatePhotoBody,
+} from "./photoVision";
 
 // Re-export the shared image-size cap so route + tests reference one source of
 // truth (the quality endpoint uses the same vision-provider posture as the
@@ -43,23 +48,7 @@ export type QualityValidationResult =
 // not too short, under the provider cap). Returns the parsed payload on success
 // or the HTTP status + message the route should respond with on failure.
 export function validateQualityPhotoBody(body: unknown): QualityValidationResult {
-  const parsed = QualityCheckPhotoBody.safeParse(body);
-  if (!parsed.success) {
-    return { ok: false, status: 400, error: parsed.error.message };
-  }
-  const { imageBase64 } = parsed.data;
-  if (!imageBase64 || imageBase64.length < 16) {
-    return { ok: false, status: 400, error: "imageBase64 required" };
-  }
-  if (imageBase64.length > MAX_IMAGE_BASE64_CHARS) {
-    return { ok: false, status: 413, error: "Image too large" };
-  }
-  return { ok: true, data: parsed.data };
-}
-
-function clamp(s: string, max: number): string {
-  const t = s.trim();
-  return t.length > max ? t.slice(0, max).trimEnd() : t;
+  return validatePhotoBody(QualityCheckPhotoBody, body);
 }
 
 // Shape the validated input into a vision-friendly prompt. The model is asked to
@@ -172,9 +161,7 @@ export function sanitizeAssessment(raw: unknown): {
     issues.push({ type, severity: mapSeverity(parsed.data.severity), detail });
   }
 
-  let confidence = a.confidence ?? 0;
-  if (!Number.isFinite(confidence)) confidence = 0;
-  confidence = Math.max(0, Math.min(1, confidence));
+  const confidence = clampConfidence(a.confidence);
 
   const assessment: QualityAssessmentOut = {
     summary: clamp(a.summary ?? "", MAX_SUMMARY_CHARS),

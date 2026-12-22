@@ -1,6 +1,11 @@
 import { VerifyLabelPhotoBody } from "@workspace/api-zod";
 import * as z from "zod";
-import { MAX_IMAGE_BASE64_CHARS } from "./photoIdentify";
+import {
+  MAX_IMAGE_BASE64_CHARS,
+  clampConfidence,
+  clampText as clamp,
+  validatePhotoBody,
+} from "./photoVision";
 
 // Re-export the shared image-size cap so route + tests reference one source of
 // truth (this vision endpoint uses the same provider posture as the other
@@ -59,23 +64,7 @@ export type LabelVerifyValidationResult =
 // Validate and normalize the request body for POST /inventory/label-verify.
 // Same size/shape guards as the other photo endpoints.
 export function validateLabelVerifyBody(body: unknown): LabelVerifyValidationResult {
-  const parsed = VerifyLabelPhotoBody.safeParse(body);
-  if (!parsed.success) {
-    return { ok: false, status: 400, error: parsed.error.message };
-  }
-  const { imageBase64 } = parsed.data;
-  if (!imageBase64 || imageBase64.length < 16) {
-    return { ok: false, status: 400, error: "imageBase64 required" };
-  }
-  if (imageBase64.length > MAX_IMAGE_BASE64_CHARS) {
-    return { ok: false, status: 413, error: "Image too large" };
-  }
-  return { ok: true, data: parsed.data };
-}
-
-function clamp(s: string, max: number): string {
-  const t = s.trim();
-  return t.length > max ? t.slice(0, max).trimEnd() : t;
+  return validatePhotoBody(VerifyLabelPhotoBody, body);
 }
 
 // Normalize an expected-value map into clamped strings keyed by LABEL_FIELD,
@@ -237,9 +226,7 @@ export function sanitizeLabelVerification(
   else if (anyUnreadable) verdict = "warn";
   else verdict = "pass";
 
-  let confidence = a.confidence ?? 0;
-  if (!Number.isFinite(confidence)) confidence = 0;
-  confidence = Math.max(0, Math.min(1, confidence));
+  const confidence = clampConfidence(a.confidence);
 
   const result: LabelVerifyResultOut = {
     verdict,
