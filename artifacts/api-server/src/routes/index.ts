@@ -5,7 +5,6 @@ import runsRouter from "./runs";
 import profileDataHealthRouter from "./profileDataHealth";
 import masterDataOperationsRouter from "./masterDataOperations";
 import { masterDataMutationFence, masterDataReadEpoch } from "../lib/masterDataWriteFence";
-import masterDataHealthRouter from "./masterDataHealth";
 import backgroundOperationDiagnosticsRouter from "./backgroundOperationDiagnostics";
 import runTemplatesRouter from "./runTemplates";
 import coreSyncRunsRouter from "./capabilities/coreSyncRuns";
@@ -55,7 +54,6 @@ export const directAuthorizationCoverageRouters = [
   },
   { name: "profile data health", router: profileDataHealthRouter },
   { name: "guarded master-data history", router: masterDataOperationsRouter },
-  { name: "master data health", router: masterDataHealthRouter },
   {
     name: "run templates",
     router: runTemplatesRouter,
@@ -173,9 +171,6 @@ export const readAuthorizationInventory: readonly ReadAuthorization[] = [
     "/roles", "/users", "/signup-code/status", "/staff-invitations",
   ]),
   ...reads(["approve-password-resets"], "all", "live-only", ["/password-reset-requests"]),
-  ...reads(["manage-profiles"], "all", "scoped", [
-    "/master-data/health", "/master-data/health/history",
-  ]),
   ...reads(["manage-staff"], "all", "live-only", [
     "/audit-logs/profile-name-link-cleanup", "/audit-logs", "/audit-logs/export.csv",
     "/audit-logs/export.pdf",
@@ -279,7 +274,6 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "POST /import-aliases", "POST /fill-missing-values", "POST /spec-import-aliases", "POST /spec-import-aliases/delete",
     "POST /spec-sheets", "DELETE /spec-sheets/:id", "POST /shipping-guides", "DELETE /shipping-guides/:id",
     "POST /merge-aliases", "POST /denied-merges", "DELETE /denied-merges", "POST /merged-away", "DELETE /merged-away",
-    "POST /master-data/health/scan", "POST /master-data/health/repair",
   ]),
   ...writes("capability-gated", "scoped", "allowed", "manage-inventory", [
     "POST /cheese-recipes", "DELETE /cheese-recipes",

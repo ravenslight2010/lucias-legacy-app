@@ -935,20 +935,6 @@ const ROUTES: GatedRoute[] = [
     okStatus: 404,
   },
   {
-    name: "GET /master-data/health",
-    capability: "manage-profiles",
-    method: "GET",
-    path: () => "/api/master-data/health",
-    okStatus: 200,
-  },
-  {
-    name: "GET /master-data/health/history",
-    capability: "manage-profiles",
-    method: "GET",
-    path: () => "/api/master-data/health/history",
-    okStatus: 200,
-  },
-  {
     name: "GET /reports/handoff",
     capability: "review-incidents",
     method: "GET",
@@ -963,21 +949,6 @@ const ROUTES: GatedRoute[] = [
     // The capability check must run before the handler's canonical-snapshot
     // lookup.  A 404 here proves the authorized request reached that lookup.
     okStatus: 404,
-  },
-  {
-    name: "POST /master-data/health/scan",
-    capability: "manage-profiles",
-    method: "POST",
-    path: () => "/api/master-data/health/scan",
-    okStatus: 200,
-  },
-  {
-    name: "POST /master-data/health/repair",
-    capability: "manage-profiles",
-    method: "POST",
-    path: () => "/api/master-data/health/repair",
-    body: {},
-    okStatus: 200,
   },
   {
     name: "GET /ai-memory/health-check",
