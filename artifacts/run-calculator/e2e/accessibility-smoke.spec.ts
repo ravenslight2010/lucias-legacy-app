@@ -1674,7 +1674,6 @@ test.describe("accessibility smoke", () => {
     await page.getByRole("button", { name: "More" }).click();
     await expect(page.getByRole("menuitem", { name: "Schedule", exact: true })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Staff roster", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("menuitem", { name: "Manager action queue", exact: true })).toHaveCount(0);
     await page.getByRole("menuitem", { name: "Schedule", exact: true }).click();
 
     const scheduledDaysDialog = page.getByRole("dialog", { name: "Scheduled Days" });
@@ -1715,13 +1714,13 @@ test.describe("accessibility smoke", () => {
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await page.getByRole("button", { name: "More" }).click();
     await expect(page.getByRole("menuitem", { name: "Staff roster", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("menuitem", { name: "Manager action queue", exact: true })).toHaveCount(0);
     await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
     const timeline = page.getByTestId("day-timeline");
     await expect(timeline).toBeVisible();
     await expect(timeline).toContainText("Break 1 · 30 min");
     await expect(timeline).toContainText("Break 2 · 30 min");
     await expect(timeline).toContainText("Break 3 · 30 min");
+    await expect(page.getByTestId("manager-action-queue")).toHaveCount(0);
   });
 
   test("supervisors can review field checks without physical-device attestation controls", async ({ page }) => {

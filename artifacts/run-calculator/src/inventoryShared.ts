@@ -781,33 +781,6 @@ export type QualityIssue = {
   severity: QualitySeverity;
   detail: string;
 };
-export type QualityAssessment = {
-  summary: string;
-  status: QualityStatus;
-  confidence: number;
-  issues: QualityIssue[];
-};
-export type QualityCheckResult = {
-  assessment: QualityAssessment;
-  generatedAt: number;
-  note?: string;
-};
-export type QualityCheckBody = {
-  imageBase64: string;
-  mimeType?: string;
-  productType?: QualityProductType;
-  notes?: string;
-};
-
-// Read-only: asks the AI to assess a finished pizza/crust photo. Never records
-// anything; confirming an outcome is a separate user-driven write to facility
-// memory.
-export const qualityCheckPhoto = (body: QualityCheckBody) =>
-  api<QualityCheckResult>("/inventory/quality-photo", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-
 // ── Quality check history (persisted, manager-reviewed records) ──────────────
 export type QualityCheckRecord = {
   id: number;
@@ -821,24 +794,6 @@ export type QualityCheckRecord = {
   reviewerName: string | null;
   createdAt: string;
 };
-export type QualityCheckRecordBody = {
-  productType: QualityProductType;
-  status: QualityStatus;
-  confidence: number;
-  summary: string;
-  issues: QualityIssue[];
-  notes?: string;
-  thumbnail?: string;
-};
-
-// Persist a reviewed-and-confirmed quality check into the manager history.
-// Manager-only; the advisory quality-photo endpoint never writes.
-export const recordQualityCheck = (body: QualityCheckRecordBody) =>
-  api<QualityCheckRecord>("/inventory/quality-checks", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-
 // Manager-only: list past quality checks (newest first), optionally filtered by
 // product type and/or status.
 export const fetchQualityChecks = (filter?: {
@@ -877,47 +832,6 @@ export type ProductionSheetPhotoBody = {
 // schedule path.
 export const productionSheetPhoto = (body: ProductionSheetPhotoBody) =>
   api<ProductionSheetPhotoResult>("/inventory/production-sheet-photo", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-
-// ── AI label / pallet verification (read-only, advisory) ─────────────────────
-export type LabelVerdict = "pass" | "warn" | "fail";
-export type LabelFieldMatch = "match" | "mismatch" | "unreadable";
-export type LabelExpected = {
-  brand?: string;
-  flavor?: string;
-  dieType?: string;
-  date?: string;
-  lotCode?: string;
-  caseCount?: number;
-};
-export type LabelFieldCheck = {
-  field: string;
-  expected: string | null;
-  observed: string | null;
-  match: LabelFieldMatch;
-};
-export type LabelVerifyResult = {
-  verdict: LabelVerdict;
-  summary: string;
-  confidence: number;
-  fields: LabelFieldCheck[];
-  generatedAt: number;
-  note?: string;
-};
-export type LabelVerifyBody = {
-  imageBase64: string;
-  mimeType?: string;
-  expected?: LabelExpected;
-  notes?: string;
-};
-
-// Read-only: compares a label/pallet photo against expected values. The overall
-// verdict is recomputed server-side from the per-field results; nothing is
-// written.
-export const verifyLabelPhoto = (body: LabelVerifyBody) =>
-  api<LabelVerifyResult>("/inventory/label-verify", {
     method: "POST",
     body: JSON.stringify(body),
   });

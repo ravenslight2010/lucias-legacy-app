@@ -7,7 +7,6 @@ import {
   doughRecipesTable,
   ingredientsTable,
   importAliasesTable,
-  masterDataHealthScansTable,
   mergeAliasesTable,
   mixesTable,
   sauceRecipesTable,
@@ -698,32 +697,4 @@ export async function buildMasterDataHealthReport(
   const summary = { total: out.length, error: groups.error.length, warning: groups.warning.length, info: groups.info.length } as MasterDataHealthReport["summary"];
   for (const category of ["profiles", "dough", "sauce", "cheese", "mixes", "ingredients", "aliases", "scheduled-runs"] as const) summary[category] = out.filter((item) => item.category === category).length;
   return { scanId: scanId(scope, at), scope, environment, scannedAt: at.toISOString(), findings, groups, summary, coverage, repairs: [...profileRepairs, ...repairs] };
-}
-
-export async function runMasterDataHealthScan(
-  scope: string,
-  options: { maxAgeMs?: number } = {},
-): Promise<MasterDataHealthReport> {
-  if (options.maxAgeMs !== undefined) {
-    const [latest] = await db.select().from(masterDataHealthScansTable)
-      .where(eq(masterDataHealthScansTable.scope, scope))
-      .orderBy(desc(masterDataHealthScansTable.completedAt)).limit(1);
-    if (latest?.completedAt && latest.report && typeof latest.report === "object"
-      && "coverage" in latest.report
-      && Date.now() - latest.completedAt.getTime() < options.maxAgeMs) {
-      return latest.report as MasterDataHealthReport;
-    }
-  }
-  const startedAt = new Date();
-  const report = await buildMasterDataHealthReport(db, scope, startedAt);
-  await db.insert(masterDataHealthScansTable).values({
-    id: report.scanId,
-    scope,
-    environment: report.environment,
-    startedAt,
-    completedAt: new Date(),
-    status: "completed",
-    report,
-  });
-  return report;
 }

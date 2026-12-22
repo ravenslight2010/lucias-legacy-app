@@ -48,22 +48,12 @@ import { aiCostLimit } from "../middlewares/costLimitMiddleware";
 import { requireAnyCapability, requireCapability } from "../middlewares/requireCapability";
 import { getOrCreateUserRole, getStaffMember } from "../lib/roles";
 import { sanitizeGuesses, validateIdentifyPhotoBody } from "./photoIdentify";
-import {
-  buildQualityPrompt,
-  sanitizeAssessment,
-  validateQualityPhotoBody,
-} from "./qualityPhoto";
+import { photoDataUri } from "./photoVision";
 import {
   buildProductionSheetPrompt,
   sanitizeSheetRows,
   validateProductionSheetBody,
 } from "./productionSheetPhoto";
-import {
-  buildLabelVerifyPrompt,
-  expectedToMap,
-  sanitizeLabelVerification,
-  validateLabelVerifyBody,
-} from "./labelVerify";
 import {
   parseHistoryFilter,
   rowToRecord,
@@ -74,7 +64,6 @@ import {
   validateWasteInsightBody,
   type FlaggableItem,
 } from "./wasteInsight";
-import { groundPromptWithMemory } from "./aiMemoryContext";
 import {
   ApplyCountObservationBody,
   CountObservationBody,
@@ -153,10 +142,6 @@ const photoRateStore =
 // The quality-check (vision) endpoint gets its own cost cap so it can't starve
 // the stock-intake limiter. Waste insight retains a request limiter below, but
 // no longer uses the paid AI budget.
-const qualityRateStore =
-  process.env.NODE_ENV === "production"
-    ? new PostgresRateLimitStore(PHOTO_RATE_WINDOW_MS)
-    : undefined;
 const wasteRateStore =
   process.env.NODE_ENV === "production"
     ? new PostgresRateLimitStore(PHOTO_RATE_WINDOW_MS)
@@ -166,10 +151,6 @@ const wasteRateStore =
 // label/pallet verification) get their own cost caps for the same reason —
 // same per-user posture and Postgres-in-prod backing as the limiters above.
 const productionSheetRateStore =
-  process.env.NODE_ENV === "production"
-    ? new PostgresRateLimitStore(PHOTO_RATE_WINDOW_MS)
-    : undefined;
-const labelVerifyRateStore =
   process.env.NODE_ENV === "production"
     ? new PostgresRateLimitStore(PHOTO_RATE_WINDOW_MS)
     : undefined;
@@ -837,6 +818,27 @@ router.post("/inventory/count-observations/:id/apply", requireCapability("manage
   res.json({ observation: observationResponse(result.closed), item: await loadItemResponse(result.item.id) });
 });
 
+// Every photo feature sends the model the same request shape; only the prompt
+// text differs.
+async function askPhotoModel(system: string, userText: string, dataUri: string): Promise<string> {
+  const response = await openai.chat.completions.create({
+    model: pickModel("full"),
+    max_completion_tokens: 8192,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: system },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: userText },
+          { type: "image_url", image_url: { url: dataUri } },
+        ],
+      },
+    ],
+  });
+  return response.choices[0]?.message?.content ?? "";
+}
+
 // ── Photo stock intake (AI vision) ───────────────────────────────────────────
 // Read-only: identifies incoming stock from a photo and returns suggested restock
 // entries. It never writes — the client must confirm each entry, which then goes
@@ -871,7 +873,7 @@ router.post(
   const candidateLines = cands
     .map((c) => `- key="${c.key}" name="${c.name}" unit="${c.unit}" category="${c.category}"`)
     .join("\n");
-  const dataUri = `data:${mimeType || "image/jpeg"};base64,${imageBase64}`;
+  const dataUri = photoDataUri(mimeType, imageBase64);
 
   const systemPrompt =
     "You are a stock-intake assistant for a frozen-pizza production facility. " +
@@ -897,24 +899,7 @@ router.post(
   const result = await fetchModelJsonWithRetry({
     label: "identify-photo vision",
     log: req.log,
-    call: async () => {
-      const response = await openai.chat.completions.create({
-        model: pickModel("full"),
-        max_completion_tokens: 8192,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: systemPrompt },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: userText },
-              { type: "image_url", image_url: { url: dataUri } },
-            ],
-          },
-        ],
-      });
-      return response.choices[0]?.message?.content ?? "";
-    },
+    call: () => askPhotoModel(systemPrompt, userText, dataUri),
   });
   if (!result.ok) {
     if (result.reason === "provider" || result.reason === "rate-limited") {
@@ -928,80 +913,16 @@ router.post(
   res.json({ items: sanitizeGuesses(result.raw, candidateKeys) });
 });
 
-// AI quality/defect check for a finished pizza or crust. A user photographs the
-// product and gets a plain-language assessment (status + confidence + specific
-// issues) to review. This endpoint is strictly READ-ONLY: it never records,
-// grades, accepts, or rejects anything — confirming an outcome is a separate,
-// user-driven write to facility memory through the existing /ai-memory path. The
-// prompt is grounded in facility memory (the "quality" topic and prior notes) so
-// the model reflects what the facility has learned. Validation + model-output
-// sanitizing live in ./qualityPhoto so they can be unit-tested without a DB or
-// the vision provider.
+// The AI quality check and label verification are switched off. Both routes
+// stay so an out-of-date client gets a clear message. They keep the same
+// permission gate the authorization inventory expects of every write route.
 router.post(
   "/inventory/quality-photo",
+  requireCapability("use-ai-tools"),
   (_req, res) => {
     res.status(410).json({
       error: "AI quality checks are disabled. Use the human quality procedure and history.",
     });
-  },
-  requireCapability("use-ai-tools"),
-  rateLimit({
-    windowMs: PHOTO_RATE_WINDOW_MS,
-    max: PHOTO_RATE_MAX,
-    keyGenerator: (req) => `inv-quality-photo:${req.userId ?? req.ip ?? "unknown"}`,
-    store: qualityRateStore,
-  }),
-  async (req, res): Promise<void> => {
-    const validation = validateQualityPhotoBody(req.body);
-    if (!validation.ok) {
-      res.status(validation.status).json({ error: validation.error });
-      return;
-    }
-    const input = validation.data;
-    const dataUri = `data:${input.mimeType || "image/jpeg"};base64,${input.imageBase64}`;
-    const { system, userText } = buildQualityPrompt(input);
-    const groundedUserText = await groundPromptWithMemory(req.log, userText, {
-      facilityDomains: ["quality"],
-    });
-
-    let content = "";
-    try {
-      const response = await openai.chat.completions.create({
-        model: pickModel("full"),
-        max_completion_tokens: 8192,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: system },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: groundedUserText },
-              { type: "image_url", image_url: { url: dataUri } },
-            ],
-          },
-        ],
-      });
-      content = response.choices[0]?.message?.content ?? "";
-    } catch (err) {
-      req.log.error({ err }, "quality-photo vision call failed");
-      res.status(502).json({ error: "Vision provider error" });
-      return;
-    }
-
-    let raw: unknown;
-    try {
-      raw = JSON.parse(content);
-    } catch {
-      req.log.warn({ content: content.slice(0, 200) }, "quality-photo non-JSON response");
-      res.json({
-        assessment: { summary: "", status: "warn", confidence: 0, issues: [] },
-        generatedAt: Date.now(),
-        note: "The assessment could not be read. Please try another photo.",
-      });
-      return;
-    }
-    const { assessment, note } = sanitizeAssessment(raw);
-    res.json({ assessment, generatedAt: Date.now(), ...(note ? { note } : {}) });
   },
 );
 
@@ -1032,7 +953,7 @@ router.post(
       return;
     }
     const input = validation.data;
-    const dataUri = `data:${input.mimeType || "image/jpeg"};base64,${input.imageBase64}`;
+    const dataUri = photoDataUri(input.mimeType, input.imageBase64);
     const { system, userText } = buildProductionSheetPrompt(input);
 
     // A malformed reply here means a whole paper sheet comes back with zero
@@ -1040,24 +961,7 @@ router.post(
     const result = await fetchModelJsonWithRetry({
       label: "production-sheet-photo vision",
       log: req.log,
-      call: async () => {
-        const response = await openai.chat.completions.create({
-          model: pickModel("full"),
-          max_completion_tokens: 8192,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: system },
-            {
-              role: "user",
-              content: [
-                { type: "text", text: userText },
-                { type: "image_url", image_url: { url: dataUri } },
-              ],
-            },
-          ],
-        });
-        return response.choices[0]?.message?.content ?? "";
-      },
+      call: () => askPhotoModel(system, userText, dataUri),
     });
     if (!result.ok) {
       if (result.reason === "provider" || result.reason === "rate-limited") {
@@ -1077,77 +981,13 @@ router.post(
   },
 );
 
-// POST /inventory/label-verify — read a photo of a finished-product label or
-// pallet placard and compare the visible fields against the expected values the
-// client supplies. Returns a per-field match/mismatch breakdown plus an overall
-// verdict. Read-only and advisory: a person reviews the result and decides what
-// to do. The overall verdict is RECOMPUTED server-side from the per-field
-// results so a model "pass" can never mask a real mismatch. Validation +
-// sanitizing live in ./labelVerify for unit testing.
 router.post(
   "/inventory/label-verify",
+  requireCapability("use-ai-tools"),
   (_req, res) => {
     res.status(410).json({
       error: "AI label verification is disabled. Use the manual label procedure or barcode flow.",
     });
-  },
-  requireCapability("use-ai-tools"),
-  rateLimit({
-    windowMs: PHOTO_RATE_WINDOW_MS,
-    max: PHOTO_RATE_MAX,
-    keyGenerator: (req) => `inv-label-verify:${req.userId ?? req.ip ?? "unknown"}`,
-    store: labelVerifyRateStore,
-  }),
-  async (req, res): Promise<void> => {
-    const validation = validateLabelVerifyBody(req.body);
-    if (!validation.ok) {
-      res.status(validation.status).json({ error: validation.error });
-      return;
-    }
-    const input = validation.data;
-    const expected = expectedToMap(input.expected);
-    const dataUri = `data:${input.mimeType || "image/jpeg"};base64,${input.imageBase64}`;
-    const { system, userText } = buildLabelVerifyPrompt(input);
-
-    let content = "";
-    try {
-      const response = await openai.chat.completions.create({
-        model: pickModel("full"),
-        max_completion_tokens: 8192,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: system },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: userText },
-              { type: "image_url", image_url: { url: dataUri } },
-            ],
-          },
-        ],
-      });
-      content = response.choices[0]?.message?.content ?? "";
-    } catch (err) {
-      req.log.error({ err }, "label-verify vision call failed");
-      res.status(502).json({ error: "Vision provider error" });
-      return;
-    }
-
-    let raw: unknown;
-    try {
-      raw = JSON.parse(content);
-    } catch {
-      req.log.warn({ content: content.slice(0, 200) }, "label-verify non-JSON response");
-      const { result } = sanitizeLabelVerification(null, expected);
-      res.json({
-        ...result,
-        generatedAt: Date.now(),
-        note: "The label could not be read. Please try another photo.",
-      });
-      return;
-    }
-    const { result, note } = sanitizeLabelVerification(raw, expected);
-    res.json({ ...result, generatedAt: Date.now(), ...(note ? { note } : {}) });
   },
 );
 

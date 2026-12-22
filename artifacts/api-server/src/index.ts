@@ -9,7 +9,6 @@ import {
   recordStartupEvent,
   recordStartupSlowWarning,
 } from "./lib/observability";
-import { runMasterDataHealthScan } from "./lib/masterDataHealth";
 import { classifyStartupRepairFailure } from "./lib/startupRepairFailure";
 import {
   startAutoTrackServerTicks,
@@ -325,30 +324,6 @@ async function initializeStartup(startedAt: number): Promise<void> {
     seedSandboxUser().catch(() => {
       logger.error({ stage: "sandbox_seed", outcome: "degraded", errorCode: "sandbox_seed_failed" }, "Optional startup task failed");
     });
-  }
-
-  if (!auxiliarySchedulersDisabled) {
-    // Optional read-only health snapshots never hold readiness hostage.
-    const intervalMs = Math.max(60_000, Number(process.env.MASTER_DATA_HEALTH_SCAN_INTERVAL_MS ?? 6 * 60 * 60 * 1000));
-    const startupDelayMs = Math.max(1_000, Number(process.env.MASTER_DATA_HEALTH_STARTUP_DELAY_MS ?? 10_000));
-    const scanScopes = sandboxAllowed() ? ["live", "sandbox"] : ["live"];
-    const scan = () => Promise.all(scanScopes.map(async (scope) => {
-      try {
-        const report = await runMasterDataHealthScan(scope, { maxAgeMs: intervalMs });
-        logger.info({
-          event: "master_data_health_scan",
-          environment: report.environment,
-          outcome: "success",
-          safeCounts: { findings: report.findings.length, errors: report.summary.error, warnings: report.summary.warning },
-        }, "master-data health scan completed");
-      } catch {
-        logger.error({ scope, outcome: "degraded", errorCode: "master_data_health_scan_failed" }, "Optional background task failed");
-      }
-    }));
-    const startupTimer = setTimeout(() => { void scan(); }, startupDelayMs);
-    startupTimer.unref();
-    const timer = setInterval(() => { void scan(); }, intervalMs);
-    timer.unref();
   }
 }
 // Schema changes are exclusively owned by the matching one-shot migration

@@ -871,16 +871,6 @@ export function createProfileDataHealthService(database: typeof db = db): Profil
 
 const dataHealthService = createProfileDataHealthService();
 
-router.get("/profile-data/health-check", requireCapability("manage-staff"), async (req: Request, res: Response) => {
-  try {
-    res.json({ report: await dataHealthService.buildReport() });
-  } catch (err) {
-    const correlationId = (req as Request & { correlationId?: string }).correlationId;
-    req.log.error({ ...dataHealthLogContext(req), operation: "health_check", err }, "failed to audit profile data health");
-    res.status(500).json({ error: "Failed to audit profile data health", ...(correlationId ? { correlationId } : {}) });
-  }
-});
-
 router.get("/profile-data/health-workspace", requireCapability("manage-staff"), async (req: Request, res: Response) => {
   try {
     res.json({ workspace: await dataHealthService.buildWorkspace() });
