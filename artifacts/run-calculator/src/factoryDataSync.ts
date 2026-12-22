@@ -29,6 +29,7 @@ const allKeys = new Set([...FACTORY_KV_CACHED_KEYS, ...settingsKeys]);
 const legacyReviewKeys = allKeys;
 const STAMP_PREFIX = "run-calc-fkv-stamp-";
 const QUEUE_PREFIX = "run-calc-fkv-queue-v2:";
+const CHANGEOVER_QUEUE_PREFIX = "run-calc-fkv-queue-v3:";
 const LEGACY_QUEUE = "run-calc-fkv-queue-v1";
 const UNOWNED_REVIEW_PREFIX = "run-calc-fkv-legacy-review:unowned:";
 let scopeIdentity: string | null = null;
@@ -56,6 +57,9 @@ export function setFactoryDataIdentity(identity: string | null, writable: boolea
   notifyFactoryDirectory();
 }
 function queueKey(): string | null { return scopeIdentity ? QUEUE_PREFIX + encodeURIComponent(scopeIdentity) : null; }
+function changeoverQueueKey(): string | null {
+  return scopeIdentity ? CHANGEOVER_QUEUE_PREFIX + encodeURIComponent(scopeIdentity) : null;
+}
 function stampKey(key: string): string { return `${STAMP_PREFIX}${scopeIdentity ?? "unbound"}:${key}`; }
 function localStamp(key: string): number {
   try { return Number(localStorage.getItem(stampKey(key))) || 0; } catch { return 0; }
@@ -70,15 +74,35 @@ export function stampLocalWrite(key: string): number {
 function readQueue(reportError = true): FactoryQueueOp[] {
   if (memoryQueue) return [...memoryQueue];
   const key = queueKey();
-  if (!key) return [];
+  const changeoverKey = changeoverQueueKey();
+  if (!key || !changeoverKey) return [];
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
-    if (!Array.isArray(raw) || !raw.every((op): op is FactoryQueueOp =>
-      !!op && allKeys.has(op.key) && validValue(op.key, op.value)
-      && Number.isFinite(op.updatedAt) && op.updatedAt >= 0 && Number.isFinite(op.g))) {
+    const validQueue = (raw: unknown, allowedKeys: ReadonlySet<string>): raw is FactoryQueueOp[] =>
+      Array.isArray(raw) && raw.every((op): op is FactoryQueueOp =>
+        !!op && allowedKeys.has(op.key) && validValue(op.key, op.value)
+        && Number.isFinite(op.updatedAt) && op.updatedAt >= 0 && Number.isFinite(op.g));
+    const storedV2: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    const storedV3: unknown = JSON.parse(localStorage.getItem(changeoverKey) ?? "[]");
+    const changeoverKeys = new Set([CHANGEOVER_MINUTES_KEY]);
+    if (!validQueue(storedV2, allKeys) || !validQueue(storedV3, changeoverKeys)) {
       throw new Error("Invalid pending command");
     }
-    return raw;
+    const oldQueue = storedV2.filter((op) => op.key !== CHANGEOVER_MINUTES_KEY);
+    const movedChangeover = storedV2.filter((op) => op.key === CHANGEOVER_MINUTES_KEY);
+    const changeoverQueue = [...storedV3, ...movedChangeover].reduce<FactoryQueueOp[]>((queue, op) => {
+      const current = queue.find((candidate) => candidate.key === op.key);
+      if (!current) return [...queue, op];
+      return queue.map((candidate) => candidate.key === op.key
+        && (op.g > candidate.g || (op.g === candidate.g && op.updatedAt > candidate.updatedAt))
+        ? op : candidate);
+    }, []);
+    if (movedChangeover.length > 0) {
+      // Migrate any command written by an earlier build before an older app can
+      // encounter it in the shared v2 queue and reject unrelated factory edits.
+      localStorage.setItem(changeoverKey, JSON.stringify(changeoverQueue));
+      localStorage.setItem(key, JSON.stringify(oldQueue));
+    }
+    return [...oldQueue, ...changeoverQueue];
   } catch {
     if (reportError) setFactoryDirectoryStatus("unavailable", "Pending factory edits could not be read. Stored edits were retained; do not clear browser data. Ask a manager to review this device.");
     throw new Error("Pending factory edits unavailable; stored commands retained.");
@@ -86,8 +110,18 @@ function readQueue(reportError = true): FactoryQueueOp[] {
 }
 function writeQueue(queue: FactoryQueueOp[]): void {
   const key = queueKey();
-  if (!key) return;
-  try { localStorage.setItem(key, JSON.stringify(queue)); memoryQueue = null; }
+  const changeoverKey = changeoverQueueKey();
+  if (!key || !changeoverKey) return;
+  const oldQueue = queue.filter((op) => op.key !== CHANGEOVER_MINUTES_KEY);
+  const changeoverQueue = queue.filter((op) => op.key === CHANGEOVER_MINUTES_KEY);
+  try {
+    // Write the new-version-only command first so older bundles never have to
+    // parse a key they do not understand from the shared v2 queue.
+    if (changeoverQueue.length > 0) localStorage.setItem(changeoverKey, JSON.stringify(changeoverQueue));
+    else localStorage.removeItem(changeoverKey);
+    localStorage.setItem(key, JSON.stringify(oldQueue));
+    memoryQueue = null;
+  }
   catch {
     memoryQueue = [...queue];
     setFactoryDirectoryStatus("unavailable", "This device could not save pending factory edits. Keep this tab open, free browser storage, then retry online before closing it.");

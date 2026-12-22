@@ -65,12 +65,11 @@ export interface ScheduledDaySummary {
   runs?: ScheduledRunSummary[];
 }
 
-const TOPPING_TYPE_KEYS = [
-  "app1Type", "app2Type", "app3Type", "app4Type",
-  "pep1Type", "pep1TypeB", "pep2Type", "pep2TypeB",
-] as const;
-const TOPPING_RECIPE_KEYS = [
-  "app1CheeseRecipe", "app2CheeseRecipe", "app3CheeseRecipe", "app4CheeseRecipe",
+const APPLICATOR_KEYS = [
+  ["app1Type", "app1CheeseRecipe"],
+  ["app2Type", "app2CheeseRecipe"],
+  ["app3Type", "app3CheeseRecipe"],
+  ["app4Type", "app4CheeseRecipe"],
 ] as const;
 
 function toppingsFor(values: UnknownRecord): string[] {
@@ -79,9 +78,16 @@ function toppingsFor(values: UnknownRecord): string[] {
     const t = text(name).trim().toLowerCase();
     if (t && t !== "none") out.add(t);
   };
-  for (const key of TOPPING_TYPE_KEYS) add(values[key]);
-  for (const key of TOPPING_RECIPE_KEYS) {
-    const rows = values[key];
+  for (const key of ["app1Type", "app2Type", "app3Type", "app4Type", "pep1Type", "pep1TypeB"] as const) {
+    add(values[key]);
+  }
+  if (values.pep1Combined !== true) {
+    for (const key of ["pep2Type", "pep2TypeB"] as const) add(values[key]);
+  }
+  for (const [typeKey, recipeKey] of APPLICATOR_KEYS) {
+    const applicatorType = text(values[typeKey]).trim().toLowerCase();
+    if (!applicatorType || applicatorType === "none") continue;
+    const rows = values[recipeKey];
     if (!Array.isArray(rows)) continue;
     for (const row of rows) {
       if (isRecord(row) && (finite(row.lbs) ?? 0) > 0) add(row.ingredient);

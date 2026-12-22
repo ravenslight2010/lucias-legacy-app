@@ -6,6 +6,7 @@ import { useHomeCtx } from "../contexts/HomeCtx";
 import type { DayBreaks, FormValues } from "../types";
 import WeekBoard from "../scheduleBoard/WeekBoard";
 import { getLineStopTime } from "../factoryDataSync";
+import { buildScheduleBoardRefreshKey } from "../scheduleBoard/refreshKey";
 
 export default function ScheduledDaysDialog(): ReactElement | null {
   const {
@@ -86,6 +87,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
     buildProgressAwareTimelineRuns,
     scheduleEditorBaselineLoading,
     scheduleEditorLoadedRunsRef,
+    scheduleWriteAcknowledgementVersion,
     selectScheduleEditorDate,
     dayState,
     currentRunId,
@@ -128,20 +130,12 @@ export default function ScheduledDaysDialog(): ReactElement | null {
   useEffect(() => {
     if (!boardMode && scheduleView === "list") listHeadingRef.current?.focus();
   }, [boardMode, scheduleView]);
-  const refreshKey = JSON.stringify({
-    scheduled: scheduledDays.map((day) => [day.date, day.revision ?? 0, day.runCount]),
+  const refreshKey = buildScheduleBoardRefreshKey({
+    scheduleWriteAcknowledgementVersion,
+    scheduledDays,
     todayBreaks: dayState?.breaks ?? [],
-    todayRuns: liveRuns.map((run) => {
-      const values = runValuesById.get(run.id) ?? {};
-      return [
-        run.id, run.brand, run.flavor, run.subTab, run.startedAt ?? null, run.endedAt ?? null,
-        values.casesNeeded, values.dieType, values.allergen,
-        values.pizzasPerCase, values.approxLineSpeed, values.crustsPerCycle, values.cycleSpeed,
-        values.speedAdjustment, values.freezerTime, values.preTunnelMin, values.postTunnelMin,
-        values.pressOvenMin, values.frontlineMin,
-        values.tempCycleSpeed, values.tempCrustsPerCycle, values.tempFreezerTime,
-      ];
-    }),
+    todayRuns: liveRuns,
+    runValuesById,
   });
 
   return (

@@ -89,9 +89,13 @@ describe("WeekBoard", () => {
 
   it("distinguishes missing timing from an empty day", async () => {
     const missingTiming = [{
-      date: "2026-12-21", runCount: 1, revision: 4, breaks: [],
+      date: "2026-12-21", runCount: 2, revision: 4, breaks: [],
       runs: [{
         id: "missing", brand: "Alpha", flavor: "Cheese", casesNeeded: 100,
+        dieType: "12in", allergen: "egg", mode: "dough", started: false,
+        plan: { pizzasPerCase: 0, approxLineSpeed: 0, crustsPerCycle: 0, cycleSpeed: 0, freezerTime: 0 },
+      }, {
+        id: "also-missing", brand: "Beta", flavor: "Crust", casesNeeded: 100,
         dieType: "12in", allergen: "none", mode: "dough", started: false,
         plan: { pizzasPerCase: 0, approxLineSpeed: 0, crustsPerCycle: 0, cycleSpeed: 0, freezerTime: 0 },
       }],
@@ -101,6 +105,7 @@ describe("WeekBoard", () => {
     await waitFor(() => expect(screen.getByTestId("board-run-missing")).toBeTruthy());
     const dayText = screen.getByTestId("board-day-2026-12-21").textContent ?? "";
     expect(dayText).toContain("Timing unavailable");
+    expect(dayText).toContain("Changeovers 60m");
     expect(dayText).not.toContain("Nothing planned");
   });
 });

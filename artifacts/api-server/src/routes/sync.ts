@@ -791,6 +791,14 @@ async function broadcast(
       }
     }
   }
+  if (!meta.onlyClient) {
+    broadcastScheduledDaysChanged(
+      senderId,
+      scope,
+      date,
+      meta.canonicalRevision ?? liveState.calculationRevision,
+    );
+  }
 }
 
 function compactPeerLiveState(
@@ -867,6 +875,43 @@ export function shouldReceiveConfigurationInvalidation(
   scope: Scope,
 ): boolean {
   return client.scope === scope && (!senderId || client.clientId !== senderId);
+}
+
+export function scheduledDaysInvalidationPayload(
+  senderId: string,
+  date: string,
+  revision: number,
+) {
+  return {
+    scheduledDaysChanged: true as const,
+    scheduledDate: date,
+    scheduledRevision: Number.isSafeInteger(revision) && revision >= 0 ? revision : 0,
+    senderId,
+  };
+}
+
+export function shouldReceiveScheduledDaysInvalidation(
+  client: Pick<SseClient, "clientId" | "scope" | "watchDate">,
+  senderId: string,
+  scope: Scope,
+  date: string,
+): boolean {
+  return client.scope === scope
+    && date > client.watchDate
+    && (!senderId || client.clientId !== senderId);
+}
+
+function broadcastScheduledDaysChanged(
+  senderId: string,
+  scope: Scope,
+  date: string,
+  revision: number,
+): void {
+  const msg = `data: ${JSON.stringify(scheduledDaysInvalidationPayload(senderId, date, revision))}\n\n`;
+  for (const client of clients) {
+    if (!shouldReceiveScheduledDaysInvalidation(client, senderId, scope, date)) continue;
+    try { client.res.write(msg); } catch {}
+  }
 }
 
 export function broadcastMasterDataChanged(
@@ -965,6 +1010,13 @@ async function dispatchSyncOutboxEvent(event: StoredSyncOutboxEvent): Promise<vo
         await broadcast(row.data, event.senderId, event.scope, event.date, {
           canonicalRevision: row.canonicalRevision,
         });
+      } else {
+        broadcastScheduledDaysChanged(
+          event.senderId,
+          event.scope,
+          event.date,
+          event.canonicalRevision,
+        );
       }
       return;
     }
@@ -3524,6 +3576,8 @@ router.post(
       } else if (result.kind === "started-run") {
         res.status(409).json({ error: "A run that has started cannot be moved", code: "SCHEDULE_RUN_ALREADY_STARTED" });
       } else {
+        broadcastScheduledDaysChanged(senderId, scope, sourceDate, result.sourceRevision);
+        broadcastScheduledDaysChanged(senderId, scope, destinationDate, result.destinationRevision);
         res.json({
           moved: true,
           sourceRemoved: result.sourceRemoved,
@@ -3646,6 +3700,7 @@ router.post(
       } else if (result.kind === "selection-changed") {
         res.status(409).json({ error: "The runs on that day changed; reload and try again", code: "SCHEDULE_RUN_SELECTION_CHANGED" });
       } else {
+        broadcastScheduledDaysChanged(senderId, scope, date, result.revision);
         res.json({ reordered: true, revision: result.revision });
       }
     } catch (error) {
@@ -3850,6 +3905,8 @@ router.post(
           code: "SCHEDULE_DAY_INVALID",
         });
       } else {
+        broadcastScheduledDaysChanged(senderId, scope, sourceDate, result.sourceRevision);
+        broadcastScheduledDaysChanged(senderId, scope, destinationDate, result.destinationRevision);
         res.json({
           swapped: true,
           sourceRevision: result.sourceRevision,
@@ -4029,11 +4086,25 @@ router.delete("/sync/:date", requireCapability("manage-factory-settings"), async
   // Use server date (not client-supplied ?today=) so the past-date guard cannot be bypassed
   if (date <= todayStr()) { res.status(400).json({ error: "Cannot delete today or past days" }); return; }
   const scope = currentScope();
-  await db.transaction(async (tx) => {
+  const senderId = req.header("x-client-id") ?? "";
+  const revision = await db.transaction(async (tx) => {
+    const [row] = await tx.select().from(dailySyncTable)
+      .where(and(eq(dailySyncTable.date, date), eq(dailySyncTable.scope, scope)))
+      .for("update");
     await deleteFreezerAlertProjection(tx, scope, date);
     await tx.delete(dailySyncTable)
       .where(and(eq(dailySyncTable.date, date), eq(dailySyncTable.scope, scope)));
+    const nextRevision = (row?.canonicalRevision ?? 0) + 1;
+    await appendSyncOutboxEvent(tx, {
+      kind: "day-state",
+      scope,
+      date,
+      senderId,
+      canonicalRevision: nextRevision,
+    });
+    return nextRevision;
   });
+  broadcastScheduledDaysChanged(senderId, scope, date, revision);
   res.json({ ok: true });
 });
 

@@ -1,3 +1,44 @@
+import { fetchAndConsumeWithTimeout } from "./fetchWithTimeout";
+import type { SyncPayload } from "./types";
+
+export type SchedulePayloadResult = {
+  payload: SyncPayload | null;
+  available: boolean;
+  snapshotId?: string;
+  revision?: number;
+};
+
+/** Fetch and consume the selected schedule snapshot under one bounded deadline. */
+export async function fetchSchedulePayloadForDate(
+  date: string,
+  today: string,
+): Promise<SchedulePayloadResult> {
+  try {
+    const url = date === today
+      ? `/api/sync/today?today=${today}`
+      : `/api/sync/${date}?today=${today}`;
+    const { response, payload } = await fetchAndConsumeWithTimeout(
+      url,
+      { cache: "no-store" },
+      10_000,
+      async (res) => ({
+        response: res,
+        payload: res.ok ? await res.json() as SyncPayload | null : null,
+      }),
+    );
+    if (!response.ok) return { payload: null, available: false };
+    const parsedRevision = Number(response.headers.get("X-Sync-Canonical-Revision") ?? 0);
+    return {
+      payload: payload?.dayState ? payload : null,
+      available: true,
+      snapshotId: response.headers.get("X-Sync-Snapshot") ?? undefined,
+      revision: Number.isSafeInteger(parsedRevision) && parsedRevision >= 0 ? parsedRevision : 0,
+    };
+  } catch {
+    return { payload: null, available: false };
+  }
+}
+
 /** Prevent an open schedule editor from replacing a newer canonical run order. */
 export function scheduleRunListChanged(
   openedRunIds: readonly string[],

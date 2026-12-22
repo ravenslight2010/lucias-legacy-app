@@ -1,4 +1,8 @@
 import { allergenTransitionWarning, normalizeAllergen } from "@workspace/allergen";
+import {
+  isValidChangeoverMinutes,
+  MAX_CHANGEOVER_MIN as FACTORY_MAX_CHANGEOVER_MIN,
+} from "@workspace/factory-constants";
 import type { BoardRun } from "./dayClocks";
 
 /** Minutes of line time between one run ending and the next beginning. */
@@ -24,13 +28,11 @@ export const DEFAULT_CHANGEOVER_MINUTES: ChangeoverMinutes = {
 };
 
 const CHANGEOVER_FIELDS = ["fast", "average", "sauce", "die", "allergen"] as const;
-export const MAX_CHANGEOVER_MIN = 240;
+export const MAX_CHANGEOVER_MIN = FACTORY_MAX_CHANGEOVER_MIN;
 
 /** True when every field is a whole number of minutes from 0 to 240. */
 export function isChangeoverMinutes(value: unknown): value is ChangeoverMinutes {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const v = value as Record<string, unknown>;
-  return CHANGEOVER_FIELDS.every((k) => typeof v[k] === "number" && Number.isInteger(v[k]) && (v[k] as number) >= 0 && (v[k] as number) <= MAX_CHANGEOVER_MIN);
+  return isValidChangeoverMinutes(value);
 }
 
 /** A saved setting merged over the defaults, or null when nothing usable is saved. */

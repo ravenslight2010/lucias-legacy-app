@@ -98,6 +98,9 @@ export default function DayColumn(props: DayColumnProps): ReactElement {
               </div>
             </>
           )}
+          {clocks.lineStopMin === null && clocks.changeoverMin > 0 ? (
+            <div className="font-normal opacity-80">Changeovers {clocks.changeoverMin}m</div>
+          ) : null}
         </div>
         {clocks.allergenWarnings.length > 0 ? (
           <p className="text-[11px] text-amber-700 dark:text-amber-400">

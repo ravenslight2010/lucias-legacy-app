@@ -192,6 +192,13 @@ router.get("/auth/username-available", authRateLimit, async (req, res): Promise<
   res.json({ available });
 });
 
+// Tells the sign-in page whether to offer the "Log in as test user" shortcut.
+// Public and read-only: it mirrors sandboxAllowed(), which already makes the
+// server refuse sandbox sign-in on a production deployment.
+router.get("/auth/sandbox-available", authRateLimit, (_req, res): void => {
+  res.json({ available: sandboxAllowed() });
+});
+
 // Sign in with username + password.
 router.post("/auth/sign-in", authRateLimit, async (req, res): Promise<void> => {
   // The development-only sandbox shortcut deliberately uses "test"/"test".

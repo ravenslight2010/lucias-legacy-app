@@ -1435,6 +1435,7 @@ pushTodayCanonical: (payload: SyncPayload) => Promise<Response>;
 resetFieldArrays: (vals: FormValues) => void;
 scheduleEditorBreaks: DayBreaks;
 scheduleEditorBaselineLoading: boolean;
+scheduleEditorLoadedRunsRef: React.RefObject<RunMeta[]>;
 scheduleEditorDate: string;
 scheduleEditorSaveBaselineRef: React.RefObject<{ date: string; runs: RunMeta[] } | null>;
 scheduleEditorRuns: { id: string; brand: string; flavor: string; casesNeeded: number; }[];
@@ -1448,7 +1449,7 @@ setScheduleView: React.Dispatch<React.SetStateAction<"list" | "editor" | "advanc
 };
 
 export async function saveScheduledDay(deps: SaveScheduledDayDeps) {
-  const { buildSyncPayload, consumeCanonicalSyncWriteResponse, currentRunId, dayStateRef, fetchSchedulePayload, form, lastFormRunIdRef, pushTodayCanonical, resetFieldArrays, scheduleEditorBaselineLoading, scheduleEditorSaveBaselineRef, scheduleEditorBreaks, scheduleEditorDate, scheduleEditorRuns, scheduleEditorRunValues, setDayState, setScheduleAdvancedRunId, setScheduledDays, setScheduleError, setScheduleSaving, setScheduleView } = deps;
+  const { buildSyncPayload, consumeCanonicalSyncWriteResponse, currentRunId, dayStateRef, fetchSchedulePayload, form, lastFormRunIdRef, pushTodayCanonical, resetFieldArrays, scheduleEditorBaselineLoading, scheduleEditorLoadedRunsRef, scheduleEditorSaveBaselineRef, scheduleEditorBreaks, scheduleEditorDate, scheduleEditorRuns, scheduleEditorRunValues, setDayState, setScheduleAdvancedRunId, setScheduledDays, setScheduleError, setScheduleSaving, setScheduleView } = deps;
   if (!scheduleEditorDate) return;
   setScheduleError(null);
   const saveBaseline = scheduleEditorSaveBaselineRef.current;
@@ -1501,7 +1502,7 @@ export async function saveScheduledDay(deps: SaveScheduledDayDeps) {
       const now = Date.now();
       const freshestDayState = dayStateRef.current;
       const reconciliation = reconcileLiveScheduleSave(
-        saveBaseline.runs,
+        scheduleEditorLoadedRunsRef.current,
         scheduleEditorRuns,
         freshestDayState.runs,
       );

@@ -109,4 +109,39 @@ describe("summarizeScheduledDay", () => {
     expect(s.runs![0].plan.sauce).toBe("Red Sauce");
     expect(s.runs![0].plan.toppings).toEqual(["bacon", "pepperoni", "sausage"]);
   });
+
+  it("ignores suppressed pepperoni fields when the first applicator is combined", () => {
+    const summary = summarizeScheduledDay("2030-03-12", {
+      dayState: { runs: [{ id: "combined" }] },
+      runValues: {
+        combined: {
+          pep1Type: "Pepperoni",
+          pep1TypeB: "Italian Sausage",
+          pep1Combined: true,
+          pep2Type: "Bacon",
+          pep2TypeB: "Ham",
+        },
+      },
+    }, 1, true);
+
+    expect(summary.runs?.[0].plan.toppings).toEqual(["italian sausage", "pepperoni"]);
+  });
+
+  it("ignores stale cheese recipe rows after an applicator type is cleared", () => {
+    const summary = summarizeScheduledDay("2030-03-12", {
+      dayState: { runs: [{ id: "cleared" }, { id: "active" }] },
+      runValues: {
+        cleared: {
+          app1Type: "",
+          app1CheeseRecipe: [{ ingredient: "Bacon", lbs: 4 }],
+        },
+        active: {
+          app1Type: "Sausage",
+          app1CheeseRecipe: [{ ingredient: "Bacon", lbs: 4 }],
+        },
+      },
+    }, 1, true);
+
+    expect(summary.runs?.map((run) => run.plan.toppings)).toEqual([[], ["bacon", "sausage"]]);
+  });
 });
