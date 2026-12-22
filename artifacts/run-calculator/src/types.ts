@@ -3,6 +3,7 @@ import type { IngredientSubstitution, SubstitutionLogEntry } from "@workspace/in
 import type { OperationalProjection } from "@workspace/live-calc";
 import type { StagedItemRevision } from "@workspace/sync-contract";
 import {
+  CHANGEOVER_MINUTES_KEY as FACTORY_CHANGEOVER_MINUTES_KEY,
   FACTORY_SPEED_ADJUSTMENT_BASELINE,
   FACTORY_TIMING_DEFAULTS,
 } from "@workspace/factory-constants";
@@ -719,7 +720,7 @@ export const LINE_STOP_TIME_KEY = "run-calc-line-stop-time";
 export const DEFAULT_LINE_STOP_TIME = "19:15";
 // Minutes of line time between one run ending and the next beginning, by
 // cause. Stored as one object: { fast, average, sauce, die, allergen }.
-export const CHANGEOVER_MINUTES_KEY = "run-calc-changeover-minutes";
+export const CHANGEOVER_MINUTES_KEY = FACTORY_CHANGEOVER_MINUTES_KEY;
 
 export const INGREDIENT_TYPES_KEY = "run-calc-ingredient-types";
 // Merge tombstones: names removed by an ingredient merge. Kept so live-sync's

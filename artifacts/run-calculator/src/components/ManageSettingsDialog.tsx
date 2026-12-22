@@ -2,11 +2,10 @@
 // The JSX moved here is kept behavior-identical to its original implementation.
 // @ts-nocheck
 import type { ReactElement } from "react";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { CHANGEOVER_MINUTES_KEY, LINE_STOP_TIME_KEY } from "../types";
-import { getChangeoverMinutes, getLineStopTime } from "../factoryDataSync";
-import { factoryDirectoryVersion, subscribeFactoryDirectory } from "../factoryDirectory";
-import { DEFAULT_CHANGEOVER_MINUTES, MAX_CHANGEOVER_MIN } from "../scheduleBoard/changeover";
+import { useEffect, useState } from "react";
+import { LINE_STOP_TIME_KEY } from "../types";
+import { MAX_CHANGEOVER_MIN } from "../scheduleBoard/changeover";
+import { useFactorySettingsState } from "../hooks/useFactorySettingsState";
 import { useContainedDialogFocus } from "../hooks/useContainedDialogFocus";
 import { useHomeCtx } from "../contexts/HomeCtx";
 import type { SharedMasterDataCategory, SharedMasterDataCommand } from "../sharedMasterDataUndo";
@@ -265,16 +264,7 @@ export default function ManageSettingsDialog(): ReactElement {
     Button,
     resolveLegacyHistoryAfterReview,
   } = useHomeCtx();
-  const [lineStopTime, setLineStopTime] = useState<string>(() => getLineStopTime());
-  const [changeover, setChangeover] = useState(() => getChangeoverMinutes());
-  const factoryDirectoryRevision = useSyncExternalStore(
-    subscribeFactoryDirectory,
-    factoryDirectoryVersion,
-    factoryDirectoryVersion,
-  );
-  useEffect(() => {
-    setLineStopTime(getLineStopTime());
-  }, [factoryDirectoryRevision]);
+  const { lineStopTime, setLineStopTime, changeover, updateChangeover, resetChangeover } = useFactorySettingsState();
 
         // ListPanel / GroupedPanel are module-scope components (see top of
         // file) — do NOT define components inside this IIFE, they'd remount
@@ -1526,8 +1516,7 @@ export default function ManageSettingsDialog(): ReactElement {
                                   const n = Math.round(Number(e.target.value));
                                   if (!Number.isFinite(n) || n < 0 || n > MAX_CHANGEOVER_MIN) return;
                                   const next = { ...changeover, [field]: n };
-                                  setChangeover(next);
-                                  putFactoryKey(CHANGEOVER_MINUTES_KEY, next);
+                                  updateChangeover(next);
                                 }}
                                 className="w-24 border border-input rounded-md px-3 py-2 text-sm bg-background/50 focus:outline-none focus:ring-1 focus:ring-ring"
                               />
@@ -1542,7 +1531,7 @@ export default function ManageSettingsDialog(): ReactElement {
                       {canManageFactorySettings && (
                         <button
                           type="button"
-                          onClick={() => { setChangeover(DEFAULT_CHANGEOVER_MINUTES); putFactoryKey(CHANGEOVER_MINUTES_KEY, DEFAULT_CHANGEOVER_MINUTES); }}
+                          onClick={resetChangeover}
                           className="text-xs font-medium text-primary hover:underline"
                         >
                           Reset changeover times to defaults

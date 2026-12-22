@@ -3,14 +3,15 @@ import {
   fetchFactoryData, flushFactoryQueue, getShiftStartTime, getProductionStartTime, getStopReasons, getPackagingSettings, hydrateFromServer,
   putFactoryKey, resetFactoryDataSyncForTests, setFactoryDataIdentity,
   runFactoryKvMigration, legacyDirectoryReviews, resolveLegacyDirectoryReview,
-  managerPendingFactoryDataWriteCount,
+  managerPendingFactoryDataWriteCount, pendingFactoryDataWriteCount,
 } from "./factoryDataSync";
-import { BRANDS_KEY, DOUGH_RECIPE_NAMES_KEY, DOUGH_RECIPE_PRESETS_KEY, SHIFT_START_TIME_KEY,
+import { BRANDS_KEY, CHANGEOVER_MINUTES_KEY, DOUGH_RECIPE_NAMES_KEY, DOUGH_RECIPE_PRESETS_KEY, SHIFT_START_TIME_KEY,
   STOP_REASONS_KEY, CIRCLES_KEY, SHIPPER_KEY, SKID_STACKING_KEY, GRIP_SHEETS_KEY, PRODUCTION_START_TIME_KEY } from "./types";
 import { directoryRaw, factoryDirectoryState, subscribeFactoryDirectory } from "./factoryDirectory";
 import { browserStorage } from "./adapters/browserRecordStore";
 
 const queueKey = (identity = "live:manager") => `run-calc-fkv-queue-v2:${encodeURIComponent(identity)}`;
+const changeoverQueueKey = (identity = "live:manager") => `run-calc-fkv-queue-v3:${encodeURIComponent(identity)}`;
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "Content-Type": "application/json" },
 });
@@ -27,6 +28,31 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("memory directory and scoped durable commands", () => {
+  it("stores the changeover command outside the shared v2 queue and migrates older pending copies", async () => {
+    const changeover = { fast: 10, average: 15, sauce: 5, die: 10, allergen: 60 };
+    vi.stubGlobal("fetch", vi.fn(async () => response({}, 503)));
+    putFactoryKey(BRANDS_KEY, ["Current"]);
+    putFactoryKey(CHANGEOVER_MINUTES_KEY, changeover);
+    await flushFactoryQueue();
+
+    expect(JSON.parse(localStorage.getItem(queueKey()) ?? "[]").map((op: { key: string }) => op.key))
+      .toEqual([BRANDS_KEY]);
+    expect(JSON.parse(localStorage.getItem(changeoverQueueKey()) ?? "[]")).toMatchObject([
+      { key: CHANGEOVER_MINUTES_KEY, value: changeover },
+    ]);
+
+    localStorage.setItem(queueKey(), "[]");
+    localStorage.setItem(changeoverQueueKey(), "[]");
+    localStorage.setItem(queueKey(), JSON.stringify([
+      { key: CHANGEOVER_MINUTES_KEY, value: changeover, updatedAt: 50, g: 50 },
+    ]));
+    expect(pendingFactoryDataWriteCount()).toBe(1);
+    expect(JSON.parse(localStorage.getItem(queueKey()) ?? "[]")).toEqual([]);
+    expect(JSON.parse(localStorage.getItem(changeoverQueueKey()) ?? "[]")).toMatchObject([
+      { key: CHANGEOVER_MINUTES_KEY, value: changeover },
+    ]);
+  });
+
   it("notifies count subscribers after durable enqueue and each acknowledgment, retaining the unacknowledged remainder", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => response({}, 503)));
     const counts: Array<number | null> = [];

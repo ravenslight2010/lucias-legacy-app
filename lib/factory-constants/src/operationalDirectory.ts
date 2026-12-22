@@ -10,12 +10,34 @@ export const OPERATIONAL_DIRECTORY_KEYS = [
   "run-calc-merged-away", "run-calc-deleted-items", "run-calc-deleted-stamps", "run-calc-undeleted-stamps",
 ] as const;
 
+export const CHANGEOVER_MINUTES_KEY = "run-calc-changeover-minutes";
+export const MAX_CHANGEOVER_MIN = 240;
+
+/** Shared server/client shape validation for the factory changeover setting. */
+export function isValidChangeoverMinutes(value: unknown): value is {
+  fast: number;
+  average: number;
+  sauce: number;
+  die: number;
+  allergen: number;
+} {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return ["fast", "average", "sauce", "die", "allergen"].every((key) => {
+    const minutes = record[key];
+    return typeof minutes === "number"
+      && Number.isInteger(minutes)
+      && minutes >= 0
+      && minutes <= MAX_CHANGEOVER_MIN;
+  });
+}
+
 /** Non-secret operational settings needed by staff stoppage, packaging and schedule UI. */
 export const OPERATIONAL_FACTORY_SETTING_KEYS = [
   "run-calc-stop-reasons", "run-calc-circles", "run-calc-shippers",
   "run-calc-skid-stacking", "run-calc-grip-sheets",
   "run-calc-shift-start-time", "run-calc-production-start-time", "run-calc-line-stop-time",
-  "run-calc-changeover-minutes",
+  CHANGEOVER_MINUTES_KEY,
 ] as const;
 
 /** Explicit authenticated read allowlist; never broadens write capabilities. */

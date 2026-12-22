@@ -8034,6 +8034,9 @@ export default function Home() {
           masterDataChanged?: boolean;
           configurationInvalidated?: boolean;
           canonicalReconcile?: boolean;
+          scheduledDaysChanged?: boolean;
+          scheduledDate?: string;
+          scheduledRevision?: number;
           family?: "master-data" | "profiles" | "factory-data" | "die-types" | "supervisor-pin" | "name-links" | "merged-away";
           senderId?: string | null;
         };
@@ -8155,6 +8158,14 @@ export default function Home() {
           void reconcileConfiguration(new Set<"master-data" | "profiles" | "factory-data" | "die-types" | "supervisor-pin" | "name-links" | "merged-away">([
             msg.family ?? "master-data",
           ]));
+        }
+        if (
+          msg.scheduledDaysChanged === true
+          && typeof msg.scheduledDate === "string"
+          && Number.isSafeInteger(msg.scheduledRevision)
+          && (msg.scheduledRevision ?? -1) >= 0
+        ) {
+          void refreshScheduledDays();
         }
         if (msg.autoTrackSchedule) {
           autoTrackScheduleRef.current = msg.autoTrackSchedule;
