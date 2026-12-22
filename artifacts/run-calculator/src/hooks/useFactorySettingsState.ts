@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { CHANGEOVER_MINUTES_KEY, LINE_STOP_TIME_KEY } from "../types";
+import { CHANGEOVER_MINUTES_KEY } from "../types";
 import {
   getChangeoverMinutes,
   getLineStopTime,
