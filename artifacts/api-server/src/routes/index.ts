@@ -126,7 +126,7 @@ const reads = (
 export const readAuthorizationInventory: readonly ReadAuthorization[] = [
   ...reads(["manage-staff"], "all", "scoped", [
     "/sync/conflict-stats", "/manager-action-queue",
-    "/profile-data/health-check", "/profile-data/health-workspace",
+    "/profile-data/health-workspace",
     "/ai-memory/health-check", "/background-operations/diagnostics",
   ]),
   ...reads(["manage-staff"], "all", "live-only", ["/sync/health", "/health/diagnostics"]),

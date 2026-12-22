@@ -907,13 +907,6 @@ const ROUTES: GatedRoute[] = [
     okStatus: 400,
   },
   {
-    name: "GET /profile-data/health-check",
-    capability: "manage-staff",
-    method: "GET",
-    path: () => "/api/profile-data/health-check",
-    okStatus: 200,
-  },
-  {
     name: "GET /profile-data/health-workspace",
     capability: "manage-staff",
     method: "GET",
