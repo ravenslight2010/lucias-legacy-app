@@ -1262,7 +1262,7 @@ test("manager can review and resolve an incident with Enter and Space", async ({
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await page.getByRole("button", { name: /^More/ }).click();
-    await page.getByRole("menuitem", { name: "Manager action queue", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
     const queue = page.getByTestId("manager-action-queue");
     await expect(queue).toBeVisible();
     const action = await page.evaluate(async (sourceId) => {
