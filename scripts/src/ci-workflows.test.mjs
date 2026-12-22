@@ -248,8 +248,8 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /matrix\.lane == 'chromium-1'/);
   assert.match(source, /Select complete lanes for this run/);
   assert.match(source, /browser-ci-matrix\.mjs/);
-  assert.equal(BROWSER_CI_LANES.length, 38);
-  assert.equal(new Set(BROWSER_CI_LANES.map((lane) => lane.lane)).size, 38);
+  assert.equal(BROWSER_CI_LANES.length, 37);
+  assert.equal(new Set(BROWSER_CI_LANES.map((lane) => lane.lane)).size, 37);
   for (const lane of BROWSER_CI_LANES) {
     assert.ok(lane.browsers, `${lane.lane}: required engines must be explicit`);
     assert.ok(lane.browser_cache, `${lane.lane}: cache grouping must be explicit`);

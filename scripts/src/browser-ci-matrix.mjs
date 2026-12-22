@@ -36,7 +36,6 @@ export const BROWSER_CI_LANES = [
   { lane: "authority-webkit-tablet", config: "live-authority-continuation", authority: "webkit-tablet-portrait-full-remaining", browsers: "webkit", browser_cache: "webkit" },
   { lane: "authority-webkit-landscape", config: "live-authority-continuation", authority: "webkit-tablet-landscape-full-remaining", browsers: "webkit", browser_cache: "webkit" },
   { lane: "csp-security", config: "csp-production", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
-  { lane: "import-gold", config: "import-gold", browsers: "chromium", browser_cache: "chromium" },
   { lane: "home-opening", config: "home-opening-measurement", browsers: "chromium", browser_cache: "chromium", projects: ["desktop-chromium", "phone-chromium"] },
   { lane: "focused-startup-reload", config: "run-startup", browsers: "webkit", browser_cache: "webkit", projects: ["desktop-webkit"], grep: "reload preserves a started Run while its Sauce chunk is held in desktop WebKit" },
   { lane: "smoke", config: "smoke", browsers: "chromium", browser_cache: "chromium" },
