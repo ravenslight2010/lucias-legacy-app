@@ -18,6 +18,7 @@ see [Automated V1 test coverage](../../../docs/automated-test-coverage.md).
 | `playwright.visual.config.ts` | isolated account, non-destructive | no global setup; the visual suite creates unique accounts and removes them in `afterAll` |
 | `playwright.management-performance.config.ts` | isolated account, non-destructive | authenticated startup and deferred staff-management budgets; created accounts are removed in `afterAll` |
 | `playwright.dough-correction.config.ts` | isolated manager account, non-destructive | responsive Dough correction, temporary pause, and resume; the spec owns today's sync-row cleanup and removes the account in `afterAll` |
+| `playwright.multi-device.config.ts` | isolated accounts, disposable database, destructive/live-day | no global setup; clears only today's disposable `daily_sync` row before each test, removes created accounts after the suite, and starts local API/web servers in CI |
 | `playwright.recipe-refresh.config.ts` | isolated manager account, disposable database | 390×844 linked-recipe refresh and Start snapshot boundary; owns unique recipe/profile/sync/account/role fixtures and removes them in `afterAll` |
 | `playwright.pwa.config.ts` | read-only filesystem fixture | builds two temporary sites, serves them on a temporary localhost port, and removes the directory and server in `finally` |
 | `playwright.pwa-morning.config.ts` | isolated account, disposable database | tablet-sized stale-day → one sign-in → mount-time rollover smoke; attaches request and browser-log evidence |

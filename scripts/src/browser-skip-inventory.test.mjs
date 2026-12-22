@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -16,6 +16,26 @@ function walk(directory) {
     return entry.isDirectory() ? walk(target) : [target];
   });
 }
+
+test("every browser CI lane points to an existing Playwright config", () => {
+  for (const lane of BROWSER_CI_LANES) {
+    const config = path.join(
+      calculatorRoot,
+      `playwright.${lane.config}.config.ts`,
+    );
+    assert.ok(existsSync(config), `${lane.lane}: missing ${path.basename(config)}`);
+  }
+});
+
+test("the focused multi-device lane starts local servers with a disposable database", () => {
+  const config = readFileSync(
+    path.join(calculatorRoot, "playwright.multi-device.config.ts"),
+    "utf8",
+  );
+  assert.match(config, /requireDedicatedTestDatabase\(/);
+  assert.match(config, /webServer:\s*releaseBrowserWebServers\(\)/);
+  assert.match(config, /releaseBrowserBaseUrl\(/);
+});
 
 test("all browser and importer skip gates remain explicitly inventoried", () => {
   const roots = ["e2e", "src"].map((name) => path.join(calculatorRoot, name));

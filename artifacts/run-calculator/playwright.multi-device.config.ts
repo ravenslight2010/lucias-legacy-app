@@ -1,11 +1,19 @@
 import { defineConfig } from "@playwright/test";
 import { resolveChromiumExecutable } from "./e2e/chromium";
+import { requireDedicatedTestDatabase } from "./e2e/isolation";
+import {
+  releaseBrowserBaseUrl,
+  releaseBrowserWebServers,
+} from "./playwright.release-servers";
 
-const baseURL =
+const baseURL = releaseBrowserBaseUrl(
   process.env.PLAYWRIGHT_BASE_URL ??
   (process.env.REPLIT_DEV_DOMAIN
     ? `https://${process.env.REPLIT_DEV_DOMAIN}`
-    : "http://127.0.0.1:5173");
+    : "http://127.0.0.1:5173"),
+);
+
+requireDedicatedTestDatabase("Multi-device convergence Playwright setup");
 
 /**
  * Bounded, serialized two-context convergence lane. The spec creates its own
@@ -13,6 +21,7 @@ const baseURL =
  * spec owns its disposable live-day cleanup.
  */
 export default defineConfig({
+  webServer: releaseBrowserWebServers(),
   testDir: "./e2e",
   testMatch: "multi-device-convergence.spec.ts",
   timeout: 60_000,
