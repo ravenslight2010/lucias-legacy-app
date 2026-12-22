@@ -2,10 +2,10 @@
 // The JSX moved here is kept behavior-identical to its original implementation.
 // @ts-nocheck
 import type { ReactElement } from "react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { LINE_STOP_TIME_KEY } from "../types";
-import { getLineStopTime } from "../factoryDataSync";
-import { factoryDirectoryVersion, subscribeFactoryDirectory } from "../factoryDirectory";
+import { MAX_CHANGEOVER_MIN } from "../scheduleBoard/changeover";
+import { useFactorySettingsState } from "../hooks/useFactorySettingsState";
 import { useContainedDialogFocus } from "../hooks/useContainedDialogFocus";
 import { useHomeCtx } from "../contexts/HomeCtx";
 import type { SharedMasterDataCategory, SharedMasterDataCommand } from "../sharedMasterDataUndo";
@@ -264,15 +264,7 @@ export default function ManageSettingsDialog(): ReactElement {
     Button,
     resolveLegacyHistoryAfterReview,
   } = useHomeCtx();
-  const [lineStopTime, setLineStopTime] = useState<string>(() => getLineStopTime());
-  const factoryDirectoryRevision = useSyncExternalStore(
-    subscribeFactoryDirectory,
-    factoryDirectoryVersion,
-    factoryDirectoryVersion,
-  );
-  useEffect(() => {
-    setLineStopTime(getLineStopTime());
-  }, [factoryDirectoryRevision]);
+  const { lineStopTime, setLineStopTime, changeover, updateChangeover, resetChangeover } = useFactorySettingsState();
 
         // ListPanel / GroupedPanel are module-scope components (see top of
         // file) — do NOT define components inside this IIFE, they'd remount
@@ -1492,6 +1484,59 @@ export default function ManageSettingsDialog(): ReactElement {
                           )}
                         </div>
                       ))}
+                    </div>
+                    <div className="space-y-3 border-t border-border/40 pt-4" data-testid="changeover-settings">
+                      <div>
+                        <h3 className="text-sm font-semibold">Changeover between runs</h3>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Minutes of line time from one run ending to the next beginning. The schedule board adds these to each day's line stop.
+                        </p>
+                      </div>
+                      {([
+                        { field: "fast", label: "Fast: nothing to clear out", help: "Every topping on the previous run is also used by the next run." },
+                        { field: "average", label: "Average: toppings cleared out", help: "Also used when toppings are unknown." },
+                        { field: "sauce", label: "Extra for a sauce change", help: "Added to fast or average. The longer of sauce and die applies, not both." },
+                        { field: "die", label: "Extra for a die change", help: "Added to fast or average." },
+                        { field: "allergen", label: "Allergen deep clean", help: "Allergen to a different allergen, or allergen to non-allergen. Replaces the other times." },
+                      ] as { field: string; label: string; help: string }[]).map(({ field, label, help }) => (
+                        <div key={field}>
+                          <label htmlFor={`changeover-${field}`} className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1">{label}</label>
+                          {canManageFactorySettings ? (
+                            <div className="flex items-center gap-2">
+                              <input
+                                id={`changeover-${field}`}
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                max={MAX_CHANGEOVER_MIN}
+                                step={1}
+                                value={changeover[field]}
+                                onChange={e => {
+                                  if (e.target.value === "") return;
+                                  const n = Math.round(Number(e.target.value));
+                                  if (!Number.isFinite(n) || n < 0 || n > MAX_CHANGEOVER_MIN) return;
+                                  const next = { ...changeover, [field]: n };
+                                  updateChangeover(next);
+                                }}
+                                className="w-24 border border-input rounded-md px-3 py-2 text-sm bg-background/50 focus:outline-none focus:ring-1 focus:ring-ring"
+                              />
+                              <span className="text-xs text-muted-foreground">min</span>
+                            </div>
+                          ) : (
+                            <span className="text-sm font-mono text-foreground">{changeover[field]} min</span>
+                          )}
+                          <p className="text-[11px] text-muted-foreground mt-1">{help}</p>
+                        </div>
+                      ))}
+                      {canManageFactorySettings && (
+                        <button
+                          type="button"
+                          onClick={resetChangeover}
+                          className="text-xs font-medium text-primary hover:underline"
+                        >
+                          Reset changeover times to defaults
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}

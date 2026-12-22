@@ -34,6 +34,10 @@ export interface ScheduledRunPlan {
   postTunnelMin?: number;
   pressOvenMin?: number;
   frontlineMin?: number;
+  /** Saved sauce recipe name (stored on the run as its frontline recipe). */
+  sauce: string;
+  /** Lower-cased topping names the run puts on the line (pepperoni, applicators, and their mix ingredients). */
+  toppings: string[];
 }
 
 export interface ScheduledRunSummary {
@@ -61,6 +65,37 @@ export interface ScheduledDaySummary {
   runs?: ScheduledRunSummary[];
 }
 
+const APPLICATOR_KEYS = [
+  ["app1Type", "app1CheeseRecipe"],
+  ["app2Type", "app2CheeseRecipe"],
+  ["app3Type", "app3CheeseRecipe"],
+  ["app4Type", "app4CheeseRecipe"],
+] as const;
+
+function toppingsFor(values: UnknownRecord): string[] {
+  const out = new Set<string>();
+  const add = (name: unknown) => {
+    const t = text(name).trim().toLowerCase();
+    if (t && t !== "none") out.add(t);
+  };
+  for (const key of ["app1Type", "app2Type", "app3Type", "app4Type", "pep1Type", "pep1TypeB"] as const) {
+    add(values[key]);
+  }
+  if (values.pep1Combined !== true) {
+    for (const key of ["pep2Type", "pep2TypeB"] as const) add(values[key]);
+  }
+  for (const [typeKey, recipeKey] of APPLICATOR_KEYS) {
+    const applicatorType = text(values[typeKey]).trim().toLowerCase();
+    if (!applicatorType || applicatorType === "none") continue;
+    const rows = values[recipeKey];
+    if (!Array.isArray(rows)) continue;
+    for (const row of rows) {
+      if (isRecord(row) && (finite(row.lbs) ?? 0) > 0) add(row.ingredient);
+    }
+  }
+  return [...out].sort();
+}
+
 function planFor(values: UnknownRecord): ScheduledRunPlan {
   const effective = applyTemporaryOverrides(values);
   const plan: ScheduledRunPlan = {
@@ -69,8 +104,10 @@ function planFor(values: UnknownRecord): ScheduledRunPlan {
     crustsPerCycle: num(effective.crustsPerCycle),
     cycleSpeed: num(effective.cycleSpeed),
     freezerTime: num(effective.freezerTime),
+    sauce: text(values.frontlineRecipeName).trim(),
+    toppings: toppingsFor(values),
   };
-  const optional: Array<keyof Omit<ScheduledRunPlan, "pizzasPerCase" | "approxLineSpeed" | "crustsPerCycle" | "cycleSpeed" | "freezerTime">> = [
+  const optional: Array<"speedAdjustment" | "preTunnelMin" | "postTunnelMin" | "pressOvenMin" | "frontlineMin"> = [
     "speedAdjustment", "preTunnelMin", "postTunnelMin", "pressOvenMin", "frontlineMin",
   ];
   for (const key of optional) {

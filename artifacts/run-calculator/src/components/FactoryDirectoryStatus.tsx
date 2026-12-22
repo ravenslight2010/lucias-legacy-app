@@ -3,11 +3,11 @@ import { factoryDirectoryState, factoryDirectoryVersion, subscribeFactoryDirecto
 import {
   fetchFactoryData, hydrateFromServer, flushFactoryQueue, legacyDirectoryReviews,
   resolveLegacyDirectoryReview, getStopReasons, getPackagingSettings, getShiftStartTime,
-  getProductionStartTime, getLineStopTime, managerPendingFactoryDataWriteCount,
+  getProductionStartTime, getLineStopTime, getChangeoverMinutes, managerPendingFactoryDataWriteCount,
 } from "../factoryDataSync";
 import {
   CIRCLES_KEY, GRIP_SHEETS_KEY, PRODUCTION_START_TIME_KEY, SHIPPER_KEY,
-  SHIFT_START_TIME_KEY, SKID_STACKING_KEY, STOP_REASONS_KEY, LINE_STOP_TIME_KEY,
+  SHIFT_START_TIME_KEY, SKID_STACKING_KEY, STOP_REASONS_KEY, LINE_STOP_TIME_KEY, CHANGEOVER_MINUTES_KEY,
 } from "../types";
 
 const DIRECTORY_LABELS: Record<string, string> = {
@@ -78,6 +78,7 @@ function currentFacilityValue(key: string): unknown {
     [SHIFT_START_TIME_KEY]: getShiftStartTime(),
     [PRODUCTION_START_TIME_KEY]: getProductionStartTime(),
     [LINE_STOP_TIME_KEY]: getLineStopTime(),
+    [CHANGEOVER_MINUTES_KEY]: getChangeoverMinutes(),
   };
   if (Object.hasOwn(settings, key)) return settings[key];
   const raw = directoryRaw(key);

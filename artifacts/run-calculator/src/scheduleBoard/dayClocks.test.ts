@@ -83,7 +83,10 @@ describe("computeDayClocks", () => {
   it("counts transit once (last run only), not once per run", () => {
     const r = computeDayClocks([doughRun("a", 600), doughRun("b", 600)], undefined, OPTS);
     expect(r.productionMin).toBeCloseTo(120, 5);
-    expect(r.lineClearMin).toBeCloseTo(7 * 60 + 120 + 30, 5);
+    // The two identical runs have the default 15 minute gap (toppings unknown).
+    expect(r.changeoverMin).toBe(15);
+    expect(r.lineStopMin).toBeCloseTo(7 * 60 + 120 + 15, 5);
+    expect(r.lineClearMin).toBeCloseTo(7 * 60 + 120 + 15 + 30, 5);
   });
 
   it("crust day uses line speed and the crust run's own transit", () => {

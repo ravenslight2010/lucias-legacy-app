@@ -5,6 +5,7 @@ export const MASTER_DATA_REFERENCE_VALUE_FIELDS: readonly string[] = [
   "app1Type", "app2Type", "app3Type", "app4Type", "pep1Type", "pep1TypeB", "pep2Type", "pep2TypeB", "dieType",
 ];
 export {
+  CHANGEOVER_MINUTES_KEY, MAX_CHANGEOVER_MIN, isValidChangeoverMinutes,
   OPERATIONAL_DIRECTORY_KEYS, OPERATIONAL_FACTORY_SETTING_KEYS, OPERATIONAL_FACTORY_READ_KEYS,
 } from "./operationalDirectory";
 /**

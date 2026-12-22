@@ -1,4 +1,5 @@
-import type { ReactElement } from "react";
+import { Fragment, type ReactElement } from "react";
+import type { Changeover } from "./changeover";
 import { useDroppable } from "@dnd-kit/core";
 import RunCard from "./RunCard";
 import { formatClock, type DayClocks, type DayStatus } from "./dayClocks";
@@ -43,12 +44,27 @@ export interface DayColumnProps {
   mobileVisible?: boolean;
 }
 
+function ChangeoverMarker({ change }: { change: Changeover }): ReactElement {
+  const deep = change.reasons.includes("allergen deep clean");
+  return (
+    <li
+      aria-label={`Changeover ${change.minutes} minutes: ${change.reasons.join(", ")}`}
+      className={`flex items-center gap-2 px-1 text-[11px] ${deep ? "font-semibold text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}
+    >
+      <span className="h-px flex-1 bg-border" aria-hidden="true" />
+      <span>{change.minutes} min · {change.reasons.join(", ")}</span>
+      <span className="h-px flex-1 bg-border" aria-hidden="true" />
+    </li>
+  );
+}
+
 export default function DayColumn(props: DayColumnProps): ReactElement {
   const { day, date, today, clocks, canEdit, allDates, flaggedRunIds, onShift, onMoveTo, onOpenDay, mobileVisible = true } = props;
   const droppable = canEdit && date >= today;
   const { setNodeRef, isOver } = useDroppable({ id: date, data: { date }, disabled: !droppable });
   const runs = day?.runs ?? [];
   const missingById = new Map(clocks.missingRuns.map((m) => [m.id, m]));
+  const changeoverByToId = new Map(clocks.changeovers.map((c) => [c.toId, c]));
   const targets = allDates.filter((d) => d !== date && d >= today);
   const isToday = date === today;
 
@@ -77,10 +93,14 @@ export default function DayColumn(props: DayColumnProps): ReactElement {
               <div>Line stop {formatClock(clocks.lineStopMin)} · {STATUS_WORD[clocks.status]}</div>
               <div className="font-normal opacity-80">
                 {slackText(clocks.slackMin)}
+                {clocks.changeoverMin > 0 ? ` · changeovers ${clocks.changeoverMin}m` : ""}
                 {clocks.lineClearMin !== null ? ` · line clear ${formatClock(clocks.lineClearMin)}` : ""}
               </div>
             </>
           )}
+          {clocks.lineStopMin === null && clocks.changeoverMin > 0 ? (
+            <div className="font-normal opacity-80">Changeovers {clocks.changeoverMin}m</div>
+          ) : null}
         </div>
         {clocks.allergenWarnings.length > 0 ? (
           <p className="text-[11px] text-amber-700 dark:text-amber-400">
@@ -93,8 +113,9 @@ export default function DayColumn(props: DayColumnProps): ReactElement {
           <li className="py-4 text-center text-xs text-muted-foreground">No runs</li>
         ) : (
           runs.map((run, i) => (
+            <Fragment key={run.id}>
+            {i > 0 && changeoverByToId.get(run.id) ? <ChangeoverMarker change={changeoverByToId.get(run.id)!} /> : null}
             <RunCard
-              key={run.id}
               run={run}
               date={date}
               index={i}
@@ -106,6 +127,7 @@ export default function DayColumn(props: DayColumnProps): ReactElement {
               onShift={(delta) => onShift(date, run.id, delta)}
               onMoveTo={(to) => onMoveTo(date, run.id, to)}
             />
+            </Fragment>
           ))
         )}
       </ol>
