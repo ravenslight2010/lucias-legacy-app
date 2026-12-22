@@ -5,8 +5,9 @@ import {
   parseHistoryFilter,
   rowToRecord,
   MAX_THUMBNAIL_CHARS,
+  MAX_ISSUES,
+  MAX_SUMMARY_CHARS,
 } from "./qualityChecks";
-import { MAX_ISSUES, MAX_SUMMARY_CHARS } from "./qualityPhoto";
 
 function validBody(overrides: Record<string, unknown> = {}) {
   return {

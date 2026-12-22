@@ -1,23 +1,27 @@
 import { RecordQualityCheckBody } from "@workspace/api-zod";
 import * as z from "zod";
 import type { QualityCheckRow } from "@workspace/db";
-import {
-  MAX_ISSUE_DETAIL_CHARS,
-  MAX_ISSUE_TYPE_CHARS,
-  MAX_ISSUES,
-  MAX_NOTES_CHARS,
-  MAX_SUMMARY_CHARS,
-  type QualityIssueOut,
-  type QualityProductType,
-  type QualitySeverity,
-  type QualityStatus,
-} from "./qualityPhoto";
 
 // Quality history is a persisted, structured log of reviewed-and-confirmed
 // quality checks. Validation + normalization live here so they can be
 // unit-tested without a DB; the route in inventory.ts only handles the actual
 // insert/select. The matching free-text fact still goes into facility memory on
 // the client side — this record is the browsable, filterable history on top.
+
+export const MAX_NOTES_CHARS = 600;
+export const MAX_SUMMARY_CHARS = 600;
+export const MAX_ISSUE_TYPE_CHARS = 60;
+export const MAX_ISSUE_DETAIL_CHARS = 300;
+export const MAX_ISSUES = 12;
+
+export type QualityProductType = "pizza" | "crust" | "other";
+export type QualityStatus = "pass" | "warn" | "fail";
+export type QualitySeverity = "minor" | "major" | "critical";
+export type QualityIssueOut = {
+  type: string;
+  severity: QualitySeverity;
+  detail: string;
+};
 
 // A stored thumbnail is the analyzed photo as a data URI. Cap it generously so a
 // normal downscaled photo fits but a stray full-resolution original is dropped
