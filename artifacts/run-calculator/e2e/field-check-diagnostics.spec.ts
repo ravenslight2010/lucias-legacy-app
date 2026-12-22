@@ -248,9 +248,14 @@ test("manager sees safe sync categories and performance sources from isolated AP
   await expect(page.getByTestId("shared-records-status")).not.toContainText("2026-10-20");
   expect(await page.evaluate((key) => localStorage.getItem(key), unrelatedKey)).toBe(unrelatedRaw);
 
-  const reportResponse = await request.get(`${API_BASE}/api/field-checks`, {
-    headers: { Authorization: `Bearer ${account.token}` },
-  });
+  // Keep deterministic fixture assertions separate from app-generated
+  // performance evidence observed while this browser test opens the UI.
+  const reportResponse = await request.get(
+    `${API_BASE}/api/field-checks?appBuild=local&deviceCategory=mobile-chrome`,
+    {
+      headers: { Authorization: `Bearer ${account.token}` },
+    },
+  );
   expect(reportResponse.status()).toBe(200);
   const report = await reportResponse.json() as {
     checks: Array<{
@@ -266,7 +271,6 @@ test("manager sees safe sync categories and performance sources from isolated AP
   };
   const performance = report.checks.find((check) => check.name === "performance");
   const sync = report.checks.find((check) => check.name === "sync-acknowledgment");
-  const staleRecovery = report.checks.find((check) => check.name === "stale-deployment-recovery");
   expect(performance?.recentFailures).toEqual(expect.arrayContaining([
     expect.objectContaining({ metrics: { sourceCode: 4, durationMs: 20_004 } }),
     expect.objectContaining({
@@ -276,6 +280,15 @@ test("manager sees safe sync categories and performance sources from isolated AP
   ]));
   expect(sync?.recentFailures.map((failure) => failure.metrics.failureCode))
     .toEqual(expect.arrayContaining([1, 2, 3]));
+  const recoveryResponse = await request.get(
+    `${API_BASE}/api/field-checks?appBuild=fixture-old-build&deviceCategory=mobile-chrome`,
+    { headers: { Authorization: `Bearer ${account.token}` } },
+  );
+  expect(recoveryResponse.status()).toBe(200);
+  const recoveryReport = await recoveryResponse.json() as {
+    checks: Array<{ name: string; incompleteCount: number }>;
+  };
+  const staleRecovery = recoveryReport.checks.find((check) => check.name === "stale-deployment-recovery");
   expect(staleRecovery).toMatchObject({ incompleteCount: 1 });
   const reportText = JSON.stringify(report);
   expect(Buffer.byteLength(reportText)).toBeLessThan(64_000);
