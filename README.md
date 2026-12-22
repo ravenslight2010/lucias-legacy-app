@@ -10,6 +10,7 @@ and its supporting API; it is not the separate V2 application.
 - `artifacts/api-server` — Express API.
 - `lib/` — shared packages required by those applications.
 - `scripts/src/` — the build identity and small helper set used by V1.
+- `docs/week-board-schedule.md` — how the week board, line stop target and changeover times work.
 
 ## Install, test, and build
 

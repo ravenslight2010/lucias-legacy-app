@@ -2,8 +2,12 @@
 // The JSX moved here is kept behavior-identical to its original implementation.
 // @ts-nocheck
 import type { ReactElement } from "react";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { LINE_STOP_TIME_KEY } from "../types";
+import { loadCompletedHistoryForActiveScope } from "../completedHistorySync";
+import {
+  collectChangeoverSamples, suggestChangeoverMinutes, MIN_CHANGEOVER_SAMPLES,
+} from "../scheduleBoard/changeoverSamples";
 import { MAX_CHANGEOVER_MIN } from "../scheduleBoard/changeover";
 import { useFactorySettingsState } from "../hooks/useFactorySettingsState";
 import { useContainedDialogFocus } from "../hooks/useContainedDialogFocus";
@@ -265,6 +269,17 @@ export default function ManageSettingsDialog(): ReactElement {
     resolveLegacyHistoryAfterReview,
   } = useHomeCtx();
   const { lineStopTime, setLineStopTime, changeover, updateChangeover, resetChangeover } = useFactorySettingsState();
+  // Measured gaps from finished runs, worked out only while the Times tab is open.
+  const changeoverSuggestions = useMemo(() => {
+    if (manageCategory !== "times") return {};
+    try {
+      const all = suggestChangeoverMinutes(
+        collectChangeoverSamples(loadCompletedHistoryForActiveScope()),
+        changeover,
+      );
+      return Object.fromEntries(all.map((x) => [x.field, x]));
+    } catch { return {}; }
+  }, [manageCategory, changeover]);
 
         // ListPanel / GroupedPanel are module-scope components (see top of
         // file) — do NOT define components inside this IIFE, they'd remount
@@ -1526,6 +1541,29 @@ export default function ManageSettingsDialog(): ReactElement {
                             <span className="text-sm font-mono text-foreground">{changeover[field]} min</span>
                           )}
                           <p className="text-[11px] text-muted-foreground mt-1">{help}</p>
+                          {canManageFactorySettings && changeoverSuggestions[field] && (
+                            <p className="text-[11px] text-muted-foreground mt-1" data-testid={`changeover-measured-${field}`}>
+                              {changeoverSuggestions[field].minutes === null ? (
+                                <>Measured: not enough finished runs yet ({changeoverSuggestions[field].samples} of {MIN_CHANGEOVER_SAMPLES}).</>
+                              ) : (
+                                <>
+                                  Measured: {changeoverSuggestions[field].minutes} min from {changeoverSuggestions[field].samples} finished changeovers.
+                                  {changeoverSuggestions[field].minutes !== changeover[field] && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const next = { ...changeover, [field]: changeoverSuggestions[field].minutes };
+                                        updateChangeover(next);
+                                      }}
+                                      className="ml-2 font-medium text-primary hover:underline"
+                                    >
+                                      Use {changeoverSuggestions[field].minutes} min
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                            </p>
+                          )}
                         </div>
                       ))}
                       {canManageFactorySettings && (
