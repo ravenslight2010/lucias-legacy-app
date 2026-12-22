@@ -25,6 +25,28 @@ describe("toppingsFromValues", () => {
       app1CheeseRecipe: [{ ingredient: "Mozzarella", lbs: 10 }, { ingredient: "Provolone", lbs: 0 }],
     } as never)).toEqual(["mozzarella", "pepperoni", "sausage"]);
   });
+
+  it("ignores suppressed pepperoni fields when the first applicator is combined", () => {
+    expect(toppingsFromValues({
+      pep1Combined: true,
+      pep1Type: "Pepperoni",
+      pep1TypeB: "Italian Sausage",
+      pep2Type: "Bacon",
+      pep2TypeB: "Ham",
+    } as never)).toEqual(["italian sausage", "pepperoni"]);
+  });
+
+  it("ignores stale cheese rows for cleared applicators", () => {
+    expect(toppingsFromValues({
+      app1Type: "none",
+      app1CheeseRecipe: [{ ingredient: "Stale Mozzarella", lbs: 4 }],
+      app2Type: "",
+      app2CheeseRecipe: [{ ingredient: "Stale Provolone", lbs: 3 }],
+      app3Type: "Cheese",
+      app3CheeseRecipe: [{ ingredient: "Mozzarella", lbs: 5 }, { ingredient: "Zero", lbs: 0 }],
+    } as never)).toEqual(["cheese", "mozzarella"]);
+  });
+
   it("is empty for nothing", () => {
     expect(toppingsFromValues(undefined)).toEqual([]);
   });

@@ -24,16 +24,22 @@ export interface ChangeoverSample {
   kind: ChangeoverKind | "mixed";
 }
 
-const TYPE_KEYS = [
+const BASE_TYPE_KEYS = [
   "app1Type", "app2Type", "app3Type", "app4Type",
-  "pep1Type", "pep1TypeB", "pep2Type", "pep2TypeB",
+  "pep1Type", "pep1TypeB",
 ] as const;
-const RECIPE_KEYS = ["app1CheeseRecipe", "app2CheeseRecipe", "app3CheeseRecipe", "app4CheeseRecipe"] as const;
+const COMBINED_PEP_TYPE_KEYS = ["pep2Type", "pep2TypeB"] as const;
+const APPLICATOR_RECIPE_KEYS = [
+  ["app1Type", "app1CheeseRecipe"],
+  ["app2Type", "app2CheeseRecipe"],
+  ["app3Type", "app3CheeseRecipe"],
+  ["app4Type", "app4CheeseRecipe"],
+] as const;
 
 /**
- * Lower-cased topping names a saved run puts on the line, matching the list the
- * server builds for scheduled days. Pepperoni and applicator types count, and so
- * does every cheese blend ingredient that is actually used (lbs above zero).
+ * Lower-cased active toppings from a saved run, matching the server schedule
+ * summary. Combined pepperoni and cleared applicators can retain hidden stale
+ * values, so those fields must not affect the measured changeover.
  */
 export function toppingsFromValues(values: Partial<FormValues> | undefined): string[] {
   const out = new Set<string>();
@@ -42,14 +48,22 @@ export function toppingsFromValues(values: Partial<FormValues> | undefined): str
     if (t && t !== "none") out.add(t);
   };
   const v = (values ?? {}) as Record<string, unknown>;
-  for (const key of TYPE_KEYS) add(v[key]);
-  for (const key of RECIPE_KEYS) {
-    const rows = v[key];
+  for (const key of BASE_TYPE_KEYS) add(v[key]);
+  if (v.pep1Combined !== true) {
+    for (const key of COMBINED_PEP_TYPE_KEYS) add(v[key]);
+  }
+  for (const [typeKey, recipeKey] of APPLICATOR_RECIPE_KEYS) {
+    const type = typeof v[typeKey] === "string" ? v[typeKey].trim().toLowerCase() : "";
+    if (!type || type === "none") continue;
+    const rows = v[recipeKey];
     if (!Array.isArray(rows)) continue;
     for (const row of rows) {
-      const r = row as { ingredient?: unknown; lbs?: unknown } | null;
-      const lbs = typeof r?.lbs === "number" ? r.lbs : Number(r?.lbs);
-      if (r && Number.isFinite(lbs) && lbs > 0) add(r.ingredient);
+      if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+      const r = row as { ingredient?: unknown; lbs?: unknown };
+      const lbs = typeof r.lbs === "number"
+        ? r.lbs
+        : typeof r.lbs === "string" && r.lbs.trim() !== "" ? Number(r.lbs) : NaN;
+      if (Number.isFinite(lbs) && lbs > 0) add(r.ingredient);
     }
   }
   return [...out].sort();
