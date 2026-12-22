@@ -248,8 +248,6 @@ import {
   dieLineDefaultsFor,
 } from "../../dieDefaults";
 import { MIX_SEED } from "../../mixSeed";
-import ProfileDataHealthCard from "../../components/ProfileDataHealthCard";
-import ProfileNameLinkCleanupCard from "../../components/ProfileNameLinkCleanupCard";
 import ReorderCard from "../../components/ReorderCard";
 import UseFirstCard from "../../components/UseFirstCard";
 import ApplicatorEvidenceReview from "../../components/ApplicatorEvidenceReview";

@@ -316,8 +316,6 @@ import {
   type SyncDiagnosticKind,
   type SyncMeasurementTrigger,
 } from "../syncDiagnostics";
-import ProfileDataHealthCard from "../components/ProfileDataHealthCard";
-import ProfileNameLinkCleanupCard from "../components/ProfileNameLinkCleanupCard";
 import ManageRunsPanel from "../components/ManageRunsPanel";
 import IngredientAllergenMappingManager from "../components/IngredientAllergenMappingManager";
 import ReorderCard from "../components/ReorderCard";
