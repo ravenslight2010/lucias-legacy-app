@@ -2,7 +2,7 @@
 // The JSX moved here is kept behavior-identical to its original implementation.
 // @ts-nocheck
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { LINE_STOP_TIME_KEY } from "../types";
 import { MAX_CHANGEOVER_MIN } from "../scheduleBoard/changeover";
 import { useFactorySettingsState } from "../hooks/useFactorySettingsState";
