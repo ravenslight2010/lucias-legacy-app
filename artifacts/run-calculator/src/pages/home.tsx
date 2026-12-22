@@ -14223,11 +14223,6 @@ export default function Home() {
                 <DropdownMenuItem onClick={() => setShowReportIssue(true)}>
                   <LifeBuoy className="w-4 h-4 mr-2" /> Report an issue
                 </DropdownMenuItem>
-                {isManager && (
-                  <DropdownMenuItem onSelect={() => queueHeaderNavigation("summary")}>
-                    <ClipboardList className="w-4 h-4 mr-2" /> Manager action queue
-                  </DropdownMenuItem>
-                )}
                 {canAccessQcWorkflow && (
                   <DropdownMenuItem onSelect={() => queueHeaderNavigation("quality")}>
                     <ShieldCheck className="w-4 h-4 mr-2" /> QC workflows &amp; history
