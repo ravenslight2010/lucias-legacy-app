@@ -47,7 +47,7 @@ powershell -NoProfile -Command ^
   "Remove-Item -LiteralPath $archive,$extract -Recurse -Force -ErrorAction SilentlyContinue;"
 if errorlevel 1 (
   echo Download or extract failed. Check internet access and try again.
-  pause
+  if not defined CI pause
   exit /b 1
 )
 
@@ -56,5 +56,5 @@ set "EC=%ERRORLEVEL%"
 echo.
 if %EC%==0 (echo %MODE% OK - app is starting) else (echo %MODE% FAILED - see %ROOT%\logs)
 if %EC%==0 move /Y "%ROOT%\config\source-sha.pending.txt" "%ROOT%\config\source-sha.txt" >nul
-pause
+if not defined CI pause
 exit /b %EC%
