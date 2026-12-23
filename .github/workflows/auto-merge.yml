@@ -1,42 +1,65 @@
 name: Auto-merge
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: ["Legacy automated readiness"]
+    types: [completed]
 
 permissions:
   contents: write
   pull-requests: write
+  actions: read
   checks: read
 
 jobs:
   auto-merge:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Wait until other checks finish
+      - name: Merge the pull request that just passed readiness
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
+          pr_list=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$HEAD_BRANCH" --state open --json number,url,headRefOid)
+          pr=$(printf '%s\n' "$pr_list" | jq -c --arg sha "$HEAD_SHA" '[.[] | select(.headRefOid == $sha)] | .[0] // empty')
+          if [ -z "$pr" ]; then
+            echo "No open pull request matches the completed readiness revision."
+            exit 0
+          fi
+          pr_number=$(printf '%s\n' "$pr" | jq -r '.number')
+          pr_url=$(printf '%s\n' "$pr" | jq -r '.url')
+          current=$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json headRefOid,state)
+          if [ "$(printf '%s\n' "$current" | jq -r '.headRefOid')" != "$HEAD_SHA" ] ||
+             [ "$(printf '%s\n' "$current" | jq -r '.state')" != "OPEN" ]; then
+            echo "The pull request changed or closed after readiness completed."
+            exit 0
+          fi
+          echo "Readiness passed for $pr_url at $HEAD_SHA"
+          pending=1
           for _ in {1..90}; do
-            pending=$(gh pr checks "$PR_URL" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state == "PENDING" or .state == "QUEUED" or .state == "IN_PROGRESS")] | length' 2>/dev/null || echo 1)
+            pending=$(gh pr checks "$pr_url" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state == "PENDING" or .state == "QUEUED" or .state == "IN_PROGRESS")] | length' 2>/dev/null || echo 1)
             if [ "$pending" = "0" ]; then
-              echo "Other checks finished."
               break
             fi
             echo "Waiting on $pending check(s)..."
             sleep 15
           done
-      - name: Merge only if every other check passed
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          failed=$(gh pr checks "$PR_URL" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state == "FAILURE" or .state == "CANCELLED" or .state == "TIMED_OUT" or .state == "ACTION_REQUIRED")] | length')
-          if [ "$failed" != "0" ]; then
-            echo "Not merging. $failed check(s) failed."
+          if [ "$pending" != "0" ]; then
+            echo "Not enabling auto-merge; checks did not finish before the wait limit."
             exit 0
           fi
-          gh pr merge "$PR_URL" --squash --auto || gh pr merge "$PR_URL" --squash
+          current=$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json headRefOid,state)
+          if [ "$(printf '%s\n' "$current" | jq -r '.headRefOid')" != "$HEAD_SHA" ] ||
+             [ "$(printf '%s\n' "$current" | jq -r '.state')" != "OPEN" ]; then
+            echo "The pull request changed or closed while checks were running."
+            exit 0
+          fi
+          not_green=$(gh pr checks "$pr_url" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state != "SUCCESS" and .state != "SKIPPED")] | length')
+          if [ "$not_green" != "0" ]; then
+            echo "Not enabling auto-merge. $not_green check(s) are not green."
+            exit 0
+          fi
+          gh pr merge "$pr_url" --squash --auto
