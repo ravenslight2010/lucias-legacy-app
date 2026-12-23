@@ -745,7 +745,25 @@ function canonicalRunValue(serialized: string): string {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return stableJson(value);
   }
-  return stableJson({ ...DEFAULT_VALUES, ...(value as Record<string, unknown>) });
+  const merged = { ...DEFAULT_VALUES, ...(value as Record<string, unknown>) };
+  // Catalog identity can be backfilled onto a recipe row without changing the
+  // unprofiled run's authored ingredient names or quantities.
+  for (const field of [
+    "doughRecipe",
+    "sauceRecipe",
+    "app1CheeseRecipe",
+    "app2CheeseRecipe",
+  ]) {
+    const rows = merged[field];
+    if (!Array.isArray(rows)) continue;
+    merged[field] = rows.map((row) => {
+      if (typeof row !== "object" || row === null || Array.isArray(row)) return row;
+      return Object.fromEntries(
+        Object.entries(row).filter(([key]) => key !== "ingredientId"),
+      );
+    });
+  }
+  return stableJson(merged);
 }
 
 async function reloadAfterMasterBootstrap(page: Page): Promise<void> {
