@@ -3,7 +3,7 @@ name: Lockfile
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: ["**"]
   workflow_call:
   workflow_dispatch:
 
