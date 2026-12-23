@@ -56,5 +56,5 @@ set "EC=%ERRORLEVEL%"
 echo.
 if %EC%==0 (echo %MODE% OK - app is starting) else (echo %MODE% FAILED - see %ROOT%\logs)
 if %EC%==0 move /Y "%ROOT%\config\source-sha.pending.txt" "%ROOT%\config\source-sha.txt" >nul
-pause
+if not defined CI pause
 exit /b %EC%
