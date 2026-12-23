@@ -960,7 +960,7 @@ test("reload preserves a started Run while its Sauce chunk is held in desktop We
         },
         beforeOptionalPanelRelease: {
           selectedRunId: runOne,
-          startedAt: startedAtBeforeRelease,
+          startedAt: runStateBeforeRelease.startedAt,
           casesNeeded: 30,
           casesCompleted: 12,
         },

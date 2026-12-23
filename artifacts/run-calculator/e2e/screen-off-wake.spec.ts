@@ -6673,6 +6673,36 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     const sleepingPage = await peer.newPage();
     const observedClaims: string[] = [];
     let blockedSyncEventStreamConnections = 0;
+    const remountSyncSnapshots: {
+      serverTime?: number;
+      runValuesUpdatedAt?: number;
+      cycleSpeed?: number;
+    }[] = [];
+    const recordRemountSyncResponse = async (response: Response) => {
+      if (
+        response.request().method() !== "GET"
+        || new URL(response.url()).pathname !== "/api/sync/today"
+      ) return;
+      try {
+        const body = await response.json() as {
+          serverTime?: number;
+          runValuesUpdatedAt?: Record<string, number>;
+          runValues?: Record<string, { cycleSpeed?: number }>;
+          dayState?: { currentRunId?: string; runs?: Array<{ id?: string }> };
+        };
+        const runId =
+          body.dayState?.currentRunId ??
+          body.dayState?.runs?.find((run) => run.id)?.id;
+        if (!runId) return;
+        remountSyncSnapshots.push({
+          serverTime: body.serverTime,
+          runValuesUpdatedAt: body.runValuesUpdatedAt?.[runId],
+          cycleSpeed: body.runValues?.[runId]?.cycleSpeed,
+        });
+      } catch {
+        // The final diagnostics use only successful canonical response fields.
+      }
+    };
     const recordClaim = (request: Request) => {
       if (
         request.method() !== "POST" ||
@@ -6746,6 +6776,12 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         blockedSyncEventStreamConnections += 1;
         await route.abort();
       });
+      const initialRecoveryPull = sleepingPage.waitForResponse(
+        (response) =>
+          response.request().method() === "GET" &&
+          new URL(response.url()).pathname === "/api/sync/today",
+        { timeout: 20_000 },
+      );
       await sleepingPage.goto("/", { waitUntil: "domcontentloaded" });
       await sleepingPage
         .getByTestId("tab-run")
@@ -6760,11 +6796,50 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           message: "the sleeping peer's sync event stream was not blocked",
         })
         .toBeGreaterThan(0);
+      await sleepingPage.evaluate(() =>
+        window.dispatchEvent(new Event("focus")),
+      );
+      const initialRecoveryResponse = await initialRecoveryPull;
+      expect(
+        initialRecoveryResponse.ok(),
+        `sleeping peer initial recovery failed with HTTP ${initialRecoveryResponse.status()}`,
+      ).toBe(true);
+      const initialRecoveryStatus = sleepingPage.getByTestId(
+        "foreground-recovery-status",
+      );
+      await expect(initialRecoveryStatus).toHaveAttribute(
+        "data-foreground-recovery-state",
+        "outcome",
+        { timeout: 20_000 },
+      );
+      await expect(initialRecoveryStatus).toContainText(
+        "Latest production snapshot received.",
+        { timeout: 20_000 },
+      );
       await installHiddenMock(sleepingPage);
       const stale = await readLiveRunSnapshot(sleepingPage);
       const cycleSpeedBeforeQueuedEdit = stale.values.cycleSpeed;
       expect(cycleSpeedBeforeQueuedEdit).toEqual(expect.any(Number));
       expect(cycleSpeedBeforeQueuedEdit).not.toBe(31);
+      const cycleSpeedInput = sleepingPage.locator(
+        '[data-testid="input-cycleSpeed"]',
+      );
+      await expect(cycleSpeedInput).toHaveValue(
+        String(cycleSpeedBeforeQueuedEdit),
+      );
+      const readLocalRunValuesUpdatedAt = () =>
+        sleepingPage.evaluate((runId) => {
+          try {
+            const raw = localStorage.getItem("run-calc-runvalues-updated");
+            if (!raw) return 0;
+            const timestamps = JSON.parse(raw) as Record<string, unknown>;
+            const timestamp = timestamps[runId];
+            return typeof timestamp === "number" ? timestamp : 0;
+          } catch {
+            return 0;
+          }
+        }, stale.runId);
+      const localUpdatedAtBeforeEdit = await readLocalRunValuesUpdatedAt();
       sleepingPage.on("request", recordClaim);
       sleepingPage.on("request", recordRecoveryPut);
       sleepingPage.on("response", recordRecoveryPutResponse);
@@ -6774,18 +6849,17 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
 
       // Keep the user edit locally durable while offline. Cancellation must
       // discard this owner's pending push, not erase the user's edit.
-      await sleepingPage
-        .locator('[data-testid="input-cycleSpeed"]')
-        .evaluate((el) => {
-          const input = el as HTMLInputElement;
-          const setter = Object.getOwnPropertyDescriptor(
-            HTMLInputElement.prototype,
-            "value",
-          )?.set;
-          setter?.call(input, "31");
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-          input.dispatchEvent(new Event("change", { bubbles: true }));
-        });
+      await cycleSpeedInput.evaluate((el) => {
+        const input = el as HTMLInputElement;
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value",
+        )?.set;
+        setter?.call(input, "31");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await expect(cycleSpeedInput).toHaveValue("31");
       await sleepingPage.waitForTimeout(900);
       await expect
         .poll(
@@ -6794,6 +6868,16 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           { timeout: 5_000, message: "offline cycle-speed edit was not saved locally" },
         )
         .toBe(31);
+      await expect
+        .poll(readLocalRunValuesUpdatedAt, {
+          timeout: 5_000,
+          message: "offline cycle-speed edit was saved without a newer local value timestamp",
+        })
+        .toBeGreaterThan(localUpdatedAtBeforeEdit);
+      const localUpdatedAtAfterEdit = await readLocalRunValuesUpdatedAt();
+      expect(localUpdatedAtAfterEdit).toBeGreaterThan(
+        stale.runValuesUpdatedAt ?? 0,
+      );
 
       await sleepingPage.route("**/api/sync/today**", async (route) => {
         if (route.request().method() !== "GET") {
@@ -6851,6 +6935,13 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       const recoveryPutCountWhilePullHeld = recoveryPutObservations.filter(
         (observation) => observation.startedDuringHeldPull,
       ).length;
+      const localValuesBeforeUnmount = await readPersistedRunValues(
+        sleepingPage,
+        stale.runId,
+      );
+      const localUpdatedAtBeforeUnmount = await readLocalRunValuesUpdatedAt();
+      expect(localValuesBeforeUnmount.cycleSpeed).toBe(31);
+      await expect(cycleSpeedInput).toHaveValue("31");
 
       // Navigation unmounts the real Home effect while its pull is pending.
       // Release the route afterward so the cancelled request cannot linger.
@@ -6905,6 +6996,15 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       expect(canonicalBeforeRemount.values.cycleSpeed).toBe(
         cycleSpeedBeforeQueuedEdit,
       );
+      const canonicalChangedFields = Object.keys(stale.values).filter(
+        (field) =>
+          JSON.stringify(stale.values[field as keyof typeof stale.values])
+          !== JSON.stringify(
+            canonicalBeforeRemount.values[
+              field as keyof typeof canonicalBeforeRemount.values
+            ],
+          ),
+      );
       expect(
         observedClaims,
         "cancelled recovery issued an automatic tracking claim before remount",
@@ -6915,6 +7015,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       sleepingPage.off("response", recordRecoveryPutResponse);
       sleepingPage.off("requestfailed", recordRecoveryPutFailure);
       sleepingPage.off("request", recordClaim);
+      sleepingPage.on("response", recordRemountSyncResponse);
       await sleepingPage.goto("/", { waitUntil: "domcontentloaded" });
       await sleepingPage
         .getByTestId("tab-run")
@@ -6927,21 +7028,53 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       // The new Home has no stranded foreground fence, and the offline edit
       // remains durable locally. Only the cancelled owner is forbidden from
       // publishing its queued snapshot.
-      await expect
-        .poll(
-          async () => {
-            const values = await readPersistedRunValues(
-              sleepingPage,
-              stale.runId,
-            );
-            return values.cycleSpeed;
-          },
-          {
-            timeout: 15_000,
-            message: "the offline cycle-speed edit was not retained across remount",
-          },
-        )
-        .toBe(31);
+      let remountObservation: {
+        cycleSpeed?: number | string | boolean | null;
+        runValuesUpdatedAt: number;
+      } = { runValuesUpdatedAt: 0 };
+      try {
+        await expect
+          .poll(
+            async () => {
+              const values = await readPersistedRunValues(
+                sleepingPage,
+                stale.runId,
+              );
+              remountObservation = {
+                cycleSpeed: values.cycleSpeed,
+                runValuesUpdatedAt: await readLocalRunValuesUpdatedAt(),
+              };
+              return values.cycleSpeed;
+            },
+            {
+              timeout: 15_000,
+              message: "the offline cycle-speed edit was not retained across remount",
+            },
+          )
+          .toBe(31);
+      } catch (error) {
+        await testInfo.attach("cancelled-wake-remount-diagnostics.json", {
+          body: JSON.stringify(
+            {
+              localUpdatedAtBeforeEdit,
+              localUpdatedAtAfterEdit,
+              localValuesBeforeUnmount,
+              localUpdatedAtBeforeUnmount,
+              canonicalBeforeRemount: {
+                cycleSpeed: canonicalBeforeRemount.values.cycleSpeed,
+                runValuesUpdatedAt: canonicalBeforeRemount.runValuesUpdatedAt,
+                changedFields: canonicalChangedFields,
+              },
+              remountSyncSnapshots,
+              remountObservation,
+            },
+            null,
+            2,
+          ),
+          contentType: "application/json",
+        });
+        throw error;
+      }
       const status = sleepingPage.getByTestId("foreground-recovery-status");
       if (await status.count()) {
         await expect(status).not.toHaveAttribute(
@@ -6971,6 +7104,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       });
     } finally {
       releaseRecovery?.();
+      sleepingPage.off("response", recordRemountSyncResponse);
       await peer.close().catch(() => {});
     }
   });

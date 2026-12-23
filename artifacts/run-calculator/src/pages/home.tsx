@@ -205,13 +205,19 @@ import { loadDayState, saveDayState, loadHistory, filterMeaningfulHistory, overl
 import { COMPLETED_HISTORY_OUTBOX_EVENT, flushCompletedHistoryOutbox, hydrateCompletedHistory, loadCompletedHistoryForActiveScope, pendingCompletedHistoryCount, queueCompletedRun, setCompletedHistoryScope, startRunAndQueueCompetingCompletions } from "../completedHistorySync";
 import { applyResetWipe, applyRolloverEpoch, getStoredResetEpoch } from "../adapters/browserResetPersistence";
 import {
+  loadRunValueLocalEdits,
   loadRunValues,
   loadRunValuesUpdated,
   markRunValuesUpdated,
+  saveRunValueLocalEdits,
   saveRunValues,
   saveRunValuesUpdated,
   subscribeRunValuesWrites,
 } from "../adapters/browserRunPersistence";
+import {
+  reconcilePendingRunValueEdits,
+  removeAcknowledgedRunValueEdits,
+} from "../domain/runValueLocalEdits";
 import {
   acceptRemoteRunValueOnSync,
   adoptStrictlyNewerRemoteLifecycles,
@@ -7155,6 +7161,7 @@ export default function Home() {
           // carries the run's real stamp, so a re-push at the same stamp couldn't
           // overwrite it.
           const localVals = loadRunValues(id);
+          const pendingLocalEdits = loadRunValueLocalEdits(id);
           const acceptWholeRun = acceptRemoteRunValueOnSync(
             vals as FormValues,
             localVals,
@@ -7167,6 +7174,16 @@ export default function Home() {
           );
           let acceptedVals = localVals;
           if (!acceptWholeRun) {
+            // A stale frame can already contain an acknowledgement for one of
+            // our pending fields. Retire only those acknowledged entries; keep
+            // every unresolved edit for the next canonical snapshot.
+            saveRunValueLocalEdits(
+              id,
+              removeAcknowledgedRunValueEdits(
+                vals as FormValues,
+                pendingLocalEdits,
+              ),
+            );
             // Rejected: keep ours and re-push later. When the reject is the
             // empty-over-populated corruption, advance our stamp so the heal
             // re-push strictly wins; a genuinely-fresher local edit keeps its
@@ -7179,8 +7196,15 @@ export default function Home() {
             // casesNeeded=0; if they make any real edit their newer stamp wins
             // the LWW check above, but we must NOT let their 0 wipe our target.
             const remoteVals = vals as FormValues;
+            const acceptsExplicitCanonical =
+              options?.acceptCanonicalRunValueIds?.includes(id) === true;
+            const localEditMerge = acceptsExplicitCanonical
+              ? { values: remoteVals, pending: {} }
+              : reconcilePendingRunValueEdits(remoteVals, pendingLocalEdits);
+            const hasRebasedLocalEdits =
+              Object.keys(localEditMerge.pending).length > 0;
             acceptedVals = {
-              ...remoteVals,
+              ...localEditMerge.values,
               ...(remoteVals.casesNeeded === 0 && localVals.casesNeeded > 0
                 ? { casesNeeded: localVals.casesNeeded }
                 : {}),
@@ -7189,15 +7213,26 @@ export default function Home() {
               // arrives via SSE would otherwise display with decimals on screen.
               casesOnCurrentSkid: Math.round(Number(remoteVals.casesOnCurrentSkid) || 0),
             };
-            if (options?.acceptCanonicalRunValueIds?.includes(id) === true) {
+            saveRunValueLocalEdits(id, localEditMerge.pending);
+            if (hasRebasedLocalEdits) {
+              // Re-publish only after adopting the unrelated canonical changes.
+              // A run-wide stamp cannot describe field-level edits, so the
+              // durable journal carries the local fields across this adoption.
+              mergedUpd[id] = Math.max(runValueServerNow, rTs + 1);
+              rejectedStale = true;
+            }
+            if (acceptsExplicitCanonical) {
               // An explicit stale-base rebase already resolved this run
               // against the canonical server snapshot. Align its local stamp
               // with that canonical value instead of letting the older
               // queued edit's stamp reject the server-wins result.
               mergedUpd[id] = rTs;
             } else if (
-              rTs > lTs
-              || isRunValueStampAheadOfServerTime(lTs, runValueServerNow)
+              !hasRebasedLocalEdits
+              && (
+                rTs > lTs
+                || isRunValueStampAheadOfServerTime(lTs, runValueServerNow)
+              )
             ) mergedUpd[id] = rTs;
           }
           // Packaging progress is a separate causal register. Its winning pair
