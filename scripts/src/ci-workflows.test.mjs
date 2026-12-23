@@ -637,4 +637,5 @@ test("new CI gates use the built PWA paths and an isolated API coverage database
   assert.match(coverage, /DATABASE_URL: postgresql:\/\/postgres:postgres@127\.0\.0\.1:5432\/run_calc_e2e/);
   assert.match(coverage, /pnpm --filter @workspace\/db run push/);
   assert.match(coverage, /pnpm exec vitest run src\/lib --coverage/);
+  assert.match(coverage, /--coverage\.include="src\/lib\/\*\*\/\*\.ts"/);
 });
