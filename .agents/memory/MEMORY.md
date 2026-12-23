@@ -29,3 +29,4 @@
 - [Windows installer test host](windows-installer-host.md) — account for disabled PostgreSQL services, null query output, SYSTEM updates, and typed PowerShell strings that default to empty.
 - [Field-level sync revisions](field-level-sync-revisions.md) — use server-owned per-field counters so an edit-and-restore cannot masquerade as an untouched value.
 - [Main and Replit branch sync](main-replit-sync.md) — the user created `Replit` as a bridge to keep GitHub `main` and local `main` aligned in both directions.
+- [Playwright cache location](playwright-cache-location.md) — resolve the configured browser-cache path before cleanup; workspace caches may hold multiple engines.
