@@ -1,0 +1,56 @@
+name: Windows installer
+
+on:
+  pull_request:
+    paths:
+      - "Get-Legacy.cmd"
+      - "scripts/legacy/**"
+      - ".github/workflows/windows-installer.yml"
+  push:
+    branches: ["**"]
+    paths:
+      - "Get-Legacy.cmd"
+      - "scripts/legacy/**"
+      - ".github/workflows/windows-installer.yml"
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install-and-run:
+    name: Install from main and confirm it serves any login
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run the installer
+        shell: cmd
+        env:
+          CI: "1"
+        run: Get-Legacy.cmd
+      - name: Confirm dependencies, SYSTEM task, and that the app answers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw "node was not installed" }
+          if (-not (Test-Path "C:\runcalc\legacy\app\package.json")) { throw "app payload missing" }
+          $task = Get-ScheduledTask -TaskName "LuciaLegacyApp"
+          $user = $task.Principal.UserId
+          if ($user -ne "SYSTEM" -and $user -ne "NT AUTHORITY\SYSTEM") {
+            throw "LuciaLegacyApp runs as $user, not SYSTEM. It will not start for every login."
+          }
+          Write-Host "Task principal: $user"
+          $web = Invoke-WebRequest http://127.0.0.1:5173/ -UseBasicParsing -TimeoutSec 20
+          if ($web.StatusCode -ne 200) { throw "web returned $($web.StatusCode)" }
+          $api = Invoke-WebRequest http://127.0.0.1:8080/api/livez -UseBasicParsing -TimeoutSec 20
+          if ($api.StatusCode -ne 200) { throw "livez returned $($api.StatusCode)" }
+          Write-Host "Installer served the app under the SYSTEM task."
+      - name: Upload installer logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-logs
+          path: C:\runcalc\legacy\logs
+          if-no-files-found: ignore
