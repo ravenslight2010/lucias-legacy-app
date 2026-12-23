@@ -38,7 +38,7 @@ export function disposition(file, title) {
       [ready("every required job must succeed")]);
     return result("adapted",
       "V1 already has extended CodeQL rather than the other app's Semgrep rule. Its orchestrator wiring checks require all four workflows, pinned actions, Firefox and isolated browser lanes; retaining that native scan avoids a redundant second SAST engine.",
-      [evidence("scripts/src/ci-workflows.test.mjs", "one automatic orchestrator runs all gates on pull requests and main")]);
+      [evidence("scripts/src/ci-workflows.test.mjs", "one automatic orchestrator runs all gates on pull requests and branches")]);
   }
   if (file === "test/readiness-summary.test.mjs") return result("native-equivalent",
     "The equivalent legacy evaluator requires every native workflow result and preserves FAIL/BLOCKED distinctions. Its CLI also rejects malformed input; this is automated evidence, not production approval.",
