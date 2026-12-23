@@ -537,6 +537,14 @@ async function waitForSyncWritesToSettle(page: Page): Promise<void> {
   await syncStatus.click();
 }
 
+async function ensureRunTabActive(page: Page): Promise<void> {
+  const runTab = page.getByTestId("tab-run");
+  if (await runTab.getAttribute("aria-selected") !== "true") {
+    await runTab.click();
+  }
+  await expect(runTab).toHaveAttribute("aria-selected", "true");
+}
+
 async function readIngredientDetail(
   page: Page,
   runId: string,
@@ -2158,12 +2166,14 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     // Selecting a run can backfill catalog IDs into its recipe rows. Prime the
     // unrelated run before capturing its canonical baseline so that this
     // metadata-only hydration cannot be mistaken for the delayed refresh.
-    await page.getByTestId("tab-run").click();
+    await ensureRunTabActive(page);
+    const runIdentity = page.getByTestId("run-identity");
+    await expect(runIdentity).toHaveAttribute("data-run-id", originalRunId);
     await page.getByRole("button", { name: "Select run 2", exact: true }).click();
-    await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
+    await expect(runIdentity).toHaveAttribute("data-run-id", switchedRunId);
     await waitForSyncWritesToSettle(page);
     await page.getByRole("button", { name: "Select run 1", exact: true }).click();
-    await expect(page.getByText("Run 1 of 2", { exact: true })).toBeVisible();
+    await expect(runIdentity).toHaveAttribute("data-run-id", originalRunId);
     await waitForSyncWritesToSettle(page);
 
     const originalBefore = await readIngredientDetail(page, originalRunId);
@@ -2255,9 +2265,9 @@ for (const scenario of sharedRecipeFreezeScenarios) {
           : `matching POST /api/brand-profiles refresh for ${originalBrand} / ${originalFlavor}`,
       );
 
-      await page.getByTestId("tab-run").click();
+      await ensureRunTabActive(page);
       await page.getByRole("button", { name: "Select run 2" }).click();
-      await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
+      await expect(runIdentity).toHaveAttribute("data-run-id", switchedRunId);
 
       await refreshGate.release();
       await edit;

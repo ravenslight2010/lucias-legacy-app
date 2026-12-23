@@ -1,5 +1,14 @@
 import type { Page } from "@playwright/test";
 
+export const WEBKIT_RESIZE_OBSERVER_LOOP_MESSAGE =
+  "ResizeObserver loop completed with undelivered notifications.";
+
+export function isWebKitResizeObserverLoopNotification(
+  error: Pick<Error, "name" | "message">,
+): boolean {
+  return error.name === "" && error.message === WEBKIT_RESIZE_OBSERVER_LOOP_MESSAGE;
+}
+
 /** Diagnostic only: preserves native callbacks, errors and delivery timing. */
 export async function observeWebKitResizeEvidence(page: Page): Promise<string[]> {
   const prefix = "__e2e-resize-observer-evidence__:";
@@ -43,7 +52,7 @@ export async function observeWebKitResizeEvidence(page: Page): Promise<string[]>
       }
     };
     window.addEventListener("error", (event) => {
-      if (event.message !== "ResizeObserver loop completed with undelivered notifications.") return;
+      if (event.message !== WEBKIT_RESIZE_OBSERVER_LOOP_MESSAGE) return;
       if (++warnings > 4) return;
       const now = performance.now();
       const recent = observers.filter((record) => {
