@@ -28,7 +28,13 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
   for (const name of readdirSync(workflowDirectory).filter((name) => name.endsWith(".yml"))) {
     const source = read(name);
     assert.doesNotMatch(source, /pull_request_target/);
-    assert.match(source, /permissions:\s*\n\s+contents: read/);
+    if (name === "auto-merge.yml") {
+      assert.match(source, /permissions:\s*\n\s+contents: write\s*\n\s+pull-requests: write\s*\n\s+checks: read/);
+    } else if (name === "codeql.yml") {
+      assert.match(source, /permissions:\s*\n\s+security-events: write\s*\n\s+packages: read\s*\n\s+actions: read\s*\n\s+contents: read/);
+    } else {
+      assert.match(source, /permissions:\s*\n\s+contents: read/);
+    }
     for (const match of source.matchAll(/uses:\s+([^\s#]+)/g)) {
       if (/^\.\/\.github\/workflows\/[a-z-]+\.yml$/.test(match[1])) {
         assert.equal(name, "readiness.yml", "Only the readiness orchestrator may call local workflows");
@@ -65,7 +71,6 @@ test("one automatic orchestrator runs all gates on pull requests and main", () =
   assert.match(source, /pull_request:/);
   assert.match(source, /push:\s*\n\s+branches: \[main\]/);
   assert.match(source, /schedule:/);
-  assert.match(source, /needs: \[workspace, security, browser, api-load\]/);
   assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
   assert.match(read("api-load-workload.yml"), /workflow_call:/);
   const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());

@@ -1,0 +1,39 @@
+name: API coverage
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    name: API unit coverage floor
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.26.1
+          run_install: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install coverage provider on the runner only
+        working-directory: artifacts/api-server
+        run: pnpm add -D @vitest/coverage-v8
+      - name: Fail if API unit coverage is under 70%
+        working-directory: artifacts/api-server
+        run: |
+          pnpm exec vitest run src/lib --coverage \
+            --coverage.reporter=text \
+            --coverage.thresholds.lines=70 \
+            --coverage.thresholds.functions=70 \
+            --coverage.thresholds.statements=70
