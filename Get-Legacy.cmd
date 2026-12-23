@@ -39,7 +39,7 @@ powershell -NoProfile -Command ^
   "New-Item -ItemType Directory -Path $extract -Force | Out-Null;" ^
   "& tar.exe -xf $archive -C $extract;" ^
   "if ($LASTEXITCODE -ne 0) { throw 'Could not extract source archive' };" ^
-  "$staged=Join-Path $extract 'lucias-legacy-app-'+$commit;" ^
+  "$staged=Join-Path $extract ('lucias-legacy-app-'+$commit);" ^
   "if (-not (Test-Path -LiteralPath (Join-Path $staged 'package.json'))) { throw 'Downloaded source did not contain package.json' };" ^
   "$stagedTarget='%SOURCE%.new'; if (Test-Path -LiteralPath $stagedTarget) { Remove-Item -LiteralPath $stagedTarget -Recurse -Force }; Move-Item -LiteralPath $staged -Destination $stagedTarget;" ^
   "if (Test-Path -LiteralPath '%SOURCE%') { Remove-Item -LiteralPath '%SOURCE%' -Recurse -Force }; Move-Item -LiteralPath $stagedTarget -Destination '%SOURCE%';" ^
