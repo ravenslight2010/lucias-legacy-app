@@ -9,12 +9,11 @@ on:
     - cron: "30 7 * * 1-5"
 
 # Reusable jobs cannot acquire permissions their caller did not grant.
-# CodeQL needs security-events:write. Fork PR tokens stay read-only on GitHub.
+# Keep CodeQL's extra scopes on that job only; fork PR tokens stay read-only.
 permissions:
   contents: read
   actions: read
   pull-requests: read
-  security-events: write
 
 concurrency:
   group: legacy-readiness-${{ github.ref }}
@@ -37,6 +36,11 @@ jobs:
     uses: ./.github/workflows/pwa-checks.yml
   codeql:
     uses: ./.github/workflows/codeql.yml
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
   installer:
     uses: ./.github/workflows/installer-check.yml
   actionlint:
