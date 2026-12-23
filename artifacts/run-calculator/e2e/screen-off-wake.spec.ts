@@ -459,12 +459,12 @@ async function simulateOnlineWake(page: Page): Promise<void> {
     );
   } catch (error) {
     const phases = await recentForegroundRecoveryFailurePhases(page);
-    let validation = "accepted";
+    let validation = "not inspected";
     try {
       const responseBody = await response.body();
       const requestUrl = new URL(response.request().url());
       const requestSnapshot = response.request().headers()["x-sync-snapshot"] ?? requestUrl.searchParams.get("snapshot") ?? "";
-      await consumeForegroundRecoveryResponse({
+      const result = await consumeForegroundRecoveryResponse({
         response: new globalThis.Response(new Uint8Array(responseBody), {
           status: response.status(),
           headers: response.headers(),
@@ -475,6 +475,11 @@ async function simulateOnlineWake(page: Page): Promise<void> {
         adoptUnchanged: () => undefined,
         adoptCanonical: () => undefined,
         adoptReset: () => false,
+      });
+      validation = JSON.stringify({
+        status: response.status(),
+        accepted: result.accepted,
+        outcome: result.accepted ? result.kind : result.reason,
       });
     } catch (cause) {
       validation = cause instanceof Error ? cause.message : "validation failed";
