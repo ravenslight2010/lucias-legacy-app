@@ -51,10 +51,13 @@ jobs:
           $code = ($envFile | Where-Object { $_ -match '^STAFF_SIGNUP_CODE=' } | Select-Object -First 1)
           if (-not $code) { throw "Installer did not write STAFF_SIGNUP_CODE" }
           $accessCode = $code.Split('=', 2)[1].Trim()
+          $managerName = ($envFile | Where-Object { $_ -match '^INITIAL_MANAGER_USERNAME=' } | Select-Object -First 1)
+          $managerCode = ($envFile | Where-Object { $_ -match '^INITIAL_MANAGER_ACCESS_CODE=' } | Select-Object -First 1)
+          if (-not $managerName -or -not $managerCode) { throw "Installer did not write the initial manager username and code" }
           $body = @{
-            username = "firststaff"
-            password = "first-staff-pass"
-            accessCode = $accessCode
+            username = $managerName.Split('=', 2)[1].Trim()
+            password = "first-manager-pass"
+            accessCode = $managerCode.Split('=', 2)[1].Trim()
           } | ConvertTo-Json
           try {
             $signup = Invoke-WebRequest http://127.0.0.1:8080/api/auth/sign-up -Method POST -Body $body -ContentType "application/json" -UseBasicParsing -TimeoutSec 30 -SessionVariable session
@@ -65,7 +68,8 @@ jobs:
           }
           if ($signup.StatusCode -ne 201) { throw "Sign-up returned $($signup.StatusCode)" }
           $me = Invoke-WebRequest http://127.0.0.1:8080/api/auth/session -WebSession $session -UseBasicParsing -TimeoutSec 20
-          if ($me.Content -notmatch "firststaff") { throw "Session did not contain the new user: $($me.Content)" }
+          if ($signup.Content -notmatch '"role":"manager"') { throw "First user was not manager: $($signup.Content)" }
+          if ($me.Content -notmatch "manager") { throw "Session did not contain the manager: $($me.Content)" }
           Write-Host "First user signed up and has a session."
       - name: Upload installer logs on failure
         if: failure()
