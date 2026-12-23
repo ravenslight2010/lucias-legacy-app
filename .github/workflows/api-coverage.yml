@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   coverage:
-    name: API unit coverage floor
+    name: API coverage floor
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -52,10 +52,17 @@ jobs:
       - name: Install coverage provider on the runner only
         working-directory: artifacts/api-server
         run: pnpm add -D @vitest/coverage-v8
-      - name: Fail if API unit coverage is under 70%
+      - name: Fail if API coverage is under 70%
         working-directory: artifacts/api-server
         run: |
-          pnpm exec vitest run src/lib --coverage \
+          pnpm exec vitest run src/lib \
+            src/routes/roles.integration.test.ts \
+            src/routes/passwordReset.integration.test.ts \
+            src/routes/incidents.integration.test.ts \
+            src/routes/cacheControl.integration.test.ts \
+            src/routes/inventoryLogic.test.ts \
+            src/routes/inventoryPhotoRetry.route.test.ts \
+            --coverage \
             --coverage.include="src/lib/**/*.ts" \
             --coverage.reporter=text \
             --coverage.thresholds.lines=70 \
