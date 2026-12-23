@@ -1417,7 +1417,13 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     const runValueStorageKey = `run-calc-run-${upcomingRunId}`;
     await Promise.all([page, peer].map((targetPage) =>
       targetPage.addInitScript((storageKey) => {
-        const writes: Array<{ at: number; field: string | null; rows: number[] | null }> = [];
+        const writes: Array<{
+          at: number;
+          field: string | null;
+          rows: number[] | null;
+          stack?: string;
+        }> = [];
+        let previousRows: number[] | null = null;
         Object.defineProperty(window, "__e2eRecipeRowWrites", {
           configurable: true,
           value: writes,
@@ -1440,11 +1446,20 @@ for (const scenario of sharedRecipeFreezeScenarios) {
                 : field === "frontlineRecipe"
                   ? parsed.frontlineRecipe
                   : null;
+              const observedRows = rows?.map((row) => Number(row.lbs)) ?? null;
+              const changed =
+                observedRows?.join(",") !== previousRows?.join(",")
+                || observedRows === null && previousRows !== null
+                || observedRows !== null && previousRows === null;
               writes.push({
                 at: Date.now(),
                 field,
-                rows: rows?.map((row) => Number(row.lbs)) ?? null,
+                rows: observedRows,
+                ...(changed
+                  ? { stack: new Error().stack?.split("\n").slice(0, 8).join("\n") }
+                  : {}),
               });
+              previousRows = observedRows;
               if (writes.length > 12) writes.shift();
             } catch {
               writes.push({ at: Date.now(), rows: null });
@@ -1688,6 +1703,7 @@ for (const scenario of sharedRecipeFreezeScenarios) {
                   at: number;
                   field: string | null;
                   rows: number[] | null;
+                    stack?: string;
                 }>;
               }).__e2eRecipeRowWrites ?? [],
             ),

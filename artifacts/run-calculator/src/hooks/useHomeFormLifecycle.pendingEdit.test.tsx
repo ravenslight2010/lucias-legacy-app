@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useForm, useWatch } from "react-hook-form";
+import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { DEFAULT_VALUES, type DayState, type FormValues } from "../types";
 import { shouldResetLiveFormForSync } from "../syncStaleBaseRecovery";
 import { useHomeFormLifecycle } from "./useHomeFormLifecycle";
@@ -32,6 +32,7 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
   const dayStateRef = { current: { runs: [{ id: "run-a", brand: "" }], currentIndex: 0 } as DayState };
   const result = renderHook(() => {
     const form = useForm<FormValues>({ defaultValues: initial });
+    useFieldArray({ control: form.control, name: "app1CheeseRecipe" });
     const values = useWatch({ control: form.control });
     useHomeFormLifecycle({
       currentRunId: "run-a", persistenceScope: "pending-edit-test", dayStateRef, form,
@@ -122,6 +123,29 @@ it("does not publish an unchanged old form over a newly confirmed recipe", () =>
   act(() => vi.advanceTimersByTime(120));
   expect(persistence.saveRunValues).toHaveBeenLastCalledWith(
     "run-a", expect.objectContaining({ casesNeeded: 121, app1CheeseRecipe: canonical.app1CheeseRecipe }),
+  );
+});
+
+it("does not persist a stale programmatic recipe reset over a confirmed recipe", () => {
+  const { result, initial, adoptStored } = mount();
+  const canonical = {
+    ...initial, app1CheeseRecipe: [{ ingredient: "Synthetic cheese", lbs: 20 }],
+  };
+  adoptStored(canonical);
+  act(() => result.current.reset(canonical));
+  // A delayed profile reset can restore the old values without representing
+  // an operator edit. It must not become a durable write or a later sync push.
+  act(() => result.current.reset(initial));
+  act(() => vi.advanceTimersByTime(200));
+  expect(persistence.saveRunValues).not.toHaveBeenCalled();
+  expect(persistence.markRunValuesUpdated).not.toHaveBeenCalled();
+
+  // A deliberate recipe edit remains eligible for autosave after that reset.
+  const operatorRows = [{ ingredient: "Synthetic cheese", lbs: 15 }];
+  act(() => result.current.setValue("app1CheeseRecipe", operatorRows, { shouldDirty: true }));
+  act(() => vi.advanceTimersByTime(120));
+  expect(persistence.saveRunValues).toHaveBeenLastCalledWith(
+    "run-a", expect.objectContaining({ app1CheeseRecipe: operatorRows }),
   );
 });
 
