@@ -1844,24 +1844,34 @@ test.describe("phone layout smoke", () => {
         }
         await route.continue();
       });
-      const disposableBrand = `Phone Layout ${viewport.width}`;
-      const disposableFlavor = "Disposable";
+      const disposableBrand = `Phone Layout ${viewport.width} ${uniqueTestId("brand")}`;
+      const disposableFlavor = `Disposable ${uniqueTestId("flavor")}`;
       await setupDialog
         .getByRole("button", { name: /Pick or add a brand/ })
         .click();
-      const brandSearch = page.getByPlaceholder(/Search or add/);
+      const brandPicker = page.getByRole("dialog", {
+        name: "Select pick or add a brand",
+        exact: true,
+      });
+      await expect(brandPicker).toBeVisible();
+      const brandSearch = brandPicker.getByPlaceholder("Search or add…");
       await brandSearch.fill(disposableBrand);
-      await page
-        .getByRole("button", { name: `Add "${disposableBrand}"`, exact: true })
-        .click();
+      const addBrand = brandPicker.getByRole("button", { name: /^Add/ });
+      await expect(addBrand).toContainText(disposableBrand);
+      await addBrand.click();
       await setupDialog
         .getByRole("button", { name: /Pick or add a flavor/ })
         .click();
-      const flavorSearch = page.getByPlaceholder(/Search or add/);
+      const flavorPicker = page.getByRole("dialog", {
+        name: "Select pick or add a flavor",
+        exact: true,
+      });
+      await expect(flavorPicker).toBeVisible();
+      const flavorSearch = flavorPicker.getByPlaceholder("Search or add…");
       await flavorSearch.fill(disposableFlavor);
-      await page
-        .getByRole("button", { name: `Add "${disposableFlavor}"`, exact: true })
-        .click();
+      const addFlavor = flavorPicker.getByRole("button", { name: /^Add/ });
+      await expect(addFlavor).toContainText(disposableFlavor);
+      await addFlavor.click();
 
       const saveSetup = setupDialog.getByRole("button", {
         name: "Save Setup",

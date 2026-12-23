@@ -3486,30 +3486,33 @@ test(
       await expect(moveDate).toHaveAttribute("min", currentDate);
       await moveDate.fill(currentDate);
       const moveWrite = page.waitForResponse((response) => {
-        if (response.request().method() !== "PUT"
-          || new URL(response.url()).pathname !== "/api/sync/today") return false;
+        if (response.request().method() !== "POST"
+          || new URL(response.url()).pathname !== "/api/sync/schedule-move") return false;
         const body = response.request().postDataJSON() as {
-          payload?: { dayState?: { runs?: Array<{ id?: string }> } };
+          sourceDate?: string;
+          destinationDate?: string;
+          runIds?: string[] | "all";
         };
-        return body.payload?.dayState?.runs?.some((run) => run.id === futureRunId) === true;
+        return body.sourceDate === futureDate
+          && body.destinationDate === currentDate
+          && Array.isArray(body.runIds)
+          && body.runIds.includes(futureRunId);
       });
       await futureDay.getByRole("button", { name: "Move", exact: true }).last().click();
       const movedResponse = await moveWrite;
-      expect(movedResponse.ok(), "the move must receive a canonical destination acknowledgement").toBe(true);
-      const movedBody = await movedResponse.json() as {
-        data?: { runValuesUpdatedAt?: Record<string, number> };
-      };
-      const movedStamp = movedBody.data?.runValuesUpdatedAt?.[futureRunId];
-      expect(typeof movedStamp).toBe("number");
-      // A new destination write may receive a newer server stamp. It must not
-      // regress behind the accepted source, and subsequent reads must match
-      // the move's actual acknowledgement, not the fixture's client hint.
-      expect(movedStamp).toBeGreaterThanOrEqual(seededFutureStamp);
+      expect(movedResponse.ok(), "the schedule move must be accepted").toBe(true);
 
       await expect(dialog.getByTestId("schedule-today-card")).toContainText("2 runs on today's plan");
       await expect(page.getByTestId(`schedule-day-${futureDate}`)).toHaveCount(0);
       await page.screenshot({ path: testInfo.outputPath("02-after-move.png"), fullPage: true });
 
+      await expect.poll(async () => {
+        const state = await page.evaluate(async (date) => {
+          const response = await fetch(`/api/sync/today?today=${date}`, { cache: "no-store" });
+          return await response.json() as { dayState?: { runs?: Array<{ id?: string }> } };
+        }, currentDate);
+        return state.dayState?.runs?.some((run) => run.id === futureRunId) ?? false;
+      }, { timeout: 15_000 }).toBe(true);
       const canonical = await page.evaluate(async (date) => {
         const response = await fetch(`/api/sync/today?today=${date}`, { cache: "no-store" });
         return await response.json() as {
@@ -3520,7 +3523,11 @@ test(
       }, currentDate);
       expect(canonical.dayState?.runs?.map((run) => run.id)).toEqual([liveRunId, futureRunId]);
       expect(canonical.runValues?.[futureRunId]?.casesNeeded).toBe(37);
-      expect(canonical.runValuesUpdatedAt?.[futureRunId]).toBe(movedStamp);
+      const movedStamp = canonical.runValuesUpdatedAt?.[futureRunId];
+      expect(typeof movedStamp).toBe("number");
+      // The destination may receive a fresh stamp, but it must not regress
+      // behind the value already accepted for the source run.
+      expect(movedStamp).toBeGreaterThanOrEqual(seededFutureStamp);
 
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
