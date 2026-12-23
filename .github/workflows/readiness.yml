@@ -31,10 +31,18 @@ jobs:
     uses: ./.github/workflows/mobile-platforms.yml
   api-load:
     uses: ./.github/workflows/api-load-workload.yml
+  lockfile:
+    uses: ./.github/workflows/lockfile.yml
+  codegen:
+    uses: ./.github/workflows/codegen.yml
+  pwa:
+    uses: ./.github/workflows/pwa-checks.yml
+  codeql:
+    uses: ./.github/workflows/codeql.yml
   summary:
     name: Legacy automated readiness result
     if: always()
-    needs: [workspace, security, browser, mobile, api-load]
+    needs: [workspace, security, browser, mobile, api-load, lockfile, codegen, pwa, codeql]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
