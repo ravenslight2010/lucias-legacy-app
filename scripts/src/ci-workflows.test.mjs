@@ -66,10 +66,10 @@ test("the app runtime and shared Node types stay aligned at Node 26", () => {
   assert.match(read("playwright.yml"), /ubuntu24\.04-node26-/);
 });
 
-test("one automatic orchestrator runs all gates on pull requests and main", () => {
+test("one automatic orchestrator runs all gates on pull requests and branches", () => {
   const source = read("readiness.yml");
   assert.match(source, /pull_request:/);
-  assert.match(source, /push:\s*\n\s+branches: \[main\]/);
+  assert.match(source, /push:\s*\n\s+branches: \["\*\*"\]/);
   assert.match(source, /schedule:/);
   assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
   assert.match(read("api-load-workload.yml"), /workflow_call:/);
