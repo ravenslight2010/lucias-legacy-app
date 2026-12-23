@@ -47,6 +47,26 @@ jobs:
           $api = Invoke-WebRequest http://127.0.0.1:8080/api/livez -UseBasicParsing -TimeoutSec 20
           if ($api.StatusCode -ne 200) { throw "livez returned $($api.StatusCode)" }
           Write-Host "Installer served the app under the SYSTEM task."
+          $envFile = Get-Content "C:\runcalc\legacy\config\.env"
+          $code = ($envFile | Where-Object { $_ -match '^STAFF_SIGNUP_CODE=' } | Select-Object -First 1)
+          if (-not $code) { throw "Installer did not write STAFF_SIGNUP_CODE" }
+          $accessCode = $code.Split('=', 2)[1].Trim()
+          $body = @{
+            username = "firststaff"
+            password = "first-staff-pass"
+            accessCode = $accessCode
+          } | ConvertTo-Json
+          try {
+            $signup = Invoke-WebRequest http://127.0.0.1:8080/api/auth/sign-up -Method POST -Body $body -ContentType "application/json" -UseBasicParsing -TimeoutSec 30 -SessionVariable session
+          } catch {
+            $detail = $_.Exception.Message
+            if ($_.ErrorDetails.Message) { $detail = $_.ErrorDetails.Message }
+            throw "First user sign-up failed: $detail"
+          }
+          if ($signup.StatusCode -ne 201) { throw "Sign-up returned $($signup.StatusCode)" }
+          $me = Invoke-WebRequest http://127.0.0.1:8080/api/auth/session -WebSession $session -UseBasicParsing -TimeoutSec 20
+          if ($me.Content -notmatch "firststaff") { throw "Session did not contain the new user: $($me.Content)" }
+          Write-Host "First user signed up and has a session."
       - name: Upload installer logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
