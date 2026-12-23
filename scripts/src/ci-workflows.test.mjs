@@ -71,6 +71,7 @@ test("one automatic orchestrator runs all gates on pull requests and main", () =
   const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());
   assert.deepEqual(needs?.sort(), [...REQUIRED_GATES].sort(),
     "The summary evaluator must require every workflow dependency");
+  assert.match(source, /  security:\n    uses: \.\/\.github\/workflows\/security\.yml\n    permissions:\n      security-events: write\n      actions: read\n      pull-requests: read\n      contents: read/);
   assert.match(source, /  codeql:\n    uses: \.\/\.github\/workflows\/codeql\.yml\n    permissions:\n      security-events: write\n      packages: read/);
   assert.doesNotMatch(source.split("jobs:")[0], /security-events: write/,
     "CodeQL write permission must not be granted to every readiness job");

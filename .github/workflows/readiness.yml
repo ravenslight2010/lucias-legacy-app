@@ -9,7 +9,7 @@ on:
     - cron: "30 7 * * 1-5"
 
 # Reusable jobs cannot acquire permissions their caller did not grant.
-# Keep CodeQL's extra scopes on that job only; fork PR tokens stay read-only.
+# Scope CodeQL writes to its reusable-workflow callers; other jobs stay read-only.
 permissions:
   contents: read
   actions: read
@@ -24,6 +24,11 @@ jobs:
     uses: ./.github/workflows/ci.yml
   security:
     uses: ./.github/workflows/security.yml
+    permissions:
+      security-events: write
+      actions: read
+      pull-requests: read
+      contents: read
   browser:
     uses: ./.github/workflows/playwright.yml
   api-load:
