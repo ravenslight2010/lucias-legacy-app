@@ -870,7 +870,7 @@ test.describe("phone layout smoke", () => {
 
       for (const viewport of responsiveViewports) {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
-        const more = page.getByRole("button", { name: "More", exact: true });
+        const more = page.getByRole("button", { name: /^More(?:$| —)/ });
         await expect(more, viewport.name).toBeVisible();
         await more.click();
         const updates = page.getByTestId("menu-app-updates");
@@ -1849,27 +1849,22 @@ test.describe("phone layout smoke", () => {
       await setupDialog
         .getByRole("button", { name: /Pick or add a brand/ })
         .click();
-      const brandPicker = page.getByRole("dialog", {
-        name: "Select pick or add a brand",
-        exact: true,
-      });
-      await expect(brandPicker).toBeVisible();
-      const brandSearch = brandPicker.getByPlaceholder("Search or add…");
+      // The narrow viewport does not guarantee touch input emulation. Touch
+      // browsers expose this picker as a dialog; fine-pointer browsers use the
+      // inline dropdown. Interact through the shared search control instead.
+      const brandSearch = page.getByPlaceholder("Search or add…").last();
+      await expect(brandSearch).toBeVisible();
       await brandSearch.fill(disposableBrand);
-      const addBrand = brandPicker.getByRole("button", { name: /^Add/ });
+      const addBrand = page.getByRole("button", { name: /^Add/ }).last();
       await expect(addBrand).toContainText(disposableBrand);
       await addBrand.click();
       await setupDialog
         .getByRole("button", { name: /Pick or add a flavor/ })
         .click();
-      const flavorPicker = page.getByRole("dialog", {
-        name: "Select pick or add a flavor",
-        exact: true,
-      });
-      await expect(flavorPicker).toBeVisible();
-      const flavorSearch = flavorPicker.getByPlaceholder("Search or add…");
+      const flavorSearch = page.getByPlaceholder("Search or add…").last();
+      await expect(flavorSearch).toBeVisible();
       await flavorSearch.fill(disposableFlavor);
-      const addFlavor = flavorPicker.getByRole("button", { name: /^Add/ });
+      const addFlavor = page.getByRole("button", { name: /^Add/ }).last();
       await expect(addFlavor).toContainText(disposableFlavor);
       await addFlavor.click();
 
@@ -2210,7 +2205,7 @@ test.describe("phone layout smoke", () => {
       }
       await expect(page.getByRole("button", { name: /pause run/i })).toBeVisible();
 
-      await page.getByRole("button", { name: "More", exact: true }).tap();
+      await page.getByRole("button", { name: /^More(?:$| —)/ }).tap();
       await page.getByRole("menuitem", { name: "Alerts & Floor Mode" }).tap();
       const floorSwitch = page.getByTestId("switch-floor-mode");
       await expect(floorSwitch).toBeVisible();
@@ -2269,7 +2264,7 @@ test.describe("phone layout smoke", () => {
 
       // Inventory intake uses a unique item and is committed only to the
       // disposable database. The item is removed in finally below.
-      await page.getByRole("button", { name: "More", exact: true }).tap();
+      await page.getByRole("button", { name: /^More(?:$| —)/ }).tap();
       await page.getByRole("menuitem", { name: "Inventory", exact: true }).tap();
       await expect(page.getByTestId("inventory-page-heading")).toContainText("Inventory");
       await page.getByRole("button", { name: "New", exact: true }).tap();
@@ -2303,7 +2298,7 @@ test.describe("phone layout smoke", () => {
       );
       actionItemId = queue.rows[0].id as number;
 
-      await page.getByRole("button", { name: "More", exact: true }).tap();
+      await page.getByRole("button", { name: /^More(?:$| —)/ }).tap();
       await page.getByRole("menuitem", { name: "Summary", exact: true }).tap();
       const queuePanel = page.getByTestId("manager-action-queue");
       await expect(queuePanel).toBeVisible();
@@ -2750,6 +2745,55 @@ test.describe("phone layout smoke", () => {
             ).toBeGreaterThan(0);
           };
 
+          const chooseProfileValue = async (
+            trigger: Locator,
+            dialogName: string,
+            value: string,
+          ): Promise<void> => {
+            await trigger.tap();
+            const pickerDialog = page.getByRole("dialog", {
+              name: new RegExp(escapeRegExp(dialogName), "i"),
+            });
+            if (await pickerDialog.isVisible()) {
+              await pickerDialog.getByPlaceholder("Search or add…").fill(value);
+              const existing = pickerDialog.getByRole("option", {
+                name: value,
+                exact: true,
+              });
+              if (await existing.count()) {
+                await existing.tap();
+              } else {
+                await pickerDialog
+                  .getByRole("button", {
+                    name: new RegExp(`^Add .*${escapeRegExp(value)}.*$`),
+                  })
+                  .tap();
+              }
+              await expect(pickerDialog).toBeHidden();
+            } else {
+              // Fine-pointer browsers keep the inline dropdown even when the
+              // viewport also reports touch capability.
+              const search = page.getByPlaceholder("Search or add…").last();
+              await expect(search).toBeVisible();
+              await search.fill(value);
+              const existing = profileSurface.getByRole("button", {
+                name: value,
+                exact: true,
+              }).last();
+              if (await existing.count()) {
+                await existing.click();
+              } else {
+                await page
+                  .getByRole("button", {
+                    name: new RegExp(`^Add .*${escapeRegExp(value)}.*$`),
+                  })
+                  .last()
+                  .click();
+              }
+            }
+            await expect(trigger).toContainText(value);
+          };
+
           await page.getByRole("button", { name: /^More/ }).click();
           await page.getByRole("menuitem", { name: "Setup", exact: true }).click();
           const liveSurface = page.getByTestId("setup-recipes-fieldset");
@@ -2773,40 +2817,20 @@ test.describe("phone layout smoke", () => {
             name: "Pick or add a brand…",
             exact: true,
           });
-          await brandPicker.tap();
-          const brandPickerDialog = page.getByRole("dialog", {
-            name: /Select pick or add a brand/i,
-          });
-          await expect(brandPickerDialog).toBeVisible();
-          await brandPickerDialog.getByPlaceholder("Search or add…").fill(brand);
-          const existingBrand = brandPickerDialog.getByRole("button", { name: brand, exact: true });
-          if (await existingBrand.count()) {
-            await existingBrand.tap();
-          } else {
-            await brandPickerDialog
-              .getByRole("button", { name: new RegExp(`^Add .*${escapeRegExp(brand)}.*$`) })
-              .tap();
-          }
-          await expect(brandPickerDialog).toBeHidden();
+          await chooseProfileValue(
+            brandPicker,
+            "Select pick or add a brand",
+            brand,
+          );
           const flavorPicker = profileSurface.getByRole("button", {
             name: "Pick or add a flavor…",
             exact: true,
           });
-          await flavorPicker.tap();
-          const flavorPickerDialog = page.getByRole("dialog", {
-            name: /Select pick or add a flavor/i,
-          });
-          await expect(flavorPickerDialog).toBeVisible();
-          await flavorPickerDialog.getByPlaceholder("Search or add…").fill(flavor);
-          const existingFlavor = flavorPickerDialog.getByRole("button", { name: flavor, exact: true });
-          if (await existingFlavor.count()) {
-            await existingFlavor.tap();
-          } else {
-            await flavorPickerDialog
-              .getByRole("button", { name: new RegExp(`^Add .*${escapeRegExp(flavor)}.*$`) })
-              .tap();
-          }
-          await expect(flavorPickerDialog).toBeHidden();
+          await chooseProfileValue(
+            flavorPicker,
+            "Select pick or add a flavor",
+            flavor,
+          );
           await expect(profileSurface.getByTestId("setup-recipe-picker-dough")).toBeVisible();
           await openTouchPickerContract(profileSurface, "touch Setup Profiles editor");
         } finally {

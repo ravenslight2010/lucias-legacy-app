@@ -8,7 +8,15 @@ import {
   shouldHealFormFromStored,
   shouldResetFormOnRunSwitch,
 } from "../domain/runSyncPolicy";
-import { loadRunValues, markRunValuesUpdated, normalizeRunValuesSnapshot, saveRunValues } from "../adapters/browserRunPersistence";
+import {
+  loadRunValueLocalEdits,
+  loadRunValues,
+  markRunValuesUpdated,
+  normalizeRunValuesSnapshot,
+  saveRunValueLocalEdits,
+  saveRunValues,
+} from "../adapters/browserRunPersistence";
+import { mergePendingRunValueEdits } from "../domain/runValueLocalEdits";
 import { KeyedDurableWriter } from "../keyedDurableWriter";
 import { COMMAND_OWNED_VALUE_FIELDS } from "@workspace/sync-contract";
 import { loadProfile, mergeProfileIntoOpenFormPreservingConcurrentEdits } from "../storage";
@@ -400,6 +408,14 @@ export function useHomeFormLifecycle({
         dayStateRef.current = seededPatch.dayState;
         saveDayState(seededPatch.dayState);
         setDayState(seededPatch.dayState);
+      }
+      if (!write.catalogBackfillOnly) {
+        const pendingEdits = mergePendingRunValueEdits(
+          loadRunValueLocalEdits(runId),
+          latestValues,
+          write.values,
+        );
+        saveRunValueLocalEdits(runId, pendingEdits);
       }
       saveRunValues(runId, write.values);
       markRunValuesUpdated(runId, now);

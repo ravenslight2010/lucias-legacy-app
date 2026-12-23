@@ -9,10 +9,39 @@ import {
 } from "../types";
 import { browserRecordStore, recordCodec } from "./browserRecordStore";
 import { legacyFrontlineConsumption } from "@workspace/live-calc";
+import type {
+  PendingRunValueEdit,
+  PendingRunValueEdits,
+  PersistedFieldSnapshot,
+} from "../domain/runValueLocalEdits";
 
 /** Browser-only cache adapter. Domain conflict policy deliberately lives elsewhere. */
 const UPDATED_KEY = "run-calc-runvalues-updated";
+const LOCAL_EDITS_PREFIX = "run-calc-runvalues-local-edits:";
 const WRITE_EVENT = "run-calculator:run-values-written";
+const FORM_VALUE_FIELDS = new Set(Object.keys(DEFAULT_VALUES));
+
+function isFieldSnapshot(value: unknown): value is PersistedFieldSnapshot {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const snapshot = value as Record<string, unknown>;
+  return typeof snapshot.present === "boolean"
+    && (!snapshot.present || Object.prototype.hasOwnProperty.call(snapshot, "value"));
+}
+
+function decodePendingRunValueEdits(value: unknown): PendingRunValueEdits | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const decoded: PendingRunValueEdits = {};
+  for (const [field, candidate] of Object.entries(value)) {
+    if (!FORM_VALUE_FIELDS.has(field) || !candidate || typeof candidate !== "object") continue;
+    const edit = candidate as Record<string, unknown>;
+    if (!isFieldSnapshot(edit.before) || !isFieldSnapshot(edit.after)) continue;
+    decoded[field as keyof FormValues] = {
+      before: edit.before,
+      after: edit.after,
+    } satisfies PendingRunValueEdit;
+  }
+  return decoded;
+}
 
 function normalize(values: Record<string, unknown>, raw: Record<string, unknown>): FormValues {
   Object.assign(values, legacyFrontlineConsumption(raw));
@@ -85,4 +114,28 @@ export function markRunValuesUpdated(id: string, timestamp = Date.now()): void {
   const values = loadRunValuesUpdated();
   values[id] = timestamp;
   saveRunValuesUpdated(values);
+}
+
+export function loadRunValueLocalEdits(id: string): PendingRunValueEdits {
+  return browserRecordStore.record(
+    `${LOCAL_EDITS_PREFIX}${id}`,
+    () => ({}),
+    { decode: decodePendingRunValueEdits },
+  ).read();
+}
+
+export function saveRunValueLocalEdits(
+  id: string,
+  edits: PendingRunValueEdits,
+): void {
+  const record = browserRecordStore.record(
+    `${LOCAL_EDITS_PREFIX}${id}`,
+    () => ({}),
+    { decode: decodePendingRunValueEdits },
+  );
+  if (Object.keys(edits).length === 0) {
+    record.remove();
+    return;
+  }
+  record.write(edits);
 }
