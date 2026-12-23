@@ -139,25 +139,26 @@ export async function releaseAndCaptureManualFetchGate(page: Page): Promise<Manu
     (error: unknown) => ({ error }),
   );
   await releaseManualFetchGate(page);
-  await page.waitForFunction(
-    () => Boolean((window as Window & { __continuationManualGate?: any }).__continuationManualGate?.result),
-    undefined,
-    { timeout: 20_000 },
-  );
-  const result = await page.evaluate(() => {
-    const result = (window as Window & { __continuationManualGate?: any })
-      .__continuationManualGate?.result;
-    if (!result) throw new Error("Manual fetch gate did not capture a response");
-    return result;
-  }) as ManualFetchGateResult;
-  if (result.transportError) {
-    await page.evaluate(() => {
-      delete (window as Window & { __continuationManualGate?: any }).__continuationManualGate;
-    });
-    return result;
-  }
   const observed = await responsePromise;
-  if (!("response" in observed)) throw observed.error;
+  if (!("response" in observed)) {
+    const transportResult = await page.evaluate(() =>
+      (window as Window & { __continuationManualGate?: any })
+        .__continuationManualGate?.result as ManualFetchGateResult | undefined,
+    ).catch(() => undefined);
+    if (!page.isClosed()) {
+      await page.evaluate(() => {
+        delete (window as Window & { __continuationManualGate?: any }).__continuationManualGate;
+      });
+    }
+    if (transportResult?.transportError) return transportResult;
+    if (transportResult?.response) {
+      throw new Error(
+        "The page fetch completed, but Playwright did not observe the matching manual-section response.",
+        { cause: observed.error },
+      );
+    }
+    throw observed.error;
+  }
   const response = observed.response;
   let json: unknown;
   let jsonReadError: string | undefined;
@@ -166,12 +167,21 @@ export async function releaseAndCaptureManualFetchGate(page: Page): Promise<Manu
   } catch (error) {
     jsonReadError = error instanceof Error ? error.name : "ResponseBodyParseError";
   }
-  result.response = {
-    status: response.status(),
-    ok: response.ok(),
-    path: new URL(response.url()).pathname,
-    json,
-    ...(jsonReadError ? { jsonReadError } : {}),
+  const result: ManualFetchGateResult = {
+    request: {
+      path: captured.path,
+      method: captured.method,
+      id: captured.body.id,
+      runId: captured.body.runId,
+      section: captured.body.section,
+    },
+    response: {
+      status: response.status(),
+      ok: response.ok(),
+      path: new URL(response.url()).pathname,
+      json,
+      ...(jsonReadError ? { jsonReadError } : {}),
+    },
   };
   await page.evaluate(() => {
     delete (window as Window & { __continuationManualGate?: any }).__continuationManualGate;

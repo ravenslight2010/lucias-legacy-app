@@ -2448,6 +2448,7 @@ test.describe("PWA update handoff", () => {
       await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
 
       await page.context().setOffline(true);
+      await page.waitForFunction(() => navigator.onLine === false);
       await expect(page.getByRole("button", { name: "STOP RUN" })).toBeVisible();
       await page.getByRole("button", { name: /PAUSE RUN/i }).click();
       await expect.poll(() => page.evaluate(() => {
@@ -3536,6 +3537,7 @@ test.describe("PWA update handoff", () => {
       await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
 
       await page.context().setOffline(true);
+      await page.waitForFunction(() => navigator.onLine === false);
       await expect(page.getByRole("button", { name: "STOP RUN" })).toBeVisible();
       server.dropSessionEventStreams();
       await page.context().setOffline(false);
