@@ -459,7 +459,7 @@ async function simulateOnlineWake(page: Page): Promise<void> {
     );
   } catch (error) {
     const phases = await recentForegroundRecoveryFailurePhases(page);
-    let validation = "not inspected";
+    let validation: string;
     try {
       const responseBody = await response.body();
       const requestUrl = new URL(response.request().url());
