@@ -90,6 +90,14 @@ test("one automatic orchestrator runs all gates on pull requests and main", () =
   }
 });
 
+test("advanced CodeQL scans include GitHub Actions and use the custom query config", () => {
+  for (const name of ["codeql.yml", "security.yml"]) {
+    const source = read(name);
+    assert.match(source, /languages:\s*javascript-typescript,\s*actions/);
+    assert.match(source, /config-file:\s*\.\/\.github\/codeql\/codeql-config\.yml/);
+  }
+});
+
 test("Firefox runs the isolated authenticated lifecycle and reconnect scenarios", () => {
   const source = read("playwright.yml");
   assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === "firefox"), {
