@@ -56,6 +56,7 @@ jobs:
         working-directory: artifacts/api-server
         run: |
           pnpm exec vitest run src/lib --coverage \
+            --coverage.include="src/lib/**/*.ts" \
             --coverage.reporter=text \
             --coverage.thresholds.lines=70 \
             --coverage.thresholds.functions=70 \
