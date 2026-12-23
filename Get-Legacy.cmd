@@ -39,7 +39,7 @@ powershell -NoProfile -Command ^
   "New-Item -ItemType Directory -Path $extract -Force | Out-Null;" ^
   "& tar.exe -xf $archive -C $extract;" ^
   "if ($LASTEXITCODE -ne 0) { throw 'Could not extract source archive' };" ^
-  "$staged=Join-Path $extract 'lucias-legacy-app-'+$commit;" ^
+  "$staged=Join-Path $extract ('lucias-legacy-app-'+$commit);" ^
   "if (-not (Test-Path -LiteralPath (Join-Path $staged 'package.json'))) { throw 'Downloaded source did not contain package.json' };" ^
   "$stagedTarget='%SOURCE%.new'; if (Test-Path -LiteralPath $stagedTarget) { Remove-Item -LiteralPath $stagedTarget -Recurse -Force }; Move-Item -LiteralPath $staged -Destination $stagedTarget;" ^
   "if (Test-Path -LiteralPath '%SOURCE%') { Remove-Item -LiteralPath '%SOURCE%' -Recurse -Force }; Move-Item -LiteralPath $stagedTarget -Destination '%SOURCE%';" ^
@@ -47,7 +47,7 @@ powershell -NoProfile -Command ^
   "Remove-Item -LiteralPath $archive,$extract -Recurse -Force -ErrorAction SilentlyContinue;"
 if errorlevel 1 (
   echo Download or extract failed. Check internet access and try again.
-  pause
+  if not defined CI pause
   exit /b 1
 )
 
@@ -56,5 +56,5 @@ set "EC=%ERRORLEVEL%"
 echo.
 if %EC%==0 (echo %MODE% OK - app is starting) else (echo %MODE% FAILED - see %ROOT%\logs)
 if %EC%==0 move /Y "%ROOT%\config\source-sha.pending.txt" "%ROOT%\config\source-sha.txt" >nul
-pause
+if not defined CI pause
 exit /b %EC%

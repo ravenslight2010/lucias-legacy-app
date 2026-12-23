@@ -3,7 +3,7 @@ name: Legacy automated readiness
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: ["**"]
   workflow_dispatch:
   schedule:
     - cron: "30 7 * * 1-5"

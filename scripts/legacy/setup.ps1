@@ -198,6 +198,15 @@ AUTH_TOKEN_SECRET=$authSecret
     Add-Content -LiteralPath $EnvFile -Value "STAFF_SIGNUP_CODE=$code"
     Info "Wrote STAFF_SIGNUP_CODE"
   }
+  if (-not (Select-String -Path $EnvFile -Pattern '^INITIAL_MANAGER_USERNAME=' -Quiet)) {
+    Add-Content -LiteralPath $EnvFile -Value "INITIAL_MANAGER_USERNAME=manager"
+    Info "Wrote INITIAL_MANAGER_USERNAME"
+  }
+  if (-not (Select-String -Path $EnvFile -Pattern '^INITIAL_MANAGER_ACCESS_CODE=' -Quiet)) {
+    Add-Content -LiteralPath $EnvFile -Value "INITIAL_MANAGER_ACCESS_CODE=$code"
+    Info "Wrote INITIAL_MANAGER_ACCESS_CODE"
+  }
+  Set-Content -LiteralPath (Join-Path $InstallRoot "config\initial-manager.txt") -Value "username=manager`nfacility-code=$code" -Encoding ASCII
 }
 
 
