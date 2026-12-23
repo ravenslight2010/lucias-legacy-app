@@ -1,42 +1,38 @@
 name: Auto-merge
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: ["Legacy automated readiness"]
+    types: [completed]
 
 permissions:
   contents: write
   pull-requests: write
+  actions: read
   checks: read
 
 jobs:
   auto-merge:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Wait until other checks finish
+      - name: Merge the pull request that just passed readiness
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
-          for _ in {1..90}; do
-            pending=$(gh pr checks "$PR_URL" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state == "PENDING" or .state == "QUEUED" or .state == "IN_PROGRESS")] | length' 2>/dev/null || echo 1)
-            if [ "$pending" = "0" ]; then
-              echo "Other checks finished."
-              break
-            fi
-            echo "Waiting on $pending check(s)..."
-            sleep 15
-          done
-      - name: Merge only if every other check passed
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          failed=$(gh pr checks "$PR_URL" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state == "FAILURE" or .state == "CANCELLED" or .state == "TIMED_OUT" or .state == "ACTION_REQUIRED")] | length')
-          if [ "$failed" != "0" ]; then
-            echo "Not merging. $failed check(s) failed."
+          pr=$(gh pr list --head "$HEAD_BRANCH" --state open --json number,url --jq '.[0]')
+          if [ -z "$pr" ] || [ "$pr" = "null" ]; then
+            echo "No open pull request for $HEAD_BRANCH"
             exit 0
           fi
-          gh pr merge "$PR_URL" --squash --auto || gh pr merge "$PR_URL" --squash
+          url=$(echo "$pr" | jq -r .url)
+          echo "Readiness passed for $url"
+          failed=$(gh pr checks "$url" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state == "FAILURE" or .state == "CANCELLED" or .state == "TIMED_OUT" or .state == "ACTION_REQUIRED" or .state == "PENDING" or .state == "IN_PROGRESS" or .state == "QUEUED")] | length')
+          if [ "$failed" != "0" ]; then
+            echo "Not merging. $failed check(s) are not green yet."
+            exit 0
+          fi
+          gh pr merge "$url" --squash --auto || gh pr merge "$url" --squash

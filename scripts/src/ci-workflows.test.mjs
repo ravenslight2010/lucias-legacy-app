@@ -29,7 +29,7 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
     const source = read(name);
     assert.doesNotMatch(source, /pull_request_target/);
     if (name === "auto-merge.yml") {
-      assert.match(source, /permissions:\s*\n\s+contents: write\s*\n\s+pull-requests: write\s*\n\s+checks: read/);
+      assert.match(source, /permissions:\s*\n\s+contents: write\s*\n\s+pull-requests: write\s*\n\s+actions: read\s*\n\s+checks: read/);
     } else if (name === "codeql.yml") {
       assert.match(source, /permissions:\s*\n\s+security-events: write\s*\n\s+packages: read\s*\n\s+actions: read\s*\n\s+contents: read/);
     } else {
