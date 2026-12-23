@@ -1476,6 +1476,7 @@ test.describe("phone layout smoke", () => {
       if (!floorModeEnabled) await floorSwitch.click();
       await expect(floorSwitch).toHaveAttribute("aria-checked", "true");
       await page.keyboard.press("Escape");
+      await expect(alertSettingsDialog).toBeHidden();
       await page.getByTitle("Floor mode — big numbers, status color").click();
 
       const overlay = page.getByTestId("floor-mode-overlay");

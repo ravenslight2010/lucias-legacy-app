@@ -262,6 +262,8 @@ export function useHomeFormLifecycle({
   flashSaved,
 }: HomeFormLifecycleOptions) {
   const observedFormRef = useRef<ObservedHomeForm | null>(null);
+  const formState = form.formState;
+  const dirtyFields = formState.dirtyFields;
   useEffect(() => {
     // The previous run/scope's delayed callback captured its immutable identity.
     // Persist it before settling the visible form for a different identity.
@@ -346,11 +348,25 @@ export function useHomeFormLifecycle({
       ? observedFormRef.current
       : { owner: writeKey, values: structuredClone(stored), edits: new Map() };
     const edits = new Map(observed.edits);
+    const nextObservedValues = structuredClone(values);
     let changed = false;
     for (const field of new Set([...Object.keys(observed.values), ...Object.keys(values)])) {
       const key = field as keyof FormValues;
       if (COMMAND_OWNED_FORM_METADATA.has(field)
         || deepEqual(persistedField(observed.values[key]), persistedField(values[key]))) continue;
+      if (
+        RECIPE_ROW_FIELDS.includes(key as typeof RECIPE_ROW_FIELDS[number])
+        && !form.getFieldState(key, formState).isDirty
+      ) {
+        // Profile and canonical sync refreshes can reset a recipe array while
+        // an older render is still mounted. Only a dirty RHF field represents
+        // an operator recipe edit; never journal a programmatic reset as a new
+        // value that can later overwrite the refreshed pending-run snapshot.
+        changed = edits.delete(key) || changed;
+        (nextObservedValues as Record<string, unknown>)[field] =
+          persistedField(stored[key]);
+        continue;
+      }
       if (deepEqual(persistedField(stored[key]), persistedField(values[key]))) {
         // A canonical adoption (or an operator undo) also retires an already
         // queued edit of this field. It must not replay an intermediate value.
@@ -366,7 +382,7 @@ export function useHomeFormLifecycle({
         }
       }
     }
-    observed.values = structuredClone(values);
+    observed.values = nextObservedValues;
     observedFormRef.current = observed;
     if (!changed) return;
     observed.edits = edits;
@@ -449,5 +465,5 @@ export function useHomeFormLifecycle({
       schedulePush(dayStateRef.current, undefined, "edit");
       flashSaved();
     });
-  }, [values, persistenceScope, readOnly]);
+  }, [values, dirtyFields, persistenceScope, readOnly]);
 }
