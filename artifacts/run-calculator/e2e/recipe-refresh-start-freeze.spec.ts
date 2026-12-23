@@ -54,7 +54,12 @@ async function openSettings(page: Page): Promise<Locator> {
   await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Manage Lists & Settings" });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "Recipes", exact: true }).click();
+  const recipesSection = dialog.getByRole("button", {
+    name: "Recipes",
+    exact: true,
+  });
+  await recipesSection.click();
+  await expect(recipesSection).toHaveClass(/bg-primary text-primary-foreground/);
   return dialog;
 }
 
@@ -77,10 +82,18 @@ async function openIngredientWeights(
   ingredientName: string,
 ): Promise<Locator> {
   const dialog = await openSettings(page);
-  await dialog.getByRole("button", { name: "Lists", exact: true }).click();
-  await dialog
-    .getByRole("button", { name: "Applicator Types", exact: true })
-    .click();
+  const listsSection = dialog.getByRole("button", {
+    name: "Lists",
+    exact: true,
+  });
+  await listsSection.click();
+  await expect(listsSection).toHaveClass(/bg-primary text-primary-foreground/);
+  const applicatorTypesTab = dialog.getByRole("button", {
+    name: "Applicator Types",
+    exact: true,
+  });
+  await expect(applicatorTypesTab).toBeVisible();
+  await applicatorTypesTab.click();
   const addInput = dialog.getByPlaceholder("Add to Applicator Types…");
   if (!(await dialog.getByText(ingredientName, { exact: true }).count())) {
     await addInput.fill(ingredientName);
