@@ -65,7 +65,7 @@ test("one automatic orchestrator runs all gates on pull requests and main", () =
   assert.match(source, /pull_request:/);
   assert.match(source, /push:\s*\n\s+branches: \[main\]/);
   assert.match(source, /schedule:/);
-  assert.match(source, /needs: \[workspace, security, browser, api-load\]/);
+  assert.match(source, /needs: \[workspace, security, browser, mobile, api-load, lockfile, codegen, pwa, codeql\]/);
   assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
   assert.match(read("api-load-workload.yml"), /workflow_call:/);
   const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());
@@ -74,7 +74,10 @@ test("one automatic orchestrator runs all gates on pull requests and main", () =
   assert.match(source, /if: always\(\)/);
   assert.match(source, /READINESS_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
   assert.match(source, /run: node scripts\/src\/automated-readiness\.mjs/);
-  for (const name of ["ci.yml", "security.yml", "playwright.yml", "api-load-workload.yml"]) {
+  for (const name of [
+    "ci.yml", "security.yml", "playwright.yml", "mobile-platforms.yml",
+    "api-load-workload.yml", "lockfile.yml", "codegen.yml", "pwa-checks.yml", "codeql.yml",
+  ]) {
     assert.ok(source.includes(`uses: ./.github/workflows/${name}`));
     assert.match(read(name), /workflow_call:/);
     assert.doesNotMatch(read(name), /^  (?:pull_request|push|schedule):/m, "Do not duplicate expensive automatic runs");

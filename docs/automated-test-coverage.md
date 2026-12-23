@@ -11,11 +11,11 @@ selectors, or authentication fixtures into this app.
 ## One automatic result, full underlying coverage
 
 `readiness.yml` runs on every pull request, every push to `main`, weekday
-schedules, and manual dispatch. It waits for four required aggregate workflows:
-workspace, security, browser, and API-load. The **Legacy automated readiness
-result** check fails unless every required workflow succeeds. Missing, skipped,
-cancelled and unknown job results are **BLOCKED**, never PASS. Failed jobs are
-FAIL.
+schedules, and manual dispatch. It waits for nine required workflows: workspace,
+security, browser, mobile, API-load, lockfile, code generation, PWA, and CodeQL.
+The **Legacy automated readiness result** check fails unless every required
+workflow succeeds. Missing, skipped, cancelled and unknown job results are
+**BLOCKED**, never PASS. Failed jobs are FAIL.
 
 All required results belong to the same workflow revision and run attempt;
 there is no API polling, previous-commit green-status reuse, external service,
