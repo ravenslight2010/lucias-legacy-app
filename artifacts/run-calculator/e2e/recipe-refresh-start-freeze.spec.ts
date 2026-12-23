@@ -54,13 +54,45 @@ async function openSettings(page: Page): Promise<Locator> {
   await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Manage Lists & Settings" });
   await expect(dialog).toBeVisible();
-  const recipesSection = dialog.getByRole("button", {
-    name: "Recipes",
-    exact: true,
-  });
-  await recipesSection.click();
-  await expect(recipesSection).toHaveClass(/bg-primary text-primary-foreground/);
   return dialog;
+}
+
+async function selectSettingsSection(
+  dialog: Locator,
+  label: "Recipes" | "Lists" | "Settings" | "Tools",
+): Promise<void> {
+  const section = dialog.getByRole("button", { name: label, exact: true });
+  const alreadyActive = await section.evaluate((element) =>
+    element.classList.contains("bg-primary"),
+  );
+  // A redundant section click resets the selected sub-tab to its first item.
+  if (!alreadyActive) {
+    await section.click();
+    await expect(section).toHaveClass(/bg-primary text-primary-foreground/);
+    const firstTab = {
+      Recipes: "Dough",
+      Lists: "Brands",
+      Settings: "Shift Times",
+      Tools: "Import",
+    }[label];
+    await expect(
+      dialog.getByRole("button", { name: firstTab, exact: true }),
+    ).toHaveClass(/bg-primary\/15/);
+  }
+}
+
+async function selectSettingsSubtab(
+  dialog: Locator,
+  label: string,
+  destination: Locator,
+): Promise<void> {
+  const tab = dialog.getByRole("button", { name: label, exact: true });
+  const alreadyActive = await tab.evaluate((element) =>
+    element.classList.contains("bg-primary/15"),
+  );
+  if (!alreadyActive) await tab.click();
+  await expect(tab).toHaveClass(/bg-primary\/15/);
+  await expect(destination).toBeVisible();
 }
 
 async function closeSettingsDialog(
@@ -82,19 +114,14 @@ async function openIngredientWeights(
   ingredientName: string,
 ): Promise<Locator> {
   const dialog = await openSettings(page);
+  await selectSettingsSection(dialog, "Lists");
   const listsSection = dialog.getByRole("button", {
     name: "Lists",
     exact: true,
   });
-  await listsSection.click();
   await expect(listsSection).toHaveClass(/bg-primary text-primary-foreground/);
-  const applicatorTypesTab = dialog.getByRole("button", {
-    name: "Applicator Types",
-    exact: true,
-  });
-  await expect(applicatorTypesTab).toBeVisible();
-  await applicatorTypesTab.click();
   const addInput = dialog.getByPlaceholder("Add to Applicator Types…");
+  await selectSettingsSubtab(dialog, "Applicator Types", addInput);
   if (!(await dialog.getByText(ingredientName, { exact: true }).count())) {
     await addInput.fill(ingredientName);
     await addInput.press("Enter");
@@ -102,10 +129,8 @@ async function openIngredientWeights(
       dialog.getByText(ingredientName, { exact: true }),
     ).toBeVisible();
   }
-  await dialog
-    .getByRole("button", { name: "Ingredient Weights", exact: true })
-    .click();
-  await expect(dialog.getByText(ingredientName, { exact: true })).toBeVisible();
+  const ingredient = dialog.getByText(ingredientName, { exact: true });
+  await selectSettingsSubtab(dialog, "Ingredient Weights", ingredient);
   return dialog;
 }
 
@@ -126,19 +151,13 @@ async function openRecipeSettings(
   const dialog = await existingDialog.isVisible()
     ? existingDialog
     : await openSettings(page);
-  await dialog.getByRole("button", { name: "Recipes", exact: true }).click();
-  await expect(
-    dialog.getByRole("button", { name: "Recipes", exact: true }),
-  ).toHaveClass(/bg-primary text-primary-foreground/);
+  await selectSettingsSection(dialog, "Recipes");
   const label =
     kind === "mixes"
       ? "Mix Recipes"
       : kind === "cheese"
         ? "Cheese"
         : kind[0].toUpperCase() + kind.slice(1);
-  const recipeTab = dialog.getByRole("button", { name: label, exact: true });
-  await recipeTab.click();
-  await expect(recipeTab).toHaveClass(/bg-primary\/15/);
   const searchPlaceholder = {
     dough: "Search dough recipes by name or ingredient…",
     sauce: "Search sauce recipes by name or ingredient…",
@@ -146,7 +165,7 @@ async function openRecipeSettings(
     cheese: "Search cheese recipes by name, customer, or flavor…",
   }[kind];
   const search = dialog.getByPlaceholder(searchPlaceholder);
-  await expect(search).toBeVisible();
+  await selectSettingsSubtab(dialog, label, search);
   return dialog;
 }
 
@@ -3754,18 +3773,13 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
     .toBe(14);
 
   const profileDialog = await openSettings(page);
-  await profileDialog
-    .getByRole("button", { name: "Tools", exact: true })
-    .click();
-  await profileDialog
-    .getByRole("button", { name: "Setup Profiles", exact: true })
-    .click();
-  await profileDialog
-    .getByRole("button", {
-      name: "Open Setup Profiles Editor",
-      exact: true,
-    })
-    .click();
+  await selectSettingsSection(profileDialog, "Tools");
+  const openProfileEditor = profileDialog.getByRole("button", {
+    name: "Open Setup Profiles Editor",
+    exact: true,
+  });
+  await selectSettingsSubtab(profileDialog, "Setup Profiles", openProfileEditor);
+  await openProfileEditor.click();
   const setupDialog = page.getByRole("dialog", { name: "Setup Profiles" });
   await expect(setupDialog).toBeVisible();
   await setupDialog
