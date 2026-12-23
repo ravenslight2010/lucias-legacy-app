@@ -1,0 +1,42 @@
+name: Auto-merge
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+
+jobs:
+  auto-merge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait until other checks finish
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 90); do
+            pending=$(gh pr checks "$PR_URL" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state == "PENDING" or .state == "QUEUED" or .state == "IN_PROGRESS")] | length' 2>/dev/null || echo 1)
+            if [ "$pending" = "0" ]; then
+              echo "Other checks finished."
+              break
+            fi
+            echo "Waiting on $pending check(s)..."
+            sleep 15
+          done
+      - name: Merge only if every other check passed
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          failed=$(gh pr checks "$PR_URL" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state == "FAILURE" or .state == "CANCELLED" or .state == "TIMED_OUT" or .state == "ACTION_REQUIRED")] | length')
+          if [ "$failed" != "0" ]; then
+            echo "Not merging. $failed check(s) failed."
+            exit 0
+          fi
+          gh pr merge "$PR_URL" --squash --auto || gh pr merge "$PR_URL" --squash
