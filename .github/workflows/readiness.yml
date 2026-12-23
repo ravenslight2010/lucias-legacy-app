@@ -39,10 +39,18 @@ jobs:
     uses: ./.github/workflows/pwa-checks.yml
   codeql:
     uses: ./.github/workflows/codeql.yml
+  installer:
+    uses: ./.github/workflows/installer-check.yml
+  actionlint:
+    uses: ./.github/workflows/actionlint.yml
+  schema:
+    uses: ./.github/workflows/schema-drift.yml
+  api-coverage:
+    uses: ./.github/workflows/api-coverage.yml
   summary:
     name: Legacy automated readiness result
     if: always()
-    needs: [workspace, security, browser, mobile, api-load, lockfile, codegen, pwa, codeql]
+    needs: [workspace, security, browser, mobile, api-load, lockfile, codegen, pwa, codeql, installer, actionlint, schema, api-coverage]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
