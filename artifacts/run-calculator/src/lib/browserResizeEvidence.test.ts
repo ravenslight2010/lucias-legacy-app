@@ -1,6 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { Page } from "@playwright/test";
-import { observeWebKitResizeEvidence } from "../../e2e/webkit-resize-observer-evidence";
+import {
+  isWebKitResizeObserverLoopNotification,
+  observeWebKitResizeEvidence,
+  WEBKIT_RESIZE_OBSERVER_LOOP_MESSAGE,
+} from "../../e2e/webkit-resize-observer-evidence";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -59,4 +63,19 @@ it("records bounded resize evidence without swallowing callbacks or browser erro
     .toEqual({ tag: "DIV", testId: "report-control", width: 12, height: 34 });
   expect(evidence.join("")).not.toContain("private-form-value");
   expect(evidence.join("")).not.toContain("private-form-text");
+});
+
+it("recognizes only the native WebKit resize-loop notification", () => {
+  expect(isWebKitResizeObserverLoopNotification({
+    name: "",
+    message: WEBKIT_RESIZE_OBSERVER_LOOP_MESSAGE,
+  })).toBe(true);
+  expect(isWebKitResizeObserverLoopNotification({
+    name: "Error",
+    message: WEBKIT_RESIZE_OBSERVER_LOOP_MESSAGE,
+  })).toBe(false);
+  expect(isWebKitResizeObserverLoopNotification({
+    name: "",
+    message: "ResizeObserver callback failed.",
+  })).toBe(false);
 });
