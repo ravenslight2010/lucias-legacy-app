@@ -626,3 +626,15 @@ test("scheduled production backup workflow is opt-in gated, non-cancelling, and 
   assert.doesNotMatch(source, /upload-artifact/);
   assert.doesNotMatch(source, /--passphrase/);
 });
+
+test("new CI gates use the built PWA paths and an isolated API coverage database", () => {
+  const pwa = read("pwa-checks.yml");
+  const coverage = read("api-coverage.yml");
+  assert.match(pwa, /test -f dist\/public\/manifest\.webmanifest/);
+  assert.match(pwa, /test -f dist\/public\/service-worker\.js/);
+  assert.match(coverage, /image: docker\.io\/library\/postgres:16/);
+  assert.match(coverage, /POSTGRES_DB: run_calc_e2e/);
+  assert.match(coverage, /DATABASE_URL: postgresql:\/\/postgres:postgres@127\.0\.0\.1:5432\/run_calc_e2e/);
+  assert.match(coverage, /pnpm --filter @workspace\/db run push/);
+  assert.match(coverage, /pnpm exec vitest run src\/lib --coverage/);
+});

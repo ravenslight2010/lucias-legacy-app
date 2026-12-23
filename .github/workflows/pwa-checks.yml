@@ -31,5 +31,5 @@ jobs:
         working-directory: artifacts/run-calculator
         run: |
           set -euo pipefail
-          test -f dist/manifest.webmanifest || test -f dist/manifest.json
-          test -f dist/sw.js || test -f dist/service-worker.js || find dist -name 'sw*.js' | grep -q .
+          test -f dist/public/manifest.webmanifest
+          test -f dist/public/service-worker.js

@@ -96,7 +96,7 @@ jobs:
         shell: bash
       - name: Make PostgreSQL tools available for isolated workload tests
         if: ${{ !cancelled() }}
-        run: echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
+        run: pg_config --bindir >> "$GITHUB_PATH"
         shell: bash
       - name: Run bounded synthetic workload and contention regressions
         if: ${{ !cancelled() }}
