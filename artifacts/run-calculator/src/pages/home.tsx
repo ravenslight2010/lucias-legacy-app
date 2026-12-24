@@ -218,6 +218,7 @@ import {
   subscribeRunValuesWrites,
 } from "../adapters/browserRunPersistence";
 import {
+  mergeDirtyFormRunValueEdits,
   applyAdvancedRunValueFieldsToLiveForm,
   markPendingRunValueEditsPersisted,
   mergePendingRunValueEdits,
@@ -503,6 +504,7 @@ import {
 import { captureOperationalIdentityFence, capturePreEndLifecycle, fenceActiveManualSectionValues, fencePendingEndSnapshots, fencePendingOperationalValues, flushOperationalIntentOutbox, getOperationalDeviceId, operationalIntentBlocksLifecycle, operationalIntentBlocksLifecycleAdoption, queueOperationalIntent, reportRejectedManualSectionErrors, retainOperationalSnapshotReview, setOperationalIntentCanonicalAdopter, setOperationalIntentIdentity, submitManualSection } from "../operationalIntentOutbox";
 import type { ManualSectionStockAdjustment } from "../operationalIntentOutbox";
 import {
+  COMMAND_OWNED_VALUE_FIELDS,
   MANUAL_SECTION_FIELDS,
   isStagedItemVersion,
   manualSectionForField,
@@ -7196,8 +7198,26 @@ export default function Home() {
           // carries the run's real stamp, so a re-push at the same stamp couldn't
           // overwrite it.
           const localVals = loadRunValues(id);
-          const pendingLocalEdits = loadRunValueLocalEdits(id);
+          let pendingLocalEdits = loadRunValueLocalEdits(id);
           const fieldVersions = remoteFieldVersions[id] ?? {};
+          const currentFormRunId =
+            dayStateRef.current.runs[dayStateRef.current.currentIndex]?.id;
+          if (id === currentFormRunId && screenMode === null) {
+            const liveFormValues = form.getValues();
+            const dirtyFormFields = (Object.keys(liveFormValues) as Array<keyof FormValues>)
+              .filter((field) =>
+                !COMMAND_OWNED_VALUE_FIELDS.includes(field)
+                && form.getFieldState(field, form.formState).isDirty,
+              );
+            pendingLocalEdits = mergeDirtyFormRunValueEdits(
+              pendingLocalEdits,
+              localVals,
+              liveFormValues,
+              dirtyFormFields,
+              localFieldVersions[id] ?? {},
+            );
+            saveRunValueLocalEdits(id, pendingLocalEdits);
+          }
           const acceptWholeRun = acceptRemoteRunValueOnSync(
             vals as FormValues,
             localVals,

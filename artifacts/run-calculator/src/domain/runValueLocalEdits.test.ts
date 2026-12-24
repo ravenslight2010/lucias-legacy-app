@@ -3,6 +3,7 @@ import { DEFAULT_VALUES } from "../types";
 import type { FormValues } from "../types";
 import {
   applyAdvancedRunValueFieldsToLiveForm,
+  mergeDirtyFormRunValueEdits,
   markPendingRunValueEditsPersisted,
   mergePendingRunValueEdits,
   reconcilePendingRunValueEdits,
@@ -11,6 +12,44 @@ import {
 } from "./runValueLocalEdits";
 
 describe("pending run-value field edits", () => {
+  it("journals dirty live-form values before a sync can reset the form", () => {
+    const baseline = {
+      ...DEFAULT_VALUES,
+      casesPerSkid: 0,
+      cycleSpeed: 30,
+    };
+    const liveValues = {
+      ...baseline,
+      casesPerSkid: 10,
+      cycleSpeed: 31,
+    };
+
+    const pending = mergeDirtyFormRunValueEdits(
+      {},
+      baseline,
+      liveValues,
+      ["casesPerSkid", "cycleSpeed"],
+      { casesPerSkid: 2, cycleSpeed: 4 },
+    );
+    const rebased = reconcileVersionedRunValues(
+      { ...baseline, cycleSpeed: 32 },
+      baseline,
+      pending,
+      { casesPerSkid: 2, cycleSpeed: 4 },
+      { casesPerSkid: 2, cycleSpeed: 5 },
+    );
+
+    expect(rebased.values.casesPerSkid).toBe(10);
+    expect(rebased.values.cycleSpeed).toBe(32);
+    expect(rebased.pending).toEqual({
+      casesPerSkid: {
+        before: { present: true, value: 0 },
+        after: { present: true, value: 10 },
+        fieldVersion: 2,
+      },
+    });
+  });
+
   it("preserves an offline field edit across an unrelated canonical update", () => {
     const baseline = { ...DEFAULT_VALUES, cycleSpeed: 30 };
     const local = { ...baseline, cycleSpeed: 31 };

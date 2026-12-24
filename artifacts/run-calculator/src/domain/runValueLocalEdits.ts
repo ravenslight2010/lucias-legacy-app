@@ -106,6 +106,25 @@ export function mergePendingRunValueEdits(
   return merged;
 }
 
+/**
+ * Adds currently dirty form fields to the durable edit journal before a sync
+ * frame can reset the form. The caller supplies only fields RHF identifies as
+ * operator-dirty; all other form values remain at the persisted baseline.
+ */
+export function mergeDirtyFormRunValueEdits(
+  pending: PendingRunValueEdits,
+  baseline: FormValues,
+  liveValues: FormValues,
+  dirtyFields: readonly (keyof FormValues)[],
+  fieldVersions: Readonly<Partial<Record<keyof FormValues, number>>> = {},
+): PendingRunValueEdits {
+  const dirtySnapshot = structuredClone(baseline);
+  for (const field of dirtyFields) {
+    setSnapshot(dirtySnapshot, field, snapshotField(liveValues, field));
+  }
+  return mergePendingRunValueEdits(pending, baseline, dirtySnapshot, fieldVersions);
+}
+
 /** Marks the latest journal values as locally durable after their value write succeeds. */
 export function markPendingRunValueEditsPersisted(
   pending: PendingRunValueEdits,
