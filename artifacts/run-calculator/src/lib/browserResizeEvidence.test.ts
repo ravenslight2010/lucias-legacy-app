@@ -28,11 +28,32 @@ it("records bounded resize evidence without swallowing callbacks or browser erro
   vi.stubGlobal("window", fakeWindow);
   const page = {
     on: vi.fn((_name, handler) => { consoleMessage = handler; }),
-    addInitScript: vi.fn(async (script, argument) => script(argument)),
+    addInitScript: vi.fn(async (
+      script: string | ((argument: unknown) => void),
+      argument: unknown,
+    ) => {
+      const body = typeof script === "string"
+        ? script
+        : `(${script.toString()})(${JSON.stringify(argument)});`;
+      const executeSerializedInitScript = new Function(
+        "window",
+        "performance",
+        "console",
+        body,
+      ) as (
+        windowValue: typeof fakeWindow,
+        performanceValue: { now: () => number },
+        consoleValue: { debug: (message: string) => void },
+      ) => void;
+      executeSerializedInitScript(
+        fakeWindow,
+        { now: () => 123 },
+        {
+          debug: (message) => consoleMessage({ text: () => String(message) }),
+        },
+      );
+    }),
   } as unknown as Page;
-  vi.spyOn(console, "debug").mockImplementation((text) => {
-    consoleMessage({ text: () => String(text) });
-  });
 
   const evidence = await observeWebKitResizeEvidence(page);
   const callback = vi.fn();

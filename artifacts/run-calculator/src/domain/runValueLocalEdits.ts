@@ -151,6 +151,30 @@ export function reconcileVersionedRunValues(
   return { values, pending: rebased.pending };
 }
 
+/**
+ * Adopt only fields whose canonical revision advanced into the visible form.
+ * Other live fields may contain newer keystrokes that are not yet durable.
+ */
+export function applyAdvancedRunValueFieldsToLiveForm(
+  live: FormValues,
+  reconciled: FormValues,
+  localFieldVersions: Readonly<Partial<Record<keyof FormValues, number>>>,
+  remoteFieldVersions: Readonly<Partial<Record<keyof FormValues, number>>>,
+): { values: FormValues; updatedFields: Array<keyof FormValues> } {
+  const values = structuredClone(live);
+  const updatedFields: Array<keyof FormValues> = [];
+  for (const [field, remoteVersion] of Object.entries(remoteFieldVersions) as Array<
+    [keyof FormValues, number]
+  >) {
+    if (remoteVersion <= (localFieldVersions[field] ?? 0)) continue;
+    const remoteSnapshot = snapshotField(reconciled, field);
+    if (sameSnapshot(snapshotField(values, field), remoteSnapshot)) continue;
+    setSnapshot(values, field, remoteSnapshot);
+    updatedFields.push(field);
+  }
+  return { values, updatedFields };
+}
+
 /** Removes edits already acknowledged by the server without applying stale data. */
 export function removeAcknowledgedRunValueEdits(
   remote: FormValues,
