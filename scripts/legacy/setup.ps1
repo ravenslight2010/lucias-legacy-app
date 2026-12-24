@@ -215,10 +215,36 @@ function Ensure-PostgresService([string]$Bin) {
   $serviceName = "postgresql-x64-$version"
   $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
   if (-not $service) { Fail "PostgreSQL service $serviceName was not found" }
+  $serviceConfig = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction Stop
+  if ($serviceConfig.StartMode -eq "Disabled") {
+    Info "Enabling required PostgreSQL service $serviceName"
+    Set-Service -Name $serviceName -StartupType Manual -ErrorAction Stop
+  }
 
   if ($service.Status -eq "Stopped") {
     Info "Starting PostgreSQL service $serviceName"
-    Start-Service -Name $serviceName -ErrorAction Stop
+    try {
+      Start-Service -Name $serviceName -ErrorAction Stop
+    } catch {
+      $serviceConfig = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
+      if ($serviceConfig) {
+        Info "PostgreSQL service state=$($serviceConfig.State), startMode=$($serviceConfig.StartMode)"
+        $dataMatch = [regex]::Match($serviceConfig.PathName, '-D\s+"([^"]+)"')
+        if ($dataMatch.Success) {
+          $logDirectory = Join-Path $dataMatch.Groups[1].Value "log"
+          if (Test-Path $logDirectory) {
+            $serverLog = Get-ChildItem $logDirectory -File -ErrorAction SilentlyContinue |
+              Sort-Object LastWriteTime -Descending |
+              Select-Object -First 1
+            if ($serverLog) {
+              Get-Content -LiteralPath $serverLog.FullName -Tail 20 -ErrorAction SilentlyContinue |
+                ForEach-Object { Info "PostgreSQL: $_" }
+            }
+          }
+        }
+      }
+      throw
+    }
   } elseif ($service.Status -eq "Paused") {
     Info "Resuming PostgreSQL service $serviceName"
     Resume-Service -Name $serviceName -ErrorAction Stop

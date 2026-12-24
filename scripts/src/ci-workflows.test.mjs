@@ -52,10 +52,12 @@ test("Windows installer CI installs the checked revision and starts PostgreSQL b
   assert.match(installer, /LEGACY_INSTALLER_REF/);
   assert.match(installer, /LEGACY_INSTALLER_REPOSITORY/);
   assert.match(installer, /LEGACY_INSTALLER_REPOSITORY -notmatch/);
-  assert.match(installer, /https:\/\/api\.github\.com\/repos\//);
-  assert.match(installer, /https:\/\/codeload\.github\.com\//);
+  assert.ok(installer.includes("https://api.github.com/repos/"));
+  assert.ok(installer.includes("https://codeload.github.com/"));
   assert.match(installer, /\[0-9a-fA-F\]\{40\}/);
   assert.match(setup, /function Ensure-PostgresService/);
+  assert.match(setup, /StartMode -eq "Disabled"/);
+  assert.match(setup, /Set-Service -Name \$serviceName -StartupType Manual/);
   assert.match(setup, /Start-Service -Name \$serviceName/);
   assert.match(setup, /pg_isready\.exe/);
   assert.match(setup, /WaitForStatus/);
