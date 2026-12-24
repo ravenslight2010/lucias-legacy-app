@@ -100,12 +100,20 @@ test("the app runtime and shared Node types stay aligned at Node 26", () => {
   assert.match(read("playwright.yml"), /ubuntu24\.04-node26-/);
 });
 
-test("one automatic orchestrator runs all gates on pull requests and branches", () => {
+test("one automatic orchestrator runs all gates on branch pushes", () => {
   const source = read("readiness.yml");
-  assert.match(source, /pull_request:/);
   assert.match(source, /push:\s*\n\s+branches: \["\*\*"\]/);
+  assert.match(source, /workflow_dispatch:/);
   assert.match(source, /schedule:/);
+  assert.doesNotMatch(source, /^\s+pull_request:/m);
   assert.match(source, /needs: \[workspace, security, browser, api-load, lockfile, codegen, pwa, codeql, installer, actionlint, schema, api-coverage\]/);
+  const autoMerge = read("auto-merge.yml");
+  assert.match(autoMerge, /workflows:\s*\["Legacy automated readiness"\]/);
+  assert.match(autoMerge, /workflow_run\.event == 'push'/);
+  assert.match(autoMerge, /headRefOid == \$sha/);
+  assert.match(autoMerge, /gh pr checks/);
+  assert.match(autoMerge, /gh pr merge "\$pr_url" --squash --auto/);
+  assert.doesNotMatch(autoMerge, /--auto\s*\|\|/);
   assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
   assert.match(read("api-load-workload.yml"), /workflow_call:/);
   const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());
