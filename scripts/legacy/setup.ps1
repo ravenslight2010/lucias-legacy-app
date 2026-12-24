@@ -117,6 +117,11 @@ function Ensure-PostgresService([string]$Bin) {
   $version = Split-Path -Leaf (Split-Path -Parent $Bin)
   $expectedServiceName = "postgresql-x64-$version"
   $pgCtlPath = Join-Path $Bin "pg_ctl.exe"
+  $readyProbe = Join-Path $Bin "pg_isready.exe"
+  if (-not (Test-Path $readyProbe)) { Fail "PostgreSQL readiness probe was not found at $readyProbe" }
+  & $readyProbe -h 127.0.0.1 -p 5432 -U postgres -d postgres -t 1 1>$null 2>$null
+  $postgresReady = $LASTEXITCODE -eq 0
+
   $serviceConfig = $null
   try {
     $serviceConfigs = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
@@ -131,10 +136,7 @@ function Ensure-PostgresService([string]$Bin) {
     $serviceName = $serviceConfig.Name
     Save-PostgresServiceName $serviceName
   }
-  $readyProbe = Join-Path $Bin "pg_isready.exe"
-  if (-not (Test-Path $readyProbe)) { Fail "PostgreSQL readiness probe was not found at $readyProbe" }
-  & $readyProbe -h 127.0.0.1 -p 5432 -U postgres -d postgres -t 1 1>$null 2>$null
-  if ($LASTEXITCODE -eq 0) {
+  if ($postgresReady) {
     Info "PostgreSQL already accepts connections on 127.0.0.1:5432"
     return
   }
