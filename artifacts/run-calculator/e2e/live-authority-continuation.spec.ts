@@ -490,6 +490,16 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
       const selectedRun = await canonical(b.page, date);
       expect(selectedRun.runValues[runIds[0]]?.casesOnCurrentSkid).toBe(2);
       await expect(b.page.getByTestId("input-casesNeeded")).toHaveValue("220");
+      await expect.poll(
+        () => readPendingManual(b.page, b.userId, runIds[0], "packaging"),
+        { timeout: API_TIMEOUT },
+      ).toMatchObject({
+        owner: `live:${b.userId}`,
+        runId: runIds[0],
+        section: "packaging",
+        values: { casesOnCurrentSkid: 1 },
+        deliveryState: "rejected",
+      });
       const retained = await readPendingManual(b.page, b.userId, runIds[0], "packaging");
       expect(retained).toMatchObject({
         owner: `live:${b.userId}`,
