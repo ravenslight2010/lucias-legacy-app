@@ -67,6 +67,10 @@ test("Windows installer CI installs the checked revision and starts PostgreSQL b
   assert.match(setup, /Start-Service -Name \$serviceName/);
   assert.match(setup, /pg_isready\.exe/);
   assert.match(setup, /WaitForStatus/);
+  assert.ok(setup.includes("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'legacy')"));
+  assert.ok(setup.indexOf('if ($LASTEXITCODE -ne 0) { Fail "Could not check whether database legacy exists" }') <
+    setup.indexOf('if ($exists.Trim() -ne "t") {'));
+  assert.ok(setup.includes('if ($env:CI -eq "1" -and $dataMatch.Success) {'));
   assert.ok(setup.indexOf("Ensure-PostgresService -Bin $bin") < setup.indexOf("$pwFile"));
 });
 

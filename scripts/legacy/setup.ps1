@@ -105,7 +105,7 @@ function Ensure-PostgresService([string]$Bin) {
       if ($serviceConfig) {
         Info "PostgreSQL service state=$($serviceConfig.State), startMode=$($serviceConfig.StartMode)"
         $dataMatch = [regex]::Match($serviceConfig.PathName, '-D\s+"([^"]+)"')
-        if ($dataMatch.Success) {
+        if ($env:CI -eq "1" -and $dataMatch.Success) {
           $logDirectory = Join-Path $dataMatch.Groups[1].Value "log"
           if (Test-Path $logDirectory) {
             $serverLog = Get-ChildItem $logDirectory -File -ErrorAction SilentlyContinue |
@@ -224,8 +224,9 @@ function Ensure-Postgres {
   $maintenanceRoleSql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'audit_maintenance') THEN CREATE ROLE audit_maintenance NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS; END IF; END `$`$;"
   & psql -U postgres -h 127.0.0.1 -d postgres -c $maintenanceRoleSql
   if ($LASTEXITCODE -ne 0) { Fail "Could not provision audit_maintenance role" }
-  $exists = & psql -U postgres -h 127.0.0.1 -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'legacy'"
-  if ($exists.Trim() -ne "1") {
+  $exists = [string](& psql -U postgres -h 127.0.0.1 -d postgres -tAc "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'legacy')")
+  if ($LASTEXITCODE -ne 0) { Fail "Could not check whether database legacy exists" }
+  if ($exists.Trim() -ne "t") {
     & psql -U postgres -h 127.0.0.1 -d postgres -c "CREATE DATABASE legacy OWNER legacy;"
     if ($LASTEXITCODE -ne 0) { Fail "Could not create database legacy" }
   }
