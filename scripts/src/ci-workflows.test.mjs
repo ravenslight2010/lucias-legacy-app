@@ -625,7 +625,7 @@ test("multi-device browsers and API helpers share their configured local ports",
   ), "utf8");
 
   assert.match(harness, /return releaseBrowserBaseUrl\(fallback\)/);
-  assert.match(config, /localServers \? localApiPort : "8080"/);
+  assert.match(config, /localServers \? localApiPort : process\.env\.RELEASE_BROWSER_API_PORT \?\? "8080"/);
   assert.match(config, /requires PLAYWRIGHT_API_BASE_URL to use local API port/);
   assert.doesNotMatch(packageJson.scripts["test:e2e:multi-device"], /PLAYWRIGHT_API_BASE_URL=.*8080/);
 });
