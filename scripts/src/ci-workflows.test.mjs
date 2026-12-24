@@ -45,9 +45,14 @@ test("Windows installer CI installs the checked revision and starts PostgreSQL b
   const workflow = read("windows-installer.yml");
   const installer = readFileSync(new URL("../../Get-Legacy.cmd", import.meta.url), "utf8");
   const setup = readFileSync(new URL("../../scripts/legacy/setup.ps1", import.meta.url), "utf8");
+  const installerCheck = read("installer-check.yml");
   const serviceSetup = setup.slice(
     setup.indexOf("function Ensure-PostgresService"),
     setup.indexOf("function Ensure-Pnpm"),
+  );
+  const serviceSelection = setup.slice(
+    setup.indexOf("function Select-PostgresServiceConfig"),
+    setup.indexOf("function Ensure-PostgresService"),
   );
 
   assert.match(workflow, /LEGACY_INSTALLER_REF: "\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}"/);
@@ -63,8 +68,11 @@ test("Windows installer CI installs the checked revision and starts PostgreSQL b
   assert.match(setup, /Start-Service -Name \$serviceName/);
   assert.match(setup, /pg_isready\.exe/);
   assert.ok(serviceSetup.indexOf("& $readyProbe") < serviceSetup.indexOf("Get-CimInstance"));
-  assert.match(serviceSetup, /\.PathName\.IndexOf\(\$pgCtlPath/);
+  assert.match(serviceSetup, /Select-PostgresServiceConfig/);
+  assert.match(serviceSelection, /\.PathName\.IndexOf\(\$PgCtlPath/);
+  assert.match(serviceSelection, /\$serviceConfig = \$serviceCandidates \| Select-Object -First 1/);
   assert.match(serviceSetup, /No PostgreSQL service for executable/);
+  assert.match(installerCheck, /test-postgres-service-selection\.ps1/);
   assert.match(setup, /WaitForStatus/);
   assert.ok(setup.includes("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'legacy')"));
   assert.ok(setup.indexOf('if ($LASTEXITCODE -ne 0) { Fail "Could not check whether database legacy exists" }') <
