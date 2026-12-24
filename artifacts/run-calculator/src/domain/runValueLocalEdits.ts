@@ -162,6 +162,22 @@ export function reconcileVersionedRunValues(
 }
 
 /**
+ * Compare a reconciled form with the server values after applying the same
+ * canonical normalization used before persistence. A partial legacy run may
+ * omit the current-skid counter, while the client consistently stores it as 0.
+ */
+export function runValueSyncNeedsRepush(
+  accepted: FormValues,
+  remote: FormValues,
+): boolean {
+  const canonicalRemote = {
+    ...remote,
+    casesOnCurrentSkid: Math.round(Number(remote.casesOnCurrentSkid) || 0),
+  };
+  return !deepEqual(accepted, canonicalRemote);
+}
+
+/**
  * Adopt only fields whose canonical revision advanced into the visible form.
  * Other live fields may contain newer keystrokes that are not yet durable.
  */
