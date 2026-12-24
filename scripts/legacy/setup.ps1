@@ -210,6 +210,40 @@ function Test-Pnpm {
   return $LASTEXITCODE -eq 0 -and ($out -match "10\.")
 }
 
+function Ensure-PostgresService([string]$Bin) {
+  $version = Split-Path -Leaf (Split-Path -Parent $Bin)
+  $serviceName = "postgresql-x64-$version"
+  $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+  if (-not $service) { Fail "PostgreSQL service $serviceName was not found" }
+
+  if ($service.Status -eq "Stopped") {
+    Info "Starting PostgreSQL service $serviceName"
+    Start-Service -Name $serviceName -ErrorAction Stop
+  } elseif ($service.Status -eq "Paused") {
+    Info "Resuming PostgreSQL service $serviceName"
+    Resume-Service -Name $serviceName -ErrorAction Stop
+  }
+
+  $service = Get-Service -Name $serviceName -ErrorAction Stop
+  $service.WaitForStatus(
+    [System.ServiceProcess.ServiceControllerStatus]::Running,
+    [TimeSpan]::FromSeconds(90)
+  )
+
+  $readyProbe = Join-Path $Bin "pg_isready.exe"
+  if (-not (Test-Path $readyProbe)) { Fail "PostgreSQL readiness probe was not found at $readyProbe" }
+  $deadline = (Get-Date).AddSeconds(120)
+  while ((Get-Date) -lt $deadline) {
+    & $readyProbe -h 127.0.0.1 -p 5432 -U postgres -d postgres -t 1 1>$null 2>$null
+    if ($LASTEXITCODE -eq 0) {
+      Info "PostgreSQL service $serviceName accepts connections on 127.0.0.1:5432"
+      return
+    }
+    Start-Sleep -Seconds 1
+  }
+  Fail "PostgreSQL service $serviceName did not accept connections on 127.0.0.1:5432 within 120 seconds"
+}
+
 function Ensure-Pnpm {
   Step "pnpm 10.26.1"
   if ($TestMode) { Info "Test mode substituted pnpm setup"; return }
@@ -267,6 +301,7 @@ function Ensure-Postgres {
   if (-not $bin) { Fail "PostgreSQL bin directory not found after install" }
   Info "Using PostgreSQL at $bin"
   $env:Path = "$bin;$env:Path"
+  Ensure-PostgresService -Bin $bin
   $pwFile = Join-Path $InstallRoot "config\postgres-password.txt"
   if (-not (Test-Path $pwFile)) {
     $pw = -join ((48..57 + 65..90 + 97..122) | Get-Random -Count 24 | ForEach-Object { [char]$_ })
