@@ -21,16 +21,15 @@ caused the test to fail without exercising the intended profile behavior.
 pending-run profile tests. Require a started run and its adopted receipt only
 when the test proceeds into lifecycle actions or automatic tracking.
 
-For browser tests that exercise a new run's first form edit, wait for the
-selected run to appear in canonical day state; do not require every locally
-stored field revision to equal the server map first. Reserve exact revision
-adoption assertions for tests whose behavior depends on field-level conflict
-resolution.
+An unstarted blank run may stay local-only until its first form edit is saved.
+Do not gate that first edit on the run already appearing in canonical day state.
+Use the selected UI run and settled startup sync as the pre-edit baseline, then
+verify canonical persistence after the first edit and before Start.
 
-**Why:** Full-browser CI showed the early-edit tests could remain blocked at
-startup while the local field-revision map differed from the server map, before
-they reached the edit and persistence assertions they were meant to cover.
+**Why:** Full-browser CI timed out when a first-edit test waited for the server
+to contain the blank run before performing the edit that creates its canonical
+record.
 
-**How to apply:** Gate initial form edits on the canonical selected-run identity
-and current sync state. Check exact local/server field revisions only when the
-test specifically validates revision adoption or stale-edit conflict handling.
+**How to apply:** Let the initial edit establish the server baseline. Require a
+canonical run receipt before lifecycle actions or automatic tracking, and
+reserve exact field-revision assertions for tests that exercise revision policy.

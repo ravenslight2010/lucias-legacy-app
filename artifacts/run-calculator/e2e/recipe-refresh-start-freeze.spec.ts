@@ -750,7 +750,7 @@ function canonicalRunValue(serialized: string): string {
   // unprofiled run's authored ingredient names or quantities.
   for (const field of [
     "doughRecipe",
-    "sauceRecipe",
+    "frontlineRecipe",
     "app1CheeseRecipe",
     "app2CheeseRecipe",
   ]) {
