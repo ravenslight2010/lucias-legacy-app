@@ -5724,6 +5724,7 @@ describe("/sync/today — client-local-date keying", () => {
       dayState: { date, runs: [], stagedItems: {}, stagedItemVersions: {} },
       runValues: {},
       runValuesUpdatedAt: {},
+      runValueFieldVersions: {},
       resetEpoch: 0,
       rollover: false,
       canonicalRevision: 0,
@@ -9343,7 +9344,12 @@ describe("/sync/events — date-scoped broadcasts", () => {
       expect(syncSnapshotId(peer.baseline)).toBe(peer.snapshotId);
       const next = { ...peer.baseline };
       for (const [section, value] of Object.entries(frame.data as Record<string, unknown>)) {
-        if (section === "runValues" || section === "runValuesUpdatedAt" || section === "packagingProgress") {
+        if (
+          section === "runValues"
+          || section === "runValuesUpdatedAt"
+          || section === "runValueFieldVersions"
+          || section === "packagingProgress"
+        ) {
           const merged = { ...(next[section] ?? {}) };
           for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
             if (child === null) delete merged[key];
