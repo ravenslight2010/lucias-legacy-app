@@ -230,7 +230,7 @@ function Ensure-PostgresService([string]$Bin) {
       if ($serviceConfig) {
         Info "PostgreSQL service state=$($serviceConfig.State), startMode=$($serviceConfig.StartMode)"
         $dataMatch = [regex]::Match($serviceConfig.PathName, '-D\s+"([^"]+)"')
-        if ($dataMatch.Success) {
+        if ($env:CI -eq "1" -and $dataMatch.Success) {
           $logDirectory = Join-Path $dataMatch.Groups[1].Value "log"
           if (Test-Path $logDirectory) {
             $serverLog = Get-ChildItem $logDirectory -File -ErrorAction SilentlyContinue |
