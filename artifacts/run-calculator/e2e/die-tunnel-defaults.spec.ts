@@ -75,6 +75,9 @@ async function signUpAndDismissOnboarding(
 async function openRunForm(page: Page): Promise<void> {
   // The first account in an isolated lane is a manager and already has access
   // to line settings. Later accounts use the normal supervisor PIN flow.
+  // A reload can render the default operator control before /api/me finishes,
+  // so wait for the authenticated shell to settle before choosing a role path.
+  await expect(page.getByTestId("app-loading")).toBeHidden();
   const managerAccount = page.getByRole("button", { name: "Manager account", exact: true });
   const mode = page.getByRole("button", { name: "Enter supervisor mode", exact: true });
   await expect(managerAccount.or(mode)).toBeVisible();
