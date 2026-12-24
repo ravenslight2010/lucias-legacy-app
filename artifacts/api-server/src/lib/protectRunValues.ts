@@ -1559,32 +1559,32 @@ export function sanitizeSyncPayload(payload: unknown): unknown {
       // Cap the number of run-value entries to MAX_RUNS so this map cannot be
       // used to store an unbounded number of run objects.
       if (isPlainObject(val)) {
-        const capped: Record<string, unknown> = {};
-        let count = 0;
+        const cappedEntries: Array<[string, unknown]> = [];
         for (const [k, v] of Object.entries(val)) {
-          if (count >= MAX_RUNS) break;
-          capped[k] = v;
-          count++;
+          if (cappedEntries.length >= MAX_RUNS) break;
+          cappedEntries.push([k, v]);
         }
-        out[key] = capped;
+        out[key] = Object.fromEntries(cappedEntries);
       }
     } else if (key === "runValueFieldVersions") {
       if (isPlainObject(val)) {
-        const capped: Record<string, Record<string, number>> = {};
+        const cappedEntries: Array<[string, Record<string, number>]> = [];
         for (const [runId, rawVersions] of Object.entries(val).slice(0, MAX_RUNS)) {
           if (!isPlainObject(rawVersions)) continue;
-          const fieldVersions: Record<string, number> = {};
+          const fieldVersionEntries: Array<[string, number]> = [];
           for (const [field, version] of Object.entries(rawVersions).slice(0, 300)) {
             if (
               field.length <= 128
               && typeof version === "number"
               && Number.isSafeInteger(version)
               && version >= 0
-            ) fieldVersions[field] = version;
+            ) fieldVersionEntries.push([field, version]);
           }
-          if (Object.keys(fieldVersions).length > 0) capped[runId] = fieldVersions;
+          if (fieldVersionEntries.length > 0) {
+            cappedEntries.push([runId, Object.fromEntries(fieldVersionEntries)]);
+          }
         }
-        out[key] = capped;
+        out[key] = Object.fromEntries(cappedEntries);
       }
     } else if (key === "packagingProgress") {
       // Cap at MAX_RUNS entries; each entry must have only finite nonnegative

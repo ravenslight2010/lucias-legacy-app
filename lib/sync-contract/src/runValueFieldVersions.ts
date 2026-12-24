@@ -46,17 +46,17 @@ export function stampChangedRunValueFieldVersions(
   const previousVersions = isRecord(previousRecord.runValueFieldVersions)
     ? previousRecord.runValueFieldVersions
     : {};
-  const versions: RunValueFieldVersions = {};
+  const versions = new Map<string, Record<string, number>>();
 
   for (const [runId, rawNextValues] of Object.entries(next.runValues)) {
     if (!isRecord(rawNextValues)) continue;
     const oldValues = isRecord(previousValues[runId]) ? previousValues[runId] : {};
     const oldVersions = isRecord(previousVersions[runId]) ? previousVersions[runId] : {};
-    const runVersions: Record<string, number> = {};
+    const runVersions = new Map<string, number>();
 
     for (const [field, version] of Object.entries(oldVersions)) {
       if (typeof version === "number" && Number.isSafeInteger(version) && version >= 0) {
-        runVersions[field] = version;
+        runVersions.set(field, version);
       }
     }
 
@@ -68,15 +68,17 @@ export function stampChangedRunValueFieldVersions(
         wasPresent !== isPresent
         || (wasPresent && !sameValue(oldValues[field], rawNextValues[field]))
       ) {
-        runVersions[field] = validVersion(oldVersions[field]) + 1;
+        runVersions.set(field, validVersion(oldVersions[field]) + 1);
       }
     }
 
-    if (Object.keys(runVersions).length > 0) versions[runId] = runVersions;
+    if (runVersions.size > 0) {
+      versions.set(runId, Object.fromEntries(runVersions));
+    }
   }
 
   const result = { ...next };
-  if (Object.keys(versions).length > 0) result.runValueFieldVersions = versions;
+  if (versions.size > 0) result.runValueFieldVersions = Object.fromEntries(versions);
   else delete result.runValueFieldVersions;
   return result;
 }

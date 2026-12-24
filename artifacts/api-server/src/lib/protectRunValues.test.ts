@@ -1152,6 +1152,22 @@ describe("sanitizeSyncPayload", () => {
     expect(Object.keys(out.runValues as object).length).toBe(50);
   });
 
+  it("preserves prototype-named run keys as data without mutating prototypes", () => {
+    const payload = JSON.parse(
+      '{"runValues":{"__proto__":{"casesNeeded":12}},"runValueFieldVersions":{"__proto__":{"__proto__":3}}}',
+    ) as Record<string, unknown>;
+    const out = sanitizeSyncPayload(payload) as Record<string, unknown>;
+    const runValues = out.runValues as Record<string, unknown>;
+    const versions = out.runValueFieldVersions as Record<string, Record<string, number>>;
+
+    expect(Object.hasOwn(runValues, "__proto__")).toBe(true);
+    expect(runValues["__proto__"]).toEqual({ casesNeeded: 12 });
+    expect(Object.hasOwn(versions, "__proto__")).toBe(true);
+    expect(Object.hasOwn(versions["__proto__"], "__proto__")).toBe(true);
+    expect(versions["__proto__"]["__proto__"]).toBe(3);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
   it("caps runValuesUpdatedAt at MAX_RUNS (50) keys", () => {
     const runValuesUpdatedAt: Record<string, unknown> = {};
     for (let i = 0; i < 60; i++) runValuesUpdatedAt[`r${i}`] = Date.now();
