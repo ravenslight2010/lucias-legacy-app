@@ -129,6 +129,36 @@ async function settleStartupBeforeEditing(page: Page): Promise<void> {
       .locator("xpath=following-sibling::strong[1]"),
   ).toHaveText("0 active", { timeout: 20_000 });
   await syncStatus.click();
+
+  const identity = page.getByTestId("run-identity");
+  await expect(identity).toHaveAttribute("data-run-id", /\S+/);
+  const runId = (await identity.getAttribute("data-run-id"))!;
+  const date = await page.evaluate(() => {
+    const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as { date?: string };
+    return day.date ?? "";
+  });
+  expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  await expect.poll(async () => {
+    const response = await page.request.get(`/api/sync/today?today=${date}`, {
+      headers: { "cache-control": "no-cache" },
+    });
+    if (!response.ok()) return false;
+    const canonical = await response.json() as {
+      runValues?: Record<string, unknown>;
+      runValueFieldVersions?: Record<string, Record<string, number>>;
+    };
+    const remoteVersions = canonical.runValueFieldVersions?.[runId];
+    if (!canonical.runValues?.[runId] || !remoteVersions || Object.keys(remoteVersions).length === 0) {
+      return false;
+    }
+    const localVersions = await page.evaluate((id) => {
+      const all = JSON.parse(localStorage.getItem("run-calc-runvalues-field-versions") ?? "{}") as
+        Record<string, Record<string, number>>;
+      return all[id] ?? {};
+    }, runId);
+    return Object.entries(remoteVersions).every(([field, version]) => localVersions[field] === version);
+  }, { timeout: 25_000 }).toBe(true);
+  await expect(identity).toHaveAttribute("data-run-id", runId);
 }
 
 async function configureLineSetup(page: Page): Promise<void> {
