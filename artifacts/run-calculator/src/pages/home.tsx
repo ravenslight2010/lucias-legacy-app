@@ -7186,12 +7186,15 @@ export default function Home() {
           let acceptedVals = localVals;
           if (hasFieldVersionContract) {
             const remoteVals = vals as FormValues;
+            const remoteWinsUnversionedFields = acceptWholeRun
+              || (acceptRemoteDay && !isEmptyOverPopulated(remoteVals, localVals));
             const fieldMerge = reconcileVersionedRunValues(
               remoteVals,
               localVals,
               pendingLocalEdits,
               localFieldVersions[id] ?? {},
               fieldVersions,
+              remoteWinsUnversionedFields,
             );
             acceptedVals = {
               ...fieldMerge.values,

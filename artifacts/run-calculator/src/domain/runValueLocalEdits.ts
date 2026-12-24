@@ -115,9 +115,10 @@ export function reconcilePendingRunValueEdits(
  * Reconciles a complete local run against canonical field revisions.
  *
  * A newer remote field revision always wins, even if its value happens to
- * equal the local edit's old baseline. Fields with unchanged revisions keep
- * their local value; pending journal entries also survive when their baseline
- * revision is still current.
+ * equal the local edit's old baseline. Pending journal entries survive only
+ * when their baseline revision is still current. Fields missing a remote
+ * revision use the caller's run-level winner; equal revisions otherwise leave
+ * the canonical value in place unless a pending edit proves local intent.
  */
 export function reconcileVersionedRunValues(
   remote: FormValues,
@@ -125,6 +126,7 @@ export function reconcileVersionedRunValues(
   pending: PendingRunValueEdits,
   localFieldVersions: Readonly<Partial<Record<keyof FormValues, number>>>,
   remoteFieldVersions: Readonly<Partial<Record<keyof FormValues, number>>>,
+  remoteWinsUnversionedFields = false,
 ): { values: FormValues; pending: PendingRunValueEdits } {
   const rebased = reconcilePendingRunValueEdits(remote, pending, remoteFieldVersions);
   const values = rebased.values;
@@ -135,17 +137,25 @@ export function reconcileVersionedRunValues(
 
   for (const field of fields) {
     if (rebased.pending[field]) continue;
+    if (!Object.hasOwn(remoteFieldVersions, field)) {
+      if (!remoteWinsUnversionedFields) {
+        const localSnapshot = snapshotField(local, field);
+        if (!sameSnapshot(snapshotField(remote, field), localSnapshot)) {
+          setSnapshot(values, field, localSnapshot);
+        }
+      }
+      continue;
+    }
     const remoteVersion = remoteFieldVersions[field] ?? 0;
     const localVersion = localFieldVersions[field] ?? 0;
-    if (
-      !Object.hasOwn(remoteFieldVersions, field)
-      && localVersion > 0
-    ) continue;
-    if (localVersion < remoteVersion) continue;
-    const localSnapshot = snapshotField(local, field);
-    if (!sameSnapshot(snapshotField(remote, field), localSnapshot)) {
-      setSnapshot(values, field, localSnapshot);
+    if (localVersion > remoteVersion) {
+      const localSnapshot = snapshotField(local, field);
+      if (!sameSnapshot(snapshotField(remote, field), localSnapshot)) {
+        setSnapshot(values, field, localSnapshot);
+      }
     }
+    // Otherwise the canonical value wins when revisions match; a real unsent
+    // edit is preserved by the journal above.
   }
 
   return { values, pending: rebased.pending };
