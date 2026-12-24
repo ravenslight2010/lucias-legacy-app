@@ -85,6 +85,25 @@ function Test-Pnpm {
   return $LASTEXITCODE -eq 0 -and ($out -match "10\.")
 }
 
+function Select-PostgresServiceConfig(
+  [object[]]$ServiceConfigs,
+  [string]$PgCtlPath,
+  [string]$ExpectedServiceName
+) {
+  $serviceCandidates = $ServiceConfigs |
+    Where-Object {
+      $_.PathName -and
+      $_.PathName.IndexOf($PgCtlPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+    }
+  $serviceConfig = $serviceCandidates |
+    Where-Object { $_.Name -eq $ExpectedServiceName } |
+    Select-Object -First 1
+  if (-not $serviceConfig) {
+    $serviceConfig = $serviceCandidates | Select-Object -First 1
+  }
+  return $serviceConfig
+}
+
 function Ensure-PostgresService([string]$Bin) {
   $version = Split-Path -Leaf (Split-Path -Parent $Bin)
   $expectedServiceName = "postgresql-x64-$version"
@@ -97,17 +116,11 @@ function Ensure-PostgresService([string]$Bin) {
   }
 
   $pgCtlPath = Join-Path $Bin "pg_ctl.exe"
-  $serviceCandidates = Get-CimInstance -ClassName Win32_Service -ErrorAction Stop |
-    Where-Object {
-      $_.PathName -and
-      $_.PathName.IndexOf($pgCtlPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
-    }
-  $serviceConfig = $serviceCandidates |
-    Where-Object { $_.Name -eq $expectedServiceName } |
-    Select-Object -First 1
-  if (-not $serviceConfig) {
-    $serviceConfig = $serviceCandidates | Select-Object -First 1
-  }
+  $serviceConfigs = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
+  $serviceConfig = Select-PostgresServiceConfig `
+    -ServiceConfigs $serviceConfigs `
+    -PgCtlPath $pgCtlPath `
+    -ExpectedServiceName $expectedServiceName
   if (-not $serviceConfig) {
     Fail "No PostgreSQL service for executable $pgCtlPath was found"
   }
