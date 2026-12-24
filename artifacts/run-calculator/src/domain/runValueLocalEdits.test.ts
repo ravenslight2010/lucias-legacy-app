@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VALUES } from "../types";
 import {
+  applyAdvancedRunValueFieldsToLiveForm,
   mergePendingRunValueEdits,
   reconcilePendingRunValueEdits,
   reconcileVersionedRunValues,
@@ -169,5 +170,28 @@ describe("pending run-value field edits", () => {
       present: true,
       value: 150,
     });
+  });
+
+  it("adopts untouched canonical fields without overwriting a newer live edit", () => {
+    const live = {
+      ...DEFAULT_VALUES,
+      approxLineSpeed: 30,
+      casesNeeded: 175,
+    };
+    const reconciled = {
+      ...DEFAULT_VALUES,
+      approxLineSpeed: 40,
+      casesNeeded: 150,
+    };
+
+    const result = applyAdvancedRunValueFieldsToLiveForm(
+      live,
+      reconciled,
+      { approxLineSpeed: 3, casesNeeded: 2 },
+      { approxLineSpeed: 4, casesNeeded: 2 },
+    );
+
+    expect(result.values).toMatchObject({ approxLineSpeed: 40, casesNeeded: 175 });
+    expect(result.updatedFields).toEqual(["approxLineSpeed"]);
   });
 });

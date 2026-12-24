@@ -218,6 +218,7 @@ import {
   subscribeRunValuesWrites,
 } from "../adapters/browserRunPersistence";
 import {
+  applyAdvancedRunValueFieldsToLiveForm,
   reconcilePendingRunValueEdits,
   reconcileVersionedRunValues,
   removeAcknowledgedRunValueEdits,
@@ -7309,10 +7310,13 @@ export default function Home() {
             && id === dayStateRef.current.runs[dayStateRef.current.currentIndex]?.id
           ) {
             const currentFormValues = form.getValues();
-            for (const [field, remoteVersion] of Object.entries(fieldVersions)) {
-              if (remoteVersion <= (localFieldVersions[id]?.[field as keyof FormValues] ?? 0)) continue;
-              const key = field as keyof FormValues;
-              if (deepEqual(currentFormValues[key], acceptedVals[key])) continue;
+            const formRebase = applyAdvancedRunValueFieldsToLiveForm(
+              currentFormValues,
+              acceptedVals,
+              localFieldVersions[id] ?? {},
+              fieldVersions,
+            );
+            for (const key of formRebase.updatedFields) {
               form.setValue(key, acceptedVals[key] as never, {
                 shouldDirty: false,
                 shouldTouch: false,
