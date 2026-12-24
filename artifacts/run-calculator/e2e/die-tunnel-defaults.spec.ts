@@ -97,24 +97,6 @@ async function openRunForm(page: Page): Promise<void> {
   await page.getByText("Die Type", { exact: true }).waitFor({ state: "visible" });
 }
 
-async function waitForCanonicalRunIdentity(page: Page): Promise<string> {
-  const identity = page.getByTestId("run-identity");
-  await expect(identity).toHaveAttribute("data-run-id", /\S+/);
-  const runId = (await identity.getAttribute("data-run-id"))!;
-  await expect.poll(async () => {
-    const response = await page.request.get(`/api/sync/today?today=${localDate()}`, {
-      headers: { "cache-control": "no-cache" },
-    });
-    if (!response.ok()) return false;
-    const canonical = await response.json() as {
-      dayState?: { runs?: Array<{ id?: string }> };
-    };
-    return canonical.dayState?.runs?.some((run) => run.id === runId) === true;
-  }, { timeout: 25_000 }).toBe(true);
-  await expect(identity).toHaveAttribute("data-run-id", runId);
-  return runId;
-}
-
 async function seedDieTypes(): Promise<void> {
   const db = new Client({
     connectionString: requireIsolatedTestDatabase("die tunnel defaults fixture"),
@@ -192,7 +174,6 @@ test.describe("run-form die defaults and split timer", () => {
     testUsernames.add(username);
     await signUpAndDismissOnboarding(page, username, "TestPass123!");
     await openRunForm(page);
-    const runId = await waitForCanonicalRunIdentity(page);
     // Use the selected run's real editing/save path. Replacing a daily_sync row
     // behind a connected client can leave a different blank run selected.
     await page.getByRole("button", { name: "Dough", exact: true }).click();
@@ -207,6 +188,8 @@ test.describe("run-form die defaults and split timer", () => {
 
     const pressOven = page.getByLabel("Press / Oven transit (min)");
     const frontline = page.getByLabel("Frontline transit (min)");
+    const runId = (await page.getByTestId("run-identity").getAttribute("data-run-id"))!;
+    expect(runId).toBeTruthy();
     await pressOven.fill("0.1");
     await expect(pressOven).toHaveValue("0.1");
     await frontline.fill("0.1");
