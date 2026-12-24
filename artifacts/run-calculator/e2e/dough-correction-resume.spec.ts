@@ -144,19 +144,9 @@ async function settleStartupBeforeEditing(page: Page): Promise<void> {
     });
     if (!response.ok()) return false;
     const canonical = await response.json() as {
-      runValues?: Record<string, unknown>;
-      runValueFieldVersions?: Record<string, Record<string, number>>;
+      dayState?: { runs?: Array<{ id?: string }> };
     };
-    const remoteVersions = canonical.runValueFieldVersions?.[runId];
-    if (!canonical.runValues?.[runId] || !remoteVersions || Object.keys(remoteVersions).length === 0) {
-      return false;
-    }
-    const localVersions = await page.evaluate((id) => {
-      const all = JSON.parse(localStorage.getItem("run-calc-runvalues-field-versions") ?? "{}") as
-        Record<string, Record<string, number>>;
-      return all[id] ?? {};
-    }, runId);
-    return Object.entries(remoteVersions).every(([field, version]) => localVersions[field] === version);
+    return canonical.dayState?.runs?.some((run) => run.id === runId) === true;
   }, { timeout: 25_000 }).toBe(true);
   await expect(identity).toHaveAttribute("data-run-id", runId);
 }

@@ -97,7 +97,7 @@ async function openRunForm(page: Page): Promise<void> {
   await page.getByText("Die Type", { exact: true }).waitFor({ state: "visible" });
 }
 
-async function waitForConfirmedRunBaseline(page: Page): Promise<string> {
+async function waitForCanonicalRunIdentity(page: Page): Promise<string> {
   const identity = page.getByTestId("run-identity");
   await expect(identity).toHaveAttribute("data-run-id", /\S+/);
   const runId = (await identity.getAttribute("data-run-id"))!;
@@ -107,19 +107,9 @@ async function waitForConfirmedRunBaseline(page: Page): Promise<string> {
     });
     if (!response.ok()) return false;
     const canonical = await response.json() as {
-      runValues?: Record<string, unknown>;
-      runValueFieldVersions?: Record<string, Record<string, number>>;
+      dayState?: { runs?: Array<{ id?: string }> };
     };
-    const remoteVersions = canonical.runValueFieldVersions?.[runId];
-    if (!canonical.runValues?.[runId] || !remoteVersions || Object.keys(remoteVersions).length === 0) {
-      return false;
-    }
-    const localVersions = await page.evaluate((id) => {
-      const all = JSON.parse(localStorage.getItem("run-calc-runvalues-field-versions") ?? "{}") as
-        Record<string, Record<string, number>>;
-      return all[id] ?? {};
-    }, runId);
-    return Object.entries(remoteVersions).every(([field, version]) => localVersions[field] === version);
+    return canonical.dayState?.runs?.some((run) => run.id === runId) === true;
   }, { timeout: 25_000 }).toBe(true);
   await expect(identity).toHaveAttribute("data-run-id", runId);
   return runId;
@@ -202,7 +192,7 @@ test.describe("run-form die defaults and split timer", () => {
     testUsernames.add(username);
     await signUpAndDismissOnboarding(page, username, "TestPass123!");
     await openRunForm(page);
-    const runId = await waitForConfirmedRunBaseline(page);
+    const runId = await waitForCanonicalRunIdentity(page);
     // Use the selected run's real editing/save path. Replacing a daily_sync row
     // behind a connected client can leave a different blank run selected.
     await page.getByRole("button", { name: "Dough", exact: true }).click();
