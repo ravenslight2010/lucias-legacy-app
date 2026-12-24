@@ -4357,6 +4357,42 @@ describe("POST /sync/operational-intents — canonical transitions", () => {
     expect(stale.data.dayState.runs.find((run: any) => run.id === RUN).pausedAt).toBeUndefined();
   });
 
+  it("advances field versions for stock initialized by a superseded matching Start", async () => {
+    const startedAt = Date.now() - 60_000;
+    await db.update(dailySyncTable).set({
+      data: {
+        dayState: {
+          date: DATE,
+          runs: [{ id: RUN, brand: "Acme", flavor: "Pep", startedAt, metaUpdatedAt: startedAt }],
+        },
+        runValues: { [RUN]: { sauceStockInitialized: false, sauceStockBarrels: 0 } },
+        runValuesUpdatedAt: { [RUN]: startedAt },
+        runValueFieldVersions: { [RUN]: { sauceStockInitialized: 2, sauceStockBarrels: 2 } },
+      },
+    }).where(and(eq(dailySyncTable.date, DATE), eq(dailySyncTable.scope, "live")));
+
+    const replay = await post(intent("matching-start-replay", "stale-generation", "lifecycle", {
+      lifecycle: "start",
+      effectiveAt: startedAt,
+    }));
+
+    expect(replay.outcome).toBe("superseded");
+    expect(replay.data.runValues[RUN]).toMatchObject({
+      sauceStockInitialized: true,
+      sauceStockBarrels: 2,
+    });
+    expect(replay.data.runValueFieldVersions[RUN]).toMatchObject({
+      sauceStockInitialized: 3,
+      sauceStockBarrels: 3,
+      sauceStockAnchorNetSec: 1,
+      sauceStockCorrectionGeneration: 1,
+    });
+
+    const row = await db.select().from(dailySyncTable)
+      .where(and(eq(dailySyncTable.date, DATE), eq(dailySyncTable.scope, "live"))).then((rows) => rows[0]);
+    expect((row.data as any).runValueFieldVersions[RUN]).toEqual(replay.data.runValueFieldVersions[RUN]);
+  });
+
   it("fences stale snapshots and colliding command IDs after a canonical control", async () => {
     const now = Date.now();
     const initial = {
@@ -5236,6 +5272,7 @@ describe("POST /sync/schedule-swap — atomic date-scoped schedule exchange", ()
   const originalSource = {
     dayState: { date: sourceDate, runs: [{ id: "source-run", brand: "Source" }], breaks: { break1: 20 } },
     runValues: { "source-run": { casesNeeded: 12 } },
+    runValueFieldVersions: { "source-run": { casesNeeded: 4 } },
     runValuesUpdatedAt: { "source-run": 101 },
     packagingProgress: { "source-run": { casesOnCurrentSkid: 3 } },
     doughTimerControls: { "source-run": { generation: "source-generation" } },
@@ -5245,6 +5282,7 @@ describe("POST /sync/schedule-swap — atomic date-scoped schedule exchange", ()
   const originalDestination = {
     dayState: { date: destinationDate, runs: [{ id: "destination-run", brand: "Destination" }], breaks: { break1: 40 } },
     runValues: { "destination-run": { casesNeeded: 24 } },
+    runValueFieldVersions: { "destination-run": { casesNeeded: 9 } },
     runValuesUpdatedAt: { "destination-run": 202 },
     packagingProgress: { "destination-run": { casesOnCurrentSkid: 6 } },
     autoTrackCoordination: { version: 1, runs: { "destination-run": { case: { sequence: 2 } } } },
@@ -5287,6 +5325,7 @@ describe("POST /sync/schedule-swap — atomic date-scoped schedule exchange", ()
     expect(source.data).toMatchObject({
       dayState: { date: sourceDate, runs: [{ id: "destination-run" }], breaks: { break1: 40 } },
       runValues: originalDestination.runValues,
+      runValueFieldVersions: { "destination-run": { casesNeeded: 10 } },
       runValuesUpdatedAt: originalDestination.runValuesUpdatedAt,
       packagingProgress: originalDestination.packagingProgress,
       autoTrackCoordination: originalDestination.autoTrackCoordination,
@@ -5296,6 +5335,7 @@ describe("POST /sync/schedule-swap — atomic date-scoped schedule exchange", ()
     expect(destination.data).toMatchObject({
       dayState: { date: destinationDate, runs: [{ id: "source-run" }], breaks: { break1: 20 } },
       runValues: originalSource.runValues,
+      runValueFieldVersions: { "source-run": { casesNeeded: 5 } },
       runValuesUpdatedAt: originalSource.runValuesUpdatedAt,
       packagingProgress: originalSource.packagingProgress,
       doughTimerControls: originalSource.doughTimerControls,
@@ -5493,6 +5533,10 @@ describe("POST /sync/schedule-move — atomic run relocation", () => {
       "move-run": { casesNeeded: 18 },
       "stay-run": { casesNeeded: 7 },
     },
+    runValueFieldVersions: {
+      "move-run": { casesNeeded: 4 },
+      "stay-run": { casesNeeded: 2 },
+    },
     runValuesUpdatedAt: { "move-run": 101, "stay-run": 102 },
     packagingProgress: {
       "move-run": { casesOnCurrentSkid: 3 },
@@ -5512,6 +5556,7 @@ describe("POST /sync/schedule-move — atomic run relocation", () => {
   const destinationData = {
     dayState: { date: destinationDate, runs: [{ id: "destination-run", brand: "Destination" }], breaks: { break1: 40 } },
     runValues: { "destination-run": { casesNeeded: 6 } },
+    runValueFieldVersions: { "destination-run": { casesNeeded: 6 } },
     runValuesUpdatedAt: { "destination-run": 202 },
     packagingProgress: { "destination-run": { casesOnCurrentSkid: 2 } },
     brands: ["Destination factory list"],
@@ -5570,6 +5615,8 @@ describe("POST /sync/schedule-move — atomic run relocation", () => {
     });
     expect((destination.data as any).dayState.runs.map((run: any) => run.id)).toEqual(["destination-run", "move-run"]);
     expect((destination.data as any).runValues["move-run"]).toEqual({ casesNeeded: 18 });
+    expect((destination.data as any).runValueFieldVersions["move-run"]).toEqual({ casesNeeded: 5 });
+    expect((destination.data as any).runValueFieldVersions["destination-run"]).toEqual({ casesNeeded: 6 });
     expect((destination.data as any).runValuesUpdatedAt["move-run"]).toBe(101);
     expect((destination.data as any).packagingProgress["move-run"]).toEqual({ casesOnCurrentSkid: 3 });
     expect((destination.data as any).doughTimerControls["move-run"]).toEqual({ generation: "move-generation" });
@@ -10293,6 +10340,60 @@ describe("PUT /sync — payload sanitizer", () => {
     const res = await fetch(`${baseUrl}/api/sync/${DATE}`, { headers: authHeaders() });
     return (await res.json()) as Record<string, unknown>;
   }
+
+  it("rejects a merged-size write instead of silently dropping canonical run data", async () => {
+    await seedCanonicalSync(DATE, {
+      dayState: { date: DATE, runs: [{ id: "budget-run", brand: "Acme", flavor: "Pep" }], resetAt: 0 },
+      runValues: { "budget-run": { casesNeeded: 10 } },
+      runValuesUpdatedAt: { "budget-run": 1 },
+      runValueFieldVersions: { "budget-run": { casesNeeded: 1 } },
+    }, 7);
+    const rowBefore = await db.select().from(dailySyncTable)
+      .where(and(eq(dailySyncTable.date, DATE), eq(dailySyncTable.scope, "live"))).then((rows) => rows[0]);
+    const read = await fetch(`${baseUrl}/api/sync/${DATE}`, { headers: authHeaders() });
+    const canonical = await read.json() as Record<string, any>;
+    const snapshotId = read.headers.get("x-sync-snapshot");
+    expect(snapshotId).toBeTruthy();
+    const largeValues = Object.fromEntries(Array.from({ length: 300 }, (_, index) => [
+      `field-${String(index).padStart(3, "0")}-${"k".repeat(115)}`,
+      "x".repeat(1490),
+    ]));
+    const payload = {
+      ...canonical,
+      syncVersion: 1,
+      completeness: "complete",
+      baseSnapshotId: snapshotId,
+      runValues: {
+        ...canonical.runValues,
+        "budget-run": largeValues,
+      },
+      runValuesUpdatedAt: { ...canonical.runValuesUpdatedAt, "budget-run": Date.now() },
+    };
+    const budget = 512 * 1024;
+    expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(budget);
+    const generatedVersions = Object.fromEntries(Object.keys(largeValues).map((field) => [field, 1]));
+    const stampedSize = {
+      ...payload,
+      runValueFieldVersions: {
+        ...canonical.runValueFieldVersions,
+        "budget-run": generatedVersions,
+      },
+    };
+    expect(Buffer.byteLength(JSON.stringify(stampedSize))).toBeGreaterThan(budget);
+
+    const response = await fetch(`${baseUrl}/api/sync/today?today=${DATE}`, {
+      method: "PUT",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({ senderId: "budget-test", payload }),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "SYNC_RUN_STATE_BUDGET_EXCEEDED" });
+
+    const row = await db.select().from(dailySyncTable)
+      .where(and(eq(dailySyncTable.date, DATE), eq(dailySyncTable.scope, "live"))).then((rows) => rows[0]);
+    expect(row.canonicalRevision).toBe(7);
+    expect(row.data).toEqual(rowBefore.data);
+  });
 
   it("strips unknown top-level keys from the persisted blob", async () => {
     await putPayload({

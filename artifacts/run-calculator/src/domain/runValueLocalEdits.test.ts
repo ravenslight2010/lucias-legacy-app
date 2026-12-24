@@ -3,6 +3,7 @@ import { DEFAULT_VALUES } from "../types";
 import type { FormValues } from "../types";
 import {
   applyAdvancedRunValueFieldsToLiveForm,
+  markPendingRunValueEditsPersisted,
   mergePendingRunValueEdits,
   reconcilePendingRunValueEdits,
   reconcileVersionedRunValues,
@@ -114,6 +115,61 @@ describe("pending run-value field edits", () => {
 
     expect(result.values.approxLineSpeed).toBe(30);
     expect(result.pending).toEqual({});
+  });
+
+  it("rebases a newer local edit when canonical sync acknowledges its prior local value", () => {
+    const baseline = { ...DEFAULT_VALUES, cycleSpeed: 30 };
+    const first = mergePendingRunValueEdits(
+      {},
+      baseline,
+      { ...baseline, cycleSpeed: 31 },
+      { cycleSpeed: 4 },
+    );
+    const durableFirst = markPendingRunValueEditsPersisted(first);
+    const newer = mergePendingRunValueEdits(
+      durableFirst,
+      { ...baseline, cycleSpeed: 31 },
+      { ...baseline, cycleSpeed: 32 },
+      { cycleSpeed: 4 },
+    );
+    const result = reconcileVersionedRunValues(
+      { ...baseline, cycleSpeed: 31 },
+      { ...baseline, cycleSpeed: 32 },
+      newer,
+      { cycleSpeed: 4 },
+      { cycleSpeed: 5 },
+    );
+
+    expect(result.values.cycleSpeed).toBe(32);
+    expect(result.pending.cycleSpeed).toMatchObject({
+      before: { present: true, value: 31 },
+      after: { present: true, value: 32 },
+      fieldVersion: 5,
+      localHistory: [],
+    });
+  });
+
+  it("keeps a durable local revert pending until the server acknowledges it", () => {
+    const baseline = { ...DEFAULT_VALUES, cycleSpeed: 30 };
+    const first = markPendingRunValueEditsPersisted(mergePendingRunValueEdits(
+      {},
+      baseline,
+      { ...baseline, cycleSpeed: 31 },
+      { cycleSpeed: 4 },
+    ));
+    const reverted = mergePendingRunValueEdits(
+      first,
+      { ...baseline, cycleSpeed: 31 },
+      baseline,
+      { cycleSpeed: 4 },
+    );
+
+    expect(reverted.cycleSpeed).toMatchObject({
+      before: { present: true, value: 30 },
+      after: { present: true, value: 30 },
+      fieldVersion: 4,
+      localHistory: [{ present: true, value: 31 }],
+    });
   });
 
   it("preserves an unrelated local field when only the remote field revision advanced", () => {

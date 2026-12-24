@@ -215,12 +215,10 @@ export async function reconcileOperationalIntentInTransaction(
     }
   }
 
-  if (applied.outcome === "accepted") {
-    applied.data = stampChangedRunValueFieldVersions(
-      existing?.data ?? emptySyncData(intent.date),
-      applied.data,
-    ) as typeof applied.data;
-  }
+  applied.data = stampChangedRunValueFieldVersions(
+    existing?.data ?? emptySyncData(intent.date),
+    applied.data,
+  ) as typeof applied.data;
 
   const canonicalRevision = (existing?.canonicalRevision ?? 0) + 1;
   if (existing) {

@@ -40,6 +40,10 @@ function decodePendingRunValueEdits(value: unknown): PendingRunValueEdits | null
     if (!FORM_VALUE_FIELDS.has(field) || !candidate || typeof candidate !== "object") continue;
     const edit = candidate as Record<string, unknown>;
     if (!isFieldSnapshot(edit.before) || !isFieldSnapshot(edit.after)) continue;
+    const persistedAfter = isFieldSnapshot(edit.persistedAfter) ? edit.persistedAfter : undefined;
+    const localHistory = Array.isArray(edit.localHistory)
+      ? edit.localHistory.filter(isFieldSnapshot).slice(-8)
+      : [];
     decoded[field as keyof FormValues] = {
       before: edit.before,
       after: edit.after,
@@ -49,6 +53,8 @@ function decodePendingRunValueEdits(value: unknown): PendingRunValueEdits | null
         && edit.fieldVersion >= 0
           ? edit.fieldVersion
           : 0,
+      ...(persistedAfter ? { persistedAfter } : {}),
+      ...(localHistory.length ? { localHistory } : {}),
     } satisfies PendingRunValueEdit;
   }
   return decoded;
