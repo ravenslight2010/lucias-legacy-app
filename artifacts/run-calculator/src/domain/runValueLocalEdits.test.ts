@@ -141,6 +141,62 @@ describe("pending run-value field edits", () => {
     expect(result.pending.casesNeeded?.fieldVersion).toBe(2);
   });
 
+  it("uses the run-level winner for fields without a remote revision", () => {
+    const remote = { ...DEFAULT_VALUES, casesNeeded: 100, cycleSpeed: 30 };
+    const local = { ...remote, casesNeeded: 150, cycleSpeed: 35 };
+    const pending = mergePendingRunValueEdits(
+      {},
+      remote,
+      { ...remote, casesNeeded: 150 },
+      { casesNeeded: 2 },
+    );
+
+    const result = reconcileVersionedRunValues(
+      remote,
+      local,
+      pending,
+      { casesNeeded: 2 },
+      { casesNeeded: 2, approxLineSpeed: 4 },
+      true,
+    );
+
+    expect(result.values.cycleSpeed).toBe(30);
+    expect(result.values.casesNeeded).toBe(150);
+    expect(result.pending.casesNeeded?.fieldVersion).toBe(2);
+  });
+
+  it("keeps unversioned local fields when the local run wins", () => {
+    const remote = { ...DEFAULT_VALUES, casesNeeded: 100, cycleSpeed: 30 };
+    const local = { ...remote, casesNeeded: 150, cycleSpeed: 35 };
+
+    const result = reconcileVersionedRunValues(
+      remote,
+      local,
+      {},
+      { cycleSpeed: 3 },
+      { casesNeeded: 2 },
+      false,
+    );
+
+    expect(result.values.cycleSpeed).toBe(35);
+    expect(result.values.casesNeeded).toBe(100);
+  });
+
+  it("prefers canonical values when equal revisions disagree without a journal", () => {
+    const remote = { ...DEFAULT_VALUES, cycleSpeed: 30 };
+    const local = { ...remote, cycleSpeed: 35 };
+
+    const result = reconcileVersionedRunValues(
+      remote,
+      local,
+      {},
+      { cycleSpeed: 4 },
+      { cycleSpeed: 4 },
+    );
+
+    expect(result.values.cycleSpeed).toBe(30);
+  });
+
   it("keeps a journal-only edit when stale recovery updates another field", () => {
     const stored = {
       ...DEFAULT_VALUES,
