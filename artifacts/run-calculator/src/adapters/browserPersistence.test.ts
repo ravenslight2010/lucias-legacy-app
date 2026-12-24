@@ -92,6 +92,19 @@ describe("browser run persistence", () => {
       "run-a": { pressOvenMin: 2, frontlineMin: 5 },
     });
   });
+
+  it("persists prior local writes needed to rebase a queued edit", () => {
+    const edit = {
+      before: { present: true, value: 30 },
+      after: { present: true, value: 32 },
+      fieldVersion: 4,
+      persistedAfter: { present: true, value: 31 },
+      localHistory: [{ present: true, value: 31 }],
+    };
+    saveRunValueLocalEdits("run-a", { cycleSpeed: edit });
+
+    expect(loadRunValueLocalEdits("run-a")).toEqual({ cycleSpeed: edit });
+  });
 });
 
 describe("browser reset persistence", () => {

@@ -10,7 +10,7 @@ const localServers = process.env.RELEASE_BROWSER_LOCAL_SERVERS === "1";
 const localApiPort = process.env.RELEASE_BROWSER_API_PORT ?? "18083";
 if (!process.env.PLAYWRIGHT_API_BASE_URL) {
   process.env.PLAYWRIGHT_API_BASE_URL =
-    `http://127.0.0.1:${localServers ? localApiPort : "8080"}`;
+    `http://127.0.0.1:${localServers ? localApiPort : process.env.RELEASE_BROWSER_API_PORT ?? "8080"}`;
 } else if (localServers) {
   const configuredApi = new URL(process.env.PLAYWRIGHT_API_BASE_URL);
   if (

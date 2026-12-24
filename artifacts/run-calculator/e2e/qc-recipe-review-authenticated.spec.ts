@@ -65,11 +65,26 @@ async function openRecipeReview(page: Page): Promise<void> {
   await expect(page.getByTestId("qc-recipe-review")).toBeVisible();
 }
 
-async function saveEditorValue(page: Page, input: Locator, value: string) {
+async function saveEditorValue(
+  page: Page,
+  input: Locator,
+  field: "name" | "notes",
+  value: string,
+) {
   await expect(input).toBeVisible();
   const responsePromise = page.waitForResponse((response) =>
     new URL(response.url()).pathname.endsWith("/api/dough-recipes") &&
-    response.request().method() === "POST",
+    response.request().method() === "POST" &&
+    (() => {
+      try {
+        const body = response.request().postDataJSON() as {
+          items?: Array<Record<string, unknown>>;
+        };
+        return body.items?.some((item) => item[field] === value) ?? false;
+      } catch {
+        return false;
+      }
+    })(),
   );
   await input.fill(value);
   await input.press("Tab");
@@ -88,7 +103,7 @@ async function saveEditorValue(page: Page, input: Locator, value: string) {
 
 async function saveNotesThroughEditor(page: Page, note: string) {
   const input = page.getByTestId("dough-recipe-editor").getByPlaceholder(/Notes \(optional\)/);
-  return saveEditorValue(page, input, note);
+  return saveEditorValue(page, input, "notes", note);
 }
 
 async function submitDecision(
@@ -331,6 +346,7 @@ test("editor-applied recipe revisions have scoped QC review, stale conflict prot
     await saveEditorValue(
       editorPage,
       editorPage.getByTestId("dough-recipe-editor").getByPlaceholder(/Recipe name/),
+      "name",
       recipeName,
     );
     await saveNotesThroughEditor(editorPage, "Synthetic applied revision one");

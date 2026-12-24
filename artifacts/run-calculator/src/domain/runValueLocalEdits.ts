@@ -11,6 +11,10 @@ export interface PendingRunValueEdit {
   after: PersistedFieldSnapshot;
   /** Canonical field revision observed when this local edit began. */
   fieldVersion?: number;
+  /** Local values already written durably and therefore possibly accepted remotely. */
+  persistedAfter?: PersistedFieldSnapshot;
+  /** Prior local writes that may appear in an older canonical recovery response. */
+  localHistory?: PersistedFieldSnapshot[];
 }
 
 export type PendingRunValueEdits = Partial<
@@ -45,6 +49,19 @@ function setSnapshot(
   else delete record[field];
 }
 
+const MAX_LOCAL_HISTORY = 8;
+
+function withLocalHistory(
+  edit: PendingRunValueEdit,
+  snapshot: PersistedFieldSnapshot,
+): PendingRunValueEdit {
+  if ((edit.localHistory ?? []).some((value) => sameSnapshot(value, snapshot))) return edit;
+  return {
+    ...edit,
+    localHistory: [...(edit.localHistory ?? []), snapshot].slice(-MAX_LOCAL_HISTORY),
+  };
+}
+
 /**
  * Extends a durable edit journal with a newly persisted form write. Keeping the
  * earliest baseline lets later edits to the same field remain attributable.
@@ -68,17 +85,40 @@ export function mergePendingRunValueEdits(
 
     const existing = merged[field];
     const original = existing?.before ?? before;
-    if (sameSnapshot(original, after)) {
+    let updated = existing ? { ...existing, before: original, after } : {
+      before: original,
+      after,
+      fieldVersion: fieldVersions[field] ?? 0,
+    };
+    if (
+      existing?.persistedAfter
+      && !sameSnapshot(existing.persistedAfter, after)
+    ) {
+      updated = withLocalHistory(updated, existing.persistedAfter);
+      delete updated.persistedAfter;
+    }
+    if (sameSnapshot(original, after) && (updated.localHistory?.length ?? 0) === 0) {
       delete merged[field];
     } else {
-      merged[field] = {
-        before: original,
-        after,
-        fieldVersion: existing?.fieldVersion ?? fieldVersions[field] ?? 0,
-      };
+      merged[field] = updated;
     }
   }
   return merged;
+}
+
+/** Marks the latest journal values as locally durable after their value write succeeds. */
+export function markPendingRunValueEditsPersisted(
+  pending: PendingRunValueEdits,
+  values?: FormValues,
+): PendingRunValueEdits {
+  return Object.fromEntries(
+    Object.entries(pending).flatMap(([rawField, edit]) => {
+      if (!edit) return [];
+      const field = rawField as keyof FormValues;
+      if (values && !sameSnapshot(edit.after, snapshotField(values, field))) return [[rawField, edit]];
+      return [[rawField, { ...edit, persistedAfter: edit.after }]];
+    }),
+  ) as PendingRunValueEdits;
 }
 
 /**
@@ -97,13 +137,21 @@ export function reconcilePendingRunValueEdits(
   >) {
     if (!edit) continue;
     const remoteVersion = fieldVersions[field];
-    if (
-      remoteVersion === undefined
-        ? (edit.fieldVersion ?? 0) > 0
-        : remoteVersion > (edit.fieldVersion ?? 0)
-    ) continue;
     const canonical = snapshotField(remote, field);
     if (sameSnapshot(canonical, edit.after)) continue;
+    if (remoteVersion === undefined && (edit.fieldVersion ?? 0) > 0) continue;
+    if (remoteVersion !== undefined && remoteVersion > (edit.fieldVersion ?? 0)) {
+      if (!(edit.localHistory ?? []).some((value) => sameSnapshot(canonical, value))) continue;
+      const rebased = {
+        ...edit,
+        before: canonical,
+        fieldVersion: remoteVersion,
+        localHistory: [],
+      };
+      setSnapshot(values, field, edit.after);
+      remaining[field] = rebased;
+      continue;
+    }
     if (!sameSnapshot(canonical, edit.before)) continue;
     setSnapshot(values, field, edit.after);
     remaining[field] = edit;
@@ -213,14 +261,21 @@ export function removeAcknowledgedRunValueEdits(
   >) {
     if (!edit) continue;
     const remoteVersion = fieldVersions[field];
-    if (
-      remoteVersion === undefined
-        ? (edit.fieldVersion ?? 0) > 0
-        : remoteVersion > (edit.fieldVersion ?? 0)
-    ) continue;
-    if (!sameSnapshot(snapshotField(remote, field), edit.after)) {
-      remaining[field] = edit;
+    const canonical = snapshotField(remote, field);
+    if (sameSnapshot(canonical, edit.after)) continue;
+    if (remoteVersion === undefined && (edit.fieldVersion ?? 0) > 0) continue;
+    if (remoteVersion !== undefined && remoteVersion > (edit.fieldVersion ?? 0)) {
+      if ((edit.localHistory ?? []).some((value) => sameSnapshot(canonical, value))) {
+        remaining[field] = {
+          ...edit,
+          before: canonical,
+          fieldVersion: remoteVersion,
+          localHistory: [],
+        };
+      }
+      continue;
     }
+    remaining[field] = edit;
   }
   return remaining;
 }

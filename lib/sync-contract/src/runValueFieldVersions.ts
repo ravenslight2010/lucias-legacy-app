@@ -1,6 +1,7 @@
 export type RunValueFieldVersions = Record<string, Record<string, number>>;
 
 type JsonRecord = Record<string, unknown>;
+export type RunValueVersionIdMapping = { from: string; to: string };
 
 function isRecord(value: unknown): value is JsonRecord {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -26,6 +27,53 @@ function validVersion(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
     ? value
     : 0;
+}
+
+/**
+ * Carry field-version history with run values when schedule operations relocate
+ * them. The source values themselves are not copied; only server-owned counters
+ * are mapped into the destination's previous document before it is stamped.
+ */
+export function carryRunValueFieldVersions(
+  destination: unknown,
+  source: unknown,
+  mappings: readonly RunValueVersionIdMapping[],
+): Record<string, unknown> {
+  const target = isRecord(destination) ? destination : {};
+  const targetVersions = isRecord(target.runValueFieldVersions) ? target.runValueFieldVersions : {};
+  const sourceRecord = isRecord(source) ? source : {};
+  const sourceVersions = isRecord(sourceRecord.runValueFieldVersions)
+    ? sourceRecord.runValueFieldVersions
+    : {};
+  const versions = new Map<string, Map<string, number>>();
+
+  const getRun = (runId: string) => {
+    let fields = versions.get(runId);
+    if (!fields) {
+      fields = new Map();
+      versions.set(runId, fields);
+    }
+    return fields;
+  };
+  const mergeRun = (toId: string, raw: unknown) => {
+    if (!isRecord(raw)) return;
+    const fields = getRun(toId);
+    for (const [field, value] of Object.entries(raw)) {
+      if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) {
+        fields.set(field, Math.max(fields.get(field) ?? 0, value));
+      }
+    }
+  };
+
+  for (const [runId, fields] of Object.entries(targetVersions)) mergeRun(runId, fields);
+  for (const { from, to } of mappings) mergeRun(to, sourceVersions[from]);
+
+  return {
+    ...target,
+    runValueFieldVersions: Object.fromEntries(
+      [...versions].map(([runId, fields]) => [runId, Object.fromEntries(fields)]),
+    ),
+  };
 }
 
 /**

@@ -30,8 +30,16 @@ import {
   relocateValues,
   swapDateScopedScheduleState,
 } from "@workspace/schedule-move";
-import { protectRunValues, preserveAndInvalidateAutoTrackCoordination, sanitizeSyncPayload, isSyncPayloadTooLarge, capMergedResult } from "../lib/protectRunValues";
 import {
+  protectRunValues,
+  preserveAndInvalidateAutoTrackCoordination,
+  sanitizeSyncPayload,
+  isSyncPayloadTooLarge,
+  capMergedResult,
+  MergedRunStateWouldBeDroppedError,
+} from "../lib/protectRunValues";
+import {
+  carryRunValueFieldVersions,
   mergeStagedItemsOnServer,
   stampChangedRunValueFieldVersions,
   syncHeartbeatInterval,
@@ -239,6 +247,7 @@ type ProtectedUpsertResult = {
   staleEpoch?: number;
   legacyRejected?: boolean;
   operationalRejected?: boolean;
+  runStateBudgetRejected?: boolean;
 };
 
 const LEGACY_SYNC_SUNSET = "Wed, 21 Oct 2026 00:00:00 GMT";
@@ -1718,20 +1727,38 @@ async function upsertProtected(
           : mergeStagedItemsOnServer(incomingDay, existingDay, {
               acceptCurrentBaseSnapshot: currentBaseSnapshotValidated,
             }).conflictCount;
-        const protectedData = completeSyncData(capMergedResult(protectRunValues(serverOwnedPayload, canonicalExisting, {
-          allowRunListReplacement: date > clientTodayDate,
-          // The exact locked snapshot is the causal ordering signal for
-          // versioned writes. Changed run values from that base are accepted
-          // regardless of client clock order and receive a server-time stamp.
-          acceptCurrentBaseRunValueEdits: currentBaseSnapshotValidated,
-          nowMs: serverTime,
-          enforceOperationalAuthority: true,
-        }))) as Record<string, any>;
-        canonicalizePepNames(protectedData);
-        applyResetBoundary(protectedData, existing?.data, date === clientTodayDate);
-        const m = capMergedResult(
-          stampChangedRunValueFieldVersions(canonicalExisting, protectedData),
-        ) as Record<string, any>;
+        let m: Record<string, any>;
+        try {
+          const protectedData = completeSyncData(capMergedResult(
+            protectRunValues(serverOwnedPayload, canonicalExisting, {
+              allowRunListReplacement: date > clientTodayDate,
+              // The exact locked snapshot is the causal ordering signal for
+              // versioned writes. Changed run values from that base are accepted
+              // regardless of client clock order and receive a server-time stamp.
+              acceptCurrentBaseRunValueEdits: currentBaseSnapshotValidated,
+              nowMs: serverTime,
+              enforceOperationalAuthority: true,
+            }),
+            { rejectIfRunStateWouldBeDropped: true },
+          )) as Record<string, any>;
+          canonicalizePepNames(protectedData);
+          applyResetBoundary(protectedData, existing?.data, date === clientTodayDate);
+          m = capMergedResult(
+            stampChangedRunValueFieldVersions(canonicalExisting, protectedData),
+            { rejectIfRunStateWouldBeDropped: true },
+          ) as Record<string, any>;
+        } catch (error) {
+          if (!(error instanceof MergedRunStateWouldBeDroppedError)) throw error;
+          return {
+            data: canonicalExisting ?? completeSyncData(emptySyncData(date)),
+            wrote: false,
+            partialFallback: false,
+            retries: attempt,
+            canonicalRevision: existing?.canonicalRevision ?? 0,
+            serverTime,
+            runStateBudgetRejected: true,
+          };
+        }
         const changed = currentSnapshotId !== syncSnapshotId(m);
         const canonicalRevision = (existing?.canonicalRevision ?? 0) + (changed ? 1 : 0);
         let inventoryChanged = false;
@@ -2000,6 +2027,25 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
   if (result.staleEpoch !== undefined) {
     res.setHeader("X-Sync-Response", "stale");
     res.json(await staleEpochResponse(scope, result.staleEpoch));
+    return;
+  }
+  if (result.runStateBudgetRejected) {
+    res.setHeader("X-Sync-Response", "run-state-too-large");
+    res.setHeader("X-Sync-Convergence", "rejected");
+    recordSyncPut({
+      mode: incomingMode,
+      outcome: "rejected",
+      runsBucket: syncRunCountBucket(sanitized),
+      sanitizedBytes,
+      wireBytes: requestWireBytes,
+      durationMs: performance.now() - telemetryStartedAt,
+    });
+    res.status(409).json({
+      ok: false,
+      error: "The merged sync data exceeds the storage limit. No run data was changed; remove unused saved data and retry.",
+      code: "SYNC_RUN_STATE_BUDGET_EXCEEDED",
+      canonicalRevision: result.canonicalRevision,
+    });
     return;
   }
   if (result.legacyRejected) {
@@ -3533,7 +3579,10 @@ router.post(
           stagedItemVersions: destinationStagedVersionsNext,
         };
         nextSource = stampChangedRunValueFieldVersions(sourceDocument, nextSource);
-        nextDestination = stampChangedRunValueFieldVersions(destinationDocument, nextDestination);
+        nextDestination = stampChangedRunValueFieldVersions(
+          carryRunValueFieldVersions(destinationDocument, sourceDocument, moved.idMap),
+          nextDestination,
+        );
 
         const sourceRemoved = moved.source.length === 0;
         const nextSourceRevision = currentSourceRevision + 1;
@@ -3857,12 +3906,22 @@ router.post(
           sourceDate,
           destinationDate,
         );
+        const sourceDocument = sourceData as Record<string, unknown>;
+        const destinationDocument = destinationData as Record<string, unknown>;
+        const allRunIds = new Set([
+          ...Object.keys(isSyncRecord(sourceDocument.runValues) ? sourceDocument.runValues : {}),
+          ...Object.keys(isSyncRecord(destinationDocument.runValues) ? destinationDocument.runValues : {}),
+        ]);
+        const swappedSourceBase = carryRunValueFieldVersions(sourceData, destinationData,
+          [...allRunIds].map((id) => ({ from: id, to: id })));
+        const swappedDestinationBase = carryRunValueFieldVersions(destinationData, sourceData,
+          [...allRunIds].map((id) => ({ from: id, to: id })));
         const nextSource = stampChangedRunValueFieldVersions(
-          sourceData,
+          swappedSourceBase,
           completeSyncData(swapped.left),
         );
         const nextDestination = stampChangedRunValueFieldVersions(
-          destinationData,
+          swappedDestinationBase,
           completeSyncData(swapped.right),
         );
         const sourceChanged = syncSnapshotId(sourceData) !== syncSnapshotId(nextSource);
@@ -4057,6 +4116,17 @@ router.put(
   if (result.staleEpoch !== undefined) {
     res.setHeader("X-Sync-Response", "stale");
     res.json(await staleEpochResponse(scope, result.staleEpoch));
+    return;
+  }
+  if (result.runStateBudgetRejected) {
+    res.setHeader("X-Sync-Response", "run-state-too-large");
+    res.setHeader("X-Sync-Convergence", "rejected");
+    res.status(409).json({
+      ok: false,
+      error: "The merged sync data exceeds the storage limit. No run data was changed; remove unused saved data and retry.",
+      code: "SYNC_RUN_STATE_BUDGET_EXCEEDED",
+      canonicalRevision: result.canonicalRevision,
+    });
     return;
   }
   if (result.legacyRejected) {

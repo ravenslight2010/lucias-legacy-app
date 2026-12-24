@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { stampChangedRunValueFieldVersions } from "./runValueFieldVersions";
+import {
+  carryRunValueFieldVersions,
+  stampChangedRunValueFieldVersions,
+} from "./runValueFieldVersions";
 
 describe("run-value field versions", () => {
   it("versions initial values and advances only changed fields", () => {
@@ -62,6 +65,47 @@ describe("run-value field versions", () => {
     expect(stampChangedRunValueFieldVersions({}, { runValues: {} })).toEqual({
       runValues: {},
       runValueFieldVersions: {},
+    });
+  });
+
+  it("carries moved run versions forward before stamping the destination", () => {
+    const source = {
+      runValues: { original: { casesNeeded: 100 } },
+      runValueFieldVersions: { original: { casesNeeded: 8 } },
+    };
+    const destination = { runValues: {}, runValueFieldVersions: {} };
+    const movedBase = carryRunValueFieldVersions(destination, source, [
+      { from: "original", to: "moved" },
+    ]);
+    const moved = stampChangedRunValueFieldVersions(
+      movedBase,
+      { ...movedBase, runValues: { moved: { casesNeeded: 100 } } },
+    );
+
+    expect(moved.runValueFieldVersions).toEqual({
+      moved: { casesNeeded: 9 },
+    });
+  });
+
+  it("keeps the higher version when swapped runs share an identifier", () => {
+    const left = {
+      runValues: { shared: { casesNeeded: 100 } },
+      runValueFieldVersions: { shared: { casesNeeded: 8 } },
+    };
+    const right = {
+      runValues: { shared: { casesNeeded: 200 } },
+      runValueFieldVersions: { shared: { casesNeeded: 11 } },
+    };
+    const sourceBase = carryRunValueFieldVersions(left, right, [
+      { from: "shared", to: "shared" },
+    ]);
+    const swapped = stampChangedRunValueFieldVersions(
+      sourceBase,
+      { ...sourceBase, runValues: { shared: { casesNeeded: 200 } } },
+    );
+
+    expect(swapped.runValueFieldVersions).toEqual({
+      shared: { casesNeeded: 12 },
     });
   });
 

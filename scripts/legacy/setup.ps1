@@ -229,9 +229,33 @@ function Select-PostgresServiceConfig(
   return $serviceConfig
 }
 
+function Save-PostgresServiceName([string]$Name) {
+  if ($Name -notmatch '^[A-Za-z0-9_.-]+$') {
+    Fail "PostgreSQL service name contains unsupported characters"
+  }
+  $path = Join-Path $InstallRoot "config\postgres-service-name.txt"
+  Set-Content -LiteralPath $path -Value $Name -Encoding ASCII
+  Info "Saved selected PostgreSQL service name to $path"
+}
+
 function Ensure-PostgresService([string]$Bin) {
   $version = Split-Path -Leaf (Split-Path -Parent $Bin)
   $expectedServiceName = "postgresql-x64-$version"
+  $pgCtlPath = Join-Path $Bin "pg_ctl.exe"
+  $serviceConfig = $null
+  try {
+    $serviceConfigs = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
+    $serviceConfig = Select-PostgresServiceConfig `
+      -ServiceConfigs $serviceConfigs `
+      -PgCtlPath $pgCtlPath `
+      -ExpectedServiceName $expectedServiceName
+  } catch {
+    Info "Could not inspect PostgreSQL services before checking readiness"
+  }
+  if ($serviceConfig) {
+    $serviceName = $serviceConfig.Name
+    Save-PostgresServiceName $serviceName
+  }
   $readyProbe = Join-Path $Bin "pg_isready.exe"
   if (-not (Test-Path $readyProbe)) { Fail "PostgreSQL readiness probe was not found at $readyProbe" }
   & $readyProbe -h 127.0.0.1 -p 5432 -U postgres -d postgres -t 1 1>$null 2>$null
@@ -240,12 +264,6 @@ function Ensure-PostgresService([string]$Bin) {
     return
   }
 
-  $pgCtlPath = Join-Path $Bin "pg_ctl.exe"
-  $serviceConfigs = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
-  $serviceConfig = Select-PostgresServiceConfig `
-    -ServiceConfigs $serviceConfigs `
-    -PgCtlPath $pgCtlPath `
-    -ExpectedServiceName $expectedServiceName
   if (-not $serviceConfig) {
     Fail "No PostgreSQL service for executable $pgCtlPath was found"
   }
