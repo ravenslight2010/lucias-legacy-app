@@ -20,3 +20,17 @@ caused the test to fail without exercising the intended profile behavior.
 **How to apply:** Use the canonical sync payload as the readiness signal for
 pending-run profile tests. Require a started run and its adopted receipt only
 when the test proceeds into lifecycle actions or automatic tracking.
+
+For browser tests that exercise a new run's first form edit, wait for the
+selected run to appear in canonical day state; do not require every locally
+stored field revision to equal the server map first. Reserve exact revision
+adoption assertions for tests whose behavior depends on field-level conflict
+resolution.
+
+**Why:** Full-browser CI showed the early-edit tests could remain blocked at
+startup while the local field-revision map differed from the server map, before
+they reached the edit and persistence assertions they were meant to cover.
+
+**How to apply:** Gate initial form edits on the canonical selected-run identity
+and current sync state. Check exact local/server field revisions only when the
+test specifically validates revision adoption or stale-edit conflict handling.
