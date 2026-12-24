@@ -108,10 +108,12 @@ specific accessibility defects rather than excluding the failing assertions.
 
 ## What PASS does and does not mean
 
-PASS means the required workspace, security, browser, and API-load gates
-succeeded. Full Chromium and WebKit shards also verify that every assigned
-case was attempted and that no case was skipped; their summaries expose passed,
-skipped, flaky, failed, and runner-error counts.
+PASS means all twelve required gates listed above succeeded for the tested
+revision. The readiness workflow and
+[`automated-readiness.mjs`](../scripts/src/automated-readiness.mjs) define the
+authoritative gate list. Full Chromium and WebKit shards also verify that every
+assigned case was attempted and that no case was skipped; their summaries
+expose passed, skipped, flaky, failed, and runner-error counts.
 
 - Re-import regression cases use deterministic synthetic workbooks. Optional
   private-corpus qualification remains outside automated regression coverage.
