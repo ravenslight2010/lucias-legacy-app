@@ -58,6 +58,13 @@ describe("run-value field versions", () => {
     });
   });
 
+  it("keeps the canonical version map present when there are no fields", () => {
+    expect(stampChangedRunValueFieldVersions({}, { runValues: {} })).toEqual({
+      runValues: {},
+      runValueFieldVersions: {},
+    });
+  });
+
   it("keeps untrusted run and field names as data without changing prototypes", () => {
     const next = JSON.parse(
       '{"runValues":{"__proto__":{"__proto__":1}}}',

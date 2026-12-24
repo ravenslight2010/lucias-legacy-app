@@ -78,7 +78,6 @@ export function stampChangedRunValueFieldVersions(
   }
 
   const result = { ...next };
-  if (versions.size > 0) result.runValueFieldVersions = Object.fromEntries(versions);
-  else delete result.runValueFieldVersions;
+  result.runValueFieldVersions = Object.fromEntries(versions);
   return result;
 }
