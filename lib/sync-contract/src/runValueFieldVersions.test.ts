@@ -57,4 +57,19 @@ describe("run-value field versions", () => {
       run: { pressOvenMin: 3 },
     });
   });
+
+  it("keeps untrusted run and field names as data without changing prototypes", () => {
+    const next = JSON.parse(
+      '{"runValues":{"__proto__":{"__proto__":1}}}',
+    ) as Record<string, unknown>;
+    const stamped = stampChangedRunValueFieldVersions({}, next);
+    const versions = JSON.parse(
+      JSON.stringify(stamped.runValueFieldVersions),
+    ) as Record<string, Record<string, number>>;
+
+    expect(Object.hasOwn(versions, "__proto__")).toBe(true);
+    expect(Object.hasOwn(versions["__proto__"], "__proto__")).toBe(true);
+    expect(versions["__proto__"]["__proto__"]).toBe(1);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
 });
