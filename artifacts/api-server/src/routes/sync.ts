@@ -31,7 +31,12 @@ import {
   swapDateScopedScheduleState,
 } from "@workspace/schedule-move";
 import { protectRunValues, preserveAndInvalidateAutoTrackCoordination, sanitizeSyncPayload, isSyncPayloadTooLarge, capMergedResult } from "../lib/protectRunValues";
-import { mergeStagedItemsOnServer, syncHeartbeatInterval, syncHeartbeatFrame } from "@workspace/sync-contract";
+import {
+  mergeStagedItemsOnServer,
+  stampChangedRunValueFieldVersions,
+  syncHeartbeatInterval,
+  syncHeartbeatFrame,
+} from "@workspace/sync-contract";
 import { logAuditEvent } from "./auditLogs";
 import { healNaturalPepInValues, healNaturalPepList } from "../lib/dataHeals";
 import { requireCapability, requireLiveScope } from "../middlewares/requireCapability";
@@ -355,6 +360,12 @@ function completeSyncData(data: unknown): unknown {
     ...complete,
     syncVersion: 1,
     completeness: "complete",
+    runValueFieldVersions:
+      complete.runValueFieldVersions
+      && typeof complete.runValueFieldVersions === "object"
+      && !Array.isArray(complete.runValueFieldVersions)
+        ? complete.runValueFieldVersions
+        : {},
   };
 }
 
@@ -365,7 +376,7 @@ function materializePartialPayload(
   const merged: Record<string, unknown> = { ...baseline };
   for (const [key, value] of Object.entries(payload)) {
     if (key === "syncVersion" || key === "completeness" || key === "baseSnapshotId" || key === "resultingSnapshotId") continue;
-    if (["runValues", "runValuesUpdatedAt", "packagingProgress"].includes(key)
+    if (["runValues", "runValuesUpdatedAt", "runValueFieldVersions", "packagingProgress"].includes(key)
       && value && typeof value === "object" && !Array.isArray(value)) {
       const map = { ...((baseline[key] && typeof baseline[key] === "object" && !Array.isArray(baseline[key]))
         ? baseline[key] as Record<string, unknown> : {}) };
@@ -1707,7 +1718,7 @@ async function upsertProtected(
           : mergeStagedItemsOnServer(incomingDay, existingDay, {
               acceptCurrentBaseSnapshot: currentBaseSnapshotValidated,
             }).conflictCount;
-        const m = completeSyncData(capMergedResult(protectRunValues(serverOwnedPayload, canonicalExisting, {
+        const protectedData = completeSyncData(capMergedResult(protectRunValues(serverOwnedPayload, canonicalExisting, {
           allowRunListReplacement: date > clientTodayDate,
           // The exact locked snapshot is the causal ordering signal for
           // versioned writes. Changed run values from that base are accepted
@@ -1716,8 +1727,11 @@ async function upsertProtected(
           nowMs: serverTime,
           enforceOperationalAuthority: true,
         }))) as Record<string, any>;
-        canonicalizePepNames(m);
-        applyResetBoundary(m, existing?.data, date === clientTodayDate);
+        canonicalizePepNames(protectedData);
+        applyResetBoundary(protectedData, existing?.data, date === clientTodayDate);
+        const m = capMergedResult(
+          stampChangedRunValueFieldVersions(canonicalExisting, protectedData),
+        ) as Record<string, any>;
         const changed = currentSnapshotId !== syncSnapshotId(m);
         const canonicalRevision = (existing?.canonicalRevision ?? 0) + (changed ? 1 : 0);
         let inventoryChanged = false;
@@ -2444,7 +2458,7 @@ router.post("/sync/manual-section", async (req: Request, res: Response): Promise
         return { status: 409, data: current, revision: currentRevision, duplicate: false, serverTime, rejectionCode: "section_changed" };
       }
     }
-    const next = JSON.parse(JSON.stringify(current)) as Record<string, any>;
+    let next = JSON.parse(JSON.stringify(current)) as Record<string, any>;
     const updatedRunValues = { ...(next.runValues?.[runId] ?? {}), ...effectiveValues };
     if (stockUpdates.length) updatedRunValues.applicatorStockInitialized = true;
     if (hasSauceStockUpdate) updatedRunValues.sauceStockInitialized = true;
@@ -2487,6 +2501,7 @@ router.post("/sync/manual-section", async (req: Request, res: Response): Promise
         },
       };
     }
+    next = stampChangedRunValueFieldVersions(current, next) as Record<string, any>;
     const revision = currentRevision + 1;
     if (existing) {
       await tx.update(dailySyncTable).set({ data: next, canonicalRevision: revision, updatedAt: new Date() })
@@ -3517,6 +3532,8 @@ router.post(
           stagedItems: destinationStagedNext,
           stagedItemVersions: destinationStagedVersionsNext,
         };
+        nextSource = stampChangedRunValueFieldVersions(sourceDocument, nextSource);
+        nextDestination = stampChangedRunValueFieldVersions(destinationDocument, nextDestination);
 
         const sourceRemoved = moved.source.length === 0;
         const nextSourceRevision = currentSourceRevision + 1;
@@ -3840,8 +3857,14 @@ router.post(
           sourceDate,
           destinationDate,
         );
-        const nextSource = completeSyncData(swapped.left) as Record<string, unknown>;
-        const nextDestination = completeSyncData(swapped.right) as Record<string, unknown>;
+        const nextSource = stampChangedRunValueFieldVersions(
+          sourceData,
+          completeSyncData(swapped.left),
+        );
+        const nextDestination = stampChangedRunValueFieldVersions(
+          destinationData,
+          completeSyncData(swapped.right),
+        );
         const sourceChanged = syncSnapshotId(sourceData) !== syncSnapshotId(nextSource);
         const destinationChanged = syncSnapshotId(destinationData) !== syncSnapshotId(nextDestination);
         const nextSourceRevision = currentSourceRevision + (sourceChanged ? 1 : 0);
@@ -3985,7 +4008,7 @@ router.get("/sync/:date", async (req: Request<{ date: string }>, res: Response):
     .select()
     .from(dailySyncTable)
     .where(and(eq(dailySyncTable.date, date), eq(dailySyncTable.scope, currentScope())));
-  const data = row?.data ?? null;
+  const data = row?.data == null ? null : completeSyncData(row.data);
   res.setHeader("X-Sync-Canonical-Revision", String(row?.canonicalRevision ?? 0));
   res.setHeader("X-Sync-Server-Time", String(Date.now()));
   if (unchangedResponse(res, data, requestedSnapshot(req))) return;
@@ -4511,12 +4534,15 @@ export async function runAutoTrackServerTicks(opts: {
             data = attachServerOwnedAutoTrackClaim(data, claim, nowMs);
           }
         }
-        if (locked) await tx.update(dailySyncTable).set({
-          data: data as any,
-          canonicalRevision,
-          updatedAt: new Date(serverTime),
-        })
-          .where(and(eq(dailySyncTable.date, row.date), eq(dailySyncTable.scope, scope)));
+        if (locked) {
+          data = stampChangedRunValueFieldVersions(stored, data);
+          await tx.update(dailySyncTable).set({
+            data: data as any,
+            canonicalRevision,
+            updatedAt: new Date(serverTime),
+          })
+            .where(and(eq(dailySyncTable.date, row.date), eq(dailySyncTable.scope, scope)));
+        }
         if (locked) await replaceFreezerAlertProjection(tx, scope, row.date, data);
         if (acceptedHere > 0) {
           await appendSyncOutboxEvent(tx, {

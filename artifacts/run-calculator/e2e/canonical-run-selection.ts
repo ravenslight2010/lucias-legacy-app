@@ -4,7 +4,18 @@ import { DAY_KEY } from "../src/types";
 /** Select through the real UI after hydration; selection is device-local. */
 export async function selectCanonicalFixtureRun(page: Page, runId?: string): Promise<void> {
   await page.getByTestId("tab-run").click();
-  const response = await page.request.get("/api/sync/today");
+  // Fixture dates follow the browser's calendar date. Do not rely on the
+  // server's facility-timezone fallback here: CI can cross UTC midnight while
+  // the facility remains on the prior day, which would read a different row.
+  const today = await page.evaluate(() => {
+    const date = new Date();
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+  });
+  const response = await page.request.get(`/api/sync/today?today=${today}`);
   expect(response.ok(), "canonical initial fixture selection must be readable").toBe(true);
   const { dayState } = await response.json() as {
     dayState?: {

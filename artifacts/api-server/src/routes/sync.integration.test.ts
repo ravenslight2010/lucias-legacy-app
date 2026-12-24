@@ -26,6 +26,7 @@ const emptyCompleteSnapshotId = (date: string) => syncSnapshotId({
   dayState: { date, runs: [], stagedItems: {}, stagedItemVersions: {} },
   runValues: {},
   runValuesUpdatedAt: {},
+  runValueFieldVersions: {},
   syncVersion: 1,
   completeness: "complete",
 });
@@ -6137,6 +6138,62 @@ describe("/sync snapshot conditionals", () => {
     const body = await unchanged.json() as { unchanged?: boolean; data?: unknown; snapshotId?: string };
     expect(body).toMatchObject({ unchanged: true, snapshotId: firstBody.snapshotId });
     expect(body.data).toBeUndefined();
+  });
+
+  it("advances a server-owned field revision when a run value changes and is restored", async () => {
+    await seedCanonicalSync(DATE, {
+      dayState: {
+        date: DATE,
+        runs: [{ id: "revision-run", brand: "Acme", flavor: "Pep" }],
+        stagedItems: {},
+        stagedItemVersions: {},
+      },
+      runValues: { "revision-run": { casesNeeded: 120 } },
+      runValuesUpdatedAt: { "revision-run": 1 },
+      runValueFieldVersions: { "revision-run": { casesNeeded: 3 } },
+    });
+
+    const readCanonical = async () => {
+      const response = await fetch(`${baseUrl}/api/sync/${DATE}`, { headers: authHeaders() });
+      expect(response.ok).toBe(true);
+      return {
+        body: await response.json() as Record<string, any>,
+        snapshotId: response.headers.get("x-sync-snapshot")!,
+      };
+    };
+    const writeValue = async (
+      baseline: Record<string, any>,
+      snapshotId: string,
+      value: number,
+      stamp: number,
+    ) => fetch(`${baseUrl}/api/sync/today?today=${DATE}`, {
+      method: "PUT",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({
+        senderId: "field-revision-regression",
+        payload: {
+          ...baseline,
+          syncVersion: 1,
+          completeness: "complete",
+          baseSnapshotId: snapshotId,
+          runValues: { "revision-run": { casesNeeded: value } },
+          runValuesUpdatedAt: { "revision-run": stamp },
+        },
+      }),
+    });
+
+    const initial = await readCanonical();
+    expect(initial.body.runValueFieldVersions?.["revision-run"]?.casesNeeded).toBe(3);
+    const changed = await writeValue(initial.body, initial.snapshotId, 121, 2);
+    expect(changed.ok).toBe(true);
+    const changedBody = await changed.json() as Record<string, any>;
+    expect(changedBody.data.runValueFieldVersions?.["revision-run"]?.casesNeeded).toBe(4);
+
+    const restored = await writeValue(changedBody.data, changedBody.snapshotId, 120, 3);
+    expect(restored.ok).toBe(true);
+    const restoredBody = await restored.json() as Record<string, any>;
+    expect(restoredBody.data.runValues?.["revision-run"]?.casesNeeded).toBe(120);
+    expect(restoredBody.data.runValueFieldVersions?.["revision-run"]?.casesNeeded).toBe(5);
   });
 
   it("includes a fresh operational projection in an unchanged foreground read", async () => {

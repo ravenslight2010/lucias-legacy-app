@@ -291,9 +291,18 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
+            project_args=()
+            if [[ -n "$LANE_TEST_PROJECTS" ]]; then
+              IFS=',' read -r -a selected_projects <<< "$LANE_TEST_PROJECTS"
+              for project in "${selected_projects[@]}"; do
+                [[ -n "$project" ]] && project_args+=(--project="$project")
+              done
+            else
+              project_args+=(--project=phone-chromium)
+            fi
             node ../../scripts/src/legacy-ci-guards.mjs -- pnpm exec playwright test \
               --config playwright.home-opening-measurement.config.ts \
-              --project=phone-chromium \
+              "${project_args[@]}" \
               --grep "measures five cold authenticated Home openings and deferred-panel first use" \
               --reporter=list,html \
               --trace=off

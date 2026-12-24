@@ -45,6 +45,10 @@ test("Windows installer CI installs the checked revision and starts PostgreSQL b
   const workflow = read("windows-installer.yml");
   const installer = readFileSync(new URL("../../Get-Legacy.cmd", import.meta.url), "utf8");
   const setup = readFileSync(new URL("../../scripts/legacy/setup.ps1", import.meta.url), "utf8");
+  const serviceSetup = setup.slice(
+    setup.indexOf("function Ensure-PostgresService"),
+    setup.indexOf("function Ensure-Pnpm"),
+  );
 
   assert.match(workflow, /LEGACY_INSTALLER_REF: "\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}"/);
   assert.match(workflow, /LEGACY_INSTALLER_REPOSITORY: "\$\{\{ github\.event\.pull_request\.head\.repo\.full_name \|\| github\.repository \}\}"/);
@@ -58,6 +62,9 @@ test("Windows installer CI installs the checked revision and starts PostgreSQL b
   assert.match(setup, /Set-Service -Name \$serviceName -StartupType Manual/);
   assert.match(setup, /Start-Service -Name \$serviceName/);
   assert.match(setup, /pg_isready\.exe/);
+  assert.ok(serviceSetup.indexOf("& $readyProbe") < serviceSetup.indexOf("Get-CimInstance"));
+  assert.match(serviceSetup, /\.PathName\.IndexOf\(\$pgCtlPath/);
+  assert.match(serviceSetup, /No PostgreSQL service for executable/);
   assert.match(setup, /WaitForStatus/);
   assert.ok(setup.includes("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'legacy')"));
   assert.ok(setup.indexOf('if ($LASTEXITCODE -ne 0) { Fail "Could not check whether database legacy exists" }') <
@@ -90,7 +97,7 @@ test("one automatic orchestrator runs all gates on pull requests and branches", 
   assert.match(source, /pull_request:/);
   assert.match(source, /push:\s*\n\s+branches: \["\*\*"\]/);
   assert.match(source, /schedule:/);
-  assert.match(source, /needs: \[workspace, security, browser, mobile, api-load, lockfile, codegen, pwa, codeql\]/);
+  assert.match(source, /needs: \[workspace, security, browser, api-load, lockfile, codegen, pwa, codeql, installer, actionlint, schema, api-coverage\]/);
   assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
   assert.match(read("api-load-workload.yml"), /workflow_call:/);
   const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());
@@ -104,8 +111,9 @@ test("one automatic orchestrator runs all gates on pull requests and branches", 
   assert.match(source, /READINESS_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
   assert.match(source, /run: node scripts\/src\/automated-readiness\.mjs/);
   for (const name of [
-    "ci.yml", "security.yml", "playwright.yml", "mobile-platforms.yml",
-    "api-load-workload.yml", "lockfile.yml", "codegen.yml", "pwa-checks.yml", "codeql.yml",
+    "ci.yml", "security.yml", "playwright.yml", "api-load-workload.yml",
+    "lockfile.yml", "codegen.yml", "pwa-checks.yml", "codeql.yml",
+    "installer-check.yml", "actionlint.yml", "schema-drift.yml", "api-coverage.yml",
   ]) {
     assert.ok(source.includes(`uses: ./.github/workflows/${name}`));
     assert.match(read(name), /workflow_call:/);
@@ -562,7 +570,7 @@ test("Windows build dependencies are not excluded from the lock graph", () => {
   assert.doesNotMatch(source, /"(?:lightningcss>lightningcss|@tailwindcss\/oxide>@tailwindcss\/oxide)-win32-x64-msvc":\s*["']-["']/);
 });
 
-test("the release Home-opening lane runs the guarded phone-only measurement", () => {
+test("the release Home-opening lane runs the guarded matrix-selected measurement", () => {
   const workflow = read("playwright.yml");
   const packageJson = JSON.parse(readFileSync(new URL(
     "../../artifacts/run-calculator/package.json", import.meta.url,
@@ -576,6 +584,8 @@ test("the release Home-opening lane runs the guarded phone-only measurement", ()
   assert.equal(BROWSER_CI_LANES.find((lane) => lane.lane === "home-opening")?.config, "home-opening-measurement");
   assert.match(workflow, /POSTGRES_DB: run_calc_e2e/);
   assert.match(workflow, /playwright\.home-opening-measurement\.config\.ts/);
+  assert.match(workflow, /IFS=',' read -r -a selected_projects <<< "\$LANE_TEST_PROJECTS"/);
+  assert.match(workflow, /project_args\+=\(--project="\$project"\)/);
   assert.match(workflow, /--trace=off/);
   assert.match(command, /--project=phone-chromium/);
   assert.match(command, /measures five cold authenticated Home openings and deferred-panel first use/);
@@ -593,6 +603,30 @@ test("physical-device checks stay manual and outside automatic readiness", () =>
   const readiness = read("readiness.yml");
   assert.doesNotMatch(readiness, /\bmobile:/);
   assert.doesNotMatch(readiness, /PLAYWRIGHT_REAL_(?:MOBILE|IOS_SAFARI)_WS_ENDPOINT/);
+});
+
+test("multi-device browsers and API helpers share their configured local ports", () => {
+  const packageJson = JSON.parse(readFileSync(new URL(
+    "../../artifacts/run-calculator/package.json", import.meta.url,
+  ), "utf8"));
+  const config = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.multi-device.config.ts", import.meta.url,
+  ), "utf8");
+  const harness = readFileSync(new URL(
+    "../../artifacts/run-calculator/e2e/multi-device-harness.ts", import.meta.url,
+  ), "utf8");
+
+  assert.match(harness, /return releaseBrowserBaseUrl\(fallback\)/);
+  assert.match(config, /localServers \? localApiPort : "8080"/);
+  assert.match(config, /requires PLAYWRIGHT_API_BASE_URL to use local API port/);
+  assert.doesNotMatch(packageJson.scripts["test:e2e:multi-device"], /PLAYWRIGHT_API_BASE_URL=.*8080/);
+});
+
+test("automated readiness has no physical-device endpoint dependency", () => {
+  const readiness = read("readiness.yml");
+  for (const source of [readiness, read("playwright.yml")]) {
+    assert.doesNotMatch(source, /PLAYWRIGHT_REAL_(?:MOBILE|IOS_SAFARI)_WS_ENDPOINT/);
+  }
 });
 
 test("fresh installer pins the bootstrap and app archive to one revision", () => {

@@ -10,6 +10,7 @@ import {
 } from "../domain/runSyncPolicy";
 import {
   loadRunValueLocalEdits,
+  loadRunValueFieldVersions,
   loadRunValues,
   markRunValuesUpdated,
   normalizeRunValuesSnapshot,
@@ -39,6 +40,7 @@ interface ObservedHomeForm {
   owner: string;
   values: FormValues;
   edits: Map<keyof FormValues, { before: unknown; after: unknown }>;
+  operatorEditedFields: Set<keyof FormValues>;
 }
 
 function persistedField(value: unknown): unknown {
@@ -58,6 +60,8 @@ export interface HomeFormIdentityFences {
   lastFormRunIdRef: MutableRefObject<string>;
   /** Prevents watch emissions during an atomic sync/reset handoff from saving. */
   formHandoffRef: MutableRefObject<boolean>;
+  /** Snapshot marked by Home after a deliberate programmatic form.reset(). */
+  programmaticResetRef: MutableRefObject<FormValues | null>;
 }
 
 /** Pure guard kept testable independently of react-hook-form's watch timing. */
@@ -93,10 +97,11 @@ export function shouldAutosaveHomeForm(
     && !isEmptyOverPopulated(incoming, stored);
 }
 
-const RECIPE_ROW_FIELDS = [
+export const HOME_RECIPE_ROW_FIELDS = [
   "doughRecipe", "frontlineRecipe",
   "app1CheeseRecipe", "app2CheeseRecipe", "app3CheeseRecipe", "app4CheeseRecipe",
 ] as const;
+const RECIPE_ROW_FIELDS = HOME_RECIPE_ROW_FIELDS;
 
 /** Catalog ID enrichment is not an operator edit of a shared recipe. */
 export function prepareHomeFormWrite(
@@ -214,6 +219,7 @@ export function useHomeFormIdentityFences(): HomeFormIdentityFences {
   return {
     lastFormRunIdRef: useRef(""),
     formHandoffRef: useRef(false),
+    programmaticResetRef: useRef<FormValues | null>(null),
   };
 }
 
@@ -346,17 +352,36 @@ export function useHomeFormLifecycle({
     const writeKey = `${persistenceScope}:${runId}`;
     const observed: ObservedHomeForm = observedFormRef.current?.owner === writeKey
       ? observedFormRef.current
-      : { owner: writeKey, values: structuredClone(stored), edits: new Map() };
+      : {
+        owner: writeKey,
+        values: structuredClone(stored),
+        edits: new Map(),
+        operatorEditedFields: new Set(),
+      };
+    const programmaticReset = fences.programmaticResetRef.current;
+    if (programmaticReset) {
+      fences.programmaticResetRef.current = null;
+      observed.values = structuredClone(stored);
+      observed.edits = new Map();
+      observed.operatorEditedFields.clear();
+      if (deepEqual(persistedField(values), persistedField(programmaticReset))) {
+        observedFormRef.current = observed;
+        return;
+      }
+    }
     const edits = new Map(observed.edits);
+    const changedFields = new Set<keyof FormValues>();
     const nextObservedValues = structuredClone(values);
     let changed = false;
     for (const field of new Set([...Object.keys(observed.values), ...Object.keys(values)])) {
       const key = field as keyof FormValues;
       if (COMMAND_OWNED_FORM_METADATA.has(field)
         || deepEqual(persistedField(observed.values[key]), persistedField(values[key]))) continue;
+      changedFields.add(key);
       if (
         RECIPE_ROW_FIELDS.includes(key as typeof RECIPE_ROW_FIELDS[number])
         && !form.getFieldState(key, formState).isDirty
+        && !observed.operatorEditedFields.has(key)
       ) {
         // Profile and canonical sync refreshes can reset a recipe array while
         // an older render is still mounted. Only a dirty RHF field represents
@@ -366,6 +391,9 @@ export function useHomeFormLifecycle({
         (nextObservedValues as Record<string, unknown>)[field] =
           persistedField(stored[key]);
         continue;
+      }
+      if (RECIPE_ROW_FIELDS.includes(key as typeof RECIPE_ROW_FIELDS[number])) {
+        observed.operatorEditedFields.add(key);
       }
       if (deepEqual(persistedField(stored[key]), persistedField(values[key]))) {
         // A canonical adoption (or an operator undo) also retires an already
@@ -385,6 +413,13 @@ export function useHomeFormLifecycle({
     observed.values = nextObservedValues;
     observedFormRef.current = observed;
     if (!changed) return;
+    const pendingJournal = loadRunValueLocalEdits(runId);
+    for (const key of changedFields) {
+      if (deepEqual(persistedField(stored[key]), persistedField(values[key]))) {
+        delete pendingJournal[key];
+      }
+    }
+    saveRunValueLocalEdits(runId, pendingJournal);
     observed.edits = edits;
     if (edits.size === 0) {
       homeFormDurableWriter.cancel(writeKey);
@@ -395,6 +430,22 @@ export function useHomeFormLifecycle({
     for (const [field, edit] of edits) {
       capturedBaseline = { ...capturedBaseline, [field]: edit.before };
       capturedValues = { ...capturedValues, [field]: edit.after };
+    }
+    const preparedCapture = prepareHomeFormWrite(
+      capturedBaseline,
+      capturedValues,
+      stored,
+    );
+    if (!preparedCapture.catalogBackfillOnly) {
+      saveRunValueLocalEdits(
+        runId,
+        mergePendingRunValueEdits(
+          loadRunValueLocalEdits(runId),
+          capturedBaseline,
+          preparedCapture.values,
+          loadRunValueFieldVersions()[runId] ?? {},
+        ),
+      );
     }
 
     // Protect the live form as soon as a local edit is recognized. Waiting for
@@ -430,6 +481,7 @@ export function useHomeFormLifecycle({
           loadRunValueLocalEdits(runId),
           latestValues,
           write.values,
+          loadRunValueFieldVersions()[runId] ?? {},
         );
         saveRunValueLocalEdits(runId, pendingEdits);
       }

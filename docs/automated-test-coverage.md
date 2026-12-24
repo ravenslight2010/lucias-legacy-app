@@ -10,11 +10,12 @@ selectors, or authentication fixtures into this app.
 
 ## One automatic result, full underlying coverage
 
-`readiness.yml` runs on every pull request, every push to `main`, weekday
-schedules, and manual dispatch. It waits for nine required workflows: workspace,
-security, browser, mobile, API-load, lockfile, code generation, PWA, and CodeQL.
+[`readiness.yml`](../.github/workflows/readiness.yml) runs on every pull request,
+every push to `main`, weekday schedules, and manual dispatch. It waits for 12
+required workflow results: workspace, security, browser, API load, lockfile,
+codegen, PWA, CodeQL, installer, actionlint, schema drift, and API coverage.
 The **Legacy automated readiness result** check fails unless every required
-workflow succeeds. Missing, skipped, cancelled and unknown job results are
+result succeeds. Missing, skipped, cancelled and unknown job results are
 **BLOCKED**, never PASS. Failed jobs are FAIL.
 
 All required results belong to the same workflow revision and run attempt;
