@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VALUES } from "../types";
+import type { FormValues } from "../types";
 import {
   applyAdvancedRunValueFieldsToLiveForm,
   mergePendingRunValueEdits,
   reconcilePendingRunValueEdits,
   reconcileVersionedRunValues,
+  runValueSyncNeedsRepush,
 } from "./runValueLocalEdits";
 
 describe("pending run-value field edits", () => {
@@ -195,6 +197,20 @@ describe("pending run-value field edits", () => {
     );
 
     expect(result.values.cycleSpeed).toBe(30);
+  });
+
+  it("does not re-push an omitted canonical skid counter as a local change", () => {
+    const remote = {
+      casesNeeded: 24,
+      casesPerSkid: 12,
+    } as FormValues;
+    const accepted = {
+      ...remote,
+      casesOnCurrentSkid: 0,
+    } as FormValues;
+
+    expect(runValueSyncNeedsRepush(accepted, remote)).toBe(false);
+    expect(runValueSyncNeedsRepush({ ...accepted, casesNeeded: 31 }, remote)).toBe(true);
   });
 
   it("keeps a journal-only edit when stale recovery updates another field", () => {

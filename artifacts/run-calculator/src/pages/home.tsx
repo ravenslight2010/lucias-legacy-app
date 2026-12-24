@@ -222,6 +222,7 @@ import {
   reconcilePendingRunValueEdits,
   reconcileVersionedRunValues,
   removeAcknowledgedRunValueEdits,
+  runValueSyncNeedsRepush,
 } from "../domain/runValueLocalEdits";
 import {
   acceptRemoteRunValueOnSync,
@@ -7210,7 +7211,7 @@ export default function Home() {
             if (isEmptyOverPopulated(remoteVals, localVals)) {
               mergedUpd[id] = runValueServerNow;
             }
-            if (!deepEqual(acceptedVals, remoteVals)) {
+            if (runValueSyncNeedsRepush(acceptedVals, remoteVals)) {
               // Preserve local fields whose canonical field revision did not
               // advance, but never replay a field whose revision changed while
               // this device was away—even when its value returned to baseline.
