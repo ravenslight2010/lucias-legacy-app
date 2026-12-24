@@ -97,6 +97,31 @@ async function openRunForm(page: Page): Promise<void> {
   await page.getByText("Die Type", { exact: true }).waitFor({ state: "visible" });
 }
 
+async function waitForCanonicalRunValues(
+  page: Page,
+  runId: string,
+  expected: Record<string, number>,
+): Promise<void> {
+  await expect.poll(async () => {
+    const response = await page.request.get(
+      `/api/sync/today?today=${localDate()}`,
+      { headers: { "cache-control": "no-cache" } },
+    );
+    if (!response.ok()) return false;
+    const canonical = await response.json() as {
+      dayState?: { runs?: Array<{ id?: string }> };
+      runValues?: Record<string, Record<string, unknown>>;
+    };
+    return canonical.dayState?.runs?.some((run) => run.id === runId) === true
+      && Object.entries(expected).every(([field, value]) =>
+        canonical.runValues?.[runId]?.[field] === value,
+      );
+  }, {
+    timeout: 25_000,
+    message: "the selected run did not adopt its first canonical form values",
+  }).toBe(true);
+}
+
 async function seedDieTypes(): Promise<void> {
   const db = new Client({
     connectionString: requireIsolatedTestDatabase("die tunnel defaults fixture"),
@@ -178,6 +203,11 @@ test.describe("run-form die defaults and split timer", () => {
     // behind a connected client can leave a different blank run selected.
     await page.getByRole("button", { name: "Dough", exact: true }).click();
     await page.getByTestId("input-casesNeeded").fill("50");
+    const runId = await page.getByTestId("run-identity").getAttribute("data-run-id");
+    if (!runId) throw new Error("Selected run identity is missing");
+    // The first edit creates the server record for a fresh blank run. Wait for
+    // that receipt before the remaining setup edits can see a stale seed frame.
+    await waitForCanonicalRunValues(page, runId, { casesNeeded: 50 });
     await page.getByRole("spinbutton", { name: "Crusts Per Cycle", exact: true }).fill("2");
     await page.getByRole("spinbutton", { name: "Cycle Speed (cyc/min)", exact: true }).fill("10");
     await page.getByRole("spinbutton", { name: "Speed Adjustment", exact: true }).fill("1");
@@ -188,8 +218,6 @@ test.describe("run-form die defaults and split timer", () => {
 
     const pressOven = page.getByLabel("Press / Oven transit (min)");
     const frontline = page.getByLabel("Frontline transit (min)");
-    const runId = (await page.getByTestId("run-identity").getAttribute("data-run-id"))!;
-    expect(runId).toBeTruthy();
     await pressOven.fill("0.1");
     await expect(pressOven).toHaveValue("0.1");
     await frontline.fill("0.1");
