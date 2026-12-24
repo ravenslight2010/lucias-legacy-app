@@ -20,15 +20,19 @@ permissions:
 
 jobs:
   install-and-run:
-    name: Install from main and confirm it serves any login
+    name: Install checked revision and confirm it serves any login
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Run the installer
         shell: cmd
         env:
           CI: "1"
+          LEGACY_INSTALLER_REF: "${{ github.event.pull_request.head.sha || github.sha }}"
+          LEGACY_INSTALLER_REPOSITORY: "${{ github.event.pull_request.head.repo.full_name || github.repository }}"
         run: Get-Legacy.cmd
       - name: Confirm dependencies, SYSTEM task, and that the app answers
         shell: pwsh

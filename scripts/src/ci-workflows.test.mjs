@@ -47,6 +47,27 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
   }
 });
 
+test("Windows installer CI installs the checked revision and starts PostgreSQL before provisioning", () => {
+  const workflow = read("windows-installer.yml");
+  const installer = readFileSync(new URL("../../Get-Legacy.cmd", import.meta.url), "utf8");
+  const setup = readFileSync(new URL("../../scripts/legacy/setup.ps1", import.meta.url), "utf8");
+
+  assert.match(workflow, /LEGACY_INSTALLER_REF: "\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}"/);
+  assert.match(workflow, /LEGACY_INSTALLER_REPOSITORY: "\$\{\{ github\.event\.pull_request\.head\.repo\.full_name \|\| github\.repository \}\}"/);
+  assert.match(workflow, /persist-credentials: false/);
+  assert.match(installer, /LEGACY_INSTALLER_REF/);
+  assert.match(installer, /LEGACY_INSTALLER_REPOSITORY/);
+  assert.match(installer, /LEGACY_INSTALLER_REPOSITORY -notmatch/);
+  assert.match(installer, /https:\/\/api\.github\.com\/repos\//);
+  assert.match(installer, /https:\/\/codeload\.github\.com\//);
+  assert.match(installer, /\[0-9a-fA-F\]\{40\}/);
+  assert.match(setup, /function Ensure-PostgresService/);
+  assert.match(setup, /Start-Service -Name \$serviceName/);
+  assert.match(setup, /pg_isready\.exe/);
+  assert.match(setup, /WaitForStatus/);
+  assert.ok(setup.indexOf("Ensure-PostgresService -Bin $bin") < setup.indexOf("$pwFile"));
+});
+
 test("the app runtime and shared Node types stay aligned at Node 26", () => {
   const packageJson = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   const workspace = readFileSync(new URL("../../pnpm-workspace.yaml", import.meta.url), "utf8");
