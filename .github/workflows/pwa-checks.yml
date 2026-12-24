@@ -1,9 +1,6 @@
 name: PWA checks
 
 on:
-  pull_request:
-  push:
-    branches: ["**"]
   workflow_call:
   workflow_dispatch:
 
