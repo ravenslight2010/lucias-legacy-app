@@ -1343,6 +1343,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set<string>([
   "dayState",
   "runValues",
   "runValuesUpdatedAt",
+  "runValueFieldVersions",
   "brands",
   "brandFlavors",
   "ingredientTypes",
@@ -1567,6 +1568,24 @@ export function sanitizeSyncPayload(payload: unknown): unknown {
         }
         out[key] = capped;
       }
+    } else if (key === "runValueFieldVersions") {
+      if (isPlainObject(val)) {
+        const capped: Record<string, Record<string, number>> = {};
+        for (const [runId, rawVersions] of Object.entries(val).slice(0, MAX_RUNS)) {
+          if (!isPlainObject(rawVersions)) continue;
+          const fieldVersions: Record<string, number> = {};
+          for (const [field, version] of Object.entries(rawVersions).slice(0, 300)) {
+            if (
+              field.length <= 128
+              && typeof version === "number"
+              && Number.isSafeInteger(version)
+              && version >= 0
+            ) fieldVersions[field] = version;
+          }
+          if (Object.keys(fieldVersions).length > 0) capped[runId] = fieldVersions;
+        }
+        out[key] = capped;
+      }
     } else if (key === "packagingProgress") {
       // Cap at MAX_RUNS entries; each entry must have only finite nonnegative
       // numeric fields — sanitize each entry strictly.
@@ -1703,6 +1722,31 @@ export function capMergedResult(merged: unknown): unknown {
         out[key] = capped;
       }
     }
+  }
+  if (isPlainObject(out.runValues) && isPlainObject(out.runValueFieldVersions)) {
+    const remaining = new Set(Object.keys(out.runValues));
+    const trimmed: Record<string, unknown> = {};
+    for (const [runId, versions] of Object.entries(out.runValueFieldVersions)) {
+      if (remaining.has(runId)) trimmed[runId] = versions;
+    }
+    out.runValueFieldVersions = trimmed;
+  }
+  if (isPlainObject(out.runValueFieldVersions)) {
+    const capped: Record<string, Record<string, number>> = {};
+    for (const [runId, rawVersions] of Object.entries(out.runValueFieldVersions).slice(0, MAX_RUNS)) {
+      if (!isPlainObject(rawVersions)) continue;
+      const fields: Record<string, number> = {};
+      for (const [field, version] of Object.entries(rawVersions).slice(0, 300)) {
+        if (
+          field.length <= 128
+          && typeof version === "number"
+          && Number.isSafeInteger(version)
+          && version >= 0
+        ) fields[field] = version;
+      }
+      if (Object.keys(fields).length > 0) capped[runId] = fields;
+    }
+    out.runValueFieldVersions = capped;
   }
 
   // Cap packagingProgress at MAX_RUNS entries; re-sanitize each entry to
@@ -1864,6 +1908,14 @@ export function capMergedResult(merged: unknown): unknown {
     }
     out.runValuesUpdatedAt = trimmed;
   }
+  if (isPlainObject(out.runValues) && isPlainObject(out.runValueFieldVersions)) {
+    const remaining = new Set(Object.keys(out.runValues));
+    const trimmed: Record<string, unknown> = {};
+    for (const [runId, versions] of Object.entries(out.runValueFieldVersions)) {
+      if (remaining.has(runId)) trimmed[runId] = versions;
+    }
+    out.runValueFieldVersions = trimmed;
+  }
 
   // 3d: Trim dayState.runs from the tail if still over budget.
   while (overBudget() && isPlainObject(out.dayState)) {
@@ -1876,6 +1928,9 @@ export function capMergedResult(merged: unknown): unknown {
   //     some other retained mandatory field is very large), clear runs entirely
   //     rather than ever writing an oversized row. The clients will re-send their
   //     local run data on the next push and the merge will restore it.
+  if (overBudget() && isPlainObject(out.runValueFieldVersions)) {
+    delete out.runValueFieldVersions;
+  }
   if (overBudget()) {
     if (isPlainObject(out.dayState)) {
       const ds = out.dayState as Record<string, unknown>;
@@ -1883,6 +1938,7 @@ export function capMergedResult(merged: unknown): unknown {
     }
     out.runValues = {};
     out.runValuesUpdatedAt = {};
+    out.runValueFieldVersions = {};
   }
 
   // 3f: True hard guarantee — after all cascade steps, strip any remaining
@@ -1891,7 +1947,12 @@ export function capMergedResult(merged: unknown): unknown {
   //     512 KB limit a real invariant rather than a best-effort bound.
   if (overBudget()) {
     // Drop every top-level key except the core run-recovery fields.
-    const ESSENTIAL_KEYS = new Set(["dayState", "runValues", "runValuesUpdatedAt", "dayStateUpdatedAt"]);
+    const ESSENTIAL_KEYS = new Set([
+      "dayState",
+      "runValues",
+      "runValuesUpdatedAt",
+      "dayStateUpdatedAt",
+    ]);
     const allKeys = Object.keys(out);
     for (const k of allKeys) {
       if (ESSENTIAL_KEYS.has(k)) continue;

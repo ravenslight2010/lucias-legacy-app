@@ -87,10 +87,32 @@ function Test-Pnpm {
 
 function Ensure-PostgresService([string]$Bin) {
   $version = Split-Path -Leaf (Split-Path -Parent $Bin)
-  $serviceName = "postgresql-x64-$version"
-  $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
-  if (-not $service) { Fail "PostgreSQL service $serviceName was not found" }
-  $serviceConfig = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction Stop
+  $expectedServiceName = "postgresql-x64-$version"
+  $readyProbe = Join-Path $Bin "pg_isready.exe"
+  if (-not (Test-Path $readyProbe)) { Fail "PostgreSQL readiness probe was not found at $readyProbe" }
+  & $readyProbe -h 127.0.0.1 -p 5432 -U postgres -d postgres -t 1 1>$null 2>$null
+  if ($LASTEXITCODE -eq 0) {
+    Info "PostgreSQL already accepts connections on 127.0.0.1:5432"
+    return
+  }
+
+  $pgCtlPath = Join-Path $Bin "pg_ctl.exe"
+  $serviceCandidates = Get-CimInstance -ClassName Win32_Service -ErrorAction Stop |
+    Where-Object {
+      $_.PathName -and
+      $_.PathName.IndexOf($pgCtlPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+    }
+  $serviceConfig = $serviceCandidates |
+    Where-Object { $_.Name -eq $expectedServiceName } |
+    Select-Object -First 1
+  if (-not $serviceConfig) {
+    $serviceConfig = $serviceCandidates | Select-Object -First 1
+  }
+  if (-not $serviceConfig) {
+    Fail "No PostgreSQL service for executable $pgCtlPath was found"
+  }
+  $serviceName = $serviceConfig.Name
+  $service = Get-Service -Name $serviceName -ErrorAction Stop
   if ($serviceConfig.StartMode -eq "Disabled") {
     Info "Enabling required PostgreSQL service $serviceName"
     Set-Service -Name $serviceName -StartupType Manual -ErrorAction Stop
@@ -131,8 +153,6 @@ function Ensure-PostgresService([string]$Bin) {
     [TimeSpan]::FromSeconds(90)
   )
 
-  $readyProbe = Join-Path $Bin "pg_isready.exe"
-  if (-not (Test-Path $readyProbe)) { Fail "PostgreSQL readiness probe was not found at $readyProbe" }
   $deadline = (Get-Date).AddSeconds(120)
   while ((Get-Date) -lt $deadline) {
     & $readyProbe -h 127.0.0.1 -p 5432 -U postgres -d postgres -t 1 1>$null 2>$null

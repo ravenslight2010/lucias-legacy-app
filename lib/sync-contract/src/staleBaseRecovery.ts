@@ -10,7 +10,12 @@ export type StaleBaseRecoveryResult = {
 };
 
 const COUNT_LIMIT = 1_000;
-const MAP_FIELDS = new Set(["runValues", "runValuesUpdatedAt", "packagingProgress"]);
+const MAP_FIELDS = new Set([
+  "runValues",
+  "runValuesUpdatedAt",
+  "runValueFieldVersions",
+  "packagingProgress",
+]);
 const ADDITIVE_LIST_FIELDS = new Set([
   "brands",
   "ingredientTypes",
@@ -26,6 +31,7 @@ const SERVER_ONLY_FIELDS = new Set([
   "canonicalRevision",
   "resetEpoch",
   "rollover",
+  "runValueFieldVersions",
 ]);
 
 function isRecord(value: unknown): value is JsonRecord {

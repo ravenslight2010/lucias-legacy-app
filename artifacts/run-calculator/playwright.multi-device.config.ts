@@ -6,6 +6,24 @@ import {
   releaseBrowserWebServers,
 } from "./playwright.release-servers";
 
+const localServers = process.env.RELEASE_BROWSER_LOCAL_SERVERS === "1";
+const localApiPort = process.env.RELEASE_BROWSER_API_PORT ?? "18083";
+if (!process.env.PLAYWRIGHT_API_BASE_URL) {
+  process.env.PLAYWRIGHT_API_BASE_URL =
+    `http://127.0.0.1:${localServers ? localApiPort : "8080"}`;
+} else if (localServers) {
+  const configuredApi = new URL(process.env.PLAYWRIGHT_API_BASE_URL);
+  if (
+    configuredApi.protocol !== "http:"
+    || !["127.0.0.1", "localhost"].includes(configuredApi.hostname)
+    || configuredApi.port !== localApiPort
+  ) {
+    throw new Error(
+      `RELEASE_BROWSER_LOCAL_SERVERS requires PLAYWRIGHT_API_BASE_URL to use local API port ${localApiPort}`,
+    );
+  }
+}
+
 const baseURL = releaseBrowserBaseUrl(
   process.env.PLAYWRIGHT_BASE_URL ??
   (process.env.REPLIT_DEV_DOMAIN

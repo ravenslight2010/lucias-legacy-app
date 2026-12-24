@@ -19,7 +19,7 @@ export async function observeWebKitResizeEvidence(page: Page): Promise<string[]>
       evidence.push(text.slice(prefix.length));
     }
   });
-  await page.addInitScript((marker) => {
+  await page.addInitScript(({ marker, loopMessage }) => {
     const NativeResizeObserver = window.ResizeObserver;
     if (!NativeResizeObserver) return;
     type Delivery = {
@@ -52,7 +52,7 @@ export async function observeWebKitResizeEvidence(page: Page): Promise<string[]>
       }
     };
     window.addEventListener("error", (event) => {
-      if (event.message !== WEBKIT_RESIZE_OBSERVER_LOOP_MESSAGE) return;
+      if (event.message !== loopMessage) return;
       if (++warnings > 4) return;
       const now = performance.now();
       const recent = observers.filter((record) => {
@@ -63,6 +63,6 @@ export async function observeWebKitResizeEvidence(page: Page): Promise<string[]>
       // values or text. Console evidence survives an old-document navigation.
       console.debug(marker + JSON.stringify({ at: now, warnings, observers: recent }));
     }, true);
-  }, prefix);
+  }, { marker: prefix, loopMessage: WEBKIT_RESIZE_OBSERVER_LOOP_MESSAGE });
   return evidence;
 }

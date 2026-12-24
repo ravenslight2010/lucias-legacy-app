@@ -29,6 +29,7 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
     stored = structuredClone(values);
   });
   const editRef = { current: 0 };
+  const programmaticResetRef = { current: null as FormValues | null };
   const dayStateRef = { current: { runs: [{ id: "run-a", brand: "" }], currentIndex: 0 } as DayState };
   const result = renderHook(() => {
     const form = useForm<FormValues>({ defaultValues: initial });
@@ -38,8 +39,10 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
       currentRunId: "run-a", persistenceScope: "pending-edit-test", dayStateRef, form,
       values, fences: {
         lastFormRunIdRef: { current: "run-a" }, formHandoffRef: { current: false },
+         programmaticResetRef,
       },
-      lastLocalEditRef: editRef, resetFieldArrays: vi.fn(),
+      lastLocalEditRef: editRef,
+      resetFieldArrays: (values) => { programmaticResetRef.current = structuredClone(values); },
       mergeRunDefaults: (values) => ({ ...DEFAULT_VALUES, ...values }),
       saveDayState: vi.fn(), setDayState: vi.fn(), canManageProfiles: false, readOnly,
       saveProfileForRun: () => false, propagateProfileToPendingRuns: async () => {},
@@ -51,6 +54,7 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
     ...result,
     editRef,
     initial,
+    programmaticResetRef,
     adoptStored: (values: FormValues) => { stored = structuredClone(values); },
   };
 }
@@ -127,15 +131,21 @@ it("does not publish an unchanged old form over a newly confirmed recipe", () =>
 });
 
 it("does not persist a stale programmatic recipe reset over a confirmed recipe", () => {
-  const { result, initial, adoptStored } = mount();
+  const { result, initial, adoptStored, programmaticResetRef } = mount();
   const canonical = {
     ...initial, app1CheeseRecipe: [{ ingredient: "Synthetic cheese", lbs: 20 }],
   };
   adoptStored(canonical);
-  act(() => result.current.reset(canonical));
+  act(() => {
+    result.current.reset(canonical);
+    programmaticResetRef.current = structuredClone(canonical);
+  });
   // A delayed profile reset can restore the old values without representing
   // an operator edit. It must not become a durable write or a later sync push.
-  act(() => result.current.reset(initial));
+  act(() => {
+    result.current.reset(initial);
+    programmaticResetRef.current = structuredClone(initial);
+  });
   act(() => vi.advanceTimersByTime(200));
   expect(persistence.saveRunValues).not.toHaveBeenCalled();
   expect(persistence.markRunValuesUpdated).not.toHaveBeenCalled();
@@ -146,6 +156,23 @@ it("does not persist a stale programmatic recipe reset over a confirmed recipe",
   act(() => vi.advanceTimersByTime(120));
   expect(persistence.saveRunValues).toHaveBeenLastCalledWith(
     "run-a", expect.objectContaining({ app1CheeseRecipe: operatorRows }),
+  );
+});
+
+it("persists a deliberate recipe revert after an earlier edit was saved", () => {
+  const { result, initial } = mount();
+  const editedRows = [{ ingredient: "Synthetic cheese", lbs: 15 }];
+  act(() => result.current.setValue("app1CheeseRecipe", editedRows, { shouldDirty: true }));
+  act(() => vi.advanceTimersByTime(120));
+  expect(persistence.saveRunValues).toHaveBeenCalledTimes(1);
+
+  // RHF clears isDirty when the operator returns to the original default,
+  // but this is a real second edit because the field previously changed.
+  act(() => result.current.setValue("app1CheeseRecipe", initial.app1CheeseRecipe, { shouldDirty: true }));
+  act(() => vi.advanceTimersByTime(120));
+  expect(persistence.saveRunValues).toHaveBeenCalledTimes(2);
+  expect(persistence.saveRunValues).toHaveBeenLastCalledWith(
+    "run-a", expect.objectContaining({ app1CheeseRecipe: initial.app1CheeseRecipe }),
   );
 });
 

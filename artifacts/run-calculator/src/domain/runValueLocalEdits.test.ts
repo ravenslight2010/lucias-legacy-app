@@ -3,19 +3,20 @@ import { DEFAULT_VALUES } from "../types";
 import {
   mergePendingRunValueEdits,
   reconcilePendingRunValueEdits,
+  reconcileVersionedRunValues,
 } from "./runValueLocalEdits";
 
 describe("pending run-value field edits", () => {
   it("preserves an offline field edit across an unrelated canonical update", () => {
     const baseline = { ...DEFAULT_VALUES, cycleSpeed: 30 };
     const local = { ...baseline, cycleSpeed: 31 };
-    const pending = mergePendingRunValueEdits({}, baseline, local);
+    const pending = mergePendingRunValueEdits({}, baseline, local, { cycleSpeed: 4 });
     const remote = {
       ...baseline,
       casesOnCurrentSkid: 7,
     };
 
-    const rebased = reconcilePendingRunValueEdits(remote, pending);
+    const rebased = reconcilePendingRunValueEdits(remote, pending, { cycleSpeed: 4 });
 
     expect(rebased.values).toEqual({
       ...remote,
@@ -24,6 +25,7 @@ describe("pending run-value field edits", () => {
     expect(rebased.pending.cycleSpeed).toEqual({
       before: { present: true, value: 30 },
       after: { present: true, value: 31 },
+      fieldVersion: 4,
     });
   });
 
@@ -78,6 +80,7 @@ describe("pending run-value field edits", () => {
     expect(second.cycleSpeed).toEqual({
       before: { present: true, value: 30 },
       after: { present: true, value: 32 },
+      fieldVersion: 0,
     });
     expect(
       mergePendingRunValueEdits(
@@ -86,5 +89,85 @@ describe("pending run-value field edits", () => {
         baseline,
       ),
     ).toEqual({});
+  });
+
+  it("rejects a pending same-field edit after the peer changed and restored that field", () => {
+    const baseline = { ...DEFAULT_VALUES, approxLineSpeed: 30 };
+    const local = { ...baseline, approxLineSpeed: 35 };
+    const pending = mergePendingRunValueEdits(
+      {},
+      baseline,
+      local,
+      { approxLineSpeed: 4 },
+    );
+
+    const result = reconcileVersionedRunValues(
+      { ...baseline, approxLineSpeed: 30 },
+      local,
+      pending,
+      { approxLineSpeed: 4 },
+      { approxLineSpeed: 6 },
+    );
+
+    expect(result.values.approxLineSpeed).toBe(30);
+    expect(result.pending).toEqual({});
+  });
+
+  it("preserves an unrelated local field when only the remote field revision advanced", () => {
+    const baseline = {
+      ...DEFAULT_VALUES,
+      approxLineSpeed: 30,
+      casesNeeded: 100,
+    };
+    const local = { ...baseline, casesNeeded: 150 };
+    const pending = mergePendingRunValueEdits(
+      {},
+      baseline,
+      local,
+      { casesNeeded: 2, approxLineSpeed: 3 },
+    );
+    const remote = { ...baseline, approxLineSpeed: 40 };
+
+    const result = reconcileVersionedRunValues(
+      remote,
+      local,
+      pending,
+      { casesNeeded: 2, approxLineSpeed: 3 },
+      { casesNeeded: 2, approxLineSpeed: 4 },
+    );
+
+    expect(result.values).toMatchObject({ approxLineSpeed: 40, casesNeeded: 150 });
+    expect(result.pending.casesNeeded?.fieldVersion).toBe(2);
+  });
+
+  it("keeps a journal-only edit when stale recovery updates another field", () => {
+    const stored = {
+      ...DEFAULT_VALUES,
+      approxLineSpeed: 30,
+      casesNeeded: 100,
+    };
+    const journaled = { ...stored, casesNeeded: 150 };
+    const localVersions = { approxLineSpeed: 3, casesNeeded: 2 };
+    const pending = mergePendingRunValueEdits(
+      {},
+      stored,
+      journaled,
+      localVersions,
+    );
+    const remote = { ...stored, approxLineSpeed: 40 };
+
+    const result = reconcileVersionedRunValues(
+      remote,
+      stored,
+      pending,
+      localVersions,
+      { approxLineSpeed: 4, casesNeeded: 2 },
+    );
+
+    expect(result.values).toMatchObject({ approxLineSpeed: 40, casesNeeded: 150 });
+    expect(result.pending.casesNeeded?.after).toEqual({
+      present: true,
+      value: 150,
+    });
   });
 });

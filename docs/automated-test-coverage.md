@@ -10,11 +10,13 @@ selectors, or authentication fixtures into this app.
 
 ## One automatic result, full underlying coverage
 
-`readiness.yml` runs on every pull request, every push to `main`, weekday
-schedules, and manual dispatch. It waits for the four required workspace,
-security, browser, and API-load gates. The **Legacy automated readiness result**
-check fails unless every required gate succeeds. Missing, skipped, cancelled
-and unknown job results are **BLOCKED**, never PASS. Failed jobs are FAIL.
+[`readiness.yml`](../.github/workflows/readiness.yml) runs on every pull request,
+every push to `main`, weekday schedules, and manual dispatch. It waits for all
+12 required gates: workspace, security, browser, API load, lockfile, codegen,
+PWA, CodeQL, installer, actionlint, schema, and API coverage. The **Legacy
+automated readiness result** check fails unless every required gate succeeds.
+Missing, skipped, cancelled and unknown job results are **BLOCKED**, never PASS.
+Failed jobs are FAIL.
 
 All required results belong to the same workflow revision and run attempt;
 there is no API polling, previous-commit green-status reuse, external service,

@@ -9,6 +9,8 @@ export interface PersistedFieldSnapshot {
 export interface PendingRunValueEdit {
   before: PersistedFieldSnapshot;
   after: PersistedFieldSnapshot;
+  /** Canonical field revision observed when this local edit began. */
+  fieldVersion?: number;
 }
 
 export type PendingRunValueEdits = Partial<
@@ -51,6 +53,7 @@ export function mergePendingRunValueEdits(
   pending: PendingRunValueEdits,
   baseline: FormValues,
   next: FormValues,
+  fieldVersions: Readonly<Partial<Record<keyof FormValues, number>>> = {},
 ): PendingRunValueEdits {
   const merged = { ...pending };
   const fields = new Set([
@@ -63,11 +66,16 @@ export function mergePendingRunValueEdits(
     const after = snapshotField(next, field);
     if (sameSnapshot(before, after)) continue;
 
-    const original = merged[field]?.before ?? before;
+    const existing = merged[field];
+    const original = existing?.before ?? before;
     if (sameSnapshot(original, after)) {
       delete merged[field];
     } else {
-      merged[field] = { before: original, after };
+      merged[field] = {
+        before: original,
+        after,
+        fieldVersion: existing?.fieldVersion ?? fieldVersions[field] ?? 0,
+      };
     }
   }
   return merged;
@@ -80,6 +88,7 @@ export function mergePendingRunValueEdits(
 export function reconcilePendingRunValueEdits(
   remote: FormValues,
   pending: PendingRunValueEdits,
+  fieldVersions: Readonly<Partial<Record<keyof FormValues, number>>> = {},
 ): { values: FormValues; pending: PendingRunValueEdits } {
   const values = structuredClone(remote);
   const remaining: PendingRunValueEdits = {};
@@ -87,6 +96,12 @@ export function reconcilePendingRunValueEdits(
     [keyof FormValues, PendingRunValueEdit | undefined]
   >) {
     if (!edit) continue;
+    const remoteVersion = fieldVersions[field];
+    if (
+      remoteVersion === undefined
+        ? (edit.fieldVersion ?? 0) > 0
+        : remoteVersion > (edit.fieldVersion ?? 0)
+    ) continue;
     const canonical = snapshotField(remote, field);
     if (sameSnapshot(canonical, edit.after)) continue;
     if (!sameSnapshot(canonical, edit.before)) continue;
@@ -96,16 +111,63 @@ export function reconcilePendingRunValueEdits(
   return { values, pending: remaining };
 }
 
+/**
+ * Reconciles a complete local run against canonical field revisions.
+ *
+ * A newer remote field revision always wins, even if its value happens to
+ * equal the local edit's old baseline. Fields with unchanged revisions keep
+ * their local value; pending journal entries also survive when their baseline
+ * revision is still current.
+ */
+export function reconcileVersionedRunValues(
+  remote: FormValues,
+  local: FormValues,
+  pending: PendingRunValueEdits,
+  localFieldVersions: Readonly<Partial<Record<keyof FormValues, number>>>,
+  remoteFieldVersions: Readonly<Partial<Record<keyof FormValues, number>>>,
+): { values: FormValues; pending: PendingRunValueEdits } {
+  const rebased = reconcilePendingRunValueEdits(remote, pending, remoteFieldVersions);
+  const values = rebased.values;
+  const fields = new Set([
+    ...Object.keys(remote),
+    ...Object.keys(local),
+  ] as Array<keyof FormValues>);
+
+  for (const field of fields) {
+    if (rebased.pending[field]) continue;
+    const remoteVersion = remoteFieldVersions[field] ?? 0;
+    const localVersion = localFieldVersions[field] ?? 0;
+    if (
+      !Object.hasOwn(remoteFieldVersions, field)
+      && localVersion > 0
+    ) continue;
+    if (localVersion < remoteVersion) continue;
+    const localSnapshot = snapshotField(local, field);
+    if (!sameSnapshot(snapshotField(remote, field), localSnapshot)) {
+      setSnapshot(values, field, localSnapshot);
+    }
+  }
+
+  return { values, pending: rebased.pending };
+}
+
 /** Removes edits already acknowledged by the server without applying stale data. */
 export function removeAcknowledgedRunValueEdits(
   remote: FormValues,
   pending: PendingRunValueEdits,
+  fieldVersions: Readonly<Partial<Record<keyof FormValues, number>>> = {},
 ): PendingRunValueEdits {
   const remaining: PendingRunValueEdits = {};
   for (const [field, edit] of Object.entries(pending) as Array<
     [keyof FormValues, PendingRunValueEdit | undefined]
   >) {
     if (!edit) continue;
+    const remoteVersion = fieldVersions[field];
+    if (
+      remoteVersion === undefined
+        ? (edit.fieldVersion ?? 0) > 0
+        : remoteVersion > (edit.fieldVersion ?? 0)
+    ) continue;
     if (!sameSnapshot(snapshotField(remote, field), edit.after)) {
       remaining[field] = edit;
     }

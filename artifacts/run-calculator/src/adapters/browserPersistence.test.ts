@@ -3,10 +3,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_VALUES, RUN_KEY } from "../types";
 import {
   loadRunValueLocalEdits,
+  loadRunValueFieldVersions,
   loadRunValues,
   loadRunValuesUpdated,
   markRunValuesUpdated,
   saveRunValueLocalEdits,
+  saveRunValueFieldVersions,
   saveRunValues,
   subscribeRunValuesWrites,
 } from "./browserRunPersistence";
@@ -57,6 +59,7 @@ describe("browser run persistence", () => {
     const edit = {
       before: { present: true, value: 30 },
       after: { present: true, value: 31 },
+      fieldVersion: 4,
     };
     saveRunValueLocalEdits("run-a", { cycleSpeed: edit });
     expect(loadRunValueLocalEdits("run-a")).toEqual({ cycleSpeed: edit });
@@ -64,6 +67,30 @@ describe("browser run persistence", () => {
     saveRunValueLocalEdits("run-a", {});
     expect(loadRunValueLocalEdits("run-a")).toEqual({});
     expect(localStorage.getItem("run-calc-runvalues-local-edits:run-a")).toBeNull();
+  });
+
+  it("keeps optional timing fields and canonical field versions in the journal", () => {
+    const edits = {
+      pressOvenMin: {
+        before: { present: false },
+        after: { present: true, value: 4 },
+        fieldVersion: 2,
+      },
+      frontlineMin: {
+        before: { present: true, value: 8 },
+        after: { present: false },
+        fieldVersion: 5,
+      },
+    };
+    saveRunValueLocalEdits("run-a", edits);
+    saveRunValueFieldVersions({
+      "run-a": { pressOvenMin: 2, frontlineMin: 5 },
+    });
+
+    expect(loadRunValueLocalEdits("run-a")).toEqual(edits);
+    expect(loadRunValueFieldVersions()).toEqual({
+      "run-a": { pressOvenMin: 2, frontlineMin: 5 },
+    });
   });
 });
 
