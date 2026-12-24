@@ -1,11 +1,6 @@
 name: Windows installer
 
 on:
-  pull_request:
-    paths:
-      - "Get-Legacy.cmd"
-      - "scripts/legacy/**"
-      - ".github/workflows/windows-installer.yml"
   push:
     branches: ["**"]
     paths:
