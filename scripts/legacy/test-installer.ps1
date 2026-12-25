@@ -19,6 +19,9 @@ function Assert([bool]$Condition, [string]$Message) {
 }
 
 function Invoke-PowerShell([string]$Script, [string[]]$Arguments) {
+  # Windows PowerShell 5.1 turns redirected child stderr into a terminating error under "Stop";
+  # expected failures must reach the exit-code assertions instead. The change is function-local.
+  $ErrorActionPreference = "Continue"
   $output = & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Script @Arguments 2>&1
   $exitCode = $LASTEXITCODE
   $text = ($output | ForEach-Object { [string]$_ }) -join "`n"
@@ -130,9 +133,12 @@ try {
   $olderRecoveryBackup = New-AppBackup "app.bak-20980101-000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "older-recovery-payload"
   $newestRecoveryBackup = New-AppBackup "app.bak-20990101-000000-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" "newest-recovery-payload"
 
+  # Match the unique folder name: TEMP can be an 8.3 alias (RUNNER~1) while setup reports the long path.
+  $newestBackupName = [regex]::Escape((Split-Path $newestRecoveryBackup -Leaf))
+
   $recoveredButFailedUpdate = Invoke-Setup $sourcePath "build"
   Assert ($recoveredButFailedUpdate.ExitCode -ne 0) "Injected build failure after recovery unexpectedly succeeded."
-  Assert ($recoveredButFailedUpdate.Output.Contains("Recovered missing app from preserved backup $newestRecoveryBackup")) "Setup did not select the newest valid preserved backup."
+  Assert ($recoveredButFailedUpdate.Output -match ("Recovered missing app from preserved backup [^`r`n]*" + $newestBackupName)) "Setup did not select the newest valid preserved backup."
   Assert ((Get-Content (Join-Path $installRoot "app\fixture-marker.txt") -Raw).Trim() -eq "newest-recovery-payload") "Failed update did not restore the recovered newest valid app."
   Assert ((Get-Content (Join-Path $olderRecoveryBackup "fixture-marker.txt") -Raw).Trim() -eq "older-recovery-payload") "Recovery changed the older preserved backup."
   Assert ((Get-Content (Join-Path $newestRecoveryBackup "fixture-marker.txt") -Raw).Trim() -eq "newest-recovery-payload") "Recovery changed the newest preserved backup."
@@ -142,7 +148,7 @@ try {
   $failedRecovery = Invoke-Setup $sourcePath "recovery"
   Assert ($failedRecovery.ExitCode -ne 0) "Injected preserved-app recovery failure unexpectedly succeeded."
   Assert ($failedRecovery.Output -match "Simulated app backup recovery failure") "Recovery failure diagnostics did not identify the failure."
-  Assert ($failedRecovery.Output.Contains("The preserved backup remains at $newestRecoveryBackup")) "Recovery failure did not provide clear instructions and the preserved backup location."
+  Assert ($failedRecovery.Output -match ("The preserved backup remains at [^`r`n]*" + $newestBackupName)) "Recovery failure did not provide clear instructions and the preserved backup location."
   Assert (-not (Test-Path -LiteralPath (Join-Path $installRoot "app"))) "Failed recovery left an incomplete app folder."
   Assert ((Get-Content (Join-Path $newestRecoveryBackup "fixture-marker.txt") -Raw).Trim() -eq "newest-recovery-payload") "Failed recovery changed or discarded the preserved backup."
   Assert (@(Get-ChildItem -LiteralPath $installRoot -Directory -Filter "app.recovery-*").Count -eq 0) "Failed recovery left a partial staging folder."
