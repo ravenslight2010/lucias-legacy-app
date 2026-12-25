@@ -3,9 +3,18 @@ param(
   [string]$InstallRoot = "C:\runcalc\legacy",
   [switch]$TestMode,
   [string]$CommitSha,
-  [string]$ArchivePath
+  [string]$ArchivePath,
+  [string]$Repository = "ravenslight2010/lucias-legacy-app",
+  [string]$Revision
 )
 $ErrorActionPreference = "Stop"
+
+if ($Repository -notmatch '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$') {
+  throw "The source repository must be a valid owner/repository."
+}
+if ($Revision -and $Revision -notmatch '^[0-9a-fA-F]{40}$') {
+  throw "The source revision must be a 40-character commit SHA."
+}
 
 if ($TestMode) {
   . (Join-Path $PSScriptRoot "assert-test-install-root.ps1")
@@ -16,8 +25,11 @@ if ($TestMode) {
   if (-not $ArchivePath -or -not (Test-Path -LiteralPath $ArchivePath -PathType Leaf)) {
     throw "Test mode requires an existing local source archive."
   }
+  if ($Revision) {
+    throw "Revision overrides are available only outside test mode."
+  }
 } elseif ($CommitSha -or $ArchivePath) {
-  throw "Archive and revision overrides are available only in test mode."
+  throw "Archive and commit overrides are available only in test mode."
 }
 
 $AcceptanceSha = [string]$env:LUCIA_LEGACY_ACCEPTANCE_SHA
@@ -30,7 +42,8 @@ if ($AcceptanceSha) {
   if ($TestMode) { throw "The simulated source revision cannot be combined with test mode." }
 }
 
-$repo = "ravenslight2010/lucias-legacy-app"
+$repo = $Repository
+$repoName = ($repo -split "/")[1]
 $root = [IO.Path]::GetFullPath($InstallRoot)
 $sourceRoot = Join-Path $root "source"
 $sourcePath = Join-Path $sourceRoot "main"
@@ -56,9 +69,17 @@ function Invoke-GitHubDownload([string]$Uri, [string]$Path) {
 
 try {
   if (-not $TestMode) {
+    $CommitSha = $Revision
     if ($AcceptanceSha) {
+      if ($Revision -and $Revision -notmatch '^[0-9a-fA-F]{40}$') {
+        throw "The acceptance source revision must be a 40-character commit SHA."
+      }
+      if ($Revision -and $Revision -ne $AcceptanceSha) {
+        throw "The acceptance revision must match the requested source revision."
+      }
       $CommitSha = $AcceptanceSha
-    } else {
+    }
+    if (-not $CommitSha) {
       $remote = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/commits/main" -Headers @{ "User-Agent" = "lucia-legacy-installer" }
       $CommitSha = [string]$remote.sha
     }
@@ -78,7 +99,7 @@ try {
   # Use the Windows tar by full path: another tar earlier on PATH (such as Git's) cannot read ZIP files.
   & (Join-Path $env:SystemRoot "System32\tar.exe") -xf $ArchivePath -C $extractRoot
   if ($LASTEXITCODE -ne 0) { throw "Could not extract source archive." }
-  $stagedSource = Join-Path $extractRoot ("lucias-legacy-app-" + $CommitSha)
+  $stagedSource = Join-Path $extractRoot ($repoName + "-" + $CommitSha)
   if (-not (Test-Path -LiteralPath (Join-Path $stagedSource "package.json") -PathType Leaf)) {
     throw "Downloaded source did not contain the expected package.json."
   }
