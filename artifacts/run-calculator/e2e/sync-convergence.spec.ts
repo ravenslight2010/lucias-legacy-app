@@ -3908,7 +3908,20 @@ test(
         fixture.liveRunId,
         fixture.futureRunId,
       ]);
-      expect(scheduleEvidence.pageErrors).toEqual([]);
+      const isKnownWebKitResizeObserverDeliverySignal = (message: string) =>
+        testInfo.project.name.includes("webkit")
+        && /^at=\d+ ResizeObserver loop completed with undelivered notifications\.$/.test(message);
+      const knownResizeObserverSignals = scheduleEvidence.pageErrors.filter(
+        isKnownWebKitResizeObserverDeliverySignal,
+      );
+      const unexpectedPageErrors = scheduleEvidence.pageErrors.filter(
+        (message) => !isKnownWebKitResizeObserverDeliverySignal(message),
+      );
+      // Keep this exact WebKit layout signal in the attached evidence, but do
+      // not fail the schedule contract for one browser-level delivery warning.
+      // Any app exception or repeated occurrence remains a failure.
+      expect(knownResizeObserverSignals.length).toBeLessThanOrEqual(1);
+      expect(unexpectedPageErrors).toEqual([]);
     } finally {
       await page.unroute("**/api/sync/schedule-swap-eligibility**", blockTodaySwapRoute).catch(() => {});
       if (evidence) await attachScheduleMoveEvidence(testInfo, evidence);
