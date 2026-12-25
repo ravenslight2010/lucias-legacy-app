@@ -12,13 +12,19 @@ and that the readiness endpoint returns a valid health response. Windows CI
 does not have the disposable PostgreSQL service needed to claim database-backed
 readiness is healthy; Linux disposable-PostgreSQL CI owns that assertion.
 
-The Windows installer lifecycle test builds local source archives and uses a
-temporary installation root. It verifies fresh setup, updates that keep
+The ordinary Windows installer lifecycle test builds local source archives and
+uses a temporary installation root. It verifies fresh setup, updates that keep
 configuration, source revision recording, and restoration of the previous app
 after an injected build failure. Its setup path does not elevate, use
 `C:\runcalc`, install tools, download a model, create tasks, open firewall rules,
-or retain its temporary files. These tests do not prove Windows UAC, SYSTEM
-task, firewall, PostgreSQL service, or actual machine-wide installer behavior.
+or retain its temporary files.
+
+The opt-in Windows installer acceptance job runs on a disposable elevated
+GitHub-hosted Windows runner. It installs the previous source revision, updates
+to the dispatched revision, injects a failing build, verifies rollback and
+retained configuration/revision, then runs uninstall and verifies that shared
+tools remain. It makes machine-wide changes only on that ephemeral runner. It
+does not upload installer logs or configuration contents.
 
 ## Isolated elevated-host acceptance
 
@@ -94,8 +100,9 @@ failure. Keep installer logs on the VM; do not attach unredacted logs to CI.
 
 ## Uninstall cleanup
 
-Uninstall cleanup is not performed in CI because it changes machine state.
-Verify it on the disposable VM using the elevated acceptance procedure above.
+The opt-in Windows installer acceptance job verifies cleanup on its disposable
+runner. The isolated-host acceptance procedure above remains necessary before
+using a live facility host.
 
 ## Database least privilege
 

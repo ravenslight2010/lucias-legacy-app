@@ -1,0 +1,371 @@
+#Requires -Version 5.1
+$ErrorActionPreference = "Stop"
+Set-StrictMode -Version Latest
+
+if ($env:GITHUB_ACTIONS -ne "true") {
+  throw "Real installer acceptance is restricted to an ephemeral GitHub Actions runner."
+}
+
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = New-Object Security.Principal.WindowsPrincipal($identity)
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+  throw "Real installer acceptance requires the elevated Windows Actions runner."
+}
+
+$repository = [string]$env:GITHUB_REPOSITORY
+$headSha = ([string]$env:GITHUB_SHA).ToLowerInvariant()
+if ($repository -notmatch "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" -or $headSha -notmatch "^[0-9a-f]{40}$") {
+  throw "The GitHub Actions repository or revision is invalid."
+}
+
+$installRoot = "C:\runcalc\legacy"
+$workspace = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
+$windowsPowerShell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+$runId = [Guid]::NewGuid().ToString("N")
+$testRoot = Join-Path $env:TEMP "lucia-real-installer-$runId"
+$logRoot = Join-Path $env:TEMP "lucia-real-installer-logs-$runId"
+$sourceRoot = Join-Path $installRoot "source"
+$sourcePath = Join-Path $sourceRoot "main"
+$configRoot = Join-Path $installRoot "config"
+$pendingRevisionPath = Join-Path $configRoot "source-sha.pending.txt"
+$installedRevisionPath = Join-Path $configRoot "source-sha.txt"
+$uninstallScript = Join-Path $workspace "scripts\legacy\uninstall.ps1"
+$setupLog = Join-Path $logRoot "setup.log"
+$updateLog = Join-Path $logRoot "update.log"
+$failedUpdateLog = Join-Path $logRoot "failed-update.log"
+$uninstallLog = Join-Path $logRoot "uninstall.log"
+$cleanupRequired = $false
+$failure = $null
+$cleanupFailure = $null
+$sharedToolPaths = $null
+
+function Assert([bool]$Condition, [string]$Message) {
+  if (-not $Condition) { throw $Message }
+}
+
+function Invoke-InstallerPowerShell([string]$ScriptPath, [string[]]$Arguments, [string]$LogPath) {
+  & $windowsPowerShell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+    -File $ScriptPath @Arguments *> $LogPath
+  return $LASTEXITCODE
+}
+
+function Refresh-ProcessPath {
+  $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+  $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+  $env:Path = "$machinePath;$userPath;$env:ProgramFiles\nodejs"
+}
+
+function Get-PostgresPsqlPath {
+  $postgresRoot = "C:\Program Files\PostgreSQL"
+  if (-not (Test-Path -LiteralPath $postgresRoot)) { return $null }
+  foreach ($directory in Get-ChildItem -LiteralPath $postgresRoot -Directory -ErrorAction SilentlyContinue) {
+    $candidate = Join-Path $directory.FullName "bin\psql.exe"
+    if (Test-Path -LiteralPath $candidate) { return $candidate }
+  }
+  return $null
+}
+
+function Get-OllamaPath {
+  $command = Get-Command ollama.exe -ErrorAction SilentlyContinue
+  if ($command -and (Test-Path -LiteralPath $command.Source)) { return $command.Source }
+  foreach ($candidate in @(
+    (Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"),
+    (Join-Path $env:ProgramFiles "Ollama\ollama.exe")
+  )) {
+    if (Test-Path -LiteralPath $candidate) { return $candidate }
+  }
+  return $null
+}
+
+function Get-SharedToolPaths {
+  Refresh-ProcessPath
+  $node = Get-Command node.exe -ErrorAction SilentlyContinue
+  $pnpm = Get-Command pnpm -ErrorAction SilentlyContinue
+  $postgres = Get-PostgresPsqlPath
+  $ollama = Get-OllamaPath
+  Assert ($node -and (Test-Path -LiteralPath $node.Source)) "Node.js is not available after setup."
+  Assert ($pnpm -and (Test-Path -LiteralPath $pnpm.Source)) "pnpm is not available after setup."
+  Assert $postgres "PostgreSQL psql.exe is not installed after setup."
+  Assert $ollama "Ollama is not installed after setup."
+  $postgresService = Get-Service -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match "^postgresql" } |
+    Select-Object -First 1
+  Assert $postgresService "The PostgreSQL service is not installed after setup."
+  return @{
+    Node = $node.Source
+    Pnpm = $pnpm.Source
+    Postgres = $postgres
+    PostgresService = $postgresService.Name
+    Ollama = $ollama
+  }
+}
+
+function Get-ConfigHashes {
+  $paths = @(
+    (Join-Path $configRoot ".env"),
+    (Join-Path $configRoot "auth-token-secret.txt"),
+    (Join-Path $configRoot "postgres-password.txt")
+  )
+  foreach ($path in $paths) {
+    Assert (Test-Path -LiteralPath $path -PathType Leaf) "Required configuration file is missing."
+    [pscustomobject]@{ Path = $path; Hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash }
+  }
+}
+
+function Assert-ConfigHashesUnchanged($Snapshot) {
+  foreach ($item in $Snapshot) {
+    Assert (Test-Path -LiteralPath $item.Path -PathType Leaf) "A configuration file disappeared during update."
+    $actual = (Get-FileHash -LiteralPath $item.Path -Algorithm SHA256).Hash
+    Assert ($actual -eq $item.Hash) "A configuration hash changed during update."
+  }
+}
+
+function Assert-Revision([string]$Path, [string]$Expected) {
+  Assert (Test-Path -LiteralPath $Path -PathType Leaf) "The installed source revision file is missing."
+  $actual = (Get-Content -LiteralPath $Path -Raw).Trim()
+  Assert ($actual -match "^[0-9a-f]{40}$") "The installed source revision is not a valid Git revision."
+  Assert ($actual -eq $Expected) "The installed source revision does not match the expected revision."
+}
+
+function Get-ShortcutPaths {
+  return @(
+    (Join-Path $env:PUBLIC "Desktop\Lucia Legacy.lnk"),
+    (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Lucia Legacy.lnk"),
+    (Join-Path ([Environment]::GetFolderPath("Desktop")) "Lucia Legacy.lnk"),
+    (Join-Path ([Environment]::GetFolderPath("StartMenu")) "Programs\Lucia Legacy.lnk")
+  ) | Select-Object -Unique
+}
+
+function Assert-NoInstalledAppResources {
+  foreach ($taskName in @("LuciaLegacyApp", "LuciaLegacyHostUpdate")) {
+    $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    Assert (-not $task) "A Lucia Legacy scheduled task remains after uninstall."
+  }
+  foreach ($ruleName in @("Lucia Legacy App 8080", "Lucia Legacy App 5173")) {
+    $rule = Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue
+    Assert (-not $rule) "A Lucia Legacy firewall rule remains after uninstall."
+  }
+  foreach ($shortcut in Get-ShortcutPaths) {
+    Assert (-not (Test-Path -LiteralPath $shortcut)) "A Lucia Legacy shortcut remains after uninstall."
+  }
+  Assert (-not (Test-Path -LiteralPath $installRoot)) "The installation folder remains after uninstall."
+}
+
+function Start-ExistingPostgresService {
+  $services = @(Get-Service -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match "^postgresql" })
+  foreach ($service in $services) {
+    $serviceDetails = Get-CimInstance -ClassName Win32_Service -Filter "Name='$($service.Name)'"
+    if ($serviceDetails.StartMode -eq "Disabled") {
+      Set-Service -Name $service.Name -StartupType Manual
+    }
+    if ($service.Status -ne "Running") {
+      Start-Service -Name $service.Name
+    }
+  }
+  $psql = Get-PostgresPsqlPath
+  if ($psql) {
+    $env:Path = "$(Split-Path -Parent $psql);$env:Path"
+    $pgIsReady = Join-Path (Split-Path -Parent $psql) "pg_isready.exe"
+    if (Test-Path -LiteralPath $pgIsReady) {
+      $deadline = (Get-Date).AddMinutes(2)
+      do {
+        & $pgIsReady -h 127.0.0.1 -p 5432 1>$null 2>$null
+        if ($LASTEXITCODE -eq 0) { return }
+        Start-Sleep -Seconds 2
+      } while ((Get-Date) -lt $deadline)
+      throw "The existing PostgreSQL service did not become ready."
+    }
+  }
+}
+
+function Wait-ForApplicationProbes {
+  $deadline = (Get-Date).AddSeconds(60)
+  do {
+    try {
+      $web = Invoke-WebRequest -Uri "http://127.0.0.1:5173/" -UseBasicParsing -TimeoutSec 5
+      $api = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/livez" -UseBasicParsing -TimeoutSec 5
+      $ready = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/readyz" -UseBasicParsing -TimeoutSec 5
+      if ($web.StatusCode -eq 200 -and $api.StatusCode -eq 200 -and $ready.StatusCode -eq 200) {
+        return
+      }
+    } catch {}
+    Start-Sleep -Seconds 3
+  } while ((Get-Date) -lt $deadline)
+  throw "The updated web, API liveness, and API readiness probes did not all return HTTP 200."
+}
+
+function New-FailureRevision([string]$BaseRevision) {
+  $bytes = [Text.Encoding]::UTF8.GetBytes("controlled-failed-build-$BaseRevision")
+  $sha1 = [Security.Cryptography.SHA1]::Create()
+  try {
+    return ([BitConverter]::ToString($sha1.ComputeHash($bytes))).Replace("-", "").ToLowerInvariant()
+  } finally {
+    $sha1.Dispose()
+  }
+}
+
+function Expand-SourceRevision([string]$Revision, [string]$Label) {
+  $archivePath = Join-Path $testRoot "$Label.zip"
+  $destination = Join-Path $testRoot $Label
+  New-Item -ItemType Directory -Path $destination -Force | Out-Null
+  Invoke-WebRequest -Uri "https://codeload.github.com/$repository/zip/$Revision" `
+    -OutFile $archivePath -UseBasicParsing
+  Expand-Archive -LiteralPath $archivePath -DestinationPath $destination -Force
+  $source = Get-ChildItem -LiteralPath $destination -Directory |
+    Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "package.json") } |
+    Select-Object -First 1
+  Assert $source "The $Label source archive did not contain package.json."
+  return $source.FullName
+}
+
+# Refuse to touch a runner that already has the machine-wide installation.
+Assert (-not (Test-Path -LiteralPath $installRoot)) "The Windows runner already has C:\runcalc\legacy."
+foreach ($taskName in @("LuciaLegacyApp", "LuciaLegacyHostUpdate")) {
+  Assert (-not (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) "A Lucia Legacy task already exists."
+}
+foreach ($ruleName in @("Lucia Legacy App 8080", "Lucia Legacy App 5173")) {
+  Assert (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) "A Lucia Legacy firewall rule already exists."
+}
+foreach ($shortcut in Get-ShortcutPaths) {
+  Assert (-not (Test-Path -LiteralPath $shortcut)) "A Lucia Legacy shortcut already exists."
+}
+
+New-Item -ItemType Directory -Path $logRoot -Force | Out-Null
+$cleanupRequired = $true
+
+try {
+  Start-ExistingPostgresService
+
+  $headCommit = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/commits/$headSha" `
+    -Headers @{ "User-Agent" = "lucia-legacy-windows-acceptance" }
+  Assert (([string]$headCommit.sha).ToLowerInvariant() -eq $headSha) "GitHub returned a different test revision."
+  Assert ($headCommit.parents.Count -ge 1) "GitHub did not provide a previous source revision."
+  $baselineSha = ([string]$headCommit.parents[0].sha).ToLowerInvariant()
+  Assert ($baselineSha -match "^[0-9a-f]{40}$") "GitHub returned an invalid baseline revision."
+
+  $baselineSource = Expand-SourceRevision $baselineSha "baseline"
+
+  New-Item -ItemType Directory -Path $sourceRoot -Force | Out-Null
+  New-Item -ItemType Directory -Path $configRoot -Force | Out-Null
+  Move-Item -LiteralPath $baselineSource -Destination $sourcePath
+  Set-Content -LiteralPath $pendingRevisionPath -Value $baselineSha -Encoding ASCII
+
+  $baselineSetup = Join-Path $sourcePath "scripts\legacy\setup.ps1"
+  $exitCode = Invoke-InstallerPowerShell $baselineSetup @("-RepoRoot", $sourcePath, "-InstallRoot", $installRoot) $setupLog
+  Assert ($exitCode -eq 0) "The real baseline install failed; its log remains local to the disposable runner."
+  $exitCode = Invoke-InstallerPowerShell (Join-Path $sourcePath "scripts\legacy\commit-source-revision.ps1") `
+    @("-InstallRoot", $installRoot) (Join-Path $logRoot "baseline-revision.log")
+  Assert ($exitCode -eq 0) "The baseline installed revision could not be recorded."
+  Assert-Revision $installedRevisionPath $baselineSha
+  $baselineConfig = @(Get-ConfigHashes)
+
+  # Stage the dispatched source revision as a real update, then commit its revision.
+  $updateSource = Expand-SourceRevision $headSha "current"
+  $sourceBackup = Join-Path $sourceRoot "main.previous-$runId"
+  Move-Item -LiteralPath $sourcePath -Destination $sourceBackup
+  try {
+    Move-Item -LiteralPath $updateSource -Destination $sourcePath
+    Set-Content -LiteralPath $pendingRevisionPath -Value $headSha -Encoding ASCII
+    Remove-Item -LiteralPath $sourceBackup -Recurse -Force
+  } catch {
+    if (Test-Path -LiteralPath $sourcePath) {
+      Remove-Item -LiteralPath $sourcePath -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path -LiteralPath $sourceBackup) {
+      Move-Item -LiteralPath $sourceBackup -Destination $sourcePath -Force
+    }
+    throw
+  }
+  $updateRevision = (Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant()
+  Assert ($updateRevision -eq $headSha) "The dispatched source revision was not staged."
+  Assert ($updateRevision -ne $baselineSha) "The source revision did not change between the baseline and update."
+  $exitCode = Invoke-InstallerPowerShell (Join-Path $sourcePath "scripts\legacy\setup.ps1") `
+    @("-RepoRoot", $sourcePath, "-InstallRoot", $installRoot) $updateLog
+  Assert ($exitCode -eq 0) "The real successful update failed; its log remains local to the disposable runner."
+  $exitCode = Invoke-InstallerPowerShell (Join-Path $sourcePath "scripts\legacy\commit-source-revision.ps1") `
+    @("-InstallRoot", $installRoot) (Join-Path $logRoot "update-revision.log")
+  Assert ($exitCode -eq 0) "The successful update revision could not be recorded."
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert-ConfigHashesUnchanged $baselineConfig
+  Wait-ForApplicationProbes
+  $sharedToolPaths = Get-SharedToolPaths
+
+  # A marker proves the exact previous app directory was put back after the build fails.
+  $previousApp = Join-Path $installRoot "app"
+  $previousPackageHash = (Get-FileHash -LiteralPath (Join-Path $previousApp "package.json") -Algorithm SHA256).Hash
+  $appMarkerPath = Join-Path $previousApp "windows-acceptance-previous-app.txt"
+  $appMarker = "previous-app-$runId"
+  Set-Content -LiteralPath $appMarkerPath -Value $appMarker -Encoding ASCII
+
+  $failedSource = Join-Path $testRoot "failed-source"
+  New-Item -ItemType Directory -Path $failedSource -Force | Out-Null
+  Get-ChildItem -LiteralPath $sourcePath -Force |
+    Copy-Item -Destination $failedSource -Recurse -Force
+  $failedPackagePath = Join-Path $failedSource "package.json"
+  $failedPackage = Get-Content -LiteralPath $failedPackagePath -Raw | ConvertFrom-Json
+  Assert ($failedPackage.scripts -and $failedPackage.scripts.build) "The source package has no build script to fail."
+  $failedPackage.scripts.build = 'node -e "process.exit(1)"'
+  $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+  [IO.File]::WriteAllText($failedPackagePath, ($failedPackage | ConvertTo-Json -Depth 100), $utf8NoBom)
+  $failedRevision = New-FailureRevision $updateRevision
+  Assert ($failedRevision -ne $updateRevision) "The controlled failure revision did not change."
+  Set-Content -LiteralPath $pendingRevisionPath -Value $failedRevision -Encoding ASCII
+
+  $failedSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+    @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot) $failedUpdateLog
+  Assert ($failedSetupExit -ne 0) "The controlled failing build unexpectedly succeeded."
+  $failedLog = Get-Content -LiteralPath $failedUpdateLog -Raw
+  Assert ($failedLog -match "Build failed") "The update failed before reaching the injected build failure."
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert ((Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant() -eq $failedRevision) `
+    "The failed source revision was not left pending."
+  Assert-ConfigHashesUnchanged $baselineConfig
+  Assert (Test-Path -LiteralPath $appMarkerPath) "The previous app folder was not restored after the failed build."
+  Assert ((Get-Content -LiteralPath $appMarkerPath -Raw).Trim() -eq $appMarker) "The restored app marker changed."
+  Assert ((Get-FileHash -LiteralPath (Join-Path $previousApp "package.json") -Algorithm SHA256).Hash -eq $previousPackageHash) `
+    "The previous app package was not restored after the failed build."
+  Write-Output "Real Windows update rollback passed: prior app, installed revision, and configuration hashes were preserved."
+} catch {
+  $failure = $_
+} finally {
+  if ($cleanupRequired) {
+    try {
+      $uninstallExit = Invoke-InstallerPowerShell $uninstallScript @("-InstallRoot", $installRoot) $uninstallLog
+      Assert ($uninstallExit -eq 0) "The uninstall script returned a failure status."
+      Assert-NoInstalledAppResources
+      if ($sharedToolPaths) {
+        foreach ($toolPath in @(
+          $sharedToolPaths.Node,
+          $sharedToolPaths.Pnpm,
+          $sharedToolPaths.Postgres,
+          $sharedToolPaths.Ollama
+        )) {
+          Assert (Test-Path -LiteralPath $toolPath) "Uninstall removed a shared tool."
+        }
+        $service = Get-Service -Name $sharedToolPaths.PostgresService -ErrorAction SilentlyContinue
+        Assert $service "Uninstall removed the shared PostgreSQL service."
+      }
+      Write-Output "Real Windows uninstall passed: app tasks, firewall rules, shortcuts, and installation folder were removed."
+      if ($sharedToolPaths) {
+        Write-Output "Shared Node.js, pnpm, PostgreSQL, and Ollama installations remain present."
+      }
+    } catch {
+      $cleanupFailure = $_
+    } finally {
+      if (Test-Path -LiteralPath $testRoot) {
+        Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+      }
+      if (Test-Path -LiteralPath $logRoot) {
+        Remove-Item -LiteralPath $logRoot -Recurse -Force -ErrorAction SilentlyContinue
+      }
+    }
+  }
+}
+
+if ($cleanupFailure) {
+  throw "Uninstall verification failed on the disposable runner: $($cleanupFailure.Exception.Message)"
+}
+if ($failure) {
+  throw "Real Windows installer acceptance failed: $($failure.Exception.Message)"
+}

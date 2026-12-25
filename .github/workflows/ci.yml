@@ -3,6 +3,12 @@ name: CI
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      run_windows_installer_acceptance:
+        description: Run the real installer lifecycle on a disposable Windows runner
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -14,6 +20,7 @@ concurrency:
 jobs:
   linux:
     name: Linux workspace tests
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_windows_installer_acceptance != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
@@ -122,6 +129,7 @@ jobs:
 
   windows:
     name: Windows build and tests
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_windows_installer_acceptance != true }}
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -174,4 +182,18 @@ jobs:
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/legacy/test-installer.ps1
           node scripts/src/windows-host-smoke.mjs
+        shell: bash
+
+  windows-installer-acceptance:
+    name: Real Windows installer rollback and uninstall
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_windows_installer_acceptance == true }}
+    runs-on: windows-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run real installer, failed-update rollback, and uninstall acceptance
+        run: powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/legacy/test-real-installer.ps1
         shell: bash
