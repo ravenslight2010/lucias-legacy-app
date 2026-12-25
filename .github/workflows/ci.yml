@@ -169,3 +169,9 @@ jobs:
         env:
           NODE_ENV: production
         run: pnpm run build
+      - name: Test Windows installer lifecycle and loopback listeners
+        if: ${{ !cancelled() }}
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/legacy/test-installer.ps1
+          node scripts/src/windows-host-smoke.mjs
+        shell: bash

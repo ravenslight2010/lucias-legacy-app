@@ -512,6 +512,52 @@ test("Windows build dependencies are not excluded from the lock graph", () => {
   assert.doesNotMatch(source, /"(?:lightningcss>lightningcss|@tailwindcss\/oxide>@tailwindcss\/oxide)-win32-x64-msvc":\s*["']-["']/);
 });
 
+test("Windows CI tests the isolated installer lifecycle and production loopback processes", () => {
+  const workflow = read("ci.yml");
+  const windows = workflow.slice(workflow.indexOf("  windows:"));
+  assert.match(windows, /Build API and web app[\s\S]*?Test Windows installer lifecycle and loopback listeners/);
+  assert.match(windows, /powershell\.exe -NoProfile -ExecutionPolicy Bypass -File scripts\/legacy\/test-installer\.ps1/);
+  assert.match(windows, /node scripts\/src\/windows-host-smoke\.mjs/);
+  assert.doesNotMatch(workflow.slice(0, workflow.indexOf("  windows:")), /windows-host-smoke|test-installer\.ps1/);
+
+  const installerTest = readFileSync(new URL("../../scripts/legacy/test-installer.ps1", import.meta.url), "utf8");
+  assert.match(installerTest, /-TestMode/);
+  assert.match(installerTest, /Invoke-Setup \$sourcePath "build"/);
+  assert.match(installerTest, /source-sha\.pending\.txt/);
+  assert.match(installerTest, /substituted LuciaLegacyApp and LuciaLegacyHostUpdate scheduled tasks/);
+  assert.match(installerTest, /substituted firewall rules/);
+  assert.match(installerTest, /finally\s*\{[\s\S]*?Remove-Item -LiteralPath \$testRoot/);
+  for (const scriptName of ["bootstrap-source.ps1", "commit-source-revision.ps1", "setup.ps1"]) {
+    const script = readFileSync(new URL(`../../scripts/legacy/${scriptName}`, import.meta.url), "utf8");
+    assert.match(script, /TestMode/);
+    assert.match(script, /assert-test-install-root\.ps1/);
+  }
+  assert.match(readFileSync(new URL("../../scripts/legacy/assert-test-install-root.ps1", import.meta.url), "utf8"),
+    /ReparsePoint/);
+  assert.match(readFileSync(new URL("../../scripts/legacy/assert-test-install-root.ps1", import.meta.url), "utf8"),
+    /protectedRoot/);
+  const installerCmd = readFileSync(new URL("../../Get-Legacy.cmd", import.meta.url), "utf8");
+  assert.match(installerCmd, /if %EC%==0 powershell[\s\S]*commit-source-revision\.ps1/);
+  assert.match(readFileSync(new URL("../../scripts/legacy/bootstrap-source.ps1", import.meta.url), "utf8"),
+    /source-sha\.pending\.txt/);
+
+  const smoke = readFileSync(new URL("../../scripts/src/windows-host-smoke.mjs", import.meta.url), "utf8");
+  assert.match(smoke, /127\.0\.0\.1/);
+  assert.match(smoke, /\/api\/livez/);
+  assert.match(smoke, /\/api\/readyz/);
+  assert.match(smoke, /finally\s*\{[\s\S]*?stopChild\(web\)[\s\S]*?stopChild\(api\)/);
+  assert.match(smoke, /DATABASE_URL: "postgresql:\/\/invalid:invalid@127\.0\.0\.1:1/);
+  assert.match(smoke, /database-backed 200 is verified only in Linux disposable-DB CI/);
+
+  const uninstall = readFileSync(new URL("../../scripts/legacy/uninstall.ps1", import.meta.url), "utf8");
+  assert.match(uninstall, /Unregister-ScheduledTask -TaskName "LuciaLegacyHostUpdate"/);
+  const checklist = readFileSync(new URL("../../docs/windows-self-hosting.md", import.meta.url), "utf8");
+  for (const acceptance of ["Isolated elevated-host acceptance", "Restart the machine", "`source-sha.txt` advances",
+    "previous `app` payload is restored", "Uninstall-Legacy.cmd"]) {
+    assert.ok(checklist.includes(acceptance), `Missing Windows host acceptance step: ${acceptance}`);
+  }
+});
+
 test("the release Home-opening lane runs the guarded phone-only measurement", () => {
   const workflow = read("playwright.yml");
   const packageJson = JSON.parse(readFileSync(new URL(

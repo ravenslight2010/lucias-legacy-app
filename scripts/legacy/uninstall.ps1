@@ -6,7 +6,9 @@ function Info([string]$m) { Write-Host "    $m" }
 Step "Stopping task"
 Stop-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName "LuciaLegacyApp" -Confirm:$false -ErrorAction SilentlyContinue
-Info "Removed LuciaLegacyApp task"
+Stop-ScheduledTask -TaskName "LuciaLegacyHostUpdate" -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName "LuciaLegacyHostUpdate" -Confirm:$false -ErrorAction SilentlyContinue
+Info "Removed LuciaLegacyApp and LuciaLegacyHostUpdate tasks"
 Step "Stopping processes"
 Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
   Where-Object { $_.CommandLine -like "*$InstallRoot*" } |

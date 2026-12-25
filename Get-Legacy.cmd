@@ -29,32 +29,27 @@ echo %MODE% Lucia Legacy App...
 echo Config and secrets are kept.
 
 echo Downloading latest source from main...
-powershell -NoProfile -Command ^
-  "$ErrorActionPreference='Stop';" ^
-  "$repo='ravenslight2010/lucias-legacy-app';" ^
-  "$commit=(Invoke-RestMethod -Uri ('https://api.github.com/repos/'+$repo+'/commits/main') -Headers @{'User-Agent'='lucia-legacy-installer'}).sha;" ^
-  "$archive=Join-Path $env:TEMP ('lucia-legacy-'+$commit+'.zip');" ^
-  "$extract=Join-Path $env:TEMP ('lucia-legacy-'+[Guid]::NewGuid().ToString());" ^
-  "Invoke-WebRequest -Uri ('https://codeload.github.com/'+$repo+'/zip/'+$commit) -OutFile $archive -UseBasicParsing;" ^
-  "New-Item -ItemType Directory -Path $extract -Force | Out-Null;" ^
-  "& tar.exe -xf $archive -C $extract;" ^
-  "if ($LASTEXITCODE -ne 0) { throw 'Could not extract source archive' };" ^
-  "$staged=Join-Path $extract 'lucias-legacy-app-'+$commit;" ^
-  "if (-not (Test-Path -LiteralPath (Join-Path $staged 'package.json'))) { throw 'Downloaded source did not contain package.json' };" ^
-  "$stagedTarget='%SOURCE%.new'; if (Test-Path -LiteralPath $stagedTarget) { Remove-Item -LiteralPath $stagedTarget -Recurse -Force }; Move-Item -LiteralPath $staged -Destination $stagedTarget;" ^
-  "if (Test-Path -LiteralPath '%SOURCE%') { Remove-Item -LiteralPath '%SOURCE%' -Recurse -Force }; Move-Item -LiteralPath $stagedTarget -Destination '%SOURCE%';" ^
-  "Set-Content -LiteralPath (Join-Path '%ROOT%' 'config\source-sha.pending.txt') -Value $commit -Encoding ASCII;" ^
-  "Remove-Item -LiteralPath $archive,$extract -Recurse -Force -ErrorAction SilentlyContinue;"
+set "BOOTSTRAP=%TEMP%\legacy-bootstrap-%RANDOM%-%RANDOM%.ps1"
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ravenslight2010/lucias-legacy-app/main/scripts/legacy/bootstrap-source.ps1' -OutFile '%BOOTSTRAP%' -UseBasicParsing"
 if errorlevel 1 (
-  echo Download or extract failed. Check internet access and try again.
+  echo Could not download the source bootstrapper. Check internet access and try again.
   pause
   exit /b 1
+)
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%BOOTSTRAP%" -InstallRoot "%ROOT%"
+set "BOOTSTRAP_EC=%ERRORLEVEL%"
+del "%BOOTSTRAP%" 2>nul
+if not %BOOTSTRAP_EC%==0 (
+  echo Download or extract failed. Check internet access and try again.
+  pause
+  exit /b %BOOTSTRAP_EC%
 )
 
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%SOURCE%\scripts\legacy\setup.ps1" -RepoRoot "%SOURCE%" -InstallRoot "%ROOT%"
 set "EC=%ERRORLEVEL%"
+if %EC%==0 powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%SOURCE%\scripts\legacy\commit-source-revision.ps1" -InstallRoot "%ROOT%"
+if %EC%==0 if errorlevel 1 set "EC=1"
 echo.
 if %EC%==0 (echo %MODE% OK - app is starting) else (echo %MODE% FAILED - see %ROOT%\logs)
-if %EC%==0 move /Y "%ROOT%\config\source-sha.pending.txt" "%ROOT%\config\source-sha.txt" >nul
 pause
 exit /b %EC%

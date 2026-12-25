@@ -1,9 +1,19 @@
 #Requires -Version 5.1
 param(
   [string]$RepoRoot,
-  [string]$InstallRoot = "C:\runcalc\legacy"
+  [string]$InstallRoot = "C:\runcalc\legacy",
+  [switch]$TestMode,
+  [ValidateSet("none", "build", "schema")]
+  [string]$TestFailureStage = "none"
 )
 $ErrorActionPreference = "Stop"
+if ($TestFailureStage -ne "none" -and -not $TestMode) {
+  throw "Installer failure injection is available only in test mode."
+}
+if ($TestMode) {
+  . (Join-Path $PSScriptRoot "assert-test-install-root.ps1")
+  Assert-TestInstallRoot $InstallRoot
+}
 $NodeVersion = "26.12.1"
 $LogDir = Join-Path $InstallRoot "logs"
 $EnvFile = Join-Path $InstallRoot "config\.env"
@@ -49,6 +59,7 @@ function Refresh-Path {
 
 function Ensure-Node {
   Step "Node.js $NodeVersion"
+  if ($TestMode) { Info "Test mode substituted Node.js setup"; return }
   Refresh-Path
   $node = Get-Command node -ErrorAction SilentlyContinue
   if ($node) {
@@ -87,6 +98,7 @@ function Test-Pnpm {
 
 function Ensure-Pnpm {
   Step "pnpm 10.26.1"
+  if ($TestMode) { Info "Test mode substituted pnpm setup"; return }
   Remove-BrokenPnpmShim
   if (Test-Pnpm) { Info "pnpm already works"; return }
   Info "Installing pnpm with npm"
@@ -103,6 +115,13 @@ function Ensure-Pnpm {
 
 function Ensure-Postgres {
   Step "PostgreSQL"
+  if ($TestMode) {
+    if (-not (Test-Path -LiteralPath $EnvFile)) {
+      Set-Content -LiteralPath $EnvFile -Value "TEST_INSTALLER_CONFIG=fixture-only" -Encoding ASCII
+    }
+    Info "Test mode substituted PostgreSQL and configuration setup"
+    return
+  }
   $ids = @("PostgreSQL.PostgreSQL.17", "PostgreSQL.PostgreSQL.16")
   $bin = $null
   foreach ($root in @("C:\Program Files\PostgreSQL")) {
@@ -203,6 +222,7 @@ AUTH_TOKEN_SECRET=$authSecret
 
 function Ensure-Ollama {
   Step "Ollama"
+  if ($TestMode) { Info "Test mode substituted Ollama setup"; return }
   Refresh-Path
   if (HasCmd "ollama") { Info "Ollama already present"; return }
   Info "Installing Ollama"
@@ -234,6 +254,7 @@ function Get-RecommendedModel {
 
 function Ensure-Model([string]$Model) {
   Step "Local model $Model"
+  if ($TestMode) { Info "Test mode substituted model download"; return }
   try { Invoke-WebRequest http://127.0.0.1:11434/api/tags -UseBasicParsing -TimeoutSec 3 | Out-Null }
   catch { Start-Process ollama -ArgumentList "serve" -WindowStyle Hidden; Start-Sleep 3 }
   & ollama pull $Model
@@ -243,6 +264,7 @@ function Ensure-Model([string]$Model) {
 
 function Write-AiEnv([string]$Model) {
   Step "AI configuration"
+  if ($TestMode) { Info "Test mode preserved the isolated configuration"; return }
   $cloudKey = $env:CLOUD_AI_API_KEY
   if (-not $cloudKey) { $cloudKey = $env:GROQ_API_KEY }
   $cloudBase = if ($env:CLOUD_AI_BASE_URL) { $env:CLOUD_AI_BASE_URL } else { "https://api.groq.com/openai/v1" }
@@ -278,11 +300,11 @@ function Stop-RunningApp {
 
 function Install-App {
   Step "Application payload"
-  Stop-RunningApp
+  if (-not $TestMode) { Stop-RunningApp }
   $appDest = Join-Path $InstallRoot "app"
   $backupPath = $null
   if (Test-Path $appDest) {
-    $bak = Join-Path $InstallRoot ("app.bak-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+    $bak = Join-Path $InstallRoot ("app.bak-" + (Get-Date -Format "yyyyMMdd-HHmmss") + "-" + [Guid]::NewGuid().ToString("N"))
     try {
       Rename-Item -LiteralPath $appDest -NewName (Split-Path $bak -Leaf) -ErrorAction Stop
       $backupPath = $bak
@@ -299,6 +321,12 @@ function Install-App {
       if ($LASTEXITCODE -ge 8) { Fail "Could not copy payload over locked folder" }
     }
     Info "Payload copied to $appDest"
+    if ($TestMode) {
+      if ($TestFailureStage -eq "build") { Fail "Simulated application build failure" }
+      if ($TestFailureStage -eq "schema") { Fail "Simulated database setup failure" }
+      Info "Test mode substituted package installation, build, and schema setup"
+      return
+    }
     Push-Location $appDest
     try {
       & pnpm install --frozen-lockfile
@@ -355,6 +383,7 @@ function Install-Launchers {
 
 function New-AppShortcuts {
   Step "Shortcuts"
+  if ($TestMode) { Info "Test mode substituted shortcut creation"; return }
   $shell = New-Object -ComObject WScript.Shell
   $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
   $run = Join-Path $InstallRoot "run.ps1"
@@ -380,6 +409,10 @@ function New-AppShortcuts {
 
 function Register-StartupTask {
   Step "System startup task"
+  if ($TestMode) {
+    Info "Test mode substituted LuciaLegacyApp and LuciaLegacyHostUpdate scheduled tasks"
+    return
+  }
   $startScript = Join-Path $InstallRoot "start-legacy.ps1"
   $action = New-ScheduledTaskAction -Execute "powershell.exe" `
     -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$startScript`""
@@ -401,6 +434,7 @@ function Register-StartupTask {
 
 function Open-Firewall {
   Step "Firewall"
+  if ($TestMode) { Info "Test mode substituted firewall rules"; return }
   foreach ($port in @($ApiPort, $WebPort)) {
     $name = "Lucia Legacy App $port"
     if (Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue) { Info "Rule $name exists"; continue }
@@ -413,9 +447,12 @@ function Open-Firewall {
 
 function Show-LanUrl {
   Step "Network address"
-  $ips = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-    Where-Object { $_.IPAddress -notlike '127.*' -and $_.PrefixOrigin -ne 'WellKnown' } |
-    Select-Object -ExpandProperty IPAddress
+  $ips = @()
+  if (-not $TestMode) {
+    $ips = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+      Where-Object { $_.IPAddress -notlike '127.*' -and $_.PrefixOrigin -ne 'WellKnown' } |
+      Select-Object -ExpandProperty IPAddress
+  }
   $urlFile = Join-Path $InstallRoot "LAN-URL.txt"
   $lines = @("Lucia Legacy App:")
   $lines += "  Local:  http://localhost:$WebPort"
@@ -426,6 +463,12 @@ function Show-LanUrl {
 
 function Verify {
   Step "Verification"
+  if ($TestMode) {
+    if (-not (Test-Path $EnvFile)) { Fail ".env missing" }
+    if (-not (Test-Path (Join-Path $InstallRoot "app\package.json"))) { Fail "app payload missing" }
+    Info "Test mode verified isolated configuration and app payload"
+    return
+  }
   Refresh-Path
   if (-not (HasCmd "node")) { Fail "Node missing" }
   if (-not (HasCmd "pnpm")) { Fail "pnpm missing" }
@@ -439,6 +482,24 @@ function Verify {
 if (-not $RepoRoot) { $RepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\..")) }
 $RepoRoot = [IO.Path]::GetFullPath($RepoRoot)
 if (-not (Test-Path (Join-Path $RepoRoot "package.json"))) { Fail "Invalid source at $RepoRoot" }
+
+if ($TestMode) {
+  Ensure-Node
+  Ensure-Pnpm
+  Ensure-Postgres
+  Ensure-Ollama
+  $model = "test-only-model"
+  Ensure-Model $model
+  Write-AiEnv $model
+  Install-App
+  Install-Launchers
+  New-AppShortcuts
+  Register-StartupTask
+  Verify
+  Open-Firewall
+  Show-LanUrl
+  exit 0
+}
 
 Progress "Legacy Setup" 5 "Step 1 of 6" "Node.js"
 Ensure-Node
