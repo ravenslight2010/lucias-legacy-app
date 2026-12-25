@@ -1321,6 +1321,11 @@ test("Windows CI tests installer lifecycle and SYSTEM startup recovery", () => {
   );
   assert.match(startupSimulation, /databaseReady -and \$taskRunning/);
   assert.match(startupSimulation, /simulated restart stop/);
+  // PowerShell 5.1 returns one listener as a bare object without a usable Count.
+  assert.doesNotMatch(startupSimulation, /(?<!@)\(Get-ListeningConnections [^)]*\)\.Count/);
+  // A redirected pg_ctl keeps PowerShell waiting on the server's inherited pipe.
+  assert.match(startupSimulation, /Start-Process -FilePath \(Join-Path \$postgresBin "pg_ctl\.exe"\)/);
+  assert.doesNotMatch(startupSimulation, /&[^\n]*pg_?ctl[^\n]*>/i);
   assert.match(
     startupSimulation,
     /finally\s*\{[\s\S]*?Unregister-ScheduledTask[\s\S]*?Remove-Item -LiteralPath \$databaseData/,

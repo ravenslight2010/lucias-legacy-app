@@ -17,7 +17,6 @@ $createdbLog = Join-Path $env:RUNNER_TEMP "legacy-startup-createdb.log"
 $schemaLog = Join-Path $env:RUNNER_TEMP "legacy-startup-schema.log"
 $databasePort = 0
 $postgresBin = $null
-$pgCtl = $null
 $postgresStarted = $false
 $installRootCreated = $false
 $startupTaskCreated = $false
@@ -58,6 +57,19 @@ function Get-ListenerProcessId([int]$Port) {
   return [int]$processIds[0]
 }
 
+# Never pipe or redirect pg_ctl from PowerShell: the database server inherits the
+# pipe, and PowerShell then waits for as long as the server keeps running.
+function Invoke-PgCtl([string]$Arguments) {
+  $process = Start-Process -FilePath (Join-Path $postgresBin "pg_ctl.exe") -ArgumentList $Arguments `
+    -WindowStyle Hidden -PassThru
+  $null = $process.Handle # Keeps ExitCode readable after the process exits.
+  if (-not $process.WaitForExit(60000)) {
+    $process.Kill()
+    return 1
+  }
+  return $process.ExitCode
+}
+
 function Stop-AppListeners {
   if (-not $startupTaskCreated) { return }
   foreach ($port in @(5173, 8080)) {
@@ -90,15 +102,16 @@ function Wait-ForAppReady([int]$TimeoutSeconds) {
         $ready.checks.database -eq "ok" -and $ready.checks.auditProtection -eq "ok"
     } catch { }
 
-    $webListening = (Get-ListeningConnections 5173).Count -gt 0
-    $apiListening = (Get-ListeningConnections 8080).Count -gt 0
+    $webListening = @(Get-ListeningConnections 5173).Count -gt 0
+    $apiListening = @(Get-ListeningConnections 8080).Count -gt 0
     $taskRunning = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -eq "Running"
     if ($webListening -and $apiListening -and $webReady -and $liveReady -and $databaseReady -and $taskRunning) {
       return
     }
     Start-Sleep -Seconds 1
   }
-  throw "The SYSTEM startup task did not restore both listeners and database-backed readiness in time."
+  throw ("The SYSTEM startup task did not restore both listeners and database-backed readiness in time. " +
+    "webListening=$webListening apiListening=$apiListening web=$webReady livez=$liveReady readyz=$databaseReady taskRunning=$taskRunning")
 }
 
 function Wait-ForApiCrashRecovery([int]$CrashedApiProcessId, [int]$ExpectedWebProcessId, [int]$TimeoutSeconds) {
@@ -165,8 +178,8 @@ function Wait-ForAppUnavailable([int]$TimeoutSeconds) {
     if ($ready) {
       throw "The app reported database-backed readiness while the disposable database was stopped."
     }
-    $webListening = (Get-ListeningConnections 5173).Count -gt 0
-    $apiListening = (Get-ListeningConnections 8080).Count -gt 0
+    $webListening = @(Get-ListeningConnections 5173).Count -gt 0
+    $apiListening = @(Get-ListeningConnections 8080).Count -gt 0
     $taskRunning = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -eq "Running"
     Start-Sleep -Seconds 1
   }
@@ -187,7 +200,7 @@ function Wait-ForTaskStopped([int]$TimeoutSeconds) {
 try {
   Assert (-not (Test-Path -LiteralPath $installRoot)) "The disposable runner already has the legacy install path; refusing to overwrite it."
   Assert (-not (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) "The disposable runner already has the LuciaLegacyApp task."
-  Assert ((Get-ListeningConnections 5173).Count -eq 0 -and (Get-ListeningConnections 8080).Count -eq 0) `
+  Assert (@(Get-ListeningConnections 5173).Count -eq 0 -and @(Get-ListeningConnections 8080).Count -eq 0) `
     "The expected application ports are already in use."
 
   $nodeCommand = Get-Command node.exe -ErrorAction Stop
@@ -209,10 +222,9 @@ try {
   & $initdb -D $databaseData -U postgres --auth-local=trust --auth-host=trust --no-instructions *> $initdbLog
   Assert ($LASTEXITCODE -eq 0) "Could not initialize the disposable PostgreSQL cluster."
 
-  $pgCtl = Join-Path $postgresBin "pg_ctl.exe"
-  $pgOptions = "-h 127.0.0.1 -p $databasePort"
-  & $pgCtl -D $databaseData -o $pgOptions -l $databaseLog start -w -t 30 *> $null
-  Assert ($LASTEXITCODE -eq 0) "Could not start the disposable PostgreSQL cluster."
+  $pgStart = "-D `"$databaseData`" -o `"-h 127.0.0.1 -p $databasePort`" -l `"$databaseLog`" start -w -t 30"
+  $pgStop = "-D `"$databaseData`" -m fast stop -w -t 30"
+  Assert ((Invoke-PgCtl $pgStart) -eq 0) "Could not start the disposable PostgreSQL cluster."
   $postgresStarted = $true
 
   $createdb = Join-Path $postgresBin "createdb.exe"
@@ -284,20 +296,18 @@ try {
   Stop-AppListeners
   $stopDeadline = (Get-Date).AddSeconds(15)
   while ((Get-Date) -lt $stopDeadline -and
-      ((Get-ListeningConnections 5173).Count -gt 0 -or (Get-ListeningConnections 8080).Count -gt 0)) {
+      (@(Get-ListeningConnections 5173).Count -gt 0 -or @(Get-ListeningConnections 8080).Count -gt 0)) {
     Stop-AppListeners
     Start-Sleep -Milliseconds 250
   }
-  Assert ((Get-ListeningConnections 5173).Count -eq 0 -and (Get-ListeningConnections 8080).Count -eq 0) `
+  Assert (@(Get-ListeningConnections 5173).Count -eq 0 -and @(Get-ListeningConnections 8080).Count -eq 0) `
     "Application listeners remained open after the simulated restart stop."
 
-  & $pgCtl -D $databaseData -m fast stop -w -t 30 *> $null
-  Assert ($LASTEXITCODE -eq 0) "Could not stop the disposable PostgreSQL cluster for the late-start simulation."
+  Assert ((Invoke-PgCtl $pgStop) -eq 0) "Could not stop the disposable PostgreSQL cluster for the late-start simulation."
   $postgresStarted = $false
   Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
   Wait-ForAppUnavailable $lateDatabaseDelaySeconds
-  & $pgCtl -D $databaseData -o $pgOptions -l $databaseLog start -w -t 30 *> $null
-  Assert ($LASTEXITCODE -eq 0) "Could not start the disposable PostgreSQL cluster after the app task began."
+  Assert ((Invoke-PgCtl $pgStart) -eq 0) "Could not start the disposable PostgreSQL cluster after the app task began."
   $postgresStarted = $true
   Wait-ForAppReady ($apiStartupRetrySeconds + 75)
 
@@ -309,14 +319,13 @@ try {
   Stop-AppListeners
   $stopDeadline = (Get-Date).AddSeconds(15)
   while ((Get-Date) -lt $stopDeadline -and
-      ((Get-ListeningConnections 5173).Count -gt 0 -or (Get-ListeningConnections 8080).Count -gt 0)) {
+      (@(Get-ListeningConnections 5173).Count -gt 0 -or @(Get-ListeningConnections 8080).Count -gt 0)) {
     Stop-AppListeners
     Start-Sleep -Milliseconds 250
   }
-  Assert ((Get-ListeningConnections 5173).Count -eq 0 -and (Get-ListeningConnections 8080).Count -eq 0) `
+  Assert (@(Get-ListeningConnections 5173).Count -eq 0 -and @(Get-ListeningConnections 8080).Count -eq 0) `
     "Application listeners remained open before the no-database timeout check."
-  & $pgCtl -D $databaseData -m fast stop -w -t 30 *> $null
-  Assert ($LASTEXITCODE -eq 0) "Could not stop the disposable PostgreSQL cluster for the bounded outage check."
+  Assert ((Invoke-PgCtl $pgStop) -eq 0) "Could not stop the disposable PostgreSQL cluster for the bounded outage check."
   $postgresStarted = $false
   Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
   Wait-ForAppUnavailable $databaseNeverStartsTimeoutSeconds
@@ -329,7 +338,7 @@ try {
   }
   Stop-AppListeners
   if ($postgresStarted -and $postgresBin) {
-    & (Join-Path $postgresBin "pg_ctl.exe") -D $databaseData -m fast stop -w -t 30 *> $null
+    $null = Invoke-PgCtl $pgStop
   }
   $appPath = Join-Path $installRoot "app"
   if ($installRootCreated -and (Test-Path -LiteralPath $installRoot)) {

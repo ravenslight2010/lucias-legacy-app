@@ -125,6 +125,18 @@ Windows on the disposable VM and confirm the SYSTEM task restores the listeners
 and readiness as described above. Do not copy raw host logs into CI artifacts or
 test reports.
 
+Latest simulated result (2026-12-25, GitHub-hosted Windows runner,
+[run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/51836603485)):
+
+| Check after relaunching the SYSTEM task | Result |
+| --- | --- |
+| SYSTEM principal and AtStartup trigger | Pass |
+| Listeners on 5173 and 8080 | Pass |
+| Web page and `/api/livez` | Pass |
+| Database-backed `/api/readyz` | Pass |
+| Real Windows reboot | Not run |
+| PostgreSQL Windows service autostart | Not run |
+
 ## Update recovery
 
 The successful update, retained configuration, and injected build-failure,
