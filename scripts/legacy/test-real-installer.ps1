@@ -39,7 +39,7 @@ $failure = $null
 $cleanupFailure = $null
 $sharedToolPaths = $null
 
-function Assert([bool]$Condition, [string]$Message) {
+function Assert($Condition, [string]$Message) {
   if (-not $Condition) { throw $Message }
 }
 
@@ -149,6 +149,21 @@ function Assert-NoInstalledAppResources {
     Assert (-not (Test-Path -LiteralPath $shortcut)) "A Lucia Legacy shortcut remains after uninstall."
   }
   Assert (-not (Test-Path -LiteralPath $installRoot)) "The installation folder remains after uninstall."
+}
+
+function Assert-InstalledAppResources {
+  foreach ($taskName in @("LuciaLegacyApp", "LuciaLegacyHostUpdate")) {
+    $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    Assert $task "The installed app is missing a required scheduled task."
+  }
+  foreach ($ruleName in @("Lucia Legacy App 8080", "Lucia Legacy App 5173")) {
+    $rule = Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue
+    Assert $rule "The installed app is missing a required firewall rule."
+  }
+  foreach ($shortcut in Get-ShortcutPaths) {
+    Assert (Test-Path -LiteralPath $shortcut) "The installed app is missing a required shortcut."
+  }
+  Assert (Test-Path -LiteralPath (Join-Path $installRoot "app\package.json")) "The installed app payload is missing."
 }
 
 function Start-ExistingPostgresService {
@@ -290,6 +305,7 @@ try {
   Assert-ConfigHashesUnchanged $baselineConfig
   Wait-ForApplicationProbes
   $sharedToolPaths = Get-SharedToolPaths
+  Assert-InstalledAppResources
 
   # A marker proves the exact previous app directory was put back after the build fails.
   $previousApp = Join-Path $installRoot "app"

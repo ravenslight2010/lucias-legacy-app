@@ -558,6 +558,27 @@ test("Windows CI tests the isolated installer lifecycle and production loopback 
   }
 });
 
+test("real Windows installer acceptance is manual, elevated, and verifies cleanup", () => {
+  const workflow = read("ci.yml");
+  const acceptanceJob = workflow.slice(workflow.indexOf("  windows-installer-acceptance:"));
+  assert.match(workflow, /workflow_dispatch:[\s\S]*?run_windows_installer_acceptance:/);
+  assert.match(acceptanceJob, /github\.event_name == 'workflow_dispatch' && inputs\.run_windows_installer_acceptance == true/);
+  assert.match(acceptanceJob, /runs-on: windows-latest/);
+  assert.match(acceptanceJob, /test-real-installer\.ps1/);
+
+  const acceptance = readFileSync(new URL("../../scripts/legacy/test-real-installer.ps1", import.meta.url), "utf8");
+  assert.match(acceptance, /GITHUB_ACTIONS/);
+  assert.match(acceptance, /WindowsBuiltInRole\]::Administrator/);
+  assert.match(acceptance, /Assert-InstalledAppResources/);
+  assert.match(acceptance, /Assert-NoInstalledAppResources/);
+  assert.match(acceptance, /Assert-ConfigHashesUnchanged \$baselineConfig/);
+  assert.match(acceptance, /Assert-Revision \$installedRevisionPath \$updateRevision/);
+  assert.match(acceptance, /LuciaLegacyHostUpdate/);
+  assert.match(acceptance, /Lucia Legacy App 5173/);
+  assert.match(acceptance, /windows-acceptance-previous-app\.txt/);
+  assert.match(acceptance, /Shared Node\.js, pnpm, PostgreSQL, and Ollama/);
+});
+
 test("the release Home-opening lane runs the guarded phone-only measurement", () => {
   const workflow = read("playwright.yml");
   const packageJson = JSON.parse(readFileSync(new URL(
