@@ -304,7 +304,7 @@ test("QC operator and manager complete scoped evidence workflows in authenticate
   baseURL,
 }, testInfo) => {
   test.setTimeout(150_000);
-  test.skip(!baseURL, "[skip condition: !baseURL] The isolated browser runner must provide a local web origin.");
+  if (!baseURL) throw new Error("The isolated browser runner must provide a local web origin.");
   const webOrigin = baseURL!;
   const apiBase = requireLocalFixtureApiOrigin("QC authenticated browser verification");
   const fixtureDbUrl = requireDedicatedTestDatabase("QC authenticated browser verification");
@@ -1177,7 +1177,7 @@ test("QC manager targets and operator checks fit phone and tablet layouts", asyn
   playwright,
   baseURL,
 }, testInfo) => {
-  test.skip(!baseURL, "[skip condition: !baseURL] The isolated browser runner must provide a local web origin.");
+  if (!baseURL) throw new Error("The isolated browser runner must provide a local web origin.");
   const webOrigin = baseURL!;
   const apiBase = requireLocalFixtureApiOrigin("QC responsive layout browser test");
   const fixtureDbUrl = requireDedicatedTestDatabase("QC responsive layout browser test");

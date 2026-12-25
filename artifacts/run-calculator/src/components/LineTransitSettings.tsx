@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { resolveLineTiming } from "@workspace/live-calc";
 import type { FormValues } from "../types";
@@ -15,6 +16,7 @@ export function LineTransitSettings({
   values: FormValues;
   isCrust?: boolean;
 }) {
+  const [editingField, setEditingField] = useState<keyof FormValues | null>(null);
   const timing = resolveLineTiming({ ...values, isCrust });
   const transitFields = isCrust
     ? (["frontlineMin"] as const)
@@ -39,8 +41,13 @@ export function LineTransitSettings({
             {name === "pressOvenMin" ? "Press / Oven transit (min)" : "Frontline transit (min)"}
           </FormLabel>
           <FormControl><Input {...field} type="number" min="0" step="any" inputMode="decimal"
-            value={field.value ?? timing[name]}
+            value={field.value ?? (editingField === name ? "" : timing[name])}
             data-testid={`input-${name}`}
+            onFocus={() => setEditingField(name)}
+            onBlur={() => {
+              field.onBlur();
+              setEditingField((current) => current === name ? null : current);
+            }}
             onChange={(event) => {
               const value = event.target.value === "" ? undefined : Number(event.target.value);
               // Materialize the other provisional half on the first edit, so

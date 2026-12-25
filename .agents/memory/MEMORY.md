@@ -28,3 +28,5 @@
 - [Stacked PR history](stacked-pr-history.md) — preserve parent ancestry when merging dependent PRs; retarget each child only after its parent lands.
 - [Windows installer test host](windows-installer-host.md) — hosted Windows can have a disabled PostgreSQL service and null output from zero-row psql queries.
 - [Field-level sync revisions](field-level-sync-revisions.md) — use server-owned per-field counters so an edit-and-restore cannot masquerade as an untouched value.
+- [Main and Replit branch sync](main-replit-sync.md) — the user created `Replit` as a bridge to keep GitHub `main` and local `main` aligned in both directions.
+- [Playwright cache location](playwright-cache-location.md) — resolve the configured browser-cache path before cleanup; workspace caches may hold multiple engines.

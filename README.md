@@ -62,10 +62,11 @@ Before moving production data, follow the [PostgreSQL backup and isolated-restor
 runbook](docs/postgresql-backup-restore.md) and rehearse restore and rollback on
 an isolated database.
 
-The **Legacy automated readiness** workflow coordinates the workspace, security,
-browser, mobile-web, and API-load jobs into one fail-closed result for PRs,
-`main`, weekday schedules, and manual dispatch. Focused Firefox desktop and
-narrow-screen journeys complement the existing Chromium/WebKit coverage. See
+The **Legacy automated readiness** workflow coordinates the required CI,
+security, browser, load, and repository checks into one fail-closed result for
+branch pushes, weekday schedules, and manual dispatch. A passing readiness run
+can trigger the separate auto-merge workflow for an open pull request when its
+other checks are green. See
 [automatic test coverage](docs/automated-test-coverage.md) for the suite map,
 maintenance rules and explicit limits. This is automated regression evidence,
 not production release approval.
@@ -89,8 +90,8 @@ reporter. The legacy release command is still serial and its complete-inventory
 contract is unchanged; GitHub test results are not production-release approval.
 The Docker/Caddy browser harness cannot run in this standalone Replit archive
 because those deployment files were deliberately not imported. Private source
-workbook and physical-device cases retain their existing opt-in gates; no real
-production workbooks or production data are used by CI.
+workbook qualification remains outside automated regression coverage; CI uses
+synthetic workbooks and disposable data.
 Importer unit suites that require the omitted private workbook/source library
 are explicitly reported as skipped when those fixtures are absent. Restoring
 the fixtures re-enables those suites; synthetic importer and alias unit tests
@@ -106,13 +107,10 @@ not applied to shared GitHub runners. API integration tests use disposable
 databases on Linux; Windows runs portable API/library/web unit tests, type
 checks, and the production build without requiring PostgreSQL.
 
-Mobile checks are browser/PWA checks, not native app builds. The Linux Playwright
-lane uses mobile-device emulation. The macOS lane checks the PWA in WebKit; it
-does not claim to be physical iOS Safari. Physical Android and iOS smoke tests
-are available from **workflow_dispatch** only when
-`PLAYWRIGHT_CI_BASE_URL`, `PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT`, and/or
-`PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT` are configured. The test URL must point
-to an isolated test deployment, never production.
+Mobile checks are browser/PWA tests, not native app builds or physical-device
+verification. Playwright CI uses device emulation in Chromium and WebKit; WebKit
+coverage does not claim to be physical iOS Safari. Native Android/iOS behavior
+is outside automated readiness.
 
 Security automation audits the complete pnpm dependency graph, reviews changed
 dependencies on pull requests, and runs CodeQL's extended JavaScript/TypeScript

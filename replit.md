@@ -23,16 +23,18 @@ being prepared. No production data or credentials belong in the repository.
   it as an environment limitation.
 - Identify required checks that this environment cannot run, such as checks
   requiring a different operating system, disposable PostgreSQL service, browser
-  engine, physical device, or hosted-runner resources. Use the matching
+  engine, or hosted-runner resources. Use the matching
   GitHub Actions workflow rather than treating the missing infrastructure as a
   test failure or substituting a weaker local check.
 - Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) for the
-  complete repository result. It coordinates CI, security, browser, mobile-web,
-  and API-load workflows and reports one fail-closed summary. It runs for pull
-  requests, pushes to `main`, weekday schedules, and manual dispatch.
-- Use the focused `CI`, `Playwright`, `Security and dependencies`, `Mobile
-  browser coverage`, or `API load workload` workflows for diagnosis. They
-  support manual dispatch, but a focused run is not a complete readiness result.
+  complete repository result. It coordinates all required checks into one
+  fail-closed summary. It runs for branch pushes, weekday schedules, and manual
+  dispatch. A successful run can trigger auto-merge for an open pull request
+  when its other checks are green.
+- Use the focused `CI`, `Playwright`, `Security and dependencies`, or
+  `API load workload` workflows for diagnosis. They support manual dispatch,
+  but a focused run is not a complete readiness result. The separate
+  `Windows installer` workflow runs the public download/installation path.
   Playwright accepts the `suite` input. CI's default manual run includes its
   normal Linux and Windows lanes; setting
   `run_windows_installer_acceptance` to true runs the real installer lane

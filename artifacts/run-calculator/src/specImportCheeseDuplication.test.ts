@@ -2,20 +2,16 @@
 //
 // Pipeline-level regression: one named cheese mix must NOT split into two.
 //
-// The real "Aldo's Pizza Specs" workbook lists a single named blend — "Aldo's
-// Cheese Mix" — at TWO different per-pizza weights: 2.07-base for the plain
-// CHEESE pizza and 1.75-base for MEAT LOVER / S&P / PEPPERONI / SAUSAGE. Each
-// applicator cell embeds the full blend composition inline. If the deterministic
+// A synthetic pizza-spec workbook lists a single named blend — "Aldo's Cheese
+// Mix" — at TWO different per-pizza weights. Each applicator cell embeds the
+// full blend composition inline. If the deterministic
 // spec-import safety net (extractEmbeddedApplicatorBlends → canonicalize →
 // dedupe → collect → seed) keyed on the per-pizza weight instead of the name, it
 // would emit TWO separate cheese pool recipes for one real mix — the exact
 // name-splitting bug this test guards against.
 //
-// This runs the REAL prepare/commit orchestration end-to-end against the REAL
-// Aldo workbook bytes, but stays deterministic (no live AI) by mocking the parse
-// endpoint to return a fixed ParsedSpecImport that mirrors the workbook: the same
-// named mix embedded at the two real weights across the five flavors. The fixture
-// is grounded to the real file (asserted below) so it can't silently drift.
+// This runs the real prepare/commit orchestration against generated workbook
+// bytes and a fixed ParsedSpecImport. It needs no private workbook or live AI.
 //
 // Assertions:
 //   1. prepareSpecImport → exactly ONE cheese pool recipe ("Aldo's Cheese Mix")
@@ -24,9 +20,6 @@
 //      (cheeseRecipesAdded === 1), never two.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   gridsToPromptText,
   type ParsedSpecImport,
@@ -34,24 +27,19 @@ import {
 } from "@workspace/spec-import";
 import type { CheeseRecipe } from "@workspace/cheese-recipes";
 import type { Mix } from "@workspace/mixes";
-
-// ---------------------------------------------------------------------------
-// The real workbook. Both per-pizza weights of the ONE named mix live here.
-// ---------------------------------------------------------------------------
-
-const ALDO_XLSX = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../attached_assets/Aldo's_Pizza_Specs_-_09_1783188271692.xlsx",
-);
+import { syntheticWorkbookBuffer } from "./test/syntheticImportWorkbooks";
 
 const CHEESE_MIX_NAME = "Aldo's Cheese Mix";
-// The two blends exactly as they appear inline in the real Aldo workbook.
+// Two synthetic per-pizza weights model one named cheese mix.
 const BLEND_HEAVY = "2.07 Pizella, 1.19 Part Skim Mozzarella, 0.26 Grated Parmesan, 0.13 Oregano Flake";
 const BLEND_LIGHT = "1.75 Pizella, 1.0 Part Skim Mozzarella, 0.1 Grated Parmesan, 0.05 Oregano Flake";
 
-function realAldoBuffer(): ArrayBuffer {
-  const buf = fs.readFileSync(ALDO_XLSX);
-  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+function syntheticAldoBuffer(): ArrayBuffer {
+  return syntheticWorkbookBuffer("Synthetic Pizza Specs", [
+    ["Synthetic Pizza Specs", CHEESE_MIX_NAME],
+    ["Synthetic fixture values", BLEND_HEAVY],
+    ["Synthetic alternate weight", BLEND_LIGHT],
+  ]);
 }
 
 // ---------------------------------------------------------------------------
@@ -75,8 +63,8 @@ const EMPTY_KNOWN = {
 
 // One profile per flavor, each with a single cheese applicator whose `type`
 // embeds "Aldo's Cheese Mix <blend>" — the worst case the AI can emit (blend
-// left inline). The CHEESE flavor uses the heavy blend; the rest use the light
-// blend, exactly as the real workbook does.
+// left inline). The synthetic fixture gives Cheese the heavy blend and keeps
+// the other flavors on the light blend.
 const FLAVOR_BLENDS: Array<[flavor: string, blend: string, oz: number]> = [
   ["Cheese", BLEND_HEAVY, 3.65],
   ["Meat Lover", BLEND_LIGHT, 2.9],
@@ -165,15 +153,15 @@ beforeEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Grounding: the fixture reflects the REAL workbook (same mix, two weights).
+// Grounding: the deterministic synthetic workbook carries both weights.
 // ---------------------------------------------------------------------------
 
-describe.skipIf(!fs.existsSync(ALDO_XLSX))("Aldo workbook — fixture stays honest to the real file (requires private workbook) [skip condition: !fs.existsSync(ALDO_XLSX)] [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
-  it("the real workbook lists one named cheese mix at two per-pizza weights", async () => {
-    const grids = await readWorkbookGrids(realAldoBuffer());
+describe("synthetic cheese workbook fixture", () => {
+  it("lists one named cheese mix at two per-pizza weights", async () => {
+    const grids = await readWorkbookGrids(syntheticAldoBuffer());
     const text = gridsToPromptText(grids);
     expect(text).toContain(CHEESE_MIX_NAME);
-    // Both real per-pizza weights of that ONE mix are present in the source.
+    // Both per-pizza weights of that ONE mix are present in the source.
     expect(text).toContain("2.07 Pizella");
     expect(text).toContain("1.75 Pizella");
   });
@@ -187,9 +175,9 @@ function cheeseRecipesOf(parsed: ParsedSpecImport) {
   return parsed.recipes.filter((r) => r.kind === "cheese");
 }
 
-describe.skipIf(!fs.existsSync(ALDO_XLSX))("spec-import pipeline — one named cheese mix does not split into two (requires private workbook) [skip condition: !fs.existsSync(ALDO_XLSX)] [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+describe("spec-import pipeline — one named cheese mix does not split into two", () => {
   it("prepareSpecImport collapses both weights to a single cheese pool recipe", async () => {
-    const prepared = await prepareSpecImportWithAi(realAldoBuffer(), "Aldo's_Pizza_Specs.xlsx");
+    const prepared = await prepareSpecImportWithAi(syntheticAldoBuffer(), "synthetic-pizza-specs.xlsx");
 
     // Exactly one cheese pool recipe despite two distinct per-pizza weights.
     const cheese = cheeseRecipesOf(prepared.parsed);
@@ -210,7 +198,7 @@ describe.skipIf(!fs.existsSync(ALDO_XLSX))("spec-import pipeline — one named c
   });
 
   it("commitSpecImport seeds exactly ONE cheese recipe into the pool", async () => {
-    const prepared = await prepareSpecImportWithAi(realAldoBuffer(), "Aldo's_Pizza_Specs.xlsx");
+    const prepared = await prepareSpecImportWithAi(syntheticAldoBuffer(), "synthetic-pizza-specs.xlsx");
     const { cheeseRecipesAdded } = await commitSpecImport(prepared);
 
     expect(cheeseRecipesAdded).toBe(1);

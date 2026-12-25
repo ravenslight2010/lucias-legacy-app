@@ -35,7 +35,7 @@ if ($TestMode) {
   Assert-TestInstallRoot $InstallRoot
 }
 . (Join-Path $PSScriptRoot "register-legacy-startup-task.ps1")
-$NodeVersion = "26.12.1"
+$NodeVersion = "26.15.1"
 $LogDir = Join-Path $InstallRoot "logs"
 $EnvFile = Join-Path $InstallRoot "config\.env"
 $ApiPort = 8080
@@ -196,6 +196,119 @@ function Test-Pnpm {
   return $LASTEXITCODE -eq 0 -and ($out -match "10\.")
 }
 
+function Select-PostgresServiceConfig(
+  [object[]]$ServiceConfigs,
+  [string]$PgCtlPath,
+  [string]$ExpectedServiceName
+) {
+  $serviceCandidates = $ServiceConfigs |
+    Where-Object {
+      $_.PathName -and
+      $_.PathName.IndexOf($PgCtlPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+    }
+  $serviceConfig = $serviceCandidates |
+    Where-Object { $_.Name -eq $ExpectedServiceName } |
+    Select-Object -First 1
+  if (-not $serviceConfig) {
+    $serviceConfig = $serviceCandidates | Select-Object -First 1
+  }
+  return $serviceConfig
+}
+
+function Save-PostgresServiceName([string]$Name) {
+  if ($Name -notmatch '^[A-Za-z0-9_.-]+$') {
+    Fail "PostgreSQL service name contains unsupported characters"
+  }
+  $path = Join-Path $InstallRoot "config\postgres-service-name.txt"
+  Set-Content -LiteralPath $path -Value $Name -Encoding ASCII
+  Info "Saved selected PostgreSQL service name to $path"
+}
+
+function Ensure-PostgresService([string]$Bin) {
+  $version = Split-Path -Leaf (Split-Path -Parent $Bin)
+  $expectedServiceName = "postgresql-x64-$version"
+  $pgCtlPath = Join-Path $Bin "pg_ctl.exe"
+  $readyProbe = Join-Path $Bin "pg_isready.exe"
+  if (-not (Test-Path $readyProbe)) { Fail "PostgreSQL readiness probe was not found at $readyProbe" }
+  & $readyProbe -h 127.0.0.1 -p 5432 -U postgres -d postgres -t 1 1>$null 2>$null
+  $postgresReady = $LASTEXITCODE -eq 0
+
+  $serviceConfig = $null
+  try {
+    $serviceConfigs = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
+    $serviceConfig = Select-PostgresServiceConfig `
+      -ServiceConfigs $serviceConfigs `
+      -PgCtlPath $pgCtlPath `
+      -ExpectedServiceName $expectedServiceName
+  } catch {
+    Info "Could not inspect PostgreSQL services before checking readiness"
+  }
+  if ($serviceConfig) {
+    $serviceName = $serviceConfig.Name
+    Save-PostgresServiceName $serviceName
+  }
+  if ($postgresReady) {
+    Info "PostgreSQL already accepts connections on 127.0.0.1:5432"
+    return
+  }
+
+  if (-not $serviceConfig) {
+    Fail "No PostgreSQL service for executable $pgCtlPath was found"
+  }
+  $serviceName = $serviceConfig.Name
+  $service = Get-Service -Name $serviceName -ErrorAction Stop
+  if ($serviceConfig.StartMode -eq "Disabled") {
+    Info "Enabling required PostgreSQL service $serviceName"
+    Set-Service -Name $serviceName -StartupType Manual -ErrorAction Stop
+  }
+
+  if ($service.Status -eq "Stopped") {
+    Info "Starting PostgreSQL service $serviceName"
+    try {
+      Start-Service -Name $serviceName -ErrorAction Stop
+    } catch {
+      $serviceConfig = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
+      if ($serviceConfig) {
+        Info "PostgreSQL service state=$($serviceConfig.State), startMode=$($serviceConfig.StartMode)"
+        $dataMatch = [regex]::Match($serviceConfig.PathName, '-D\s+"([^"]+)"')
+        if ($env:CI -eq "1" -and $dataMatch.Success) {
+          $logDirectory = Join-Path $dataMatch.Groups[1].Value "log"
+          if (Test-Path $logDirectory) {
+            $serverLog = Get-ChildItem $logDirectory -File -ErrorAction SilentlyContinue |
+              Sort-Object LastWriteTime -Descending |
+              Select-Object -First 1
+            if ($serverLog) {
+              Get-Content -LiteralPath $serverLog.FullName -Tail 20 -ErrorAction SilentlyContinue |
+                ForEach-Object { Info "PostgreSQL: $_" }
+            }
+          }
+        }
+      }
+      throw
+    }
+  } elseif ($service.Status -eq "Paused") {
+    Info "Resuming PostgreSQL service $serviceName"
+    Resume-Service -Name $serviceName -ErrorAction Stop
+  }
+
+  $service = Get-Service -Name $serviceName -ErrorAction Stop
+  $service.WaitForStatus(
+    [System.ServiceProcess.ServiceControllerStatus]::Running,
+    [TimeSpan]::FromSeconds(90)
+  )
+
+  $deadline = (Get-Date).AddSeconds(120)
+  while ((Get-Date) -lt $deadline) {
+    & $readyProbe -h 127.0.0.1 -p 5432 -U postgres -d postgres -t 1 1>$null 2>$null
+    if ($LASTEXITCODE -eq 0) {
+      Info "PostgreSQL service $serviceName accepts connections on 127.0.0.1:5432"
+      return
+    }
+    Start-Sleep -Seconds 1
+  }
+  Fail "PostgreSQL service $serviceName did not accept connections on 127.0.0.1:5432 within 120 seconds"
+}
+
 function Ensure-Pnpm {
   Step "pnpm 10.26.1"
   if ($TestMode) { Info "Test mode substituted pnpm setup"; return }
@@ -253,6 +366,7 @@ function Ensure-Postgres {
   if (-not $bin) { Fail "PostgreSQL bin directory not found after install" }
   Info "Using PostgreSQL at $bin"
   $env:Path = "$bin;$env:Path"
+  Ensure-PostgresService -Bin $bin
   $pwFile = Join-Path $InstallRoot "config\postgres-password.txt"
   if (-not (Test-Path $pwFile)) {
     $pw = -join ((48..57 + 65..90 + 97..122) | Get-Random -Count 24 | ForEach-Object { [char]$_ })
@@ -318,6 +432,15 @@ AUTH_TOKEN_SECRET=$authSecret
     Add-Content -LiteralPath $EnvFile -Value "STAFF_SIGNUP_CODE=$code"
     Info "Wrote STAFF_SIGNUP_CODE"
   }
+  if (-not (Select-String -Path $EnvFile -Pattern '^INITIAL_MANAGER_USERNAME=' -Quiet)) {
+    Add-Content -LiteralPath $EnvFile -Value "INITIAL_MANAGER_USERNAME=manager"
+    Info "Wrote INITIAL_MANAGER_USERNAME"
+  }
+  if (-not (Select-String -Path $EnvFile -Pattern '^INITIAL_MANAGER_ACCESS_CODE=' -Quiet)) {
+    Add-Content -LiteralPath $EnvFile -Value "INITIAL_MANAGER_ACCESS_CODE=$code"
+    Info "Wrote INITIAL_MANAGER_ACCESS_CODE"
+  }
+  Set-Content -LiteralPath (Join-Path $InstallRoot "config\initial-manager.txt") -Value "username=manager`nfacility-code=$code" -Encoding ASCII
 }
 
 

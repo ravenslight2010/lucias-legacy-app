@@ -1238,6 +1238,18 @@ test(acknowledgment === "valid"
       await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
       await page.context().setOffline(false);
       await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+      await expect.poll(async () => page.evaluate(async () => {
+        try {
+          const response = await fetch("/api/factory-data", { cache: "no-store" });
+          return { ok: response.ok, status: response.status };
+        } catch {
+          return { ok: false, status: "network-error" };
+        }
+      }), {
+        message: "the authenticated API should be reachable before retrying retained work",
+        timeout: 15_000,
+        intervals: [100, 250, 500, 1_000],
+      }).toMatchObject({ ok: true });
       // Playwright's offline emulation does not emit the online event
       // consistently across engines; exercise the reconnect handler directly.
       await page.evaluate(() => window.dispatchEvent(new Event("online")));

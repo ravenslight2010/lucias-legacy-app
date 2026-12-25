@@ -54,8 +54,45 @@ async function openSettings(page: Page): Promise<Locator> {
   await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Manage Lists & Settings" });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "Recipes", exact: true }).click();
   return dialog;
+}
+
+async function selectSettingsSection(
+  dialog: Locator,
+  label: "Recipes" | "Lists" | "Settings" | "Tools",
+): Promise<void> {
+  const section = dialog.getByRole("button", { name: label, exact: true });
+  const alreadyActive = await section.evaluate((element) =>
+    element.classList.contains("bg-primary"),
+  );
+  // A redundant section click resets the selected sub-tab to its first item.
+  if (!alreadyActive) {
+    await section.click();
+    await expect(section).toHaveClass(/bg-primary text-primary-foreground/);
+    const firstTab = {
+      Recipes: "Dough",
+      Lists: "Brands",
+      Settings: "Shift Times",
+      Tools: "Import",
+    }[label];
+    await expect(
+      dialog.getByRole("button", { name: firstTab, exact: true }),
+    ).toHaveClass(/bg-primary\/15/);
+  }
+}
+
+async function selectSettingsSubtab(
+  dialog: Locator,
+  label: string,
+  destination: Locator,
+): Promise<void> {
+  const tab = dialog.getByRole("button", { name: label, exact: true });
+  const alreadyActive = await tab.evaluate((element) =>
+    element.classList.contains("bg-primary/15"),
+  );
+  if (!alreadyActive) await tab.click();
+  await expect(tab).toHaveClass(/bg-primary\/15/);
+  await expect(destination).toBeVisible();
 }
 
 async function closeSettingsDialog(
@@ -77,11 +114,14 @@ async function openIngredientWeights(
   ingredientName: string,
 ): Promise<Locator> {
   const dialog = await openSettings(page);
-  await dialog.getByRole("button", { name: "Lists", exact: true }).click();
-  await dialog
-    .getByRole("button", { name: "Applicator Types", exact: true })
-    .click();
+  await selectSettingsSection(dialog, "Lists");
+  const listsSection = dialog.getByRole("button", {
+    name: "Lists",
+    exact: true,
+  });
+  await expect(listsSection).toHaveClass(/bg-primary text-primary-foreground/);
   const addInput = dialog.getByPlaceholder("Add to Applicator Types…");
+  await selectSettingsSubtab(dialog, "Applicator Types", addInput);
   if (!(await dialog.getByText(ingredientName, { exact: true }).count())) {
     await addInput.fill(ingredientName);
     await addInput.press("Enter");
@@ -89,10 +129,8 @@ async function openIngredientWeights(
       dialog.getByText(ingredientName, { exact: true }),
     ).toBeVisible();
   }
-  await dialog
-    .getByRole("button", { name: "Ingredient Weights", exact: true })
-    .click();
-  await expect(dialog.getByText(ingredientName, { exact: true })).toBeVisible();
+  const ingredient = dialog.getByText(ingredientName, { exact: true });
+  await selectSettingsSubtab(dialog, "Ingredient Weights", ingredient);
   return dialog;
 }
 
@@ -113,19 +151,13 @@ async function openRecipeSettings(
   const dialog = await existingDialog.isVisible()
     ? existingDialog
     : await openSettings(page);
-  await dialog.getByRole("button", { name: "Recipes", exact: true }).click();
-  await expect(
-    dialog.getByRole("button", { name: "Recipes", exact: true }),
-  ).toHaveClass(/bg-primary text-primary-foreground/);
+  await selectSettingsSection(dialog, "Recipes");
   const label =
     kind === "mixes"
       ? "Mix Recipes"
       : kind === "cheese"
         ? "Cheese"
         : kind[0].toUpperCase() + kind.slice(1);
-  const recipeTab = dialog.getByRole("button", { name: label, exact: true });
-  await recipeTab.click();
-  await expect(recipeTab).toHaveClass(/bg-primary\/15/);
   const searchPlaceholder = {
     dough: "Search dough recipes by name or ingredient…",
     sauce: "Search sauce recipes by name or ingredient…",
@@ -133,7 +165,7 @@ async function openRecipeSettings(
     cheese: "Search cheese recipes by name, customer, or flavor…",
   }[kind];
   const search = dialog.getByPlaceholder(searchPlaceholder);
-  await expect(search).toBeVisible();
+  await selectSettingsSubtab(dialog, label, search);
   return dialog;
 }
 
@@ -505,6 +537,14 @@ async function waitForSyncWritesToSettle(page: Page): Promise<void> {
   await syncStatus.click();
 }
 
+async function ensureRunTabActive(page: Page): Promise<void> {
+  const runTab = page.getByTestId("tab-run");
+  if (await runTab.getAttribute("aria-selected") !== "true") {
+    await runTab.click();
+  }
+  await expect(runTab).toHaveAttribute("aria-selected", "true");
+}
+
 async function readIngredientDetail(
   page: Page,
   runId: string,
@@ -705,7 +745,25 @@ function canonicalRunValue(serialized: string): string {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return stableJson(value);
   }
-  return stableJson({ ...DEFAULT_VALUES, ...(value as Record<string, unknown>) });
+  const merged = { ...DEFAULT_VALUES, ...(value as Record<string, unknown>) };
+  // Catalog identity can be backfilled onto a recipe row without changing the
+  // unprofiled run's authored ingredient names or quantities.
+  for (const field of [
+    "doughRecipe",
+    "frontlineRecipe",
+    "app1CheeseRecipe",
+    "app2CheeseRecipe",
+  ]) {
+    const rows = merged[field];
+    if (!Array.isArray(rows)) continue;
+    merged[field] = rows.map((row) => {
+      if (typeof row !== "object" || row === null || Array.isArray(row)) return row;
+      return Object.fromEntries(
+        Object.entries(row).filter(([key]) => key !== "ingredientId"),
+      );
+    });
+  }
+  return stableJson(merged);
 }
 
 async function reloadAfterMasterBootstrap(page: Page): Promise<void> {
@@ -805,191 +863,6 @@ async function readScheduledRunValues(
   return payload.runValues?.[runId];
 }
 
-test.skip("@focused-only remembered plain ingredient batch weights rehydrate in a peer without changing the active run [skip reason: This regression is excluded from routine runs; select @focused-only to run it directly.]", async ({
-  browser,
-  page,
-}) => {
-  test.setTimeout(120_000);
-  await page.setViewportSize({ width: 390, height: 844 });
-
-  const username = uniqueTestId("e2e_batch_weight_sign_in");
-
-  const brand = `Weight Sync ${uniqueTestId("brand")}`;
-  const flavor = "Manager Journey";
-
-  const otherBrand = `Other Weight ${uniqueTestId("brand")}`;
-  const recipeId = uniqueTestId(`${scenario.label}-recipe`);
-  const recipeName = `Shared ${scenario.label} ${uniqueTestId("recipe")}`;
-  const currentRunId = uniqueTestId("current-run");
-  const upcomingRunId = uniqueTestId("upcoming-run");
-  const scheduledRunId = uniqueTestId("scheduled-run");
-  const now = Date.now();
-  const account = await fixtures.createAccount({
-    username,
-    password: PASSWORD,
-    capabilities: DEFAULT_MANAGER_CAPABILITIES,
-  });
-
-  const values = scenario.values(recipeName);
-
-  await fixtures.seedCheeseRecipe(account, {
-    id: recipeId,
-    name: recipeName,
-    brand,
-    components: [{ ingredient: "Cheese", lbs: 10 }],
-  });
-
-  await fixtures.seedBrandProfile(account, {
-    brand,
-    flavor,
-    values,
-    updatedAt: now,
-  });
-  await fixtures.seedCanonicalTodaySnapshot({
-    token: account.token,
-    senderId: `recipe-freeze-${username}`,
-    date: TODAY,
-    payload: {
-      dayState: {
-        date: TODAY,
-        runs: [
-          {
-            id: currentRunId,
-            brand,
-            flavor,
-            metaUpdatedAt: now,
-            seeded: false,
-          },
-          {
-            id: upcomingRunId,
-            brand,
-            flavor,
-            metaUpdatedAt: now,
-            seeded: false,
-          },
-        ],
-        currentIndex: 0,
-        resetAt: 0,
-        substitutions: [],
-        substitutionLog: [],
-        stagedItems: {},
-      },
-      runValues: {
-        [currentRunId]: values,
-        [upcomingRunId]: values,
-      },
-      runValuesUpdatedAt: {
-        [currentRunId]: now,
-        [upcomingRunId]: now,
-      },
-      packagingProgress: {},
-    },
-  });
-  await fixtures.seedScheduledSync({
-    token: account.token,
-    date: TOMORROW,
-    today: TODAY,
-    payload: {
-      dayState: {
-        date: TOMORROW,
-        runs: [
-          {
-            id: scheduledRunId,
-            brand,
-            flavor,
-            metaUpdatedAt: now,
-            seeded: false,
-          },
-        ],
-        currentIndex: 0,
-        resetAt: 0,
-        substitutions: [],
-        substitutionLog: [],
-        stagedItems: {},
-      },
-      runValues: {
-        [scheduledRunId]: values,
-      },
-      runValuesUpdatedAt: {
-        [scheduledRunId]: now,
-      },
-      packagingProgress: {},
-    },
-  });
-
-  await page
-    .context()
-    .addCookies([{ name: "rc_auth", value: account.token, url: API_BASE }]);
-  await page.goto("/", { waitUntil: "domcontentloaded" });
-  await page
-    .getByTestId("tab-run")
-    .waitFor({ state: "attached", timeout: 25_000 });
-  await page.getByTestId("tab-frontline").click();
-  await expect(page.getByTestId("output-app1-batches")).toHaveText(
-    "12.00 batches",
-  );
-
-  await openSummary(page);
-  const upcoming = page.getByTestId(`run-summary-${upcomingRunId}`);
-  await expect(upcoming).toContainText("12.00 batches");
-
-  await setRecipeBatchLbs(page, recipeName, "20");
-  await expect(upcoming).toContainText("6.00 batches");
-  await expect
-    .poll(
-      async () => {
-        const scheduled = await readScheduledRunValues(
-          page,
-          TOMORROW,
-          scheduledRunId,
-        );
-        return scheduled?.app1CheeseRecipe;
-      },
-      { timeout: 20_000 },
-    )
-    .toEqual([expect.objectContaining({ ingredient: "Cheese", lbs: 20 })]);
-  await page.getByTestId("tab-frontline").click();
-  await expect(page.getByTestId("output-app1-batches")).toContainText("6.00");
-
-  await page.getByTestId("tab-run").click();
-  await page.getByTestId("button-start-run").click();
-  await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible();
-
-  const serverBeforeSecondEdit = await readServerRunValue(page, upcomingRunId);
-  await setRecipeBatchLbs(page, recipeName, "40");
-  await openSummary(page);
-  await expect(upcoming).toContainText("3.00 batches");
-  await expect
-    .poll(
-      async () => {
-        const scheduled = await readScheduledRunValues(
-          page,
-          TOMORROW,
-          scheduledRunId,
-        );
-        return scheduled?.app1CheeseRecipe;
-      },
-      { timeout: 20_000 },
-    )
-    .toEqual([expect.objectContaining({ ingredient: "Cheese", lbs: 40 })]);
-  await expectServerRunValueChanged(
-    page,
-    upcomingRunId,
-    serverBeforeSecondEdit,
-  );
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page
-    .getByTestId("tab-frontline")
-    .waitFor({ state: "attached", timeout: 25_000 });
-  await page.getByTestId("tab-frontline").click();
-  await expect(page.getByTestId("output-app1-batches")).toContainText("6.00");
-  await openSummary(page);
-  await expect(page.getByTestId(`run-summary-${upcomingRunId}`)).toContainText(
-    "3.00 batches",
-    { timeout: 20_000 },
-  );
-});
-
 /*
 test("a delayed shared recipe refresh stays with its original run after a rapid switch", async ({ page }) => {
   test.setTimeout(90_000);
@@ -1087,127 +960,6 @@ test("a delayed shared recipe refresh stays with its original run after a rapid 
       | { observed: Promise<void>; release: () => Promise<void> }
       | undefined;
 */
-test.skip("@focused-only a delayed shared recipe refresh stays with its original run after a rapid switch [skip reason: This regression is excluded from routine runs; select @focused-only to run it directly.]", async ({
-  page,
-}) => {
-  test.setTimeout(90_000);
-  await page.setViewportSize({ width: 390, height: 844 });
-
-  const username = uniqueTestId(`e2e_${scenario.label}_switch`);
-  const originalBrand = `Original ${scenario.label} ${uniqueTestId("brand")}`;
-  const originalFlavor = "Profile-backed";
-  const recipeId = uniqueTestId(`${scenario.label}-recipe`);
-  const recipeName = `Shared ${scenario.label} ${uniqueTestId("recipe")}`;
-  const originalRunId = uniqueTestId("original-run");
-  const switchedRunId = uniqueTestId("switched-run");
-  const now = Date.now();
-  const account = await fixtures.createAccount({
-    username: uniqueTestId("e2e_pep_batch"),
-    password: PASSWORD,
-    capabilities: DEFAULT_MANAGER_CAPABILITIES,
-  });
-  const originalValues = scenario.values(recipeName);
-  const switchedValues = {
-    ...originalValues,
-    ...(scenario.kind === "dough"
-      ? { doughRecipe: [{ ingredient: "Dough Flour", lbs: 7 }] }
-      : scenario.kind === "sauce"
-        ? { frontlineRecipe: [{ ingredient: "Sauce Tomatoes", lbs: 7 }] }
-        : {
-            app1OzPerPizza: 1.4,
-            app1CheeseRecipe: [
-              { ingredient: "Mix Ingredient A", lbs: 0.7 },
-              { ingredient: "Mix Ingredient B", lbs: 0.7 },
-            ],
-          }),
-  };
-
-  await scenario.seed(
-    fixtures,
-    account,
-    recipeName,
-    recipeId,
-    originalBrand,
-    originalFlavor,
-  );
-  await fixtures.seedBrandProfile(account, {
-    brand: originalBrand,
-    flavor: originalFlavor,
-    values: originalValues,
-    updatedAt: now,
-  });
-  await fixtures.seedCanonicalTodaySnapshot({
-    token: account.token,
-    senderId: `${scenario.label}-recipe-switch-${username}`,
-    date: TODAY,
-    payload: {
-      dayState: {
-        date: TODAY,
-        runs: [
-          {
-            id: originalRunId,
-            brand: originalBrand,
-            flavor: originalFlavor,
-            metaUpdatedAt: now,
-            seeded: false,
-          },
-          {
-            id: switchedRunId,
-            brand: "",
-            flavor: "",
-            metaUpdatedAt: now,
-            seeded: false,
-          },
-        ],
-        currentIndex: 0,
-        currentRunId,
-        resetAt: 0,
-        substitutions: [],
-        substitutionLog: [],
-        stagedItems: {},
-      },
-      runValues: {
-        [originalRunId]: originalValues,
-        [switchedRunId]: switchedValues,
-      },
-      runValuesUpdatedAt: {
-        [originalRunId]: now,
-        [switchedRunId]: now,
-      },
-      packagingProgress: {},
-    },
-  });
-
-  await page
-    .context()
-    .addCookies([{ name: "rc_auth", value: account.token, url: API_BASE }]);
-  await page.goto("/", { waitUntil: "domcontentloaded" });
-  await page
-    .getByTestId("tab-run")
-    .waitFor({ state: "attached", timeout: 25_000 });
-
-  const originalBefore = await readIngredientDetail(page, originalRunId);
-  const switchedBefore = await readIngredientDetail(page, switchedRunId);
-  let refreshGate:
-    { observed: Promise<void>; release: () => Promise<void> } | undefined;
-
-  try {
-    await setRecipeBatchLbs(page, recipeName, "20");
-    await refreshGate.observed;
-
-    await page.getByTestId("tab-run").click();
-    await page.getByRole("button", { name: "Select run 2" }).click();
-    await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
-
-    await refreshGate.release();
-
-    await expectIngredientDetailChanged(page, originalRunId, originalBefore);
-    await expectIngredientDetailStable(page, switchedRunId, switchedBefore);
-  } finally {
-    await refreshGate.release();
-  }
-});
-
 test("a delayed learned batch weight reaches future pending runs but preserves started and paused snapshots", async ({
   page,
 }) => {
@@ -1710,7 +1462,13 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     const runValueStorageKey = `run-calc-run-${upcomingRunId}`;
     await Promise.all([page, peer].map((targetPage) =>
       targetPage.addInitScript((storageKey) => {
-        const writes: Array<{ at: number; field: string | null; rows: number[] | null }> = [];
+        const writes: Array<{
+          at: number;
+          field: string | null;
+          rows: number[] | null;
+          stack?: string;
+        }> = [];
+        let previousRows: number[] | null = null;
         Object.defineProperty(window, "__e2eRecipeRowWrites", {
           configurable: true,
           value: writes,
@@ -1733,11 +1491,20 @@ for (const scenario of sharedRecipeFreezeScenarios) {
                 : field === "frontlineRecipe"
                   ? parsed.frontlineRecipe
                   : null;
+              const observedRows = rows?.map((row) => Number(row.lbs)) ?? null;
+              const changed =
+                observedRows?.join(",") !== previousRows?.join(",")
+                || observedRows === null && previousRows !== null
+                || observedRows !== null && previousRows === null;
               writes.push({
                 at: Date.now(),
                 field,
-                rows: rows?.map((row) => Number(row.lbs)) ?? null,
+                rows: observedRows,
+                ...(changed
+                  ? { stack: new Error().stack?.split("\n").slice(0, 8).join("\n") }
+                  : {}),
               });
+              previousRows = observedRows;
               if (writes.length > 12) writes.shift();
             } catch {
               writes.push({ at: Date.now(), rows: null });
@@ -1981,6 +1748,7 @@ for (const scenario of sharedRecipeFreezeScenarios) {
                   at: number;
                   field: string | null;
                   rows: number[] | null;
+                    stack?: string;
                 }>;
               }).__e2eRecipeRowWrites ?? [],
             ),
@@ -2416,12 +2184,14 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     // Selecting a run can backfill catalog IDs into its recipe rows. Prime the
     // unrelated run before capturing its canonical baseline so that this
     // metadata-only hydration cannot be mistaken for the delayed refresh.
-    await page.getByTestId("tab-run").click();
+    await ensureRunTabActive(page);
+    const runIdentity = page.getByTestId("run-identity");
+    await expect(runIdentity).toHaveAttribute("data-run-id", originalRunId);
     await page.getByRole("button", { name: "Select run 2", exact: true }).click();
-    await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
+    await expect(runIdentity).toHaveAttribute("data-run-id", switchedRunId);
     await waitForSyncWritesToSettle(page);
     await page.getByRole("button", { name: "Select run 1", exact: true }).click();
-    await expect(page.getByText("Run 1 of 2", { exact: true })).toBeVisible();
+    await expect(runIdentity).toHaveAttribute("data-run-id", originalRunId);
     await waitForSyncWritesToSettle(page);
 
     const originalBefore = await readIngredientDetail(page, originalRunId);
@@ -2513,9 +2283,9 @@ for (const scenario of sharedRecipeFreezeScenarios) {
           : `matching POST /api/brand-profiles refresh for ${originalBrand} / ${originalFlavor}`,
       );
 
-      await page.getByTestId("tab-run").click();
+      await ensureRunTabActive(page);
       await page.getByRole("button", { name: "Select run 2" }).click();
-      await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
+      await expect(runIdentity).toHaveAttribute("data-run-id", switchedRunId);
 
       await refreshGate.release();
       await edit;
@@ -3627,18 +3397,13 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
     .toBe(14);
 
   const profileDialog = await openSettings(page);
-  await profileDialog
-    .getByRole("button", { name: "Tools", exact: true })
-    .click();
-  await profileDialog
-    .getByRole("button", { name: "Setup Profiles", exact: true })
-    .click();
-  await profileDialog
-    .getByRole("button", {
-      name: "Open Setup Profiles Editor",
-      exact: true,
-    })
-    .click();
+  await selectSettingsSection(profileDialog, "Tools");
+  const openProfileEditor = profileDialog.getByRole("button", {
+    name: "Open Setup Profiles Editor",
+    exact: true,
+  });
+  await selectSettingsSubtab(profileDialog, "Setup Profiles", openProfileEditor);
+  await openProfileEditor.click();
   const setupDialog = page.getByRole("dialog", { name: "Setup Profiles" });
   await expect(setupDialog).toBeVisible();
   await setupDialog

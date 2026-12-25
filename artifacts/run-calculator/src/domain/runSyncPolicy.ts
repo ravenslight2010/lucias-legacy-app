@@ -228,8 +228,11 @@ export function shouldHealFormFromStored(live: FormValues, stored: FormValues, e
 export function shouldResetFormOnRunSwitch(live: FormValues, stored: FormValues, settled: boolean): boolean {
   return !settled && !deepEqual(live, stored);
 }
+export const RUN_VALUE_CLOCK_SKEW_TOLERANCE_MS = 2_000;
 export function isRunValueStampAheadOfServerTime(stamp: number, serverNowMs: number): boolean {
-  return Number.isFinite(stamp) && stamp > serverNowMs;
+  return Number.isFinite(stamp)
+    && Number.isFinite(serverNowMs)
+    && stamp - serverNowMs > RUN_VALUE_CLOCK_SKEW_TOLERANCE_MS;
 }
 export function acceptRemoteRunValueOnSync(
   remote: FormValues,
@@ -238,10 +241,11 @@ export function acceptRemoteRunValueOnSync(
   localTs: number,
   serverNowMs = Date.now(),
 ): boolean {
-  // A local stamp ahead of server time is evidence of device-clock skew, not
-  // proof that the local value is newer than the server's canonical snapshot.
-  // Current-base writes are ordered by their snapshot fence, and the server
-  // re-stamps accepted edits with its own clock; use the same clock basis here.
+  // A stamp materially ahead of server time is evidence of device-clock skew,
+  // not proof that the local value is newer than the canonical snapshot. Allow
+  // a small margin because local form writes can land just after the server
+  // timestamp sampled by a sync response; accepted writes are re-stamped by
+  // the server, which keeps the persisted clock basis canonical.
   const comparableLocalTs = isRunValueStampAheadOfServerTime(localTs, serverNowMs)
     ? 0
     : localTs;
