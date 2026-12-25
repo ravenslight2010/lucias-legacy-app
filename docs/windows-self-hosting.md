@@ -22,25 +22,30 @@ firewall setup, PostgreSQL service configuration, or a full machine-wide
 installer run.
 
 The opt-in Windows installer acceptance job runs on a disposable elevated
-GitHub-hosted Windows runner. It installs the previous source revision, updates
-to the dispatched revision, seeds a unique synthetic record in the installation
-database, and verifies that record remains readable after application readiness
-passes. It also adds the marker to the application's operational brand data
-and creates a disposable staff session. The test injects a failing build and a
-controlled failure of both dependency-install attempts, and a separate
-controlled schema-push failure. It verifies rollback and retained
-configuration/revision after each failure and confirms the restored app starts
-after dependency-install rollback. The dependency failures are injected directly
-and do not depend on registry availability. After uninstall
-removes the app, it reads the marker directly through the retained PostgreSQL
-service, reinstalls the app with a temporary copy of its original
-configuration, signs the staff account in again, and reads the marker through
-the authenticated application API. The test restores any prior brand data,
+GitHub-hosted Windows runner and must be dispatched from the current `main`
+revision. It installs the previous source revision, seeds a unique synthetic
+record in the installation database, and starts the registered daily updater
+task as `SYSTEM`. A temporary runner-only wrapper pins the simulated update to
+the dispatched revision; normal scheduled updates still read `main`. The task
+must launch the installed `update-host.ps1`, which must run `Get-Legacy.cmd` in
+scheduled-update mode, reuse the existing tools and configuration, and
+preserve the record through application readiness. The test also adds the
+marker to the application's operational brand data and creates a disposable
+staff session so it can verify the saved record through the authenticated API.
+
+The test injects a failing build, failures in both dependency-install attempts,
+a schema-push failure, and a backup-restore failure. It verifies rollback and
+retained configuration/revision after each failure and confirms restored app
+readiness. The dependency failures are injected directly and do not depend on
+registry availability. After uninstall, it reads the marker directly through
+the retained PostgreSQL service, reinstalls the app with a temporary copy of
+its original configuration, signs the staff account in again, and reads the
+marker through the authenticated API. The test restores any prior brand data,
 deletes its synthetic database row and staff account, and uninstalls the app
-again before discarding the runner. It also verifies that shared tools remain.
-The test makes machine-wide changes only on that ephemeral runner and uses only
-the runner's generated configuration and database. It does not upload installer
-logs or configuration contents.
+again before discarding the runner. It verifies shared tools remain, makes
+machine-wide changes only on that ephemeral runner, uses only runner-generated
+configuration and database, and does not upload installer logs or
+configuration contents.
 
 On main-branch and manually dispatched Windows CI runs, a startup-recovery
 simulation uses a disposable GitHub-hosted Windows runner. It builds a

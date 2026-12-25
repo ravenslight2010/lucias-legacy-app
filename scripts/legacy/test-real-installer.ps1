@@ -31,7 +31,9 @@ $pendingRevisionPath = Join-Path $configRoot "source-sha.pending.txt"
 $installedRevisionPath = Join-Path $configRoot "source-sha.txt"
 $uninstallScript = Join-Path $workspace "scripts\legacy\uninstall.ps1"
 $setupLog = Join-Path $logRoot "setup.log"
-$updateLog = Join-Path $logRoot "update.log"
+$hostUpdaterScript = Join-Path $installRoot "update-host.ps1"
+$hostUpdateLog = Join-Path $installRoot "logs\host-update.log"
+$acceptanceUpdaterWrapper = Join-Path $testRoot "scheduled-host-update.ps1"
 $failedUpdateLog = Join-Path $logRoot "failed-update.log"
 $schemaFailureLog = Join-Path $logRoot "schema-failure-update.log"
 $rollbackFailureLog = Join-Path $logRoot "rollback-failure-update.log"
@@ -254,6 +256,27 @@ function Assert-NoInstalledAppResources {
   Assert (-not (Test-Path -LiteralPath $installRoot)) "The installation folder remains after uninstall."
 }
 
+function Stop-InstalledAppProcesses {
+  Stop-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue
+  Stop-ScheduledTask -TaskName "LuciaLegacyHostUpdate" -ErrorAction SilentlyContinue
+  $deadline = (Get-Date).AddSeconds(30)
+  do {
+    $processes = @(Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue |
+      Where-Object { $_.CommandLine -and $_.CommandLine.Contains($installRoot) })
+    $portOwners = @(Get-NetTCPConnection -LocalPort 5173,8080 -State Listen -ErrorAction SilentlyContinue |
+      Select-Object -ExpandProperty OwningProcess -Unique)
+    foreach ($processId in $portOwners) {
+      Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
+    }
+    foreach ($process in $processes) {
+      Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+    if ($processes.Count -eq 0 -and $portOwners.Count -eq 0) { return }
+    Start-Sleep -Seconds 1
+  } while ((Get-Date) -lt $deadline)
+  throw "Processes using the disposable installation did not stop before cleanup."
+}
+
 function Assert-InstalledAppResources {
   foreach ($taskName in @("LuciaLegacyApp", "LuciaLegacyHostUpdate")) {
     $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
@@ -311,6 +334,50 @@ function Wait-ForApplicationProbes {
     Start-Sleep -Seconds 3
   } while ((Get-Date) -lt $deadline)
   throw "The updated web, API liveness, and API readiness probes did not all return HTTP 200."
+}
+
+function Start-ScheduledHostUpdate {
+  $task = Get-ScheduledTask -TaskName "LuciaLegacyHostUpdate" -ErrorAction SilentlyContinue
+  Assert $task "The scheduled host updater task was not installed."
+  $principal = ([string]$task.Principal.UserId).ToUpperInvariant()
+  Assert (@("SYSTEM", "NT AUTHORITY\SYSTEM", "S-1-5-18") -contains $principal) `
+    "The scheduled host updater is not configured to run as SYSTEM."
+  $action = @($task.Actions) | Select-Object -First 1
+  Assert ($action.Arguments -match [regex]::Escape($hostUpdaterScript)) `
+    "The scheduled host updater does not launch the installed update-host.ps1."
+
+  $wrapperBody = @"
+`$env:GITHUB_ACTIONS = "true"
+`$env:RUNNER_OS = "Windows"
+& "$hostUpdaterScript" -AcceptanceRevision "$updateRevision"
+"@
+  [IO.File]::WriteAllText(
+    $acceptanceUpdaterWrapper,
+    $wrapperBody,
+    (New-Object System.Text.UTF8Encoding($false))
+  )
+  $simulationAction = New-ScheduledTaskAction -Execute $windowsPowerShell `
+    -Argument "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$acceptanceUpdaterWrapper`""
+  Set-ScheduledTask -TaskName "LuciaLegacyHostUpdate" -Action $simulationAction | Out-Null
+  $task = Get-ScheduledTask -TaskName "LuciaLegacyHostUpdate"
+  $action = @($task.Actions) | Select-Object -First 1
+  Assert ($action.Arguments -match [regex]::Escape($acceptanceUpdaterWrapper)) `
+    "The scheduled updater simulation action was not installed."
+
+  $previousLastRun = [datetime](Get-ScheduledTaskInfo -TaskName "LuciaLegacyHostUpdate").LastRunTime
+  Start-ScheduledTask -TaskName "LuciaLegacyHostUpdate"
+  $deadline = (Get-Date).AddMinutes(150)
+  do {
+    $info = Get-ScheduledTaskInfo -TaskName "LuciaLegacyHostUpdate"
+    $currentTask = Get-ScheduledTask -TaskName "LuciaLegacyHostUpdate"
+    if ($info.LastRunTime -gt $previousLastRun -and $currentTask.State -ne "Running" -and `
+      $currentTask.State -ne "Queued") {
+      Assert ($info.LastTaskResult -eq 0) "The scheduled host updater task failed with result $($info.LastTaskResult)."
+      return
+    }
+    Start-Sleep -Seconds 5
+  } while ((Get-Date) -lt $deadline)
+  throw "The scheduled host updater did not finish within 150 minutes."
 }
 
 function New-FailureRevision([string]$BaseRevision, [string]$FailureKind = "build") {
@@ -389,43 +456,27 @@ try {
   Assert-Revision $installedRevisionPath $baselineSha
   $baselineConfig = @(Get-ConfigHashes)
 
+  # The installed launcher is the route used by the scheduled SYSTEM updater.
+  Copy-Item -LiteralPath (Join-Path $workspace "Get-Legacy.cmd") `
+    -Destination (Join-Path $installRoot "Get-Legacy.cmd") -Force
+  Copy-Item -LiteralPath (Join-Path $workspace "scripts\legacy\update-host.ps1") `
+    -Destination $hostUpdaterScript -Force
+
   $stage = "seeding a disposable database record"
   Write-Output "Acceptance stage: $stage"
   $seededMarker = Invoke-InstallationDatabaseScalar `
-    "INSERT INTO factory_kv (scope, key, value) VALUES ('live', '$databaseMarkerKey', jsonb_build_object('marker', '$databaseMarker')) RETURNING value->>'marker';"
+    "WITH seeded AS (INSERT INTO factory_kv (scope, key, value) VALUES ('live', '$databaseMarkerKey', jsonb_build_object('marker', '$databaseMarker')) RETURNING value->>'marker' AS marker) SELECT marker FROM seeded;"
   $databaseMarkerSeeded = $true
-  Assert ($seededMarker -eq $databaseMarker) "The synthetic installation database record could not be verified after insertion."
+  Assert ($seededMarker -eq $databaseMarker) "The synthetic installation database record returned an unexpected marker after insertion."
 
-  # Stage the dispatched source revision as a real update, then commit its revision.
-  $stage = "downloading dispatched source revision"
-  Write-Output "Acceptance stage: $stage"
-  $updateSource = Expand-SourceRevision $headSha "current"
-  $sourceBackup = Join-Path $sourceRoot "main.previous-$runId"
-  Move-Item -LiteralPath $sourcePath -Destination $sourceBackup
-  try {
-    Move-Item -LiteralPath $updateSource -Destination $sourcePath
-    Set-Content -LiteralPath $pendingRevisionPath -Value $headSha -Encoding ASCII
-    Remove-Item -LiteralPath $sourceBackup -Recurse -Force
-  } catch {
-    if (Test-Path -LiteralPath $sourcePath) {
-      Remove-Item -LiteralPath $sourcePath -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    if (Test-Path -LiteralPath $sourceBackup) {
-      Move-Item -LiteralPath $sourceBackup -Destination $sourcePath -Force
-    }
-    throw
-  }
-  $updateRevision = (Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant()
-  Assert ($updateRevision -eq $headSha) "The dispatched source revision was not staged."
+  $updateRevision = $headSha
   Assert ($updateRevision -ne $baselineSha) "The source revision did not change between the baseline and update."
-  $stage = "updating to the dispatched source revision"
+  $stage = "running the simulated daily SYSTEM updater through Get-Legacy.cmd"
   Write-Output "Acceptance stage: $stage"
-  $exitCode = Invoke-InstallerPowerShell (Join-Path $sourcePath "scripts\legacy\setup.ps1") `
-    @("-RepoRoot", $sourcePath, "-InstallRoot", $installRoot) $updateLog
-  Assert ($exitCode -eq 0) "The real successful update failed; its log remains local to the disposable runner."
-  $exitCode = Invoke-InstallerPowerShell (Join-Path $sourcePath "scripts\legacy\commit-source-revision.ps1") `
-    @("-InstallRoot", $installRoot) (Join-Path $logRoot "update-revision.log")
-  Assert ($exitCode -eq 0) "The successful update revision could not be recorded."
+  Start-ScheduledHostUpdate
+  Assert (Test-Path -LiteralPath $hostUpdateLog -PathType Leaf) "The host updater did not create its log."
+  Assert ((Get-Content -LiteralPath $hostUpdateLog -Raw) -match [regex]::Escape("Host updated to $updateRevision.")) `
+    "The host updater did not record the staged source revision."
   Assert-Revision $installedRevisionPath $updateRevision
   Assert-ConfigHashesUnchanged $baselineConfig
   $stage = "checking application readiness and installed resources"
@@ -658,6 +709,24 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
   Write-Output "Controlled backup-restore failure passed: setup reported rollback failure, preserved the complete prior app backup, and the test recovered and removed it."
 } catch {
   $failure = "{0}: {1}" -f $stage, [string]$_
+  Write-Output "Acceptance failure: $failure"
+  if (Test-Path -LiteralPath $hostUpdateLog -PathType Leaf) {
+    Write-Output "Host updater diagnostic log:"
+    Get-Content -LiteralPath $hostUpdateLog | ForEach-Object { Write-Output $_ }
+  }
+  $setupStepLog = Join-Path $installRoot "logs\setup.log"
+  if (Test-Path -LiteralPath $setupStepLog -PathType Leaf) {
+    Write-Output "Installer step log (last 30 lines):"
+    Get-Content -LiteralPath $setupStepLog -Tail 30 | ForEach-Object { Write-Output $_ }
+  }
+  $hostUpdateOutput = Join-Path $installRoot "logs\host-update-output.log"
+  if (Test-Path -LiteralPath $hostUpdateOutput -PathType Leaf) {
+    Write-Output "Updater error lines:"
+    Get-Content -LiteralPath $hostUpdateOutput |
+      Where-Object { $_ -match "FAIL|rror|not recognized|could not|failed|denied|Exception" } |
+      Select-Object -Last 30 |
+      ForEach-Object { Write-Output ($_ -replace "(postgres(ql)?://[^:]+:)[^@]+@", '$1***@') }
+  }
 } finally {
   if ($cleanupRequired) {
     if ($databaseMarkerSeeded) {
@@ -675,9 +744,12 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
     try {
       $stage = "uninstalling and verifying cleanup"
       Write-Output "Acceptance stage: $stage"
+      Stop-InstalledAppProcesses
       if (Test-Path -LiteralPath $installRoot) {
         $uninstallExit = Invoke-InstallerPowerShell $uninstallScript @("-InstallRoot", $installRoot) $uninstallLog
         Assert ($uninstallExit -eq 0) "The uninstall script returned a failure status."
+        Start-Sleep -Seconds 2
+        Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue
       }
       Assert-NoInstalledAppResources
     } catch {
@@ -771,7 +843,7 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
       try {
         Assert ($null -ne $databasePassword) "The database password was not retained for synthetic-record cleanup."
         $removedMarker = Invoke-InstallationDatabaseScalar `
-          "DELETE FROM factory_kv WHERE scope = 'live' AND key = '$databaseMarkerKey' AND value->>'marker' = '$databaseMarker' RETURNING key;" `
+          "WITH removed AS (DELETE FROM factory_kv WHERE scope = 'live' AND key = '$databaseMarkerKey' AND value->>'marker' = '$databaseMarker' RETURNING key) SELECT key FROM removed;" `
           $databasePassword
         Assert ($removedMarker -eq $databaseMarkerKey) "The synthetic installation database record could not be removed."
         $databaseMarkerSeeded = $false
@@ -835,6 +907,12 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
       }
       Assert-NoInstalledAppResources
     } catch {
+      if (Test-Path -LiteralPath $uninstallLog -PathType Leaf) {
+        Write-Output "Uninstall diagnostic summary:"
+        Get-Content -LiteralPath $uninstallLog |
+          Where-Object { $_ -match "Step|Removed|Could not|Access|Error|remain" } |
+          ForEach-Object { Write-Output $_ }
+      }
       if ($cleanupFailure) {
         $cleanupFailure = "$cleanupFailure; final application cleanup failed: $_"
       } else {

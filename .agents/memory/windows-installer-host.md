@@ -8,3 +8,9 @@ Do not treat PostgreSQL binaries on a Windows host as proof that its service is 
 **Why:** The hosted Windows runner had PostgreSQL 17 installed but disabled its service. After enabling it, installer setup reached database provisioning and exposed a separate null-result failure.
 
 **How to apply:** Use these checks when validating the Windows installer on hosted runners or machines with an existing PostgreSQL installation. Keep diagnostic server-log tails restricted to CI so local database logs do not enter installer logs.
+
+Scheduled updates run as `SYSTEM` and must not assume user-context tools such as `winget` are available. Reuse the installed Node.js, pnpm, PostgreSQL service, and application configuration, and invoke `.cmd` launchers through `cmd.exe`.
+
+**Why:** The simulated daily updater reached setup under `SYSTEM`, where the interactive install path's dependency/model setup could not run reliably.
+
+**How to apply:** Keep scheduled update mode limited to rebuilding and registering the app with verified installed prerequisites; reserve dependency installation and first-run configuration for interactive setup.

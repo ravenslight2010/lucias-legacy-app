@@ -1377,6 +1377,11 @@ test("Windows CI tests installer lifecycle and SYSTEM startup recovery", () => {
     "Uninstall-Legacy.cmd",
     "startup-recovery simulation",
     "not a machine reboot",
+    "daily updater",
+    "task as `SYSTEM`",
+    "temporary runner-only wrapper",
+    "normal scheduled updates",
+    "still read `main`",
   ]) {
     assert.ok(
       checklist.includes(acceptance),
@@ -1407,6 +1412,12 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   );
   assert.match(acceptance, /GITHUB_ACTIONS/);
   assert.match(acceptance, /WindowsBuiltInRole\]::Administrator/);
+  assert.match(acceptance, /running the simulated daily SYSTEM updater through Get-Legacy\.cmd/);
+  assert.match(acceptance, /Start-ScheduledTask -TaskName "LuciaLegacyHostUpdate"/);
+  assert.match(acceptance, /-AcceptanceRevision "\$updateRevision"/);
+  assert.match(acceptance, /scheduled host updater is not configured to run as SYSTEM/);
+  assert.match(acceptance, /scheduled host updater does not launch the installed update-host\.ps1/);
+  assert.doesNotMatch(acceptance, /Join-Path \$sourcePath "scripts\\legacy\\setup\.ps1"\)[\s\S]*?updateLog/);
   assert.match(acceptance, /Assert-InstalledAppResources/);
   assert.match(acceptance, /Assert-NoInstalledAppResources/);
   assert.match(acceptance, /Assert-ConfigHashesUnchanged \$baselineConfig/);
@@ -1416,13 +1427,14 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   );
   assert.match(
     acceptance,
-    /INSERT INTO factory_kv[\s\S]*?RETURNING value->>'marker'/,
+    /WITH seeded AS \(INSERT INTO factory_kv[\s\S]*?RETURNING value->>'marker' AS marker\) SELECT marker FROM seeded/,
   );
   assert.match(
     acceptance,
     /\$stage = "checking application readiness and installed resources"[\s\S]*?Wait-ForApplicationProbes[\s\S]*?SELECT value->>'marker' FROM factory_kv[\s\S]*?did not survive the successful update/,
   );
   assert.match(acceptance, /Assert-ApplicationCanReadMarker/);
+  assert.match(acceptance, /WITH removed AS \(DELETE FROM factory_kv[\s\S]*?RETURNING key\) SELECT key FROM removed/);
   assert.match(
     acceptance,
     /reinstalling against the retained database and reading the saved record[\s\S]*?auth\/sign-in[\s\S]*?Assert-ApplicationCanReadMarker/,
@@ -1453,8 +1465,18 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   assert.match(acceptance, /removing the reinstalled application resources/);
   assert.match(acceptance, /LuciaLegacyHostUpdate/);
   assert.match(acceptance, /Lucia Legacy App 5173/);
+  assert.match(acceptance, /function Stop-InstalledAppProcesses[\s\S]*?CommandLine\.Contains\(\$installRoot\)/);
   assert.match(acceptance, /windows-acceptance-previous-app\.txt/);
   assert.match(acceptance, /Shared Node\.js, pnpm, PostgreSQL, and Ollama/);
+  assert.match(readFileSync(new URL("../../scripts/legacy/update-host.ps1", import.meta.url), "utf8"),
+    /config\\source-sha\.txt[\s\S]*?AcceptanceRevision[\s\S]*?RUNNER_OS[\s\S]*?LUCIA_LEGACY_UPDATE_MODE[\s\S]*?host-update-output\.log[\s\S]*?\$commandLine = "\/d \/s? \/c[\s\S]*?Start-Process -FilePath \$env:ComSpec/);
+  const launcher = readFileSync(new URL("../../Get-Legacy.cmd", import.meta.url), "utf8");
+  assert.match(launcher, /LUCIA_LEGACY_NONINTERACTIVE/);
+  assert.match(launcher, /LUCIA_LEGACY_ACCEPTANCE_SHA[\s\S]*?raw\.githubusercontent\.com/);
+  assert.match(launcher, /LUCIA_LEGACY_UPDATE_MODE[\s\S]*?-UpdateMode/);
+  assert.match(launcher, /function DownloadBootstrap[\s\S]*?\$attempt -le 5[\s\S]*?TimeoutSec 30[\s\S]*?Start-Sleep[\s\S]*?DownloadBootstrap \$uri/);
+  assert.match(readFileSync(new URL("../../scripts/legacy/bootstrap-source.ps1", import.meta.url), "utf8"),
+    /LUCIA_LEGACY_ACCEPTANCE_SHA[\s\S]*?GITHUB_ACTIONS[\s\S]*?RUNNER_OS[\s\S]*?function Invoke-GitHubDownload[\s\S]*?\$attempt -le 5[\s\S]*?TimeoutSec 30[\s\S]*?Invoke-GitHubDownload -Uri/);
 
   const setup = readFileSync(
     new URL("../../scripts/legacy/setup.ps1", import.meta.url),
@@ -1466,6 +1488,9 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   );
   assert.match(setup, /ROLLBACK FAILED: \$rollbackFailure/);
   assert.match(setup, /Previous application backup preserved at \$backupPath/);
+  assert.match(setup, /function Verify-UpdatePrerequisites[\s\S]*?Installed Node\.js[\s\S]*?Installed pnpm[\s\S]*?Installed PostgreSQL[\s\S]*?SELECT 1/);
+  assert.match(setup, /if \(\$UpdateMode\) \{[\s\S]*?Verify-UpdatePrerequisites[\s\S]*?Install-App[\s\S]*?Register-StartupTask[\s\S]*?\} else \{[\s\S]*?Ensure-Ollama[\s\S]*?Write-AiEnv/);
+  assert.match(setup, /if \(\$UpdateMode\) \{\s*\$appProcessIds = @\(Get-NetTCPConnection -LocalPort \$ApiPort, \$WebPort/);
   assert.match(setup, /\$exists = \[string\]\(& psql[\s\S]*?SELECT EXISTS/);
   assert.match(
     setup,

@@ -4,14 +4,14 @@ on:
   workflow_call:
     inputs:
       run_windows_installer_acceptance:
-        description: Run the real installer lifecycle on a disposable Windows runner
+        description: Run simulated updates and installer checks on a disposable Windows runner
         type: boolean
         required: false
         default: false
   workflow_dispatch:
     inputs:
       run_windows_installer_acceptance:
-        description: Run the real installer lifecycle on a disposable Windows runner
+        description: Run simulated updates and installer checks on a disposable Windows runner
         type: boolean
         required: true
         default: false

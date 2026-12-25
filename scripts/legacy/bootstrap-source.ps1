@@ -20,6 +20,16 @@ if ($TestMode) {
   throw "Archive and revision overrides are available only in test mode."
 }
 
+$AcceptanceSha = [string]$env:LUCIA_LEGACY_ACCEPTANCE_SHA
+if ($AcceptanceSha) {
+  if ($env:GITHUB_ACTIONS -ne "true" -or $env:RUNNER_OS -ne "Windows" -or
+    $AcceptanceSha -notmatch '^[0-9a-fA-F]{40}$' -or
+    [IO.Path]::GetFullPath($InstallRoot) -ne "C:\runcalc\legacy") {
+    throw "The simulated source revision is not allowed outside Windows Actions acceptance."
+  }
+  if ($TestMode) { throw "The simulated source revision cannot be combined with test mode." }
+}
+
 $repo = "ravenslight2010/lucias-legacy-app"
 $root = [IO.Path]::GetFullPath($InstallRoot)
 $sourceRoot = Join-Path $root "source"
@@ -28,10 +38,30 @@ $pendingPath = Join-Path (Join-Path $root "config") "source-sha.pending.txt"
 $workRoot = Join-Path $env:TEMP ("lucia-legacy-bootstrap-" + [Guid]::NewGuid().ToString("N"))
 $backupPath = $null
 
+function Invoke-GitHubDownload([string]$Uri, [string]$Path) {
+  for ($attempt = 1; $attempt -le 5; $attempt++) {
+    try {
+      Invoke-WebRequest -Uri $Uri -OutFile $Path -UseBasicParsing -TimeoutSec 30
+      return
+    } catch {
+      $status = 0
+      if ($_.Exception.Response) {
+        try { $status = [int]$_.Exception.Response.StatusCode } catch {}
+      }
+      if ($attempt -ge 5 -or ($status -gt 0 -and $status -lt 500)) { throw }
+      Start-Sleep -Seconds ([int][Math]::Min(30, [Math]::Pow(2, $attempt)))
+    }
+  }
+}
+
 try {
   if (-not $TestMode) {
-    $remote = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/commits/main" -Headers @{ "User-Agent" = "lucia-legacy-installer" }
-    $CommitSha = [string]$remote.sha
+    if ($AcceptanceSha) {
+      $CommitSha = $AcceptanceSha
+    } else {
+      $remote = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/commits/main" -Headers @{ "User-Agent" = "lucia-legacy-installer" }
+      $CommitSha = [string]$remote.sha
+    }
     if ($CommitSha -notmatch '^[0-9a-fA-F]{40}$') { throw "GitHub returned an invalid source revision." }
     $ArchivePath = Join-Path $workRoot ("source-" + $CommitSha + ".zip")
   }
@@ -40,7 +70,7 @@ try {
   New-Item -ItemType Directory -Path (Join-Path $root "config") -Force | Out-Null
   New-Item -ItemType Directory -Path $workRoot -Force | Out-Null
   if (-not $TestMode) {
-    Invoke-WebRequest -Uri "https://codeload.github.com/$repo/zip/$CommitSha" -OutFile $ArchivePath -UseBasicParsing
+    Invoke-GitHubDownload -Uri "https://codeload.github.com/$repo/zip/$CommitSha" -Path $ArchivePath
   }
 
   $extractRoot = Join-Path $workRoot "extract"

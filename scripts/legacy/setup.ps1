@@ -5,10 +5,14 @@ param(
   [switch]$TestMode,
   [switch]$AcceptanceTestFailDependencyInstall,
   [switch]$AcceptanceTestFailRollbackRestore,
+  [switch]$UpdateMode,
   [ValidateSet("none", "build", "schema", "recovery")]
   [string]$TestFailureStage = "none"
 )
 $ErrorActionPreference = "Stop"
+if ($UpdateMode -and ($TestMode -or $env:LUCIA_LEGACY_UPDATE_MODE -ne "1")) {
+  throw "Update mode is reserved for the scheduled host updater."
+}
 if ($TestFailureStage -ne "none" -and -not $TestMode) {
   throw "Installer failure injection is available only in test mode."
 }
@@ -320,6 +324,35 @@ AUTH_TOKEN_SECRET=$authSecret
   }
 }
 
+function Verify-UpdatePrerequisites {
+  Step "Checking installed tools and database"
+  Refresh-Path
+  $node = Get-Command node -ErrorAction SilentlyContinue
+  if (-not $node) { Fail "Installed Node.js is not available to the scheduled updater" }
+  $nodeVersion = (& node -v).TrimStart("v")
+  if ($nodeVersion -notlike "26.*") { Fail "Installed Node.js version is not supported by this update" }
+  if (-not (Test-Pnpm)) { Fail "Installed pnpm is not available to the scheduled updater" }
+
+  $postgresRoot = "C:\Program Files\PostgreSQL"
+  $postgresBin = $null
+  if (Test-Path -LiteralPath $postgresRoot) {
+    $postgresBin = Get-ChildItem -LiteralPath $postgresRoot -Directory -ErrorAction SilentlyContinue |
+      ForEach-Object { Join-Path $_.FullName "bin" } |
+      Where-Object { Test-Path -LiteralPath (Join-Path $_ "psql.exe") } |
+      Select-Object -First 1
+  }
+  if (-not $postgresBin) { Fail "Installed PostgreSQL is not available to the scheduled updater" }
+  $env:Path = "$postgresBin;$env:Path"
+
+  $passwordFile = Join-Path $InstallRoot "config\postgres-password.txt"
+  if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) { Fail "Existing application configuration is missing" }
+  if (-not (Test-Path -LiteralPath $passwordFile -PathType Leaf)) { Fail "Existing PostgreSQL configuration is missing" }
+  $env:PGPASSWORD = (Get-Content -LiteralPath $passwordFile -Raw).Trim()
+  & (Join-Path $postgresBin "psql.exe") -X -w -U legacy -h 127.0.0.1 -d legacy -c "SELECT 1" 1>$null 2>$null
+  if ($LASTEXITCODE -ne 0) { Fail "The existing PostgreSQL database is not available to the scheduled updater" }
+  Info "Existing Node.js, pnpm, PostgreSQL, configuration, and database are ready"
+}
+
 
 function Ensure-Ollama {
   Step "Ollama"
@@ -392,9 +425,18 @@ function Stop-RunningApp {
   Step "Stopping running app"
   Disable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue | Out-Null
   Stop-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue
-  Get-Process node, pnpm, ollama -ErrorAction SilentlyContinue | ForEach-Object {
-    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-    Info "Stopped $($_.ProcessName) PID $($_.Id)"
+  if ($UpdateMode) {
+    $appProcessIds = @(Get-NetTCPConnection -LocalPort $ApiPort, $WebPort -State Listen -ErrorAction SilentlyContinue |
+      Select-Object -ExpandProperty OwningProcess -Unique)
+    foreach ($processId in $appProcessIds) {
+      Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
+      Info "Stopped app listener PID $processId"
+    }
+  } else {
+    Get-Process node, pnpm, ollama -ErrorAction SilentlyContinue | ForEach-Object {
+      Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+      Info "Stopped $($_.ProcessName) PID $($_.Id)"
+    }
   }
   Start-Sleep -Seconds 3
 }
@@ -639,27 +681,40 @@ if ($TestMode) {
   exit 0
 }
 
-Progress "Legacy Setup" 5 "Step 1 of 6" "Node.js"
-Ensure-Node
-Progress "Legacy Setup" 20 "Step 2 of 6" "pnpm"
-Ensure-Pnpm
-Progress "Legacy Setup" 30 "Step 3 of 7" "PostgreSQL"
-Ensure-Postgres
-Progress "Legacy Setup" 45 "Step 4 of 7" "Ollama"
-Ensure-Ollama
-$model = Get-RecommendedModel
-Ensure-Model $model
-Write-AiEnv $model
-Progress "Legacy Setup" 60 "Step 5 of 7" "Application"
-Install-App
-Progress "Legacy Setup" 80 "Step 6 of 7" "Startup task"
-Install-Launchers
-New-AppShortcuts
-Register-StartupTask
-Progress "Legacy Setup" 95 "Step 7 of 7" "Verification"
-Verify
-Open-Firewall
-Show-LanUrl
+if ($UpdateMode) {
+  Progress "Legacy Update" 10 "Step 1 of 4" "Checking installed tools"
+  Verify-UpdatePrerequisites
+  Progress "Legacy Update" 35 "Step 2 of 4" "Updating application"
+  Install-App
+  Install-Launchers
+  Progress "Legacy Update" 80 "Step 3 of 4" "Verifying installation"
+  Register-StartupTask
+  Verify
+  Open-Firewall
+  Show-LanUrl
+} else {
+  Progress "Legacy Setup" 5 "Step 1 of 6" "Node.js"
+  Ensure-Node
+  Progress "Legacy Setup" 20 "Step 2 of 6" "pnpm"
+  Ensure-Pnpm
+  Progress "Legacy Setup" 30 "Step 3 of 7" "PostgreSQL"
+  Ensure-Postgres
+  Progress "Legacy Setup" 45 "Step 4 of 7" "Ollama"
+  Ensure-Ollama
+  $model = Get-RecommendedModel
+  Ensure-Model $model
+  Write-AiEnv $model
+  Progress "Legacy Setup" 60 "Step 5 of 7" "Application"
+  Install-App
+  Progress "Legacy Setup" 80 "Step 6 of 7" "Startup task"
+  Install-Launchers
+  New-AppShortcuts
+  Register-StartupTask
+  Progress "Legacy Setup" 95 "Step 7 of 7" "Verification"
+  Verify
+  Open-Firewall
+  Show-LanUrl
+}
 try { Start-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop; Info "Started LuciaLegacyApp task" } catch { Info "Could not start task" }
 
 function Test-Listening([int]$Port) {
