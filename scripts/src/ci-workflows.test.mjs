@@ -1370,6 +1370,8 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
     /\$stage = "checking application readiness and installed resources"[\s\S]*?Wait-ForApplicationProbes[\s\S]*?SELECT value->>'marker' FROM factory_kv[\s\S]*?did not survive the successful update/,
   );
   assert.match(acceptance, /Assert-ApplicationCanReadMarker/);
+  assert.match(acceptance, /if \(\[string\]::IsNullOrWhiteSpace\(\$Password\)\)/);
+  assert.match(acceptance, /The installation database password file is empty/);
   assert.match(
     acceptance,
     /reinstalling against the retained database and reading the saved record[\s\S]*?auth\/sign-in[\s\S]*?Assert-ApplicationCanReadMarker/,
@@ -1411,7 +1413,7 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   assert.match(acceptance, /Assert-NoAppBackupArtifacts/);
   assert.match(
     acceptance,
-    /if \(Test-Path -LiteralPath \$installRoot\)[\s\S]*?for \(\$attempt = 1; \$attempt -le 5[\s\S]*?Remove-Item -LiteralPath \$installRoot -Recurse -Force -ErrorAction SilentlyContinue[\s\S]*?Assert-NoInstalledAppResources/,
+    /if \(Test-Path -LiteralPath \$installRoot\)[\s\S]*?for \(\$attempt = 1; \$attempt -le 5[\s\S]*?Remove-Item -LiteralPath \$installRoot -Recurse -Force -ErrorAction Stop[\s\S]*?Assert-NoInstalledAppResources/,
   );
   assert.match(
     acceptance,

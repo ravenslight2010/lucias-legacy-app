@@ -138,11 +138,12 @@ function Get-SharedToolPaths {
 function Invoke-InstallationDatabaseScalar([string]$Query, [string]$Password = $null) {
   $psql = Get-PostgresPsqlPath
   Assert $psql "PostgreSQL psql.exe is not available for the database preservation check."
-  if ($null -eq $Password) {
+  if ([string]::IsNullOrWhiteSpace($Password)) {
     $passwordPath = Join-Path $configRoot "postgres-password.txt"
     Assert (Test-Path -LiteralPath $passwordPath -PathType Leaf) "The installation database password file is missing."
     $Password = (Get-Content -LiteralPath $passwordPath -Raw).Trim()
   }
+  Assert (-not [string]::IsNullOrWhiteSpace($Password)) "The installation database password file is empty."
   $previousPassword = $env:PGPASSWORD
   try {
     $env:PGPASSWORD = $Password
@@ -731,12 +732,24 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
       }
       if (Test-Path -LiteralPath $installRoot) {
         # The isolated runner may release app file handles shortly after uninstall stops the tasks.
+        $lastInstallRootCleanupError = $null
         for ($attempt = 1; $attempt -le 5 -and (Test-Path -LiteralPath $installRoot); $attempt++) {
           Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
             Where-Object { $_.CommandLine -like "*$installRoot*" } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-          Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue
+          try {
+            Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction Stop
+            $lastInstallRootCleanupError = $null
+          } catch {
+            $lastInstallRootCleanupError = [string]$_.Exception.Message
+          }
           if (Test-Path -LiteralPath $installRoot) { Start-Sleep -Seconds 2 }
+        }
+        if (Test-Path -LiteralPath $installRoot) {
+          if ($lastInstallRootCleanupError) {
+            throw "The isolated installation folder remains after cleanup retries. Last removal error: $lastInstallRootCleanupError"
+          }
+          throw "The isolated installation folder remains after cleanup retries."
         }
       }
       Assert-NoInstalledAppResources
