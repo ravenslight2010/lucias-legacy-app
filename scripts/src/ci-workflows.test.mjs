@@ -590,6 +590,9 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   assert.match(acceptance, /Assert-NoInstalledAppResources/);
   assert.match(acceptance, /Assert-ConfigHashesUnchanged \$baselineConfig/);
   assert.match(acceptance, /Assert-Revision \$installedRevisionPath \$updateRevision/);
+  assert.match(acceptance, /INSERT INTO factory_kv[\s\S]*?RETURNING value->>'marker'/);
+  assert.match(acceptance, /\$stage = "checking application readiness and installed resources"[\s\S]*?Wait-ForApplicationProbes[\s\S]*?SELECT value->>'marker' FROM factory_kv[\s\S]*?did not survive the successful update/);
+  assert.match(acceptance, /DELETE FROM factory_kv[\s\S]*?RETURNING key/);
   assert.match(acceptance, /LuciaLegacyHostUpdate/);
   assert.match(acceptance, /Lucia Legacy App 5173/);
   assert.match(acceptance, /windows-acceptance-previous-app\.txt/);

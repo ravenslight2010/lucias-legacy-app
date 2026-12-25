@@ -38,6 +38,9 @@ $cleanupRequired = $false
 $failure = $null
 $cleanupFailure = $null
 $sharedToolPaths = $null
+$databaseMarkerKey = "windows-acceptance-$runId"
+$databaseMarker = $runId
+$databaseMarkerSeeded = $false
 $stage = "runner preflight"
 
 function Assert($Condition, [string]$Message) {
@@ -117,6 +120,27 @@ function Get-SharedToolPaths {
     Postgres = $postgres
     PostgresService = $postgresService.Name
     Ollama = $ollama
+  }
+}
+
+function Invoke-InstallationDatabaseScalar([string]$Query) {
+  $psql = Get-PostgresPsqlPath
+  Assert $psql "PostgreSQL psql.exe is not available for the database preservation check."
+  $passwordPath = Join-Path $configRoot "postgres-password.txt"
+  Assert (Test-Path -LiteralPath $passwordPath -PathType Leaf) "The installation database password file is missing."
+  $previousPassword = $env:PGPASSWORD
+  try {
+    $env:PGPASSWORD = (Get-Content -LiteralPath $passwordPath -Raw).Trim()
+    $output = & $psql -X -w -v ON_ERROR_STOP=1 -U legacy -h 127.0.0.1 -d legacy -t -A -c $Query 2>$null
+    $exitCode = $LASTEXITCODE
+    Assert ($exitCode -eq 0) "The disposable installation database query failed."
+    return [string]::Join("`n", @($output)).Trim()
+  } finally {
+    if ($null -eq $previousPassword) {
+      Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+    } else {
+      $env:PGPASSWORD = $previousPassword
+    }
   }
 }
 
@@ -306,6 +330,13 @@ try {
   Assert-Revision $installedRevisionPath $baselineSha
   $baselineConfig = @(Get-ConfigHashes)
 
+  $stage = "seeding a disposable database record"
+  Write-Output "Acceptance stage: $stage"
+  $seededMarker = Invoke-InstallationDatabaseScalar `
+    "INSERT INTO factory_kv (scope, key, value) VALUES ('live', '$databaseMarkerKey', jsonb_build_object('marker', '$databaseMarker')) RETURNING value->>'marker';"
+  $databaseMarkerSeeded = $true
+  Assert ($seededMarker -eq $databaseMarker) "The synthetic installation database record could not be verified after insertion."
+
   # Stage the dispatched source revision as a real update, then commit its revision.
   $stage = "downloading dispatched source revision"
   Write-Output "Acceptance stage: $stage"
@@ -343,6 +374,10 @@ try {
   Wait-ForApplicationProbes
   $sharedToolPaths = Get-SharedToolPaths
   Assert-InstalledAppResources
+  $preservedMarker = Invoke-InstallationDatabaseScalar `
+    "SELECT value->>'marker' FROM factory_kv WHERE scope = 'live' AND key = '$databaseMarkerKey';"
+  Assert ($preservedMarker -eq $databaseMarker) "The synthetic database record did not survive the successful update."
+  Write-Output "Successful Windows update preserved the synthetic installation database record."
 
   # A marker proves the exact previous app directory was put back after the build fails.
   $previousApp = Join-Path $installRoot "app"
@@ -385,6 +420,16 @@ try {
   $failure = "{0}: {1}" -f $stage, [string]$_
 } finally {
   if ($cleanupRequired) {
+    if ($databaseMarkerSeeded) {
+      try {
+        $removedMarker = Invoke-InstallationDatabaseScalar `
+          "DELETE FROM factory_kv WHERE scope = 'live' AND key = '$databaseMarkerKey' AND value->>'marker' = '$databaseMarker' RETURNING key;"
+        Assert ($removedMarker -eq $databaseMarkerKey) "The synthetic installation database record could not be removed."
+        $databaseMarkerSeeded = $false
+      } catch {
+        $cleanupFailure = "Synthetic database record cleanup failed: $_"
+      }
+    }
     try {
       $stage = "uninstalling and verifying cleanup"
       Write-Output "Acceptance stage: $stage"
@@ -408,7 +453,11 @@ try {
         Write-Output "Shared Node.js, pnpm, PostgreSQL, and Ollama installations remain present."
       }
     } catch {
-      $cleanupFailure = [string]$_
+      if ($cleanupFailure) {
+        $cleanupFailure = "$cleanupFailure; uninstall verification failed: $_"
+      } else {
+        $cleanupFailure = [string]$_
+      }
     } finally {
       if (Test-Path -LiteralPath $testRoot) {
         Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
