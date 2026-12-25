@@ -147,7 +147,7 @@ function Invoke-InstallationDatabaseScalar([string]$Query, [string]$Password = $
   $previousPassword = $env:PGPASSWORD
   try {
     $env:PGPASSWORD = $Password
-    $output = & $psql -X -w -v ON_ERROR_STOP=1 -U legacy -h 127.0.0.1 -d legacy -t -A -c $Query 2>$null
+    $output = & $psql -X -q -w -v ON_ERROR_STOP=1 -U legacy -h 127.0.0.1 -d legacy -t -A -c $Query 2>$null
     $exitCode = $LASTEXITCODE
     Assert ($exitCode -eq 0) "The disposable installation database query failed."
     return [string]::Join("`n", @($output)).Trim()
@@ -729,28 +729,6 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
       if (Test-Path -LiteralPath $installRoot) {
         $uninstallExit = Invoke-InstallerPowerShell $uninstallScript @("-InstallRoot", $installRoot) $uninstallLog
         Assert ($uninstallExit -eq 0) "The uninstall script returned a failure status."
-      }
-      if (Test-Path -LiteralPath $installRoot) {
-        # The isolated runner may release app file handles shortly after uninstall stops the tasks.
-        $lastInstallRootCleanupError = $null
-        for ($attempt = 1; $attempt -le 5 -and (Test-Path -LiteralPath $installRoot); $attempt++) {
-          Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-            Where-Object { $_.CommandLine -like "*$installRoot*" } |
-            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-          try {
-            Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction Stop
-            $lastInstallRootCleanupError = $null
-          } catch {
-            $lastInstallRootCleanupError = [string]$_.Exception.Message
-          }
-          if (Test-Path -LiteralPath $installRoot) { Start-Sleep -Seconds 2 }
-        }
-        if (Test-Path -LiteralPath $installRoot) {
-          if ($lastInstallRootCleanupError) {
-            throw "The isolated installation folder remains after cleanup retries. Last removal error: $lastInstallRootCleanupError"
-          }
-          throw "The isolated installation folder remains after cleanup retries."
-        }
       }
       Assert-NoInstalledAppResources
     } catch {

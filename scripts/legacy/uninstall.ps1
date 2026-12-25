@@ -3,6 +3,22 @@ param([string]$InstallRoot = "C:\runcalc\legacy")
 $ErrorActionPreference = "Continue"
 function Step([string]$m) { Write-Host ""; Write-Host "==> $m" -ForegroundColor Cyan }
 function Info([string]$m) { Write-Host "    $m" }
+# Find the app's processes before stopping tasks. The API has a relative command
+# line, so it is only identifiable as a child of the app launcher.
+$startScript = Join-Path $InstallRoot "start-legacy.ps1"
+$processes = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+$appProcesses = @($processes | Where-Object {
+  ($_.Name -eq "powershell.exe" -and $_.CommandLine -like "*$startScript*") -or
+  ($_.Name -eq "node.exe" -and $_.CommandLine -like "*$InstallRoot*")
+} | Sort-Object { $_.Name -ne "powershell.exe" })
+for ($i = 0; $i -lt $appProcesses.Count; $i++) {
+  $parent = $appProcesses[$i]
+  # The creation time check rejects unrelated processes that inherited a reused PID.
+  $appProcesses += @($processes | Where-Object {
+    $_.ParentProcessId -eq $parent.ProcessId -and $_.CreationDate -ge $parent.CreationDate -and
+    @($appProcesses | ForEach-Object { $_.ProcessId }) -notcontains $_.ProcessId
+  })
+}
 Step "Stopping task"
 Stop-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName "LuciaLegacyApp" -Confirm:$false -ErrorAction SilentlyContinue
@@ -10,9 +26,14 @@ Stop-ScheduledTask -TaskName "LuciaLegacyHostUpdate" -ErrorAction SilentlyContin
 Unregister-ScheduledTask -TaskName "LuciaLegacyHostUpdate" -Confirm:$false -ErrorAction SilentlyContinue
 Info "Removed LuciaLegacyApp and LuciaLegacyHostUpdate tasks"
 Step "Stopping processes"
-Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
-  Where-Object { $_.CommandLine -like "*$InstallRoot*" } |
-  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Info "Stopped $($_.ProcessId)" }
+foreach ($process in $appProcesses) {
+  Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+  Info "Stopped $($process.ProcessId)"
+}
+# Windows releases folder locks only after the processes have exited.
+foreach ($process in $appProcesses) {
+  Wait-Process -Id $process.ProcessId -Timeout 15 -ErrorAction SilentlyContinue
+}
 Step "Removing shortcuts"
 @(
   "$env:PUBLIC\Desktop\Lucia Legacy.lnk",
