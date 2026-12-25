@@ -440,6 +440,12 @@ try {
   Assert ($preservedMarker -eq $databaseMarker) "The synthetic database record did not survive the successful update."
   Write-Output "Successful Windows update preserved the synthetic installation database record."
 
+  # A successful update keeps the replaced app folder. Clear it so the failure
+  # scenarios below only count backups that they create themselves.
+  Get-ChildItem -LiteralPath $installRoot -Directory -Filter "app.bak-*" |
+    Remove-Item -Recurse -Force -ErrorAction Stop
+  Assert-NoAppBackupArtifacts
+
   $stage = "seeding an app-readable marker and disposable staff account"
   Write-Output "Acceptance stage: $stage"
   $brandsExists = Invoke-InstallationDatabaseScalar `

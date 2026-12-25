@@ -1414,6 +1414,10 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   assert.match(acceptance, /\$psql -X -q -w/);
   assert.match(
     acceptance,
+    /A successful update keeps the replaced app folder[\s\S]*?Remove-Item -Recurse -Force -ErrorAction Stop\s+Assert-NoAppBackupArtifacts/,
+  );
+  assert.match(
+    acceptance,
     /if \(\$cleanupFailure\) \{[\s\S]*?if \(\$failure\) \{[\s\S]*?acceptance failed: \$failure; disposable-runner cleanup also failed: \$cleanupFailure/,
   );
   assert.match(acceptance, /Start-ScheduledTask -TaskName "LuciaLegacyApp"/);
