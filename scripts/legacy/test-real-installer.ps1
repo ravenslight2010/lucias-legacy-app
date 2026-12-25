@@ -275,7 +275,8 @@ try {
 
   $stage = "installing previous source revision"
   Write-Output "Acceptance stage: $stage"
-  $baselineSetup = Join-Path $sourcePath "scripts\legacy\setup.ps1"
+  # Exercise the current setup code against a previous app payload.
+  $baselineSetup = Join-Path $workspace "scripts\legacy\setup.ps1"
   $exitCode = Invoke-InstallerPowerShell $baselineSetup @("-RepoRoot", $sourcePath, "-InstallRoot", $installRoot) $setupLog
   Assert ($exitCode -eq 0) "The real baseline install failed; its log remains local to the disposable runner."
   $exitCode = Invoke-InstallerPowerShell (Join-Path $sourcePath "scripts\legacy\commit-source-revision.ps1") `

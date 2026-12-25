@@ -577,6 +577,10 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   assert.match(acceptance, /Lucia Legacy App 5173/);
   assert.match(acceptance, /windows-acceptance-previous-app\.txt/);
   assert.match(acceptance, /Shared Node\.js, pnpm, PostgreSQL, and Ollama/);
+
+  const setup = readFileSync(new URL("../../scripts/legacy/setup.ps1", import.meta.url), "utf8");
+  assert.match(setup, /\$exists = \[string\]\(& psql[\s\S]*?SELECT EXISTS/);
+  assert.match(setup, /if \(\$LASTEXITCODE -ne 0\) \{ Fail "Could not check whether database legacy exists" \}/);
 });
 
 test("the release Home-opening lane runs the guarded phone-only measurement", () => {
