@@ -10,13 +10,13 @@ selectors, or authentication fixtures into this app.
 
 ## One automatic result, full underlying coverage
 
-[`readiness.yml`](../.github/workflows/readiness.yml) runs on every branch push,
-weekday schedules, and manual dispatch. It waits for 12
-required workflow results: workspace, security, browser, API load, lockfile,
-codegen, PWA, CodeQL, installer, actionlint, schema drift, and API coverage.
-The **Legacy automated readiness result** check fails unless every required
-result succeeds. Missing, skipped, cancelled and unknown job results are
-**BLOCKED**, never PASS. Failed jobs are FAIL.
+[`readiness.yml`](../.github/workflows/readiness.yml) runs on every pull request,
+every push to `main`, weekday schedules, and manual dispatch. It waits for all
+13 required gates: workspace, security, browser, API load, lockfile, codegen,
+PWA, mobile-browser/Safari, CodeQL, installer, actionlint, schema, and API coverage. The **Legacy
+automated readiness result** check fails unless every required gate succeeds.
+Missing, skipped, cancelled and unknown job results are **BLOCKED**, never PASS.
+Failed jobs are FAIL.
 
 All required results belong to the same workflow revision and run attempt;
 there is no API polling, previous-commit green-status reuse, external service,
@@ -35,7 +35,7 @@ engine, or hosted-runner resources, use GitHub Actions
 instead of weakening the check or claiming a substitute proves the same thing.
 
 Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) when the
-complete repository result is needed. It checks the 12 required workflows
+complete repository result is needed. It checks the 13 required workflows
 listed above for the same workflow revision and attempt, and it supports manual
 dispatch.
 Use the focused workflows for diagnosis:
@@ -88,9 +88,10 @@ baseline, including restored shared-builder and tooling tests.
 | Import review and application | Audited import review/dialogs, authority checks and ordinary importer browser specs | `playwright.yml` |
 | Database and auth | Disposable PostgreSQL API integration tests, role boundaries, session/security tests | `ci.yml` |
 | Sync and data loss | Dedicated server convergence tests plus browser recovery, lifecycle and authority lanes | Both CI and Playwright |
-| Browser engines | Full 241-case Chromium and WebKit contracts; focused authenticated WebKit journeys; Firefox desktop/narrow lifecycle and reconnect journeys | `playwright.yml` |
+| Browser engines | Full 241-case Chromium and Playwright WebKit contracts on Linux and Windows; focused authenticated WebKit journeys; Firefox desktop/narrow lifecycle and reconnect journeys | `playwright.yml` |
 | Responsive/accessibility | Phone/tablet emulation, keyboard/axe, calendar, reduced-motion, recipe-picker and related browser tests | `playwright.yml` |
-| PWA and mobile web | Offline/update/account handoff and WebKit PWA emulation, including the offline handoff on a macOS runner; no physical-device checks | `playwright.yml`; macOS WebKit in `pwa-checks.yml` |
+| PWA and mobile web | Offline/update/account handoff and WebKit PWA emulation, including the macOS handoff; no physical-device checks | `playwright.yml`, `pwa-checks.yml`, `mobile-platforms.yml` |
+| Branded browser evidence | Separate Google Chrome Stable channel report; native macOS Safari WebDriver version and runner identity | `playwright.yml`, `mobile-platforms.yml` |
 | Security | Credential-pattern tests/scan, dependency audit/review, extended CodeQL, production CSP browser checks | `security.yml`, Playwright |
 | Portable behavior | Linux database-backed full workspace and Windows portable units/build/type checks | `ci.yml` |
 | Gate integrity | **New** missing/cancelled/failed/malformed-result regression tests, safe reporting and orchestrator wiring guards | `pnpm test:readiness`, final summary |
@@ -109,6 +110,17 @@ Chromium executable to WebKit through their global launch options. Regression
 guards keep those executable overrides engine-specific. Previously the hosted
 WebKit jobs could actually try to launch Chromium as WebKit and fail before
 the intended tests ran.
+
+The Windows browser matrix runs the complete shared Playwright lane inventory
+for Chromium, Firefox, and WebKit against an isolated local PostgreSQL cluster.
+Google Chrome Stable stays in its own Linux-only channel lane. Native Safari
+runs on macOS through Apple's WebDriver; Playwright WebKit is reported separately
+and is not called Safari. The system-CA CSP lane stays Linux-only because it
+installs a disposable certificate in Ubuntu's trust store.
+Windows repeats the shared regression matrix on a second hosted operating
+system, adding runner minutes instead of replacing Linux coverage. The focused
+Chrome and Safari checks validate browser identity without duplicating every
+full suite; no paid or physical-device provider is required.
 
 The CSP harness also explicitly trusts its generated disposable certificate
 authority in Playwright's Node workers and, for the opted-in Linux Actions
@@ -153,7 +165,7 @@ specific accessibility defects rather than excluding the failing assertions.
 
 ## What PASS does and does not mean
 
-PASS means all twelve required gates listed above succeeded for the tested
+PASS means all thirteen required gates listed above succeeded for the tested
 revision. The readiness workflow and
 [`automated-readiness.mjs`](../scripts/src/automated-readiness.mjs) define the
 authoritative gate list. Full Chromium and WebKit shards also verify that every
@@ -178,6 +190,9 @@ case still makes full-shard coverage incomplete. There are no physical-device
 checks; phone coverage is browser emulation only. Failures to run required jobs
 or tests remain workflow failures;
 these reporting steps do not change the readiness gate.
+- No automatic or manual test requires a physical Android/iOS device endpoint.
+  Native macOS Safari is a desktop browser check, not physical iPhone/iPad
+  evidence or a native mobile app build.
 - The Docker/Caddy deployment harness and optional mockup sandbox require files
   intentionally omitted from the archive.
 - Browser emulation is not physical-device evidence. Axe and keyboard checks

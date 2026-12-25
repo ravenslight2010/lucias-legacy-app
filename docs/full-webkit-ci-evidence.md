@@ -1,5 +1,16 @@
 # Full-browser Playwright WebKit verification
 
+## Platform boundary
+
+The run links and timing tables in this file are historical Linux evidence for
+Playwright Chromium and Playwright WebKit. They do not verify Windows or branded
+browsers. The current workflow runs the shared cross-platform Playwright lanes
+on Linux and Windows. Google Chrome Stable and the disposable system-CA CSP
+harness have separate Linux-only jobs. Native Safari runs in its own macOS
+WebDriver smoke; it is not represented by Playwright WebKit. Consult the
+current run's job summaries and runner artifacts for that platform-specific
+evidence. No physical Android/iOS endpoint is required or covered.
+
 ## Current 241-case WebKit calibration
 
 The current reviewed contract contains **241 identities**. All four WebKit
@@ -88,12 +99,12 @@ about 37 runner-seconds in this sample, but that small saving did not reduce
 overall matrix time because job and test durations varied. One cold WebKit
 container-image pull retried and recovered; no browser job failed.
 
-Results are from **Playwright WebKit**, not physical iPhone or iPad Safari
-devices. Separate device validation remains separate.
+These results are from **Playwright WebKit** on the historical Linux runner, not
+native Safari or physical iPhone/iPad coverage.
 
 ## Browser setup and retained evidence
 
-The runner is pinned to Ubuntu 24.04. Cache fallback preserves the same
+The historical cache-calibration runner was pinned to Ubuntu 24.04. Cache fallback preserves the same
 compatibility boundaries as the exact key, so a WebKit lane cannot restore a
 Chromium-only cache. Playwright still verifies browser revisions and installs
 host dependencies on warm hits. The manually dispatched `cold_browser_cache`

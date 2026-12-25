@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { playwrightCliInvocation } from "./playwright-cli.mjs";
 import { ciShardArguments } from "./webkit-shard-selection.mjs";
 import {
   buildChromiumShardLists,
@@ -11,7 +12,6 @@ import {
 } from "./chromium-shard-selection.mjs";
 
 const calculatorRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const playwrightCli = resolve(calculatorRoot, "node_modules/.bin/playwright");
 const engine = process.env.CI_BROWSER_ENGINE === "webkit" ? "webkit" : "chromium";
 const config = engine === "webkit"
   ? "playwright.webkit-ci.config.ts"
@@ -44,9 +44,12 @@ assert.equal(
 );
 
 function discoverTests(extraArgs = [], configName = config) {
+  const invocation = playwrightCliInvocation(calculatorRoot, [
+    "test", "--list", "--reporter=list", "--config", configName, ...extraArgs,
+  ]);
   const result = spawnSync(
-    playwrightCli,
-    ["test", "--list", "--reporter=list", "--config", configName, ...extraArgs],
+    invocation.command,
+    invocation.args,
     {
       cwd: calculatorRoot,
       env: shardEnvironment,

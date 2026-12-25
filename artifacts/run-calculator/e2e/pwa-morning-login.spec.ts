@@ -169,8 +169,8 @@ test("keeps one morning sign-in authenticated through stale-day rollover", async
       ),
     ),
     pageErrors,
-    physicalFollowUp:
-      "Still verify once on a physical iPad Home Screen/PWA launch in Safari: use yesterday's local state, sign in once, confirm Home remains visible after rollover, then repeat with an already-active session and confirm daily re-authentication.",
+    evidenceScope:
+      "Playwright tablet viewport emulation; does not assert iPadOS or installed-PWA lifecycle behavior.",
   };
   await testInfo.attach("pwa-morning-login-evidence.json", {
     body: JSON.stringify(evidence, null, 2),

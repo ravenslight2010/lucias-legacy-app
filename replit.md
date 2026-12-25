@@ -28,9 +28,9 @@ being prepared. No production data or credentials belong in the repository.
   test failure or substituting a weaker local check.
 - Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) for the
   complete repository result. It coordinates all required checks into one
-  fail-closed summary. It runs for branch pushes, weekday schedules, and manual
-  dispatch. A successful run can trigger auto-merge for an open pull request
-  when its other checks are green.
+  fail-closed summary. It runs on pull requests, branch pushes, weekday schedules,
+  and manual dispatch. A successful run can trigger auto-merge for an open pull
+  request when its other checks are green.
 - Use the focused `CI`, `Playwright`, `Security and dependencies`, `Mobile
   browser coverage`, or `API load workload` workflows for diagnosis. They
   support manual dispatch, but a focused run is not a complete readiness result.
@@ -55,6 +55,22 @@ being prepared. No production data or credentials belong in the repository.
 - A successful workflow does not mean every opt-in or private-fixture test ran.
   Inspect test reports and describe only the evidence actually produced. CI is
   not production-release approval or physical-device evidence.
+
+## GitHub browser coverage
+
+- Readiness is fail-closed and runs on pull requests, branch pushes, scheduled
+  runs, and manual dispatch. The full shared Playwright matrix runs on Linux and
+  Windows for Chromium, Firefox, and WebKit.
+- Branded Google Chrome runs as a distinct Linux channel check. Native Safari
+  runs on macOS through Apple WebDriver; Playwright WebKit remains separately
+  labeled and is not claimed as Safari.
+- Mobile viewport, touch, and PWA scenarios use browser emulation. No
+  physical-device endpoint or native Android/iOS application build is required.
+- The system-CA CSP browser lane is Linux-only because it installs a temporary
+  certificate in Ubuntu's trust store.
+- Windows repeats the shared browser matrix and adds runner minutes. Focused
+  Chrome and Safari checks establish browser identity without duplicating every
+  full suite on those platforms; no paid device service is needed.
 
 ## Preview
 
