@@ -190,6 +190,7 @@ jobs:
           node scripts/src/windows-host-smoke.mjs
         shell: bash
       - name: Simulate SYSTEM startup recovery with database readiness
+        timeout-minutes: 10
         if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/legacy/test-startup-recovery.ps1
 

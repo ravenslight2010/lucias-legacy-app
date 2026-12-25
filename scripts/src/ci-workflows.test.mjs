@@ -556,6 +556,9 @@ test("Windows CI tests installer lifecycle and SYSTEM startup recovery", () => {
   assert.match(startupSimulation, /Register-LegacyAppStartupTask/);
   assert.match(startupSimulation, /Wait-ForAppReady 90/);
   assert.match(startupSimulation, /simulated restart stop/);
+  // A redirected pg_ctl keeps PowerShell waiting on the server's inherited pipe.
+  assert.match(startupSimulation, /Start-Process -FilePath \(Join-Path \$postgresBin "pg_ctl\.exe"\)/);
+  assert.doesNotMatch(startupSimulation, /&[^\n]*pg_?ctl[^\n]*>/i);
   assert.match(startupSimulation, /finally\s*\{[\s\S]*?Unregister-ScheduledTask[\s\S]*?Remove-Item -LiteralPath \$databaseData/);
   assert.match(readFileSync(new URL("../../scripts/legacy/register-legacy-startup-task.ps1", import.meta.url), "utf8"),
     /New-ScheduledTaskTrigger -AtStartup[\s\S]*?New-ScheduledTaskPrincipal -UserId "SYSTEM"/);
