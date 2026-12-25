@@ -3111,6 +3111,7 @@ test.describe("PWA update handoff", () => {
 
       offlineBoundaryActive = true;
       await page.context().setOffline(true);
+      await page.waitForFunction(() => navigator.onLine === false);
       await page.getByRole("button", { name: /PAUSE RUN/i }).click();
       await expect.poll(() => page.evaluate(() => {
         const prefix = "run-calculator:operational-intent-outbox:v1:pending:";
