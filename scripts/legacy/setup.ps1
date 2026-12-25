@@ -5,6 +5,7 @@ param(
   [switch]$TestMode,
   [switch]$AcceptanceTestFailDependencyInstall,
   [switch]$AcceptanceTestFailRollbackRestore,
+  [switch]$AcceptanceTestFailAppRemoval,
   [ValidateSet("none", "build", "schema")]
   [string]$TestFailureStage = "none"
 )
@@ -28,6 +29,15 @@ if ($AcceptanceTestFailRollbackRestore) {
       -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
       $TestMode) {
     throw "Backup-restore failure injection is restricted to elevated GitHub Actions acceptance."
+  }
+}
+if ($AcceptanceTestFailAppRemoval) {
+  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+  $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+  if ($env:GITHUB_ACTIONS -ne "true" -or
+      -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+      $TestMode) {
+    throw "Failed-app removal injection is restricted to elevated GitHub Actions acceptance."
   }
 }
 if ($TestMode) {
@@ -413,6 +423,10 @@ function Install-App {
       $updateFailure = [string]$_.Exception.Message
       try {
         if (Test-Path $appDest) {
+          if ($AcceptanceTestFailAppRemoval) {
+            Info "Acceptance test forced failed app folder removal failure"
+            throw "Access to the failed app folder was denied during rollback."
+          }
           Remove-Item -LiteralPath $appDest -Recurse -Force -ErrorAction Stop
         }
         if ($AcceptanceTestFailRollbackRestore) {

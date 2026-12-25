@@ -1380,6 +1380,7 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   assert.match(acceptance, /controlled-schema-push-unreachable-database/);
   assert.match(acceptance, /ECONNREFUSED\|connect/);
   assert.match(acceptance, /AcceptanceTestFailRollbackRestore/);
+  assert.match(acceptance, /AcceptanceTestFailAppRemoval/);
   assert.match(acceptance, /ROLLBACK FAILED:/);
   assert.match(acceptance, /Previous application backup preserved at/);
   assert.match(
@@ -1389,6 +1390,19 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   assert.match(
     acceptance,
     /Move-Item -LiteralPath \$recoverableBackups\[0\]\.FullName -Destination \$previousApp/,
+  );
+  assert.match(acceptance, /app-removal-failure-update\.log/);
+  assert.match(
+    acceptance,
+    /Update failed: Build failed\\\. ROLLBACK FAILED:/,
+  );
+  assert.match(
+    acceptance,
+    /ROLLBACK FAILED: Access to the failed app folder was denied[\s\S]*?Previous application backup preserved at/,
+  );
+  assert.match(
+    acceptance,
+    /Assert-DirectorySnapshotUnchanged \$appRemovalBackups\[0\]\.FullName \$appRemovalSnapshot[\s\S]*?Move-Item -LiteralPath \$appRemovalBackups\[0\]\.FullName -Destination \$previousApp/,
   );
   assert.match(
     acceptance,
@@ -1410,6 +1424,14 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   assert.match(
     setup,
     /if \(\$AcceptanceTestFailRollbackRestore\)[\s\S]*?restricted to elevated GitHub Actions acceptance/,
+  );
+  assert.match(
+    setup,
+    /if \(\$AcceptanceTestFailAppRemoval\)[\s\S]*?restricted to elevated GitHub Actions acceptance/,
+  );
+  assert.match(
+    setup,
+    /Acceptance test forced failed app folder removal failure[\s\S]*?Remove-Item -LiteralPath \$appDest -Recurse -Force -ErrorAction Stop/,
   );
   assert.match(setup, /ROLLBACK FAILED: \$rollbackFailure/);
   assert.match(setup, /Previous application backup preserved at \$backupPath/);
