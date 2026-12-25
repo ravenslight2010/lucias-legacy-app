@@ -28,21 +28,21 @@ if exist "%ROOT%\app\package.json" set "MODE=Updating"
 echo %MODE% Lucia Legacy App...
 echo Config and secrets are kept.
 
-echo Downloading latest source from main...
+echo Downloading installer for the latest main revision...
 set "BOOTSTRAP=%TEMP%\legacy-bootstrap-%RANDOM%-%RANDOM%.ps1"
-powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ravenslight2010/lucias-legacy-app/main/scripts/legacy/bootstrap-source.ps1' -OutFile '%BOOTSTRAP%' -UseBasicParsing"
+rem Resolve once, then download the bootstrapper and app archive from that same commit.
+powershell -NoProfile -ExecutionPolicy RemoteSigned -Command ^
+  "$ErrorActionPreference='Stop';" ^
+  "$repo='ravenslight2010/lucias-legacy-app';" ^
+  "if ($env:CI -eq '1' -and $env:LEGACY_INSTALLER_REPOSITORY) { if ($env:LEGACY_INSTALLER_REPOSITORY -notmatch '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$') { throw 'CI installer repository must be a valid owner/repository' }; $repo=$env:LEGACY_INSTALLER_REPOSITORY };" ^
+  "$commit='';" ^
+  "if ($env:CI -eq '1' -and $env:LEGACY_INSTALLER_REF) { if ($env:LEGACY_INSTALLER_REF -notmatch '^[0-9a-fA-F]{40}$') { throw 'CI installer ref must be a full commit SHA' }; $commit=$env:LEGACY_INSTALLER_REF.ToLowerInvariant() } else { $commit=(Invoke-RestMethod -Uri ('https://api.github.com/repos/'+$repo+'/commits/main') -Headers @{'User-Agent'='lucia-legacy-installer'}).sha };" ^
+  "if ($commit -notmatch '^[0-9a-fA-F]{40}$') { throw 'GitHub returned an invalid source revision' };" ^
+  "try { Invoke-WebRequest -Uri ('https://raw.githubusercontent.com/'+$repo+'/'+$commit+'/scripts/legacy/bootstrap-source.ps1') -OutFile $env:BOOTSTRAP -UseBasicParsing; & $env:BOOTSTRAP -InstallRoot '%ROOT%' -Repository $repo -Revision $commit } finally { Remove-Item -LiteralPath $env:BOOTSTRAP -Force -ErrorAction SilentlyContinue }"
 if errorlevel 1 (
-  echo Could not download the source bootstrapper. Check internet access and try again.
-  pause
+  echo Could not download the installer bootstrapper. Check internet access and try again.
+  if not defined CI pause
   exit /b 1
-)
-powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%BOOTSTRAP%" -InstallRoot "%ROOT%"
-set "BOOTSTRAP_EC=%ERRORLEVEL%"
-del "%BOOTSTRAP%" 2>nul
-if not %BOOTSTRAP_EC%==0 (
-  echo Download or extract failed. Check internet access and try again.
-  pause
-  exit /b %BOOTSTRAP_EC%
 )
 
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%SOURCE%\scripts\legacy\setup.ps1" -RepoRoot "%SOURCE%" -InstallRoot "%ROOT%"
@@ -51,5 +51,5 @@ if %EC%==0 powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%SOURCE%\s
 if %EC%==0 if errorlevel 1 set "EC=1"
 echo.
 if %EC%==0 (echo %MODE% OK - app is starting) else (echo %MODE% FAILED - see %ROOT%\logs)
-pause
+if not defined CI pause
 exit /b %EC%

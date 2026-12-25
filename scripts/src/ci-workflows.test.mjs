@@ -1273,13 +1273,31 @@ test("Windows CI tests installer lifecycle and SYSTEM startup recovery", () => {
   );
   assert.match(
     installerCmd,
-    /if %EC%==0 powershell[\s\S]*commit-source-revision\.ps1/,
+    /if \(\$env:CI -eq '1' -and \$env:LEGACY_INSTALLER_REF\)[\s\S]*?\$commit=\$env:LEGACY_INSTALLER_REF\.ToLowerInvariant\(\)/,
   );
   assert.match(
-    readFileSync(
-      new URL("../../scripts/legacy/bootstrap-source.ps1", import.meta.url),
-      "utf8",
-    ),
+    installerCmd,
+    /raw\.githubusercontent\.com\/'\+\$repo\+'\/'\+\$commit\+'\/scripts\/legacy\/bootstrap-source\.ps1/,
+  );
+  assert.match(installerCmd, /& \$env:BOOTSTRAP .* -Repository \$repo -Revision \$commit/);
+  assert.match(
+    installerCmd,
+    /if %EC%==0 powershell[\s\S]*commit-source-revision\.ps1/,
+  );
+  const bootstrapSource = readFileSync(
+    new URL("../../scripts/legacy/bootstrap-source.ps1", import.meta.url),
+    "utf8",
+  );
+  assert.match(bootstrapSource, /\[string\]\$Repository = "ravenslight2010\/lucias-legacy-app"/);
+  assert.match(bootstrapSource, /\[string\]\$Revision/);
+  assert.match(bootstrapSource, /\$CommitSha = \$Revision/);
+  assert.match(bootstrapSource, /\$repoName \+ "-" \+ \$CommitSha/);
+  assert.match(
+    bootstrapSource,
+    /codeload\.github\.com\/\$repo\/zip\/\$CommitSha/,
+  );
+  assert.match(
+    bootstrapSource,
     /source-sha\.pending\.txt/,
   );
 
