@@ -63,9 +63,9 @@ runbook](docs/postgresql-backup-restore.md) and rehearse restore and rollback on
 an isolated database.
 
 The **Legacy automated readiness** workflow coordinates the workspace, security,
-browser and mobile-web jobs into one fail-closed result for PRs, `main` and
-weekday schedules. Focused Firefox desktop and narrow-screen journeys complement
-the existing Chromium/WebKit coverage. See
+browser, mobile-web, and API-load jobs into one fail-closed result for PRs,
+`main`, weekday schedules, and manual dispatch. Focused Firefox desktop and
+narrow-screen journeys complement the existing Chromium/WebKit coverage. See
 [automatic test coverage](docs/automated-test-coverage.md) for the suite map,
 maintenance rules and explicit limits. This is automated regression evidence,
 not production release approval.

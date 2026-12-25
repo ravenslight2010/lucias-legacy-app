@@ -11,6 +11,81 @@ import { BROWSER_CI_LANES, browserCiMatrix } from "./browser-ci-matrix.mjs";
 
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
+const focusedWorkflowFiles = [
+  "ci.yml",
+  "playwright.yml",
+  "security.yml",
+  "mobile-platforms.yml",
+  "api-load-workload.yml",
+];
+
+function assertWorkflowGuidanceMatchesDefinitions(sourceGuidance, workflowSources) {
+  const guidance = sourceGuidance.replace(/\s+/g, " ");
+  const focusedGuidance = guidance.slice(
+    guidance.indexOf("Use the focused workflows for diagnosis:"),
+    guidance.indexOf("A focused run is diagnostic evidence only;"),
+  );
+  const readinessSource = workflowSources["readiness.yml"];
+  const readinessGuidance = guidance.slice(
+    guidance.indexOf("Use **Legacy automated readiness**"),
+    guidance.indexOf("Use the focused workflows for diagnosis:"),
+  );
+  const readinessFiles = [...readinessSource.matchAll(/uses: \.\/\.github\/workflows\/([a-z-]+\.yml)/g)]
+    .map((match) => match[1])
+    .sort();
+  const documentedFocusedFiles = [...focusedGuidance.matchAll(/\.github\/workflows\/([a-z-]+\.yml)/g)]
+    .map((match) => match[1])
+    .sort();
+
+  assert.deepEqual(readinessFiles, [...focusedWorkflowFiles].sort(),
+    "Readiness must keep the five documented reusable workflows");
+  assert.deepEqual(documentedFocusedFiles, readinessFiles,
+    "Focused workflow guidance must cover exactly readiness's reusable workflows");
+  assert.match(guidance, /Legacy automated readiness/);
+  assert.match(readinessSource, /^name: Legacy automated readiness$/m);
+  assert.match(readinessSource, /^  workflow_dispatch:/m,
+    "Complete readiness guidance requires manual dispatch");
+  assert.match(readinessGuidance, /manual dispatch/);
+  assert.match(focusedGuidance, /manually dispatched|manually dispatch/);
+
+  const focusedDefinitions = focusedWorkflowFiles.map((file) => {
+    const source = workflowSources[file];
+    const name = /^name:\s*(.+)$/m.exec(source)?.[1];
+    assert.ok(name, `${file}: workflow must have a name`);
+    assert.ok(focusedGuidance.includes(`\`${name}\``), `${file}: document the workflow name "${name}"`);
+    assert.match(source, /^  workflow_dispatch:(?:\s|$)/m,
+      `${file}: focused workflow guidance requires manual dispatch`);
+    return { file, source };
+  });
+
+  const documentedInputNames = [...focusedGuidance.matchAll(/`([a-z][a-z0-9_-]*)`/g)]
+    .map((match) => match[1]);
+  for (const { file, source } of focusedDefinitions) {
+    const sectionStart = source.search(/^  workflow_dispatch:/m);
+    const nextTopLevelKey = source.slice(sectionStart).search(/^(?![ \t#\n])[\w-]+:/m);
+    const dispatch = source.slice(
+      sectionStart,
+      nextTopLevelKey < 0 ? undefined : sectionStart + nextTopLevelKey,
+    );
+    const inputNames = [...dispatch.matchAll(/^      ([a-z][a-z0-9_-]*):\s*$/gm)]
+      .map((match) => match[1]);
+
+    if (file === "ci.yml") {
+      const input = "run_windows_installer_acceptance";
+      assert.ok(documentedInputNames.includes(input), "Document CI's manual installer input by name");
+      assert.ok(inputNames.includes(input), "CI must retain its documented manual installer input");
+      assert.match(dispatch, new RegExp(
+        `^      ${input}:\\n        description: [^\\n]+\\n        type: boolean\\n        required: true\\n        default: false`,
+        "m",
+      ));
+    }
+    if (file === "playwright.yml") {
+      assert.ok(documentedInputNames.includes("suite"), "Document Playwright's manual suite input by name");
+      assert.ok(inputNames.includes("suite"), "Playwright must retain its documented suite input");
+      assert.match(dispatch, /^      suite:\n[\s\S]*?^        options:/m);
+    }
+  }
+}
 
 test("workflow actions are pinned and pull requests cannot use trusted-target execution", () => {
   for (const name of readdirSync(workflowDirectory).filter((name) => name.endsWith(".yml"))) {
@@ -67,6 +142,58 @@ test("one automatic orchestrator runs all gates on pull requests and main", () =
     assert.match(read(name), /workflow_call:/);
     assert.doesNotMatch(read(name), /^  (?:pull_request|push|schedule):/m, "Do not duplicate expensive automatic runs");
   }
+});
+
+test("workflow guidance matches readiness and focused workflow definitions", () => {
+  const sourceGuidance = readFileSync(
+    new URL("../../docs/automated-test-coverage.md", import.meta.url),
+    "utf8",
+  );
+  const replitGuidance = readFileSync(new URL("../../replit.md", import.meta.url), "utf8")
+    .replace(/\s+/g, " ");
+  const readmeGuidance = readFileSync(new URL("../../README.md", import.meta.url), "utf8")
+    .replace(/\s+/g, " ");
+  const workflowSources = Object.fromEntries([
+    "readiness.yml",
+    ...focusedWorkflowFiles,
+  ].map((file) => [file, read(file)]));
+
+  assertWorkflowGuidanceMatchesDefinitions(sourceGuidance, workflowSources);
+  const readinessName = /^name:\s*(.+)$/m.exec(workflowSources["readiness.yml"])?.[1];
+  assert.ok(readmeGuidance.includes(`**${readinessName}**`), "README must use the actual readiness workflow name");
+  assert.ok(readmeGuidance.includes("manual dispatch"), "README must describe the readiness manual trigger");
+  assert.ok(replitGuidance.includes(`**${readinessName}**`), "replit.md must use the actual readiness workflow name");
+  assert.ok(replitGuidance.includes(".github/workflows/readiness.yml"));
+  for (const file of focusedWorkflowFiles) {
+    const name = /^name:\s*(.+)$/m.exec(workflowSources[file])?.[1];
+    assert.ok(replitGuidance.includes(name), `replit.md must name the focused workflow "${name}"`);
+  }
+  assert.ok(replitGuidance.includes("run_windows_installer_acceptance"));
+  assert.ok(replitGuidance.includes("`suite` input"));
+
+  assert.throws(() => assertWorkflowGuidanceMatchesDefinitions(sourceGuidance, {
+    ...workflowSources,
+    "readiness.yml": workflowSources["readiness.yml"]
+      .replace("    uses: ./.github/workflows/ci.yml\n", ""),
+  }), /Readiness must keep the five documented reusable workflows/);
+  assert.throws(() => assertWorkflowGuidanceMatchesDefinitions(sourceGuidance, {
+    ...workflowSources,
+    "security.yml": workflowSources["security.yml"]
+      .replace("  workflow_dispatch:\n", ""),
+  }), /focused workflow guidance requires manual dispatch/);
+  assert.throws(() => assertWorkflowGuidanceMatchesDefinitions(sourceGuidance, {
+    ...workflowSources,
+    "ci.yml": workflowSources["ci.yml"]
+      .replace(
+        "  workflow_dispatch:\n    inputs:\n      run_windows_installer_acceptance:\n",
+        "  workflow_dispatch:\n    inputs:\n",
+      ),
+  }), /CI must retain its documented manual installer input/);
+  assert.throws(() => assertWorkflowGuidanceMatchesDefinitions(sourceGuidance, {
+    ...workflowSources,
+    "playwright.yml": workflowSources["playwright.yml"]
+      .replace("      suite:\n", ""),
+  }), /Playwright must retain its documented suite input/);
 });
 
 test("Firefox runs the isolated authenticated lifecycle and reconnect scenarios", () => {

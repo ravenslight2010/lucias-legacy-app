@@ -33,9 +33,10 @@ being prepared. No production data or credentials belong in the repository.
 - Use the focused `CI`, `Playwright`, `Security and dependencies`, `Mobile
   browser coverage`, or `API load workload` workflows for diagnosis. They
   support manual dispatch, but a focused run is not a complete readiness result.
-  Playwright accepts a `suite` selection. CI's default manual run includes its
-  normal Linux and Windows lanes; selecting the real Windows installer
-  acceptance option runs that installer lane instead of the normal lanes.
+  Playwright accepts the `suite` input. CI's default manual run includes its
+  normal Linux and Windows lanes; setting
+  `run_windows_installer_acceptance` to true runs the real installer lane
+  instead of the normal lanes.
 - Before reporting hosted verification, inspect the completed run and its
   attempt. For a push or manual dispatch, confirm the run's commit SHA is the
   intended revision. For a pull request, confirm the run belongs to that PR and

@@ -35,15 +35,20 @@ instead of weakening the check or claiming a substitute proves the same thing.
 Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) when the
 complete repository result is needed. Its summary covers CI, security, browser,
 mobile-web, and API-load workflows for the same workflow revision and attempt.
+It also supports manual dispatch.
 Use the focused workflows for diagnosis:
 
 - `CI` (`.github/workflows/ci.yml`) runs its normal Linux and Windows lanes when
-  manually dispatched with the default input. The real Windows installer
-  acceptance option selects that installer lane instead of the normal checks.
-- `Playwright` (`.github/workflows/playwright.yml`) accepts a `suite` input for
-  a focused browser run.
-- `Security and dependencies`, `Mobile browser coverage`, and `API load
-  workload` can each be manually dispatched for their own checks.
+  manually dispatched with the default `run_windows_installer_acceptance`
+  input. Setting that boolean to true selects the real Windows installer
+  acceptance lane instead of the normal checks.
+- `Playwright` (`.github/workflows/playwright.yml`) accepts the `suite` input
+  for a focused browser run.
+- `Security and dependencies`
+  (`.github/workflows/security.yml`), `Mobile browser coverage`
+  (`.github/workflows/mobile-platforms.yml`), and `API load workload`
+  (`.github/workflows/api-load-workload.yml`) can each be manually dispatched
+  for their own checks.
 
 A focused run is diagnostic evidence only; it does not produce the complete
 readiness result. Before reporting a hosted check as verified, inspect its
