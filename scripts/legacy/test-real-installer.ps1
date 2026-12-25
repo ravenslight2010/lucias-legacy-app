@@ -33,7 +33,11 @@ $uninstallScript = Join-Path $workspace "scripts\legacy\uninstall.ps1"
 $setupLog = Join-Path $logRoot "setup.log"
 $updateLog = Join-Path $logRoot "update.log"
 $failedUpdateLog = Join-Path $logRoot "failed-update.log"
+$schemaFailureLog = Join-Path $logRoot "schema-failure-update.log"
+$rollbackFailureLog = Join-Path $logRoot "rollback-failure-update.log"
 $uninstallLog = Join-Path $logRoot "uninstall.log"
+$reinstallLog = Join-Path $logRoot "reinstall.log"
+$reinstallConfigBackup = Join-Path $testRoot "reinstall-config"
 $cleanupRequired = $false
 $failure = $null
 $cleanupFailure = $null
@@ -42,6 +46,12 @@ $databaseMarkerKey = "windows-acceptance-$runId"
 $databaseMarker = $runId
 $databaseMarkerSeeded = $false
 $databasePassword = $null
+$operationalBrandsSnapshotTaken = $false
+$operationalBrandsExisted = $false
+$operationalBrandsOriginalValue = $null
+$operationalBrandsOriginalUpdatedAt = $null
+$acceptanceToken = $null
+$acceptanceUserId = $null
 $stage = "runner preflight"
 
 function Assert($Condition, [string]$Message) {
@@ -148,6 +158,16 @@ function Invoke-InstallationDatabaseScalar([string]$Query, [string]$Password = $
   }
 }
 
+function Assert-ApplicationCanReadMarker([string]$Token, [string]$ExpectedMarker) {
+  Assert $Token "The disposable application session is missing."
+  $response = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/factory-data/operational" `
+    -Headers @{ Authorization = "Bearer $Token" } -TimeoutSec 15
+  $brandsProperty = $response.data.PSObject.Properties["run-calc-brands"]
+  Assert $brandsProperty "The installed application did not return its saved brand records."
+  Assert (@($brandsProperty.Value.value) -contains $ExpectedMarker) `
+    "The installed application could not read the synthetic database record."
+}
+
 function Get-ConfigHashes {
   $paths = @(
     (Join-Path $configRoot ".env"),
@@ -173,6 +193,41 @@ function Assert-Revision([string]$Path, [string]$Expected) {
   $actual = (Get-Content -LiteralPath $Path -Raw).Trim()
   Assert ($actual -match "^[0-9a-f]{40}$") "The installed source revision is not a valid Git revision."
   Assert ($actual -eq $Expected) "The installed source revision does not match the expected revision."
+}
+
+function Get-DirectorySnapshot([string]$Path) {
+  Assert (Test-Path -LiteralPath $Path -PathType Container) "The app payload directory is missing."
+  $root = [IO.Path]::GetFullPath($Path).TrimEnd('\') + '\'
+  $entries = @(Get-ChildItem -LiteralPath $Path -Force -Recurse | Sort-Object FullName | ForEach-Object {
+    $relativePath = $_.FullName.Substring($root.Length)
+    if ($_.PSIsContainer) {
+      "D`t$relativePath"
+    } else {
+      $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+      "F`t$relativePath`t$($_.Length)`t$hash"
+    }
+  })
+  $bytes = [Text.Encoding]::UTF8.GetBytes(($entries -join "`n"))
+  $sha256 = [Security.Cryptography.SHA256]::Create()
+  try {
+    $hash = ([BitConverter]::ToString($sha256.ComputeHash($bytes))).Replace("-", "")
+  } finally {
+    $sha256.Dispose()
+  }
+  return [pscustomobject]@{ EntryCount = $entries.Count; Hash = $hash }
+}
+
+function Assert-DirectorySnapshotUnchanged([string]$Path, $Expected) {
+  $actual = Get-DirectorySnapshot $Path
+  Assert ($actual.EntryCount -eq $Expected.EntryCount -and $actual.Hash -eq $Expected.Hash) `
+    "The restored app payload changed during the failed update."
+}
+
+function Assert-NoAppBackupArtifacts {
+  $backups = @(Get-ChildItem -LiteralPath $installRoot -Directory -Filter "app.bak-*" -ErrorAction SilentlyContinue)
+  Assert ($backups.Count -eq 0) "A temporary application backup remained after the failed update."
+  $sourceBackups = @(Get-ChildItem -LiteralPath $sourceRoot -Directory -Filter "main.previous-*" -ErrorAction SilentlyContinue)
+  Assert ($sourceBackups.Count -eq 0) "A temporary source backup remained after the failed update."
 }
 
 function Get-ShortcutPaths {
@@ -258,8 +313,8 @@ function Wait-ForApplicationProbes {
   throw "The updated web, API liveness, and API readiness probes did not all return HTTP 200."
 }
 
-function New-FailureRevision([string]$BaseRevision) {
-  $bytes = [Text.Encoding]::UTF8.GetBytes("controlled-failed-build-$BaseRevision")
+function New-FailureRevision([string]$BaseRevision, [string]$FailureKind = "build") {
+  $bytes = [Text.Encoding]::UTF8.GetBytes("controlled-failed-$FailureKind-$BaseRevision")
   $sha1 = [Security.Cryptography.SHA1]::Create()
   try {
     return ([BitConverter]::ToString($sha1.ComputeHash($bytes))).Replace("-", "").ToLowerInvariant()
@@ -383,6 +438,43 @@ try {
   Assert ($preservedMarker -eq $databaseMarker) "The synthetic database record did not survive the successful update."
   Write-Output "Successful Windows update preserved the synthetic installation database record."
 
+  $stage = "seeding an app-readable marker and disposable staff account"
+  Write-Output "Acceptance stage: $stage"
+  $brandsExists = Invoke-InstallationDatabaseScalar `
+    "SELECT EXISTS (SELECT 1 FROM factory_kv WHERE scope = 'live' AND key = 'run-calc-brands');"
+  Assert ($brandsExists -eq "t" -or $brandsExists -eq "f") "Could not snapshot the existing application brand record."
+  $operationalBrandsExisted = $brandsExists -eq "t"
+  if ($operationalBrandsExisted) {
+    $operationalBrandsOriginalValue = Invoke-InstallationDatabaseScalar `
+      "SELECT value::text FROM factory_kv WHERE scope = 'live' AND key = 'run-calc-brands';"
+    $operationalBrandsOriginalUpdatedAt = Invoke-InstallationDatabaseScalar `
+      "SELECT updated_at::text FROM factory_kv WHERE scope = 'live' AND key = 'run-calc-brands';"
+    Assert $operationalBrandsOriginalValue "The existing application brand record could not be retained."
+    Assert $operationalBrandsOriginalUpdatedAt "The existing application brand timestamp could not be retained."
+  }
+  $operationalBrandsSnapshotTaken = $true
+  Invoke-InstallationDatabaseScalar `
+    "INSERT INTO factory_kv (scope, key, value) VALUES ('live', 'run-calc-brands', COALESCE((SELECT value FROM factory_kv WHERE scope = 'live' AND key = 'run-calc-brands'), '[]'::jsonb) || to_jsonb('$databaseMarker'::text)) ON CONFLICT (scope, key) DO UPDATE SET value = factory_kv.value || to_jsonb('$databaseMarker'::text), updated_at = NOW() RETURNING key;" |
+    Out-Null
+
+  $envContent = Get-Content -LiteralPath (Join-Path $configRoot ".env") -Raw
+  $signupCodeMatch = [regex]::Match($envContent, "(?m)^STAFF_SIGNUP_CODE=(.*)$")
+  Assert $signupCodeMatch.Success "The disposable staff signup code is missing from the installation configuration."
+  $acceptanceUsername = "accept-" + $runId.Substring(0, 20)
+  $acceptancePassword = $runId + "aA1!"
+  $signupBody = @{
+    username = $acceptanceUsername
+    password = $acceptancePassword
+    accessCode = $signupCodeMatch.Groups[1].Value.Trim()
+  } | ConvertTo-Json -Compress
+  $signupResponse = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/auth/sign-up" `
+    -ContentType "application/json" -Body $signupBody -TimeoutSec 15
+  $acceptanceToken = [string]$signupResponse.token
+  $acceptanceUserId = [string]$signupResponse.user.userId
+  Assert $acceptanceToken "The disposable staff account did not receive an application session."
+  Assert ($acceptanceUserId -match "^[0-9a-fA-F-]{36}$") "The disposable staff account ID is invalid."
+  Assert-ApplicationCanReadMarker $acceptanceToken $databaseMarker
+
   # A marker proves the exact previous app directory was put back after the build fails.
   $previousApp = Join-Path $installRoot "app"
   $previousPackageHash = (Get-FileHash -LiteralPath (Join-Path $previousApp "package.json") -Algorithm SHA256).Hash
@@ -419,7 +511,151 @@ try {
   Assert ((Get-Content -LiteralPath $appMarkerPath -Raw).Trim() -eq $appMarker) "The restored app marker changed."
   Assert ((Get-FileHash -LiteralPath (Join-Path $previousApp "package.json") -Algorithm SHA256).Hash -eq $previousPackageHash) `
     "The previous app package was not restored after the failed build."
-  Write-Output "Real Windows update rollback passed: prior app, installed revision, and configuration hashes were preserved."
+
+  $appSnapshot = Get-DirectorySnapshot $previousApp
+  $dependencyFailureRevision = New-FailureRevision $updateRevision "dependency-install"
+  Assert ($dependencyFailureRevision -ne $updateRevision) "The controlled dependency-failure revision did not change."
+  Set-Content -LiteralPath $pendingRevisionPath -Value $dependencyFailureRevision -Encoding ASCII
+  $stage = "running both injected dependency-install failures and verifying rollback"
+  Write-Output "Acceptance stage: $stage"
+  $dependencyFailureLog = Join-Path $logRoot "dependency-failure-update.log"
+  $dependencySetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+    @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot, "-AcceptanceTestFailDependencyInstall") `
+    $dependencyFailureLog
+  Assert ($dependencySetupExit -ne 0) "The controlled dependency-install failure unexpectedly succeeded."
+  $dependencyFailureOutput = Get-Content -LiteralPath $dependencyFailureLog -Raw
+  Assert ($dependencyFailureOutput -match "Acceptance test forced frozen-lockfile dependency install failure") `
+    "The frozen-lockfile dependency-install attempt was not controlled."
+  Assert ($dependencyFailureOutput -match "Acceptance test forced fallback dependency install failure") `
+    "The fallback dependency-install attempt was not controlled."
+  Assert ($dependencyFailureOutput -match "Dependency installation failed after both attempts") `
+    "The update did not stop after both dependency-install attempts failed."
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert ((Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant() -eq $dependencyFailureRevision) `
+    "The failed dependency-install revision was not left pending."
+  Assert-ConfigHashesUnchanged $baselineConfig
+  Assert-DirectorySnapshotUnchanged $previousApp $appSnapshot
+  Assert ((Get-Content -LiteralPath $appMarkerPath -Raw).Trim() -eq $appMarker) `
+    "The previous app marker changed after dependency-install rollback."
+  Assert-NoAppBackupArtifacts
+
+  $stage = "starting the restored app after dependency-install rollback"
+  Write-Output "Acceptance stage: $stage"
+  Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop | Out-Null
+  Start-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop
+  Wait-ForApplicationProbes
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert-ConfigHashesUnchanged $baselineConfig
+  $appSnapshot = Get-DirectorySnapshot $previousApp
+
+  # Reuse the disposable source copy, but restore its successful build script
+  # and redirect only its schema push to a reserved loopback port.
+  Copy-Item -LiteralPath (Join-Path $sourcePath "package.json") -Destination $failedPackagePath -Force
+  $schemaConfigPath = Join-Path $failedSource "lib\db\drizzle.config.ts"
+  Assert (Test-Path -LiteralPath $schemaConfigPath -PathType Leaf) "The database schema config is missing from the test source."
+  $schemaFailureInjection = @'
+if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
+  console.error("controlled-schema-push-unreachable-database");
+  process.env.DATABASE_URL = "postgresql://lucia_acceptance:synthetic-only@127.0.0.1:1/lucia_acceptance";
+}
+'@
+  $schemaConfig = $schemaFailureInjection + "`r`n" + (Get-Content -LiteralPath $schemaConfigPath -Raw)
+  [IO.File]::WriteAllText($schemaConfigPath, $schemaConfig, $utf8NoBom)
+  $schemaFailureRevision = New-FailureRevision $updateRevision "schema-push"
+  Assert ($schemaFailureRevision -ne $updateRevision) "The controlled schema-failure revision did not change."
+  Set-Content -LiteralPath $pendingRevisionPath -Value $schemaFailureRevision -Encoding ASCII
+
+  $previousSchemaFailureFlag = [Environment]::GetEnvironmentVariable("LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH", "Process")
+  try {
+    $env:LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH = "1"
+    $stage = "running the injected schema-push failure and verifying rollback"
+    Write-Output "Acceptance stage: $stage"
+    $schemaSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+      @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot) $schemaFailureLog
+  } finally {
+    if ($null -eq $previousSchemaFailureFlag) {
+      Remove-Item Env:LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH -ErrorAction SilentlyContinue
+    } else {
+      $env:LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH = $previousSchemaFailureFlag
+    }
+  }
+
+  Assert ($schemaSetupExit -ne 0) "The controlled schema-push failure unexpectedly succeeded."
+  $schemaFailureOutput = Get-Content -LiteralPath $schemaFailureLog -Raw
+  Assert ($schemaFailureOutput -match "Database schema push failed") "The update failed before reporting a schema-push failure."
+  $schemaPushLogPath = Join-Path $installRoot "logs\schema-push.log"
+  Assert (Test-Path -LiteralPath $schemaPushLogPath -PathType Leaf) "The schema-push log was not created."
+  $schemaPushOutput = Get-Content -LiteralPath $schemaPushLogPath -Raw
+  Assert ($schemaPushOutput -match "controlled-schema-push-unreachable-database") `
+    "The real schema-push command did not use the controlled synthetic database target."
+  Assert ($schemaPushOutput -match "ECONNREFUSED|connect") `
+    "The schema push did not fail while connecting to the controlled loopback database."
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert ((Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant() -eq $schemaFailureRevision) `
+    "The failed schema revision was not left pending."
+  Assert-ConfigHashesUnchanged $baselineConfig
+  Assert-DirectorySnapshotUnchanged $previousApp $appSnapshot
+  Assert ((Get-Content -LiteralPath $appMarkerPath -Raw).Trim() -eq $appMarker) "The restored app marker changed after the schema failure."
+  Assert-NoAppBackupArtifacts
+
+  $stage = "restarting the restored app after schema-push rollback"
+  Write-Output "Acceptance stage: $stage"
+  Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop | Out-Null
+  Start-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop
+  Wait-ForApplicationProbes
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert-ConfigHashesUnchanged $baselineConfig
+
+  $rollbackMarkerPath = Join-Path $previousApp "windows-acceptance-rollback-preserve.txt"
+  $rollbackMarker = "rollback-preserve-$runId"
+  Set-Content -LiteralPath $rollbackMarkerPath -Value $rollbackMarker -Encoding ASCII
+  $rollbackAppSnapshot = Get-DirectorySnapshot $previousApp
+  $rollbackFailureRevision = New-FailureRevision $updateRevision "rollback-restore"
+  Assert ($rollbackFailureRevision -ne $updateRevision) "The controlled rollback-failure revision did not change."
+  $rollbackFailurePackage = Get-Content -LiteralPath $failedPackagePath -Raw | ConvertFrom-Json
+  $rollbackFailurePackage.scripts.build = 'node -e "process.exit(1)"'
+  [IO.File]::WriteAllText($failedPackagePath, ($rollbackFailurePackage | ConvertTo-Json -Depth 100), $utf8NoBom)
+  Set-Content -LiteralPath $pendingRevisionPath -Value $rollbackFailureRevision -Encoding ASCII
+
+  $stage = "forcing backup restore failure and verifying the prior app remains recoverable"
+  Write-Output "Acceptance stage: $stage"
+  $rollbackSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+    @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot, "-AcceptanceTestFailRollbackRestore") `
+    $rollbackFailureLog
+  Assert ($rollbackSetupExit -ne 0) "The controlled backup-restore failure unexpectedly succeeded."
+  $rollbackFailureOutput = Get-Content -LiteralPath $rollbackFailureLog -Raw
+  Assert ($rollbackFailureOutput -match "Build failed") "The controlled update did not fail during its build."
+  Assert ($rollbackFailureOutput -match "Acceptance test forced backup restore failure") `
+    "The backup-restore failure injection did not run."
+  Assert ($rollbackFailureOutput -match "ROLLBACK FAILED:") "Setup did not report the rollback failure clearly."
+  Assert ($rollbackFailureOutput -match "Previous application backup preserved at") `
+    "Setup did not report where it preserved the prior application."
+  Assert (-not (Test-Path -LiteralPath $previousApp)) `
+    "The failed update unexpectedly left an application folder at the install destination."
+  $recoverableBackups = @(Get-ChildItem -LiteralPath $installRoot -Directory -Filter "app.bak-*" -ErrorAction SilentlyContinue)
+  Assert ($recoverableBackups.Count -eq 1) "The prior application backup was not preserved as one recoverable folder."
+  Assert-DirectorySnapshotUnchanged $recoverableBackups[0].FullName $rollbackAppSnapshot
+  Assert ((Get-Content -LiteralPath (Join-Path $recoverableBackups[0].FullName "windows-acceptance-rollback-preserve.txt") -Raw).Trim() -eq $rollbackMarker) `
+    "The preserved backup did not contain the original synthetic app marker."
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert ((Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant() -eq $rollbackFailureRevision) `
+    "The failed rollback revision was not left pending."
+  Assert-ConfigHashesUnchanged $baselineConfig
+
+  # Restore only after proving setup retained the original payload under backup.
+  Move-Item -LiteralPath $recoverableBackups[0].FullName -Destination $previousApp -ErrorAction Stop
+  Assert-DirectorySnapshotUnchanged $previousApp $rollbackAppSnapshot
+  Assert-NoAppBackupArtifacts
+  $stage = "restarting the manually recovered prior app after the restore-failure test"
+  Write-Output "Acceptance stage: $stage"
+  Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop | Out-Null
+  Start-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop
+  Wait-ForApplicationProbes
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert-ConfigHashesUnchanged $baselineConfig
+
+  Write-Output "Real Windows update rollback passed: build, dependency-install, and schema failures preserved the prior app, installed revision, and configuration; the restored app started successfully."
+  Write-Output "Controlled backup-restore failure passed: setup reported rollback failure, preserved the complete prior app backup, and the test recovered and removed it."
 } catch {
   $failure = "{0}: {1}" -f $stage, [string]$_
 } finally {
@@ -429,15 +665,20 @@ try {
         $passwordPath = Join-Path $configRoot "postgres-password.txt"
         Assert (Test-Path -LiteralPath $passwordPath -PathType Leaf) "The installation database password file is missing before uninstall."
         $databasePassword = (Get-Content -LiteralPath $passwordPath -Raw).Trim()
+        if (Test-Path -LiteralPath $configRoot -PathType Container) {
+          Copy-Item -LiteralPath $configRoot -Destination $reinstallConfigBackup -Recurse -Force
+        }
       } catch {
-        $cleanupFailure = "Could not retain the database password for post-uninstall verification: $_"
+        $cleanupFailure = "Could not retain installation configuration for post-uninstall verification: $_"
       }
     }
     try {
       $stage = "uninstalling and verifying cleanup"
       Write-Output "Acceptance stage: $stage"
-      $uninstallExit = Invoke-InstallerPowerShell $uninstallScript @("-InstallRoot", $installRoot) $uninstallLog
-      Assert ($uninstallExit -eq 0) "The uninstall script returned a failure status."
+      if (Test-Path -LiteralPath $installRoot) {
+        $uninstallExit = Invoke-InstallerPowerShell $uninstallScript @("-InstallRoot", $installRoot) $uninstallLog
+        Assert ($uninstallExit -eq 0) "The uninstall script returned a failure status."
+      }
       Assert-NoInstalledAppResources
     } catch {
       if ($cleanupFailure) {
@@ -481,29 +722,158 @@ try {
         } else {
           $cleanupFailure = "Post-uninstall database verification failed: $_"
         }
-      } finally {
-        try {
-          Assert ($null -ne $databasePassword) "The database password was not retained for synthetic-record cleanup."
-          $removedMarker = Invoke-InstallationDatabaseScalar `
-            "DELETE FROM factory_kv WHERE scope = 'live' AND key = '$databaseMarkerKey' AND value->>'marker' = '$databaseMarker' RETURNING key;" `
-            $databasePassword
-          Assert ($removedMarker -eq $databaseMarkerKey) "The synthetic installation database record could not be removed."
-          $databaseMarkerSeeded = $false
-        } catch {
-          if ($cleanupFailure) {
-            $cleanupFailure = "$cleanupFailure; synthetic database record cleanup failed: $_"
-          } else {
-            $cleanupFailure = "Synthetic database record cleanup failed: $_"
-          }
+      }
+    }
+
+    if ($null -eq $failure -and -not $cleanupFailure -and $databaseMarkerSeeded) {
+      try {
+        $stage = "reinstalling against the retained database and reading the saved record"
+        Write-Output "Acceptance stage: $stage"
+        Assert (Test-Path -LiteralPath $reinstallConfigBackup -PathType Container) `
+          "The temporary retained-configuration copy is missing."
+        New-Item -ItemType Directory -Path $configRoot -Force | Out-Null
+        Get-ChildItem -LiteralPath $reinstallConfigBackup -Force |
+          Copy-Item -Destination $configRoot -Recurse -Force
+        $reinstallSource = Expand-SourceRevision $headSha "reinstall"
+        New-Item -ItemType Directory -Path $sourceRoot -Force | Out-Null
+        Move-Item -LiteralPath $reinstallSource -Destination $sourcePath
+        Set-Content -LiteralPath $pendingRevisionPath -Value $headSha -Encoding ASCII
+        $reinstallExit = Invoke-InstallerPowerShell (Join-Path $sourcePath "scripts\legacy\setup.ps1") `
+          @("-RepoRoot", $sourcePath, "-InstallRoot", $installRoot) $reinstallLog
+        Assert ($reinstallExit -eq 0) "The real reinstall against retained PostgreSQL failed."
+        $reinstallRevisionExit = Invoke-InstallerPowerShell `
+          (Join-Path $sourcePath "scripts\legacy\commit-source-revision.ps1") `
+          @("-InstallRoot", $installRoot) (Join-Path $logRoot "reinstall-revision.log")
+        Assert ($reinstallRevisionExit -eq 0) "The reinstalled source revision could not be recorded."
+        Assert-Revision $installedRevisionPath $headSha
+        Wait-ForApplicationProbes
+        Assert-InstalledAppResources
+        $signinBody = @{
+          username = $acceptanceUsername
+          password = $acceptancePassword
+        } | ConvertTo-Json -Compress
+        $signinResponse = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/auth/sign-in" `
+          -ContentType "application/json" -Body $signinBody -TimeoutSec 15
+        $reinstalledToken = [string]$signinResponse.token
+        Assert $reinstalledToken "The reinstalled application could not sign in the retained staff account."
+        Assert-ApplicationCanReadMarker $reinstalledToken $databaseMarker
+        Write-Output "Real Windows reinstall read the saved record through the authenticated application API."
+      } catch {
+        if ($cleanupFailure) {
+          $cleanupFailure = "$cleanupFailure; reinstall verification failed: $_"
+        } else {
+          $cleanupFailure = "Reinstall verification failed: $_"
         }
       }
     }
+
+    if ($databaseMarkerSeeded) {
+      try {
+        Assert ($null -ne $databasePassword) "The database password was not retained for synthetic-record cleanup."
+        $removedMarker = Invoke-InstallationDatabaseScalar `
+          "DELETE FROM factory_kv WHERE scope = 'live' AND key = '$databaseMarkerKey' AND value->>'marker' = '$databaseMarker' RETURNING key;" `
+          $databasePassword
+        Assert ($removedMarker -eq $databaseMarkerKey) "The synthetic installation database record could not be removed."
+        $databaseMarkerSeeded = $false
+      } catch {
+        if ($cleanupFailure) {
+          $cleanupFailure = "$cleanupFailure; synthetic database record cleanup failed: $_"
+        } else {
+          $cleanupFailure = "Synthetic database record cleanup failed: $_"
+        }
+      }
+    }
+    if ($operationalBrandsSnapshotTaken) {
+      try {
+        Assert ($null -ne $databasePassword) "The database password was not retained for application-record cleanup."
+        if ($operationalBrandsExisted) {
+          $escapedBrandsValue = $operationalBrandsOriginalValue.Replace("'", "''")
+          $escapedBrandsUpdatedAt = $operationalBrandsOriginalUpdatedAt.Replace("'", "''")
+          $restoredBrands = Invoke-InstallationDatabaseScalar `
+            "UPDATE factory_kv SET value = '$escapedBrandsValue'::jsonb, updated_at = '$escapedBrandsUpdatedAt'::timestamptz WHERE scope = 'live' AND key = 'run-calc-brands' RETURNING key;" `
+            $databasePassword
+          Assert ($restoredBrands -eq "run-calc-brands") "The prior application brand record could not be restored."
+        } else {
+          $removedBrands = Invoke-InstallationDatabaseScalar `
+            "DELETE FROM factory_kv WHERE scope = 'live' AND key = 'run-calc-brands' RETURNING key;" `
+            $databasePassword
+          Assert ($removedBrands -eq "run-calc-brands") "The synthetic application brand record could not be removed."
+        }
+        $operationalBrandsSnapshotTaken = $false
+      } catch {
+        if ($cleanupFailure) {
+          $cleanupFailure = "$cleanupFailure; application-record cleanup failed: $_"
+        } else {
+          $cleanupFailure = "Application-record cleanup failed: $_"
+        }
+      }
+    }
+    if ($acceptanceUserId) {
+      try {
+        Assert ($null -ne $databasePassword) "The database password was not retained for disposable-account cleanup."
+        $removedUser = Invoke-InstallationDatabaseScalar `
+          "DELETE FROM users WHERE id = '$acceptanceUserId' RETURNING id;" `
+          $databasePassword
+        Assert ($removedUser -eq $acceptanceUserId) "The disposable application account could not be removed."
+        $acceptanceUserId = $null
+        $acceptanceToken = $null
+      } catch {
+        if ($cleanupFailure) {
+          $cleanupFailure = "$cleanupFailure; disposable-account cleanup failed: $_"
+        } else {
+          $cleanupFailure = "Disposable-account cleanup failed: $_"
+        }
+      }
+    }
+
+    try {
+      $stage = "removing the reinstalled application resources"
+      if (Test-Path -LiteralPath $installRoot) {
+        $finalUninstallExit = Invoke-InstallerPowerShell $uninstallScript `
+          @("-InstallRoot", $installRoot) (Join-Path $logRoot "final-uninstall.log")
+        Assert ($finalUninstallExit -eq 0) "The final uninstall script returned a failure status."
+      }
+      Assert-NoInstalledAppResources
+    } catch {
+      if ($cleanupFailure) {
+        $cleanupFailure = "$cleanupFailure; final application cleanup failed: $_"
+      } else {
+        $cleanupFailure = "Final application cleanup failed: $_"
+      }
+    }
+
     $databasePassword = $null
     if (Test-Path -LiteralPath $testRoot) {
-      Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+      try {
+        Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction Stop
+      } catch {
+        $cleanupFailure = "The disposable update source files could not be removed: $_"
+      }
+    }
+    if (Test-Path -LiteralPath $testRoot) {
+      if ($cleanupFailure) {
+        $cleanupFailure = "$cleanupFailure; the disposable update source files were not removed."
+      } else {
+        $cleanupFailure = "The disposable update source files were not removed."
+      }
     }
     if (Test-Path -LiteralPath $logRoot) {
-      Remove-Item -LiteralPath $logRoot -Recurse -Force -ErrorAction SilentlyContinue
+      try {
+        Remove-Item -LiteralPath $logRoot -Recurse -Force -ErrorAction Stop
+      } catch {
+        if ($cleanupFailure) {
+          $cleanupFailure = "$cleanupFailure; disposable installer logs could not be removed: $_"
+        } else {
+          $cleanupFailure = "The disposable installer logs could not be removed: $_"
+        }
+      }
+    }
+    if (Test-Path -LiteralPath $logRoot) {
+      if ($cleanupFailure) {
+        $cleanupFailure = "$cleanupFailure; disposable installer logs were not removed."
+      } else {
+        $cleanupFailure = "The disposable installer logs were not removed."
+      }
     }
   }
 }
@@ -514,4 +884,4 @@ if ($cleanupFailure) {
 if ($failure) {
   throw "Real Windows installer acceptance failed: $failure"
 }
-Write-Output "Real Windows uninstall passed: app tasks, firewall rules, shortcuts, and installation folder were removed."
+Write-Output "Real Windows uninstall and reinstall acceptance passed: the saved record remained readable through the app, synthetic data was removed, and app resources were uninstalled."

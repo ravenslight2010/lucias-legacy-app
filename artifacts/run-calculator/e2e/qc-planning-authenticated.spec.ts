@@ -50,7 +50,7 @@ test("QC staff read the canonical upcoming schedule and refresh after an externa
   playwright,
   baseURL,
 }, testInfo) => {
-  test.skip(!baseURL, "The isolated browser runner must provide a local web origin.");
+  test.skip(!baseURL, "[skip condition: !baseURL] The isolated browser runner must provide a local web origin.");
   const apiOrigin = requireLocalFixtureApiOrigin("QC planning synthetic verification");
   requireDedicatedTestDatabase("QC planning synthetic verification");
   const fixtures = await AuthorizedBrowserFixtures.create(

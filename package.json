@@ -19,7 +19,7 @@
     "test:startup": "node --test scripts/src/validate-api-runtime.test.mjs scripts/src/start-api-development.test.mts",
     "test:api:unit": "pnpm --filter @workspace/api-server run test:unit:ci",
     "test:web:boundaries": "pnpm --filter @workspace/run-calculator run test:deferred-home-boundary",
-    "test:readiness": "node --test scripts/src/automated-readiness.test.mjs scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs scripts/src/legacy-ci-guards.test.mjs scripts/src/postgres-tools.test.mjs scripts/src/postgres-backup.test.mjs scripts/src/postgres-backup-offsite.test.mjs scripts/src/typescript-api-boundary.test.mjs scripts/src/validate-api-runtime.test.mjs",
+    "test:readiness": "node --test scripts/src/automated-readiness.test.mjs scripts/src/ci-workflows.test.mjs scripts/src/check-tracked-secrets.test.mjs scripts/src/legacy-ci-guards.test.mjs scripts/src/postgres-tools.test.mjs scripts/src/postgres-backup.test.mjs scripts/src/postgres-backup-offsite.test.mjs scripts/src/test-skip-summary.test.mjs scripts/src/typescript-api-boundary.test.mjs scripts/src/validate-api-runtime.test.mjs",
     "db:backup": "node scripts/src/postgres-backup.mjs",
     "db:backup:offsite": "node scripts/src/postgres-backup-offsite.mjs",
     "test:db-recovery": "node --test lib/db/migrations/postgres-backup-restore.integration.test.mjs",

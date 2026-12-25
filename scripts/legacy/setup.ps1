@@ -3,12 +3,32 @@ param(
   [string]$RepoRoot,
   [string]$InstallRoot = "C:\runcalc\legacy",
   [switch]$TestMode,
-  [ValidateSet("none", "build", "schema")]
+  [switch]$AcceptanceTestFailDependencyInstall,
+  [switch]$AcceptanceTestFailRollbackRestore,
+  [ValidateSet("none", "build", "schema", "recovery")]
   [string]$TestFailureStage = "none"
 )
 $ErrorActionPreference = "Stop"
 if ($TestFailureStage -ne "none" -and -not $TestMode) {
   throw "Installer failure injection is available only in test mode."
+}
+if ($AcceptanceTestFailDependencyInstall) {
+  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+  $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+  if ($env:GITHUB_ACTIONS -ne "true" -or
+      -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+      $TestMode) {
+    throw "Dependency-install failure injection is restricted to elevated GitHub Actions acceptance."
+  }
+}
+if ($AcceptanceTestFailRollbackRestore) {
+  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+  $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+  if ($env:GITHUB_ACTIONS -ne "true" -or
+      -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+      $TestMode) {
+    throw "Backup-restore failure injection is restricted to elevated GitHub Actions acceptance."
+  }
 }
 if ($TestMode) {
   . (Join-Path $PSScriptRoot "assert-test-install-root.ps1")
@@ -26,7 +46,6 @@ function Ensure-Dir([string]$Path) {
 }
 Ensure-Dir $LogDir
 Ensure-Dir (Join-Path $InstallRoot "config")
-Ensure-Dir (Join-Path $InstallRoot "app")
 
 function Log([string]$Message) {
   $line = "[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $Message
@@ -37,6 +56,86 @@ function Step([string]$Message) { Write-Host ""; Log "==> $Message" }
 function Info([string]$Message) { Log "    $Message" }
 function Fail([string]$Message) { Log "FAIL: $Message"; throw $Message }
 function HasCmd([string]$Name) { return [bool](Get-Command $Name -ErrorAction SilentlyContinue) }
+function Test-PreservedAppBackup([string]$Path) {
+  $manifestPath = Join-Path $Path "package.json"
+  if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { return $false }
+  try {
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    return $null -ne $manifest -and $manifest -is [System.Management.Automation.PSCustomObject]
+  } catch {
+    return $false
+  }
+}
+function Restore-PreservedAppIfMissing {
+  $appDest = Join-Path $InstallRoot "app"
+  if (Test-Path -LiteralPath $appDest) { return }
+
+  $backups = @(Get-ChildItem -LiteralPath $InstallRoot -Directory -Filter "app.bak-*" -ErrorAction SilentlyContinue)
+  if ($backups.Count -eq 0) { return }
+
+  $rankedBackups = @(
+    foreach ($backup in $backups) {
+      $createdUtc = $backup.LastWriteTimeUtc
+      if ($backup.Name -match '^app\.bak-(\d{8}-\d{6})-') {
+        try {
+          $created = [datetime]::ParseExact(
+            $matches[1],
+            "yyyyMMdd-HHmmss",
+            [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::AssumeLocal
+          )
+          $createdUtc = $created.ToUniversalTime()
+        } catch {}
+      }
+      [pscustomobject]@{ Directory = $backup; CreatedUtc = $createdUtc }
+    }
+  )
+  $validBackups = @(
+    $rankedBackups |
+      Where-Object { Test-PreservedAppBackup $_.Directory.FullName } |
+      Sort-Object @{ Expression = { $_.CreatedUtc }; Descending = $true },
+                  @{ Expression = { $_.Directory.Name }; Descending = $true }
+  )
+
+  if ($validBackups.Count -eq 0) {
+    $backupList = ($backups | ForEach-Object { $_.FullName }) -join "; "
+    Fail "The app folder is missing and no preserved backup contains a valid package.json. Backups were left untouched at: $backupList. Inspect a backup and restore it to $appDest, or move the invalid backup folders elsewhere, then run setup again."
+  }
+
+  $backupPath = $validBackups[0].Directory.FullName
+  $stagingPath = Join-Path $InstallRoot ("app.recovery-" + [Guid]::NewGuid().ToString("N"))
+  try {
+    Copy-Item -LiteralPath $backupPath -Destination $stagingPath -Recurse -Force -ErrorAction Stop
+    if ($TestFailureStage -eq "recovery") {
+      Info "Test mode forced preserved-app recovery failure"
+      throw "Simulated app backup recovery failure"
+    }
+    if (-not (Test-PreservedAppBackup $stagingPath)) {
+      throw "The copied backup does not contain a valid package.json"
+    }
+    if (Test-Path -LiteralPath $appDest) {
+      throw "The app folder appeared during recovery; refusing to replace it"
+    }
+    Move-Item -LiteralPath $stagingPath -Destination $appDest -ErrorAction Stop
+    Info "Recovered missing app from preserved backup $backupPath"
+  } catch {
+    $recoveryFailure = [string]$_.Exception.Message
+    $stagingStatus = ""
+    if (Test-Path -LiteralPath $stagingPath) {
+      try {
+        Remove-Item -LiteralPath $stagingPath -Recurse -Force -ErrorAction Stop
+      } catch {
+        $stagingStatus = " Partial recovery files remain at $stagingPath."
+      }
+    }
+    $backupStatus = if (Test-Path -LiteralPath $backupPath -PathType Container) {
+      "The preserved backup remains at $backupPath."
+    } else {
+      "The preserved backup is no longer at $backupPath."
+    }
+    Fail "Could not recover the missing app from ${backupPath}: $recoveryFailure. $backupStatus$stagingStatus Ensure $appDest is absent and writable, inspect the backup, then run setup again. If recovery still fails, manually copy the backup contents to $appDest."
+  }
+}
 function Progress([string]$Activity, [int]$Percent, [string]$Status = "", [string]$Current = "") {
   $params = @{ Activity = $Activity; PercentComplete = $Percent }
   if ($Status) { $params.Status = $Status }
@@ -300,6 +399,31 @@ function Stop-RunningApp {
   Start-Sleep -Seconds 3
 }
 
+function Install-Dependencies {
+  Info "Installing dependencies with the frozen lockfile"
+  if ($AcceptanceTestFailDependencyInstall) {
+    Info "Acceptance test forced frozen-lockfile dependency install failure"
+    $frozenExitCode = 1
+  } else {
+    & pnpm install --frozen-lockfile
+    $frozenExitCode = $LASTEXITCODE
+  }
+
+  if ($frozenExitCode -ne 0) {
+    Info "Frozen-lockfile dependency install failed (exit $frozenExitCode); retrying without the lockfile"
+    if ($AcceptanceTestFailDependencyInstall) {
+      Info "Acceptance test forced fallback dependency install failure"
+      $fallbackExitCode = 1
+    } else {
+      & pnpm install
+      $fallbackExitCode = $LASTEXITCODE
+    }
+    if ($fallbackExitCode -ne 0) {
+      Fail "Dependency installation failed after both attempts (frozen-lockfile exit $frozenExitCode, fallback exit $fallbackExitCode)"
+    }
+  }
+}
+
 function Install-App {
   Step "Application payload"
   if (-not $TestMode) { Stop-RunningApp }
@@ -331,8 +455,7 @@ function Install-App {
     }
     Push-Location $appDest
     try {
-      & pnpm install --frozen-lockfile
-      if ($LASTEXITCODE -ne 0) { & pnpm install }
+      Install-Dependencies
       & pnpm run build
       if ($LASTEXITCODE -ne 0) { Fail "Build failed" }
       Info "Dependencies installed and build completed"
@@ -366,9 +489,28 @@ function Install-App {
     } finally { Pop-Location }
   } catch {
     if ($backupPath -and (Test-Path $backupPath)) {
-      if (Test-Path $appDest) { Remove-Item -LiteralPath $appDest -Recurse -Force -ErrorAction SilentlyContinue }
-      Move-Item -LiteralPath $backupPath -Destination $appDest -Force
-      Info "Restored previous application after update failure"
+      $updateFailure = [string]$_.Exception.Message
+      try {
+        if (Test-Path $appDest) {
+          Remove-Item -LiteralPath $appDest -Recurse -Force -ErrorAction Stop
+        }
+        if ($AcceptanceTestFailRollbackRestore) {
+          Info "Acceptance test forced backup restore failure"
+          throw "Acceptance test forced backup restore failure"
+        }
+        Move-Item -LiteralPath $backupPath -Destination $appDest -Force -ErrorAction Stop
+        Info "Restored previous application after update failure"
+      } catch {
+        $rollbackFailure = [string]$_.Exception.Message
+        if (Test-Path -LiteralPath $backupPath -PathType Container) {
+          $backupStatus = "Previous application backup preserved at $backupPath."
+        } else {
+          $backupStatus = "The previous application backup is no longer at $backupPath."
+        }
+        $rollbackSummary = "ROLLBACK FAILED: $rollbackFailure. $backupStatus"
+        Info $rollbackSummary
+        throw "Update failed: $updateFailure. $rollbackSummary"
+      }
     }
     throw
   }
@@ -477,6 +619,7 @@ function Verify {
 if (-not $RepoRoot) { $RepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\..")) }
 $RepoRoot = [IO.Path]::GetFullPath($RepoRoot)
 if (-not (Test-Path (Join-Path $RepoRoot "package.json"))) { Fail "Invalid source at $RepoRoot" }
+Restore-PreservedAppIfMissing
 
 if ($TestMode) {
   Ensure-Node

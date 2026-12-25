@@ -25,12 +25,22 @@ The opt-in Windows installer acceptance job runs on a disposable elevated
 GitHub-hosted Windows runner. It installs the previous source revision, updates
 to the dispatched revision, seeds a unique synthetic record in the installation
 database, and verifies that record remains readable after application readiness
-passes. It then injects a failing build and verifies rollback and retained
-configuration/revision. After uninstall removes the app, it reads the same
-synthetic record directly through the retained PostgreSQL service, then deletes
-the record before the runner is discarded. It also verifies that shared tools
-remain. It makes machine-wide changes only on that ephemeral runner. It does
-not upload installer logs or configuration contents.
+passes. It also adds the marker to the application's operational brand data
+and creates a disposable staff session. The test injects a failing build and a
+controlled failure of both dependency-install attempts, and a separate
+controlled schema-push failure. It verifies rollback and retained
+configuration/revision after each failure and confirms the restored app starts
+after dependency-install rollback. The dependency failures are injected directly
+and do not depend on registry availability. After uninstall
+removes the app, it reads the marker directly through the retained PostgreSQL
+service, reinstalls the app with a temporary copy of its original
+configuration, signs the staff account in again, and reads the marker through
+the authenticated application API. The test restores any prior brand data,
+deletes its synthetic database row and staff account, and uninstalls the app
+again before discarding the runner. It also verifies that shared tools remain.
+The test makes machine-wide changes only on that ephemeral runner and uses only
+the runner's generated configuration and database. It does not upload installer
+logs or configuration contents.
 
 On main-branch and manually dispatched Windows CI runs, a startup-recovery
 simulation uses a disposable GitHub-hosted Windows runner. It builds a
@@ -115,13 +125,31 @@ Windows on the disposable VM and confirm the SYSTEM task restores the listeners
 and readiness as described above. Do not copy raw host logs into CI artifacts or
 test reports.
 
+Latest simulated result (2026-12-25, GitHub-hosted Windows runner,
+[run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/51836031361)):
+
+| Check after relaunching the SYSTEM task | Result |
+| --- | --- |
+| SYSTEM principal and AtStartup trigger | Pass |
+| Listeners on 5173 and 8080 | Pass |
+| Web page and `/api/livez` | Pass |
+| Database-backed `/api/readyz` | Pass |
+| Real Windows reboot | Not run |
+| PostgreSQL Windows service autostart | Not run |
+
 ## Update recovery
 
-The successful update, retained configuration, and injected build-failure
-rollback are covered automatically with disposable data. Real machine-level
-recovery is covered only by the disposable-VM update steps above. Confirm that
-the prior app and installed revision remain intact after the controlled
-failure. Keep installer logs on the VM; do not attach unredacted logs to CI.
+The successful update, retained configuration, and injected build-failure,
+dependency-install-failure, and schema-push-failure rollbacks are covered
+automatically with disposable data. The dependency test forces both the
+frozen-lockfile and fallback install attempts to fail without contacting a
+package registry.
+The schema failure is triggered only in the temporary update source copy; the
+acceptance test confirms that the prior app payload, installed revision, and
+configuration remain unchanged, verifies that the restored app starts, and
+checks that no application backup files or temporary test files remain.
+Real machine-level recovery is covered only by the disposable-VM update steps
+above. Keep installer logs on the VM; do not attach unredacted logs to CI.
 
 ## Uninstall cleanup
 

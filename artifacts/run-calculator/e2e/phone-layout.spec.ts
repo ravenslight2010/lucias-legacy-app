@@ -2268,7 +2268,7 @@ test.describe("phone layout smoke", () => {
   }) => {
     test.skip(
       test.info().project.name !== "real-mobile-chromium",
-      "This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
+      "[skip condition: test.info().project.name !== \"real-mobile-chromium\"] This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
     );
 
     const onboardingDismissed = await signInToSandbox(page);
@@ -2297,7 +2297,7 @@ test.describe("phone layout smoke", () => {
   }, testInfo) => {
     test.skip(
       testInfo.project.name !== "real-mobile-chromium",
-      "This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
+      "[skip condition: testInfo.project.name !== \"real-mobile-chromium\"] This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
     );
 
     await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
@@ -2383,7 +2383,7 @@ test.describe("phone layout smoke", () => {
   }, testInfo) => {
     test.skip(
       testInfo.project.name !== "real-mobile-chromium",
-      "This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
+      "[skip condition: testInfo.project.name !== \"real-mobile-chromium\"] This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
     );
 
     const username = uniqueUsername();

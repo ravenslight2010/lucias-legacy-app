@@ -23,6 +23,52 @@ manual dispatch for focused diagnosis. Triggering them separately does not
 create a complete readiness result. Configure the named result as a required
 branch-protection check separately; this PR does not change repository settings.
 
+## Choosing and verifying a hosted run
+
+Run local checks that are supported in the current environment. A test,
+type-check, or build that runs and fails is a failure to investigate, not an
+infrastructure limitation. If a required check cannot run because the local
+environment lacks its operating system, disposable database service, browser
+engine, physical-device endpoint, or hosted-runner resources, use GitHub Actions
+instead of weakening the check or claiming a substitute proves the same thing.
+
+Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) when the
+complete repository result is needed. Its summary covers CI, security, browser,
+mobile-web, and API-load workflows for the same workflow revision and attempt.
+It also supports manual dispatch.
+Use the focused workflows for diagnosis:
+
+- `CI` (`.github/workflows/ci.yml`) runs its normal Linux and Windows lanes when
+  manually dispatched with the default `run_windows_installer_acceptance`
+  input. Setting that boolean to true selects the real Windows installer
+  acceptance lane instead of the normal checks.
+- `Playwright` (`.github/workflows/playwright.yml`) accepts the `suite` input
+  for a focused browser run.
+- `Security and dependencies`
+  (`.github/workflows/security.yml`), `Mobile browser coverage`
+  (`.github/workflows/mobile-platforms.yml`), and `API load workload`
+  (`.github/workflows/api-load-workload.yml`) can each be manually dispatched
+  for their own checks.
+
+A focused run is diagnostic evidence only; it does not produce the complete
+readiness result. Before reporting a hosted check as verified, inspect its
+completed status, workflow, event or PR, intended source revision, and run
+attempt. For a push or manual dispatch, confirm the run's commit SHA matches the
+intended revision. For a pull request, confirm the run belongs to that PR and
+tests its current head; GitHub may label the run with a merge commit SHA rather
+than the PR head SHA. Do not reuse a success from an earlier revision or attempt.
+Uncommitted changes or changes not present on the remote have not been tested by
+Actions.
+
+Report a check as unverified if it failed, is still running, was cancelled, was
+skipped at the workflow/job level, targets another revision, or cannot be
+inspected. If repository permissions or GitHub access prevent triggering or
+inspecting a run, report the blocker and the repository-owner action needed to
+provide access or share the matching completed result. Do not claim a workflow
+ran when it was not triggered. Successful aggregate status also does not mean
+every individual test ran; inspect retained reports and preserve the
+environment-dependent and private-fixture limits below.
+
 ## Coverage map
 
 The complete V1/V2 source-file comparison and newly adapted planning scenarios
@@ -108,8 +154,22 @@ specific accessibility defects rather than excluding the failing assertions.
 
 PASS means the configured automatic jobs succeeded. Some private-fixture or
 environment-dependent cases intentionally report skipped in their own test
-reports. Aggregate workflow status cannot certify that every individual test
-executed. Inspect retained test reports for exact passed/skipped counts.
+reports. The readiness summary points to the CI, browser and mobile job
+summaries, which list suite-level skipped-test counts and reasons. Missing test
+reports are reported as unavailable, not as zero skips. Aggregate workflow
+status cannot certify that every individual test executed, and skipped tests
+are not passing evidence.
+
+The workspace summaries classify known private-workbook, source-library,
+opt-in workbook-audit and omitted Docker/Caddy cases. Browser shard summaries
+include skipped counts and Playwright skip annotations; any skipped assigned
+case still makes full-shard coverage incomplete. The macOS WebKit PWA summary
+reports its skipped count and annotations, and identifies a skipped case when
+the test did not provide an annotation. Physical-device checks are opt-in:
+when their endpoints or isolated test URL are missing, the step says `NOT RUN`
+with the missing requirement instead of treating the unavailable check as a
+test pass. Failures to run required jobs or tests remain workflow failures;
+these reporting steps do not change the readiness gate.
 
 - Private source workbooks/corpus are not in this public archive; available
   synthetic and regression fixtures still run. Never publish private customer

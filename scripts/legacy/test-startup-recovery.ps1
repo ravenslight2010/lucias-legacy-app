@@ -21,6 +21,10 @@ $postgresStarted = $false
 $installRootCreated = $false
 $startupTaskCreated = $false
 $databaseUrl = $null
+$apiStartupRetrySeconds = 45
+$lateDatabaseDelaySeconds = 55
+$databaseNeverStartsTimeoutSeconds = 60
+$apiCrashRecoveryTimeoutSeconds = 90
 
 function Assert([bool]$Condition, [string]$Message) {
   if (-not $Condition) { throw $Message }
@@ -45,6 +49,12 @@ function New-RandomSecret([int]$Bytes = 32) {
 
 function Get-ListeningConnections([int]$Port) {
   return @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+}
+
+function Get-ListenerProcessId([int]$Port) {
+  $processIds = @(Get-ListeningConnections $Port | Select-Object -ExpandProperty OwningProcess -Unique)
+  if ($processIds.Count -ne 1) { return $null }
+  return [int]$processIds[0]
 }
 
 # Never pipe or redirect pg_ctl from PowerShell: the database server inherits the
@@ -102,6 +112,79 @@ function Wait-ForAppReady([int]$TimeoutSeconds) {
   }
   throw ("The SYSTEM startup task did not restore both listeners and database-backed readiness in time. " +
     "webListening=$webListening apiListening=$apiListening web=$webReady livez=$liveReady readyz=$databaseReady taskRunning=$taskRunning")
+}
+
+function Wait-ForApiCrashRecovery([int]$CrashedApiProcessId, [int]$ExpectedWebProcessId, [int]$TimeoutSeconds) {
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  while ((Get-Date) -lt $deadline) {
+    $taskRunning = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -eq "Running"
+    if (-not $taskRunning) {
+      throw "The SYSTEM startup task stopped during API crash recovery."
+    }
+    $webProcessId = Get-ListenerProcessId 5173
+    if ($webProcessId -ne $ExpectedWebProcessId) {
+      throw "The web listener stopped or changed process during API crash recovery."
+    }
+
+    $webReady = $false
+    $liveReady = $false
+    $databaseReady = $false
+    try {
+      $web = Invoke-WebRequest -Uri "http://127.0.0.1:5173/" -UseBasicParsing -TimeoutSec 3
+      $webReady = $web.StatusCode -eq 200
+    } catch { }
+    try {
+      $live = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/livez" -UseBasicParsing -TimeoutSec 3
+      $liveReady = $live.StatusCode -eq 200
+    } catch { }
+    try {
+      $ready = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/readyz" -TimeoutSec 3
+      $databaseReady = $ready.status -eq "ok" -and
+        $ready.checks.database -eq "ok" -and $ready.checks.auditProtection -eq "ok"
+    } catch { }
+
+    $apiProcessId = Get-ListenerProcessId 8080
+    if ($webReady -and $apiProcessId -and $apiProcessId -ne $CrashedApiProcessId -and
+        $liveReady -and $databaseReady -and $taskRunning) {
+      return
+    }
+    Start-Sleep -Seconds 1
+  }
+  throw "The SYSTEM supervisor did not restore database-backed API readiness after an unexpected API exit."
+}
+
+function Wait-ForAppUnavailable([int]$TimeoutSeconds) {
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  $webListening = $false
+  $apiListening = $false
+  $webReady = $false
+  $liveReady = $false
+  $taskRunning = $false
+  while ((Get-Date) -lt $deadline) {
+    $ready = $false
+    try {
+      $web = Invoke-WebRequest -Uri "http://127.0.0.1:5173/" -UseBasicParsing -TimeoutSec 3
+      $webReady = $web.StatusCode -eq 200
+    } catch { $webReady = $false }
+    try {
+      $live = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/livez" -UseBasicParsing -TimeoutSec 3
+      $liveReady = $live.StatusCode -eq 200
+    } catch { $liveReady = $false }
+    try {
+      $response = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/readyz" -UseBasicParsing -TimeoutSec 3
+      $ready = $response.StatusCode -eq 200
+    } catch { $ready = $false }
+
+    if ($ready) {
+      throw "The app reported database-backed readiness while the disposable database was stopped."
+    }
+    $webListening = @(Get-ListeningConnections 5173).Count -gt 0
+    $apiListening = @(Get-ListeningConnections 8080).Count -gt 0
+    $taskRunning = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -eq "Running"
+    Start-Sleep -Seconds 1
+  }
+  Assert ($webListening -and $apiListening -and $webReady -and $liveReady -and $taskRunning) `
+    "The app did not keep both listeners and liveness available during the bounded database outage."
 }
 
 function Wait-ForTaskStopped([int]$TimeoutSeconds) {
@@ -199,6 +282,13 @@ try {
   Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
   Wait-ForAppReady 90
 
+  $webProcessId = Get-ListenerProcessId 5173
+  $apiProcessId = Get-ListenerProcessId 8080
+  Assert ($webProcessId -and $apiProcessId) "Could not identify the running web and API processes."
+  Stop-Process -Id $apiProcessId -Force -ErrorAction Stop
+  Wait-ForApiCrashRecovery $apiProcessId $webProcessId $apiCrashRecoveryTimeoutSeconds
+  Write-Output "Windows unexpected API crash recovery passed."
+
   # A real VM reboot is unavailable in a hosted runner. Stop the task and its
   # children, then invoke the same SYSTEM startup task again as a boot simulation.
   Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
@@ -213,14 +303,34 @@ try {
   Assert (@(Get-ListeningConnections 5173).Count -eq 0 -and @(Get-ListeningConnections 8080).Count -eq 0) `
     "Application listeners remained open after the simulated restart stop."
 
-  Assert ((Invoke-PgCtl $pgStop) -eq 0) "Could not stop the disposable PostgreSQL cluster for the recovery simulation."
+  Assert ((Invoke-PgCtl $pgStop) -eq 0) "Could not stop the disposable PostgreSQL cluster for the late-start simulation."
   $postgresStarted = $false
-  Assert ((Invoke-PgCtl $pgStart) -eq 0) "Could not restart the disposable PostgreSQL cluster for the recovery simulation."
-  $postgresStarted = $true
-
   Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
-  Wait-ForAppReady 90
-  Write-Output "Windows startup recovery simulation passed: SYSTEM task, AtStartup trigger, web 200, livez 200, database-backed readyz 200 after relaunch."
+  Wait-ForAppUnavailable $lateDatabaseDelaySeconds
+  Assert ((Invoke-PgCtl $pgStart) -eq 0) "Could not start the disposable PostgreSQL cluster after the app task began."
+  $postgresStarted = $true
+  Wait-ForAppReady ($apiStartupRetrySeconds + 75)
+
+  # Prove a permanently unavailable database does not hang the CI test: the
+  # API remains live but database-backed readiness stays unavailable for the
+  # documented 60-second observation bound.
+  Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+  Wait-ForTaskStopped 20
+  Stop-AppListeners
+  $stopDeadline = (Get-Date).AddSeconds(15)
+  while ((Get-Date) -lt $stopDeadline -and
+      (@(Get-ListeningConnections 5173).Count -gt 0 -or @(Get-ListeningConnections 8080).Count -gt 0)) {
+    Stop-AppListeners
+    Start-Sleep -Milliseconds 250
+  }
+  Assert (@(Get-ListeningConnections 5173).Count -eq 0 -and @(Get-ListeningConnections 8080).Count -eq 0) `
+    "Application listeners remained open before the no-database timeout check."
+  Assert ((Invoke-PgCtl $pgStop) -eq 0) "Could not stop the disposable PostgreSQL cluster for the bounded outage check."
+  $postgresStarted = $false
+  Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+  Wait-ForAppUnavailable $databaseNeverStartsTimeoutSeconds
+  Write-Output "Windows late-PostgreSQL recovery passed: both listeners and database-backed readiness recovered after PostgreSQL started late."
+  Write-Output "Windows unavailable-PostgreSQL bound passed: database-backed readiness stayed unavailable for the 60-second check."
 } finally {
   if ($startupTaskCreated) {
     Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue

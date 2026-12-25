@@ -128,7 +128,7 @@ test("renders the daily allergen report from recorded current-day sources", asyn
   playwright,
   baseURL,
 }, testInfo: TestInfo) => {
-  test.skip(!baseURL, "The isolated browser runner must provide a local web origin.");
+  test.skip(!baseURL, "[skip condition: !baseURL] The isolated browser runner must provide a local web origin.");
   const webOrigin = baseURL!;
   const apiBase = requireLocalFixtureApiOrigin("QC allergen activity responsive browser test");
   const fixtureDbUrl = requireDedicatedTestDatabase("QC allergen activity responsive browser test");

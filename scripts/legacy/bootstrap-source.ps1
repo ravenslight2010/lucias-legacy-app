@@ -44,7 +44,10 @@ try {
   }
 
   $extractRoot = Join-Path $workRoot "extract"
-  Expand-Archive -LiteralPath $ArchivePath -DestinationPath $extractRoot -Force
+  New-Item -ItemType Directory -Path $extractRoot -Force | Out-Null
+  # Use the Windows tar by full path: another tar earlier on PATH (such as Git's) cannot read ZIP files.
+  & (Join-Path $env:SystemRoot "System32\tar.exe") -xf $ArchivePath -C $extractRoot
+  if ($LASTEXITCODE -ne 0) { throw "Could not extract source archive." }
   $stagedSource = Join-Path $extractRoot ("lucias-legacy-app-" + $CommitSha)
   if (-not (Test-Path -LiteralPath (Join-Path $stagedSource "package.json") -PathType Leaf)) {
     throw "Downloaded source did not contain the expected package.json."

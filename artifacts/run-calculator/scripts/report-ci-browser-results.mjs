@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import {
   browserShardDiscoveryEnvironment,
+  renderSkippedReasonSummary,
   summarizeBrowserReport,
 } from "./ci-browser-report.mjs";
 import { ciShardArguments } from "./webkit-shard-selection.mjs";
@@ -92,6 +93,7 @@ await appendSummary(
   `### ${engine} browser shard ${shard}\n\n` +
   `- Coverage: ${summary.attempted}/${assigned} assigned cases attempted (${summary.complete ? "complete" : "INCOMPLETE"})\n` +
   `- Reliability: ${summary.passed} passed, ${summary.flaky} flaky, ${summary.failed} failed, ${summary.skipped} skipped; ${summary.errors} runner errors\n` +
+  renderSkippedReasonSummary(summary.skippedReasons) +
   `- Shard wall time: ${formatDuration(summary.wallDurationMs)}\n` +
   `- Sum of test-attempt time: ${formatDuration(summary.attemptDurationMs)}\n` +
   `- Browser setup cache: ${cacheState}\n`,

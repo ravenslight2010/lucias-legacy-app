@@ -73,3 +73,13 @@ primary checkout's executable succeeded.
 **How to apply:** Check which checkout owns the installed executable before
 installing packages. If using a shared `.bin` wrapper, run it as a shell
 command rather than passing the shell script to `node`.
+
+Temporary test files for real package runners should live under the owning
+workspace package, even when their output is disposable.
+
+**Why:** Vitest and Playwright resolve their package dependencies from the test
+file's location. Fixtures in the operating-system temp directory may not see
+workspace dependencies and can fail before the runner writes a report.
+
+**How to apply:** Create a uniquely named temporary directory inside the
+package root, point the runner at it, and remove it in a `finally` block.

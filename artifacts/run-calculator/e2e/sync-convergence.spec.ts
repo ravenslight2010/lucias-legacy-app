@@ -2618,7 +2618,7 @@ test(
   async ({ page }: { page: Page }) => {
     test.skip(
       test.info().project.name !== "real-mobile-chromium",
-      "This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
+      "[skip condition: test.info().project.name !== \"real-mobile-chromium\"] This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
     );
     test.setTimeout(300_000);
     const username = uid();

@@ -132,7 +132,7 @@ beforeEach(() => {
   writeCounts.cheese = 0;
 });
 
-describe.skipIf(!existsSync(LIB))("brand rename → real cheese workbook re-import lands on the renamed group (requires private source-library fixtures)", () => {
+describe.skipIf(!existsSync(LIB))("brand rename → real cheese workbook re-import lands on the renamed group (requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
   it("remaps the old tab brand, pre-links onto renamed rows, and does not resurrect the old group", async () => {
     // 1. First import of the real workbook, confirm all.
     const first = await prepareCheeseImport([cheeseBuf()]);
@@ -184,7 +184,7 @@ describe.skipIf(!existsSync(LIB))("brand rename → real cheese workbook re-impo
   });
 });
 
-describe.skipIf(!existsSync(LIB))("conflicting blocks in the real premix workbook (requires private source-library fixtures)", () => {
+describe.skipIf(!existsSync(LIB))("conflicting blocks in the real premix workbook (requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
   it("rejects the source before any pool write instead of choosing a same-key formula", async () => {
     knownStore.brands = ["Bobo's"];
     const protectedRows = [{ id: "preserve-me", name: "Existing Mix" }] as unknown as Mix[];
