@@ -274,17 +274,17 @@ test.describe("multi-device convergence", () => {
     }
   });
 
-  test("read-only station display adopts canonical state after reconnect @focused-only", async ({
+  test("second operator view adopts canonical state after reconnect @focused-only", async ({
     browser,
     playwright,
   }, testInfo) => {
     const username = `e2e_multi_${Math.random().toString(36).slice(2, 10)}`;
     const fixtures = await AuthorizedBrowserFixtures.create(
       playwright,
-      requireLocalFixtureApiOrigin("station display reconnect fixtures"),
+      requireLocalFixtureApiOrigin("second operator reconnect fixtures"),
       SIGNUP_CODE,
     );
-    const runId = uniqueRunId("station-reconnect");
+    const runId = uniqueRunId("operator-reconnect");
     let session: MultiDeviceSession | undefined;
     let blockedSyncTraffic: { release: () => Promise<void> } | undefined;
     try {
@@ -294,16 +294,15 @@ test.describe("multi-device convergence", () => {
         capabilities: [],
         onboardingSeen: true,
       });
-      const stationWrites: string[] = [];
-      let mainFrameNavigations = 0;
-      const stationDevices: DeviceDefinition[] = [
+      let peerNavigations = 0;
+      const devices: DeviceDefinition[] = [
         { name: "device-a", viewport: { width: 1280, height: 900 } },
         {
           name: "device-b",
           viewport: { width: 390, height: 844 },
           isMobile: true,
-          initialPath: "/?screen=dashboard",
-          readyTestId: "screen-sync-status",
+          initialPath: "/",
+          readyTestId: "tab-run",
         },
       ];
       const activeSession = await MultiDeviceSession.create(browser, async (page) => {
@@ -314,24 +313,18 @@ test.describe("multi-device convergence", () => {
           url: new URL(page.url()).origin,
         }]);
         await page.goto("/", { waitUntil: "domcontentloaded" });
-      }, stationDevices, {
+      }, devices, {
         beforeNavigate: (page, device) => {
           if (device !== "device-b") return;
-          page.on("request", (request) => {
-            if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) {
-              stationWrites.push(`${request.method()} ${new URL(request.url()).pathname}`);
-            }
-          });
           page.on("framenavigated", (frame) => {
-            if (frame === page.mainFrame()) mainFrameNavigations += 1;
+            if (frame === page.mainFrame()) peerNavigations += 1;
           });
         },
       });
       session = activeSession;
-      const station = activeSession.page("device-b");
+      const peer = activeSession.page("device-b");
       const operator = activeSession.page("device-a");
-      const status = station.getByTestId("screen-sync-status");
-      const surface = station.locator(".screen-mode-surface");
+      const peerInput = peer.getByTestId("input-casesNeeded");
 
       await activeSession.withDiagnostics(testInfo, async () => {
         await activeSession.putToday("device-a", today(), seededPayload(runId, 40));
@@ -342,13 +335,11 @@ test.describe("multi-device convergence", () => {
         const casesNeededInput = operator.getByTestId("input-casesNeeded");
         await expect(casesNeededInput).toHaveValue("40");
 
-        await expect(status).toHaveAttribute("data-status", "live", { timeout: 20_000 });
-        await expect(surface).toContainText("Multi-device");
-        await expect(surface.getByText("/ 40", { exact: true })).toBeVisible();
-        let stationNavigationCount = mainFrameNavigations;
+        await expect(peerInput).toHaveValue("40", { timeout: 20_000 });
+        let peerNavigationCount = peerNavigations;
 
-        // A normal operator edit must reach the station over live sync, without
-        // reloading the display page.
+        // A normal operator edit must reach the peer over live sync, without
+        // reloading the peer page.
         await casesNeededInput.fill("31");
         await casesNeededInput.press("Tab");
         await expect.poll(async () => {
@@ -357,62 +348,20 @@ test.describe("multi-device convergence", () => {
           return values?.[runId]?.casesNeeded;
         }, { timeout: 15_000, message: "operator edit did not reach canonical sync state" })
           .toBe(31);
-        await expect(surface.getByText("/ 31", { exact: true })).toBeVisible({
-          timeout: 15_000,
-        });
-        await expect(status).toHaveAttribute("data-status", "live");
-        expect(mainFrameNavigations).toBe(stationNavigationCount);
+        await expect(peerInput).toHaveValue("31", { timeout: 15_000 });
+        expect(peerNavigations).toBe(peerNavigationCount);
 
         // BrowserContext.setOffline() can leave an established EventSource
         // alive, so block sync and reload once to create a controlled offline
         // baseline. The subsequent wake must recover without another reload.
         blockedSyncTraffic = await activeSession.blockSyncTraffic("device-b");
-        await station.reload({ waitUntil: "domcontentloaded" });
-        await expect(surface.getByText("/ 31", { exact: true })).toBeVisible();
-        stationNavigationCount = mainFrameNavigations;
+        await peer.reload({ waitUntil: "domcontentloaded" });
+        await expect(peerInput).toHaveValue("31");
+        peerNavigationCount = peerNavigations;
 
-        await station.evaluate(() => {
-          const history: Array<{ status: string | null; text: string }> = [];
-          const pageWindow = window as Window & {
-            __screenSyncHistory?: Array<{ status: string | null; text: string }>;
-            __screenSyncObserver?: MutationObserver;
-          };
-          pageWindow.__screenSyncHistory = history;
-          const capture = () => {
-            const next = {
-              status: document.querySelector('[data-testid="screen-sync-status"]')
-                ?.getAttribute("data-status") ?? null,
-              text: document.querySelector(".screen-mode-surface")?.textContent ?? "",
-            };
-            const previous = history[history.length - 1];
-            if (!previous || previous.status !== next.status || previous.text !== next.text) {
-              history.push(next);
-            }
-          };
-          const observer = new MutationObserver(capture);
-          const statusElement = document.querySelector('[data-testid="screen-sync-status"]');
-          const surfaceElement = document.querySelector(".screen-mode-surface");
-          if (statusElement) observer.observe(statusElement, {
-            attributes: true,
-            attributeFilter: ["data-status"],
-          });
-          if (surfaceElement) observer.observe(surfaceElement, {
-            childList: true,
-            characterData: true,
-            subtree: true,
-          });
-          pageWindow.__screenSyncObserver = observer;
-          capture();
-        });
-        const historyStart = await station.evaluate(() => {
-          const pageWindow = window as Window & {
-            __screenSyncHistory?: Array<{ status: string | null; text: string }>;
-          };
-          return pageWindow.__screenSyncHistory?.length ?? 0;
-        });
         let observeRecovery = false;
         let recoveryReadResponses = 0;
-        station.on("response", (response) => {
+        peer.on("response", (response) => {
           if (!observeRecovery || response.request().method() !== "GET") return;
           if (
             new URL(response.url()).pathname === "/api/sync/today" &&
@@ -423,7 +372,7 @@ test.describe("multi-device convergence", () => {
         });
 
         await activeSession.setOffline("device-b", true);
-        await expect(status).toHaveAttribute("data-status", "stale");
+        await expect.poll(() => peer.evaluate(() => navigator.onLine)).toBe(false);
         await casesNeededInput.fill("27");
         await casesNeededInput.press("Tab");
         await expect.poll(async () => {
@@ -432,54 +381,21 @@ test.describe("multi-device convergence", () => {
           return values?.[runId]?.casesNeeded;
         }, { timeout: 15_000, message: "second operator edit did not reach canonical sync state" })
           .toBe(27);
-        await expect(status).toHaveAttribute("data-status", "stale");
-        await expect(surface.getByText("/ 31", { exact: true })).toBeVisible();
-        await expect(surface.getByText("/ 27", { exact: true })).toHaveCount(0);
+        await expect(peerInput).toHaveValue("31");
 
         observeRecovery = true;
         await activeSession.setOffline("device-b", false);
-        await expect.poll(() => station.evaluate(() => navigator.onLine)).toBe(true);
-        await station.evaluate(() => window.dispatchEvent(new Event("focus")));
-        await expect.poll(async () => {
-          const history = await station.evaluate((offset) => {
-            const pageWindow = window as Window & {
-              __screenSyncHistory?: Array<{ status: string | null; text: string }>;
-            };
-            return pageWindow.__screenSyncHistory?.slice(offset) ?? [];
-          }, historyStart);
-          return history.some((entry) => entry.status === "reconnecting");
-        }, {
-          timeout: 10_000,
-          message: "station did not report reconnecting while sync traffic was blocked",
-        }).toBe(true);
+        await expect.poll(() => peer.evaluate(() => navigator.onLine)).toBe(true);
+        await peer.evaluate(() => window.dispatchEvent(new Event("focus")));
         await blockedSyncTraffic.release();
         blockedSyncTraffic = undefined;
-        await station.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await peer.evaluate(() => window.dispatchEvent(new Event("focus")));
         await expect.poll(() => recoveryReadResponses, {
           timeout: 15_000,
-          message: "station did not complete a canonical recovery read after wake",
+          message: "peer did not complete a canonical recovery read after wake",
         }).toBeGreaterThan(0);
-        await expect(surface.getByText("/ 27", { exact: true })).toBeVisible({
-          timeout: 20_000,
-        });
-        await expect(status).toHaveAttribute("data-status", "live", {
-          timeout: 20_000,
-        });
-
-        const wakeHistory = await station.evaluate((offset) => {
-          const pageWindow = window as Window & {
-            __screenSyncHistory?: Array<{ status: string | null; text: string }>;
-          };
-          return pageWindow.__screenSyncHistory?.slice(offset) ?? [];
-        }, historyStart);
-        expect(wakeHistory.some((entry) => entry.status === "stale")).toBe(true);
-        expect(wakeHistory.some((entry) => entry.status === "reconnecting")).toBe(true);
-        const firstLiveAfterWake = wakeHistory.find((entry) => entry.status === "live");
-        expect(firstLiveAfterWake?.text).toContain("/ 27");
-        expect(firstLiveAfterWake?.text).not.toContain("/ 31");
-        expect(mainFrameNavigations).toBe(stationNavigationCount);
-
-        expect(stationWrites, "the station context must not issue write requests").toEqual([]);
+        await expect(peerInput).toHaveValue("27", { timeout: 20_000 });
+        expect(peerNavigations).toBe(peerNavigationCount);
       });
     } finally {
       await blockedSyncTraffic?.release();

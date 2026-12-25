@@ -12,11 +12,29 @@ import { BROWSER_CI_LANES, browserCiMatrix } from "./browser-ci-matrix.mjs";
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
 
+test("database CI services use the official Docker Hub PostgreSQL image", () => {
+  for (const name of ["ci.yml", "playwright.yml", "api-load-workload.yml"]) {
+    const source = read(name);
+    assert.equal(
+      [...source.matchAll(/^\s+image: docker\.io\/library\/postgres:16$/gm)].length,
+      1,
+      `${name}: use the explicit official Docker Hub PostgreSQL 16 image`,
+    );
+    assert.doesNotMatch(source, /^\s+image: postgres:16$/m, `${name}: avoid implicit registry routing`);
+  }
+});
+
 test("workflow actions are pinned and pull requests cannot use trusted-target execution", () => {
   for (const name of readdirSync(workflowDirectory).filter((name) => name.endsWith(".yml"))) {
     const source = read(name);
     assert.doesNotMatch(source, /pull_request_target/);
-    assert.match(source, /permissions:\s*\n\s+contents: read/);
+    if (name === "auto-merge.yml") {
+      assert.match(source, /permissions:\s*\n\s+contents: write\s*\n\s+pull-requests: write\s*\n\s+actions: read\s*\n\s+checks: read/);
+    } else if (name === "codeql.yml") {
+      assert.match(source, /permissions:\s*\n\s+security-events: write\s*\n\s+packages: read\s*\n\s+actions: read\s*\n\s+contents: read/);
+    } else {
+      assert.match(source, /permissions:\s*\n\s+contents: read/);
+    }
     for (const match of source.matchAll(/uses:\s+([^\s#]+)/g)) {
       if (/^\.\/\.github\/workflows\/[a-z-]+\.yml$/.test(match[1])) {
         assert.equal(name, "readiness.yml", "Only the readiness orchestrator may call local workflows");
@@ -27,6 +45,46 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
     }
     assert.doesNotMatch(source, /continue-on-error:\s*true/);
   }
+});
+
+test("Windows installer CI installs the checked revision and starts PostgreSQL before provisioning", () => {
+  const workflow = read("windows-installer.yml");
+  const installer = readFileSync(new URL("../../Get-Legacy.cmd", import.meta.url), "utf8");
+  const setup = readFileSync(new URL("../../scripts/legacy/setup.ps1", import.meta.url), "utf8");
+  const installerCheck = read("installer-check.yml");
+  const serviceSetup = setup.slice(
+    setup.indexOf("function Ensure-PostgresService"),
+    setup.indexOf("function Ensure-Pnpm"),
+  );
+  const serviceSelection = setup.slice(
+    setup.indexOf("function Select-PostgresServiceConfig"),
+    setup.indexOf("function Ensure-PostgresService"),
+  );
+
+  assert.match(workflow, /LEGACY_INSTALLER_REF: "\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}"/);
+  assert.match(workflow, /LEGACY_INSTALLER_REPOSITORY: "\$\{\{ github\.event\.pull_request\.head\.repo\.full_name \|\| github\.repository \}\}"/);
+  assert.match(workflow, /persist-credentials: false/);
+  assert.match(installer, /LEGACY_INSTALLER_REF/);
+  assert.match(installer, /LEGACY_INSTALLER_REPOSITORY/);
+  assert.match(installer, /LEGACY_INSTALLER_REPOSITORY -notmatch/);
+  assert.match(installer, /\[0-9a-fA-F\]\{40\}/);
+  assert.match(setup, /function Ensure-PostgresService/);
+  assert.match(setup, /StartMode -eq "Disabled"/);
+  assert.match(setup, /Set-Service -Name \$serviceName -StartupType Manual/);
+  assert.match(setup, /Start-Service -Name \$serviceName/);
+  assert.match(setup, /pg_isready\.exe/);
+  assert.ok(serviceSetup.indexOf("& $readyProbe") < serviceSetup.indexOf("Get-CimInstance"));
+  assert.match(serviceSetup, /Select-PostgresServiceConfig/);
+  assert.match(serviceSelection, /\.PathName\.IndexOf\(\$PgCtlPath/);
+  assert.match(serviceSelection, /\$serviceConfig = \$serviceCandidates \| Select-Object -First 1/);
+  assert.match(serviceSetup, /No PostgreSQL service for executable/);
+  assert.match(installerCheck, /test-postgres-service-selection\.ps1/);
+  assert.match(setup, /WaitForStatus/);
+  assert.ok(setup.includes("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'legacy')"));
+  assert.ok(setup.indexOf('if ($LASTEXITCODE -ne 0) { Fail "Could not check whether database legacy exists" }') <
+    setup.indexOf('if ($exists.Trim() -ne "t") {'));
+  assert.ok(setup.includes('if ($env:CI -eq "1" -and $dataMatch.Success) {'));
+  assert.ok(setup.indexOf("Ensure-PostgresService -Bin $bin") < setup.indexOf("$pwFile"));
 });
 
 test("the app runtime and shared Node types stay aligned at Node 26", () => {
@@ -40,7 +98,7 @@ test("the app runtime and shared Node types stay aligned at Node 26", () => {
   assert.match(repl, /nodejs-26/);
   assert.match(nvmrc, /^26\./);
 
-  for (const name of ["ci.yml", "playwright.yml", "security.yml", "mobile-platforms.yml", "production-backup.yml"]) {
+  for (const name of ["ci.yml", "playwright.yml", "security.yml", "production-backup.yml"]) {
     const source = read(name);
     assert.match(source, /node-version: 26/, `${name}: Node.js setup must use 26`);
     assert.doesNotMatch(source, /node-version: 24/, `${name}: stale Node.js 24 setup`);
@@ -48,24 +106,40 @@ test("the app runtime and shared Node types stay aligned at Node 26", () => {
   assert.match(read("playwright.yml"), /ubuntu24\.04-node26-/);
 });
 
-test("one automatic orchestrator runs all gates on pull requests and main", () => {
+test("one automatic orchestrator runs all gates on branch pushes", () => {
   const source = read("readiness.yml");
-  assert.match(source, /pull_request:/);
-  assert.match(source, /push:\s*\n\s+branches: \[main\]/);
+  assert.match(source, /push:\s*\n\s+branches: \["\*\*"\]/);
+  assert.match(source, /workflow_dispatch:/);
   assert.match(source, /schedule:/);
-  assert.match(source, /needs: \[workspace, security, browser, mobile, api-load\]/);
+  assert.doesNotMatch(source, /^\s+pull_request:/m);
+  const autoMerge = read("auto-merge.yml");
+  assert.match(autoMerge, /workflows:\s*\["Legacy automated readiness"\]/);
+  assert.match(autoMerge, /gh pr checks/);
+  assert.match(autoMerge, /gh pr merge "\$url" --squash --auto/);
   assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
   assert.match(read("api-load-workload.yml"), /workflow_call:/);
   const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());
   assert.deepEqual(needs?.sort(), [...REQUIRED_GATES].sort(),
     "The summary evaluator must require every workflow dependency");
+  assert.match(source, /  security:\n    uses: \.\/\.github\/workflows\/security\.yml\n    permissions:\n      security-events: write\n      actions: read\n      pull-requests: read\n      contents: read/);
+  assert.match(source, /  codeql:\n    uses: \.\/\.github\/workflows\/codeql\.yml\n    permissions:\n      security-events: write\n      packages: read/);
+  assert.doesNotMatch(source.split("jobs:")[0], /security-events: write/,
+    "CodeQL write permission must not be granted to every readiness job");
   assert.match(source, /if: always\(\)/);
   assert.match(source, /READINESS_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
   assert.match(source, /run: node scripts\/src\/automated-readiness\.mjs/);
-  for (const name of ["ci.yml", "security.yml", "playwright.yml", "mobile-platforms.yml", "api-load-workload.yml"]) {
+  for (const name of ["ci.yml", "security.yml", "playwright.yml", "api-load-workload.yml"]) {
     assert.ok(source.includes(`uses: ./.github/workflows/${name}`));
     assert.match(read(name), /workflow_call:/);
     assert.doesNotMatch(read(name), /^  (?:pull_request|push|schedule):/m, "Do not duplicate expensive automatic runs");
+  }
+});
+
+test("advanced CodeQL scans include GitHub Actions and use the custom query config", () => {
+  for (const name of ["codeql.yml", "security.yml"]) {
+    const source = read(name);
+    assert.match(source, /languages:\s*javascript-typescript,\s*actions/);
+    assert.match(source, /config-file:\s*\.\/\.github\/codeql\/codeql-config\.yml/);
   }
 });
 
@@ -208,16 +282,13 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     browsers: "chromium webkit", browser_cache: "chromium-webkit",
   });
   assert.match(source, /fail-fast: false/);
-  assert.match(source, /image: postgres:16/);
+  assert.match(source, /image: docker\.io\/library\/postgres:16/);
   assert.match(source, /POSTGRES_DB: run_calc_e2e/);
   assert.match(source, /E2E_APPROVED_DESTRUCTIVE_MODE: "1"/);
   assert.match(source, /if: always\(\)/);
   assert.match(source, /trace_policy=off/);
   assert.doesNotMatch(source, /--trace=retain-on-failure/);
   assert.match(source, /--trace=\$trace_policy/);
-  const mobileWorkflow = read("mobile-platforms.yml");
-  assert.match(mobileWorkflow, /--trace=off/);
-  assert.doesNotMatch(mobileWorkflow, /--trace=retain-on-failure/);
   assert.match(source, /artifacts\/run-calculator\/test-results\//);
   assert.match(source, /artifacts\/run-calculator\/playwright-report\//);
   assert.match(source, /name: playwright-\$\{\{ matrix\.lane \}\}-evidence/);
@@ -239,8 +310,8 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /matrix\.lane == 'chromium-1'/);
   assert.match(source, /Select complete lanes for this run/);
   assert.match(source, /browser-ci-matrix\.mjs/);
-  assert.equal(BROWSER_CI_LANES.length, 33);
-  assert.equal(new Set(BROWSER_CI_LANES.map((lane) => lane.lane)).size, 33);
+  assert.equal(BROWSER_CI_LANES.length, 37);
+  assert.equal(new Set(BROWSER_CI_LANES.map((lane) => lane.lane)).size, 37);
   for (const lane of BROWSER_CI_LANES) {
     assert.ok(lane.browsers, `${lane.lane}: required engines must be explicit`);
     assert.ok(lane.browser_cache, `${lane.lane}: cache grouping must be explicit`);
@@ -255,15 +326,16 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   ), "utf8");
   assert.match(baseConfig, /screenshot: "only-on-failure"/);
   assert.match(baseConfig, /trace: "retain-on-failure"/);
+  const calculatorFiles = readdirSync(new URL("../../artifacts/run-calculator/", import.meta.url));
+  const browserSpecs = readdirSync(new URL("../../artifacts/run-calculator/e2e/", import.meta.url));
   for (const name of [
     "playwright.android-chrome-device.config.ts",
     "playwright.ios-safari-pwa.config.ts",
-  ]) {
-    const deviceConfig = readFileSync(new URL(
-      `../../artifacts/run-calculator/${name}`, import.meta.url,
-    ), "utf8");
-    assert.match(deviceConfig, /trace: process\.env\.CI \? "off" : "retain-on-failure"/);
-  }
+  ]) assert.ok(!calculatorFiles.includes(name));
+  for (const name of [
+    "android-chrome-device.spec.ts",
+    "ios-safari-pwa-device.spec.ts",
+  ]) assert.ok(!browserSpecs.includes(name));
   const mixPlan = readFileSync(new URL(
     "../../artifacts/run-calculator/e2e/mix-plan.spec.ts", import.meta.url,
   ), "utf8");
@@ -324,6 +396,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(resultReporter, /Shard wall time/);
   assert.match(resultReporter, /Sum of test-attempt time/);
   assert.match(resultReporter, /Browser setup cache/);
+  assert.match(resultReporter, /summary\.skipped > 0/);
   assert.match(resultReporter, /"--reporter=list"/);
 });
 
@@ -512,7 +585,7 @@ test("Windows build dependencies are not excluded from the lock graph", () => {
   assert.doesNotMatch(source, /"(?:lightningcss>lightningcss|@tailwindcss\/oxide>@tailwindcss\/oxide)-win32-x64-msvc":\s*["']-["']/);
 });
 
-test("the release Home-opening lane runs the guarded phone-only measurement", () => {
+test("the release Home-opening lane runs the guarded matrix-selected measurement", () => {
   const workflow = read("playwright.yml");
   const packageJson = JSON.parse(readFileSync(new URL(
     "../../artifacts/run-calculator/package.json", import.meta.url,
@@ -526,6 +599,8 @@ test("the release Home-opening lane runs the guarded phone-only measurement", ()
   assert.equal(BROWSER_CI_LANES.find((lane) => lane.lane === "home-opening")?.config, "home-opening-measurement");
   assert.match(workflow, /POSTGRES_DB: run_calc_e2e/);
   assert.match(workflow, /playwright\.home-opening-measurement\.config\.ts/);
+  assert.match(workflow, /IFS=',' read -r -a selected_projects <<< "\$LANE_TEST_PROJECTS"/);
+  assert.match(workflow, /project_args\+=\(--project="\$project"\)/);
   assert.match(workflow, /--trace=off/);
   assert.match(command, /--project=phone-chromium/);
   assert.match(command, /measures five cold authenticated Home openings and deferred-panel first use/);
@@ -534,13 +609,32 @@ test("the release Home-opening lane runs the guarded phone-only measurement", ()
   assert.match(config, /testMatch: \["home-opening-measurement\.spec\.ts", "home-deferred-panels\.spec\.ts"\]/);
 });
 
-test("physical-device credentials are gated behind manual execution", () => {
-  const source = read("mobile-platforms.yml");
-  const physical = source.slice(source.indexOf("  physical-devices:"));
-  assert.match(physical, /if: github\.event_name == 'workflow_dispatch'/);
-  assert.match(physical, /secrets\.PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT/);
-  assert.match(physical, /secrets\.PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT/);
-  assert.match(physical, /NOT RUN/);
+test("multi-device browsers and API helpers share their configured local ports", () => {
+  const packageJson = JSON.parse(readFileSync(new URL(
+    "../../artifacts/run-calculator/package.json", import.meta.url,
+  ), "utf8"));
+  const config = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.multi-device.config.ts", import.meta.url,
+  ), "utf8");
+  const harness = readFileSync(new URL(
+    "../../artifacts/run-calculator/e2e/multi-device-harness.ts", import.meta.url,
+  ), "utf8");
+
+  assert.match(harness, /return releaseBrowserBaseUrl\(fallback\)/);
+  assert.match(config, /localServers \? localApiPort : process\.env\.RELEASE_BROWSER_API_PORT \?\? "8080"/);
+  assert.match(config, /requires PLAYWRIGHT_API_BASE_URL to use local API port/);
+  assert.doesNotMatch(packageJson.scripts["test:e2e:multi-device"], /PLAYWRIGHT_API_BASE_URL=.*8080/);
+});
+
+test("automated readiness has no physical-device workflow or endpoint dependency", () => {
+  assert.ok(!readdirSync(workflowDirectory).includes("mobile-platforms.yml"));
+  const readiness = read("readiness.yml");
+  assert.doesNotMatch(readiness, /\bmobile:/);
+  for (const source of [
+    read("playwright.yml"),
+    read("readiness.yml"),
+    readFileSync(new URL("../../artifacts/run-calculator/package.json", import.meta.url), "utf8"),
+  ]) assert.doesNotMatch(source, /PLAYWRIGHT_REAL_(?:MOBILE|IOS_SAFARI)_WS_ENDPOINT/);
 });
 
 test("CI reporting does not invoke the incomplete legacy evidence infrastructure", () => {
@@ -583,4 +677,23 @@ test("scheduled production backup workflow is opt-in gated, non-cancelling, and 
   assert.match(source, /node scripts\/src\/postgres-backup-offsite\.mjs check-health/);
   assert.doesNotMatch(source, /upload-artifact/);
   assert.doesNotMatch(source, /--passphrase/);
+});
+
+test("new CI gates use the built PWA paths and an isolated API coverage database", () => {
+  const pwa = read("pwa-checks.yml");
+  const coverage = read("api-coverage.yml");
+  assert.match(pwa, /test -f dist\/public\/manifest\.webmanifest/);
+  assert.match(pwa, /test -f dist\/public\/service-worker\.js/);
+  assert.match(coverage, /image: docker\.io\/library\/postgres:16/);
+  assert.match(coverage, /POSTGRES_DB: run_calc_e2e/);
+  assert.match(coverage, /DATABASE_URL: postgresql:\/\/postgres:postgres@127\.0\.0\.1:5432\/run_calc_e2e/);
+  assert.match(coverage, /pnpm --filter @workspace\/db run push/);
+  assert.match(coverage, /pnpm exec vitest run src\/lib/);
+  assert.match(coverage, /--coverage\.include="src\/lib\/\*\*\/\*\.ts"/);
+  assert.match(coverage, /src\/routes\/roles\.integration\.test\.ts/);
+  assert.match(coverage, /src\/routes\/passwordReset\.integration\.test\.ts/);
+  assert.match(coverage, /src\/routes\/incidents\.integration\.test\.ts/);
+  assert.match(coverage, /src\/routes\/cacheControl\.integration\.test\.ts/);
+  assert.match(coverage, /src\/routes\/inventoryLogic\.test\.ts/);
+  assert.match(coverage, /src\/routes\/inventoryPhotoRetry\.route\.test\.ts/);
 });

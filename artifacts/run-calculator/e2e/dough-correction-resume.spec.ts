@@ -131,11 +131,45 @@ async function settleStartupBeforeEditing(page: Page): Promise<void> {
   await syncStatus.click();
 }
 
+async function waitForCanonicalRunValues(
+  page: Page,
+  expected: Record<string, number>,
+): Promise<void> {
+  const identity = await page.getByTestId("run-identity").getAttribute("data-run-id");
+  const date = await page.evaluate(() => {
+    const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as { date?: string };
+    return day.date ?? "";
+  });
+  if (!identity) throw new Error("Selected run identity is missing");
+  expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  await expect.poll(async () => {
+    const response = await page.request.get(
+      `/api/sync/today?today=${encodeURIComponent(date)}`,
+      { headers: { "cache-control": "no-cache" } },
+    );
+    if (!response.ok()) return false;
+    const canonical = await response.json() as {
+      dayState?: { runs?: Array<{ id?: string }> };
+      runValues?: Record<string, Record<string, unknown>>;
+    };
+    return canonical.dayState?.runs?.some((run) => run.id === identity) === true
+      && Object.entries(expected).every(([field, value]) =>
+        canonical.runValues?.[identity]?.[field] === value,
+      );
+  }, {
+    timeout: 25_000,
+    message: "the selected run did not adopt its first canonical form values",
+  }).toBe(true);
+}
+
 async function configureLineSetup(page: Page): Promise<void> {
   await openLineSetup(page);
 
   // The large run need keeps the line active throughout the correction window.
   await setNumberField(page, "input-casesNeeded", "200");
+  // A fresh blank run is local-only until its first edit. Confirm that first
+  // write before continuing so a startup baseline cannot interrupt the setup.
+  await waitForCanonicalRunValues(page, { casesNeeded: 200 });
   await setNumberField(page, "input-cycleSpeed", "60");
   await setNumberField(page, "input-crustsPerCycle", "1");
   await setNumberField(page, "input-pizzasPerCase", "1");
@@ -143,7 +177,16 @@ async function configureLineSetup(page: Page): Promise<void> {
   await setNumberField(page, "input-freezerTime", "0");
   await setNumberField(page, "input-doughballsPerTray", "6");
   await setNumberField(page, "input-doughBatchYield", "4");
-  await page.waitForTimeout(500);
+  await waitForCanonicalRunValues(page, {
+    casesNeeded: 200,
+    cycleSpeed: 60,
+    crustsPerCycle: 1,
+    pizzasPerCase: 1,
+    casesPerSkid: 10,
+    freezerTime: 0,
+    doughballsPerTray: 6,
+    doughBatchYield: 4,
+  });
 
   for (const [testId, expected] of [
     ["input-casesNeeded", "200"],

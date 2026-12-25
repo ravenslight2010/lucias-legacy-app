@@ -3,6 +3,8 @@
 This V1 archive does not include a separate `docs/test-release-matrix.md`.
 Use this README's suite table, safety rules, and scenario-specific commands for
 the current browser-test guidance.
+For skip classifications, focused-lane assignments, and readiness boundaries,
+see [Automated V1 test coverage](../../../docs/automated-test-coverage.md).
 
 ## Suite boundaries
 
@@ -11,15 +13,15 @@ the current browser-test guidance.
 | `playwright.config.ts` | destructive/live-day | `global-setup.ts` deletes today’s `daily_sync` row once; `screen-off-wake.spec.ts` repeats that reset before each test |
 | `playwright.release-debug.config.ts` | destructive/live-day, local debug only | reuses the release lane's local API/web servers and `global-setup.ts`, but writes only debug artifacts and never release evidence |
 | `playwright.phone.config.ts` | isolated account, non-destructive | no global setup; each account name is unique and created accounts are removed in `afterAll` |
-| `playwright.ai-outage-phone.config.ts` | isolated manager account, non-destructive | runs the AI outage reviewability journey at a Pixel 5 viewport, or against physical Android Chrome when `PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT` is set; no global setup; the account is removed in `afterAll` |
+| `playwright.ai-outage-phone.config.ts` | isolated manager account, non-destructive | runs the AI outage reviewability journey in Pixel 5 Chromium emulation; no global setup; the account is removed in `afterAll` |
 | `playwright.a11y.config.ts` | isolated sandbox, non-destructive | no global setup; axe scans public and sandbox-authenticated screens without deleting live-day data |
 | `playwright.visual.config.ts` | isolated account, non-destructive | no global setup; the visual suite creates unique accounts and removes them in `afterAll` |
 | `playwright.management-performance.config.ts` | isolated account, non-destructive | authenticated startup and deferred staff-management budgets; created accounts are removed in `afterAll` |
 | `playwright.dough-correction.config.ts` | isolated manager account, non-destructive | responsive Dough correction, temporary pause, and resume; the spec owns today's sync-row cleanup and removes the account in `afterAll` |
+| `playwright.multi-device.config.ts` | isolated accounts, disposable database, destructive/live-day | no global setup; clears only today's disposable `daily_sync` row before each test, removes created accounts after the suite, and starts local API/web servers in CI |
 | `playwright.recipe-refresh.config.ts` | isolated manager account, disposable database | 390×844 linked-recipe refresh and Start snapshot boundary; owns unique recipe/profile/sync/account/role fixtures and removes them in `afterAll` |
 | `playwright.pwa.config.ts` | read-only filesystem fixture | builds two temporary sites, serves them on a temporary localhost port, and removes the directory and server in `finally` |
 | `playwright.pwa-morning.config.ts` | isolated account, disposable database | tablet-sized stale-day → one sign-in → mount-time rollover smoke; attaches request and browser-log evidence |
-| `playwright.ios-safari-pwa.config.ts` | physical-device readiness/evidence | connects only when `PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT` is configured; records iOS Safari/PWA runtime evidence in its own report/output directories and does not claim native-app coverage |
 | `playwright.smoke.config.ts` | cross-device release signal | runs the compact sign-in → start/pause/resume → reload → one failed sync pull → online recovery journey at desktop and phone sizes |
 | `playwright.webkit.config.ts` | bounded cross-browser release signal | runs only `release-webkit-smoke.spec.ts` in Desktop Safari/WebKit: authentication/current-run lifecycle, failed sync pull recovery, and manager report preview; retains revision-bound JSON evidence |
 | `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 241-case CI inventory as Chromium (240 reviewed release identities plus one CI-only archive test), with independent shards, database services, HTML/JSON reports, and failure artifacts; this is not physical iOS Safari evidence |
@@ -38,27 +40,9 @@ E2E_TEST_DB=1 E2E_APPROVED_DESTRUCTIVE_MODE=1 \
 
 The smoke captures the single sign-in, authenticated Home result, relevant
 auth/sync responses, and browser errors in
-`pwa-morning-login-evidence.json`. It does not replace the physical iPad
-follow-up: launch the app from the iPad Home Screen after a stale local-day
-rollover, confirm one sign-in reaches Home and stays there, then separately
-confirm an already-active session still requires the next day's sign-in.
-
-The responsive PWA and WebKit suites are not physical iOS evidence. When an
-iOS device service is available, run the separate physical web/PWA lane:
-
-```sh
-pnpm --filter @workspace/run-calculator run test:e2e:ios:pwa:device
-```
-
-The command requires
-`PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT`, connects to the
-`real-ios-safari-pwa` project, and retains evidence under
-`test-results/ios-safari-pwa` and `playwright-report/ios-safari-pwa`. It reports
-the connected user agent, touch capability, viewport, and standalone-PWA
-signals. This is browser/PWA evidence only, not native iOS application
-coverage. If the service is unavailable, the readiness check exits with
-`BLOCKED` and status 2 without starting Playwright; record the environment
-reason as `BLOCKED` or `NOT RUN` rather than treating emulation as a pass.
+`pwa-morning-login-evidence.json`. PWA and WebKit coverage uses browser
+emulation; it does not claim verification on physical iOS devices or native
+operating-system behavior.
 
 ## Database safety
 
@@ -97,13 +81,6 @@ pnpm --filter @workspace/run-calculator run test:pwa-handoff
 pnpm --filter @workspace/run-calculator run test:e2e:phone
 pnpm --filter @workspace/run-calculator run test:e2e:ai-outage:phone
 pnpm --filter @workspace/run-calculator run test:e2e:a11y
-```
-
-Run the same AI outage reviewability journey on a connected physical Android
-Chrome device. The command fails closed when no device endpoint is configured:
-
-```sh
-pnpm --filter @workspace/run-calculator run test:e2e:ai-outage:phone:device
 ```
 
 Run the authenticated startup budget guard separately from the destructive
@@ -193,8 +170,8 @@ Verification on 2026-10-30: all 12 scenarios passed across desktop Chromium,
 phone Chromium, desktop WebKit, and phone WebKit emulation. The populated and
 interrupted cases require an actual app-issued recovery write and inspect the
 adopted local state before that request is allowed through. Tablet emulation:
-**not run**. Physical-device checks: **not run**. No shared development or
-production data was used, and this does not constitute production verification.
+**not run**. No shared development or production data was used, and this does
+not constitute production verification.
 
 Run the bounded WebKit release smoke with an approved disposable database:
 
@@ -207,6 +184,40 @@ pnpm --filter @workspace/run-calculator exec playwright install webkit
 E2E_TEST_DB=1 E2E_APPROVED_DESTRUCTIVE_MODE=1 \
   pnpm --filter @workspace/run-calculator run test:e2e:webkit
 ```
+
+Run one case from the full CI WebKit inventory locally on a supported Linux
+host. Install WebKit and its native system dependencies once:
+
+```sh
+pnpm --filter @workspace/run-calculator exec playwright install --with-deps webkit
+```
+
+Point `DATABASE_URL` at a dedicated disposable PostgreSQL database whose name
+contains `e2e`, `test`, or `tmp`, then select a single spec and case:
+
+```sh
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/webkit_e2e \
+  pnpm --filter @workspace/run-calculator run test:e2e:webkit-ci:local -- \
+  e2e/screen-off-wake.spec.ts \
+  --grep "A. running run: counter jumps by full 50-case delta in one wake tick"
+```
+
+The local command starts the API and web servers against that same
+`DATABASE_URL`, points fixture requests at the local API, and uses the
+`playwright.webkit-ci.config.ts` native WebKit project. The database safety
+guard rejects production deployments and databases without a local host,
+disposable-name marker, or explicit approved-test-mode flags. Do not set the
+approved-mode flags to bypass the disposable-name requirement for this command.
+
+This native WebKit command is supported on a Linux host where Playwright can
+install its browser dependencies. In the current Replit Nix workspace, the
+existing Nix launcher successfully started Playwright WebKit during
+verification; completing the test still requires a local PostgreSQL service
+and a disposable database. A browser-launch check alone is not a passing
+application test. On other Nix containers, an unavailable EGL platform may
+still prevent launch even after the browser and shared libraries are installed.
+A passing Playwright WebKit run is browser-engine evidence, not physical
+iPhone/iPad Safari or device testing.
 
 Run the focused Safari-emulated recipe-picker journey across desktop, phone,
 tablet portrait, and tablet landscape:
@@ -223,7 +234,7 @@ The spec also requires an explicitly disposable database name if invoked directl
 This isolated journey exercises the shared IngredientSelect and TypeDropdown
 through Setup Profiles and live Setup, including selection, add/clear behavior,
 accessible labels, and touch-dialog focus restoration. The four WebKit projects
-are browser emulations; they do not provide physical iOS Safari evidence.
+are browser emulations; they do not verify native iOS Safari behavior.
 
 Run the isolated Schedule access, nested-picker, and save/reload journeys across desktop,
 phone, and both tablet orientations in Chromium and WebKit:
@@ -235,8 +246,7 @@ pnpm --filter @workspace/run-calculator run test:e2e:schedule-dialog-layering
 The picker test creates and removes manager/restricted accounts and two temporary
 brand profiles in a disposable database. Touch-emulated layouts select nested
 Schedule options by pointer and keyboard; desktop checks native-select input.
-Physical Android Chrome and iOS Safari/PWA are not run by this matrix and need
-their separately authorized device services.
+The browser matrix uses Chromium and WebKit emulation only.
 
 The separate save/reload journey chooses a future date and brand, enters a case
 count, and saves through Schedule. It confirms the canonical server record, then
@@ -307,7 +317,8 @@ assigned exactly once across its engine's four shards. CI job summaries report
 per-shard outcomes, wall time, summed test-attempt time, and whether browser
 setup used a cold cache, a compatible restored cache, or an exact warm hit.
 These are Playwright WebKit results, not physical iPhone or iPad Safari
-validation. The current reviewed contract contains 241 cases. The checked-in
+validation, and do not claim native iOS behavior. The current reviewed contract
+contains 241 cases. The checked-in
 WebKit timing manifest was calibrated from the successful four-shard
 [run 50451600724](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/50451600724)
 at revision `031005cc673b210e0e9a56c3345d9765d4817044`. Its built-in shard counts
@@ -342,7 +353,7 @@ Manual dispatch supports
 `suite: webkit-calibration`, `suite: full-browsers` (all eight full-engine
 shards), or `suite: webkit` (all four full-WebKit shards), plus
 `cold_browser_cache: true` to bypass browser restoration. Routine CI retains
-all 34 lanes. Current cold- and warm-cache coverage, reliability, timing, and
+all 37 lanes. Current cold- and warm-cache coverage, reliability, timing, and
 remaining parity findings are recorded in
 [`docs/full-webkit-ci-evidence.md`](../../../docs/full-webkit-ci-evidence.md).
 

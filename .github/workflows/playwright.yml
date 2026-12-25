@@ -66,7 +66,7 @@ jobs:
           fi
         shell: bash
       - name: Check browser orchestration and streaming throttle
-        run: node --test scripts/src/ci-workflows.test.mjs scripts/src/ci-browser-report.test.mjs scripts/src/slow-network-proxy.test.mjs scripts/src/full-page-evidence.test.mjs scripts/src/reload-diagnostic-proof.test.mjs scripts/src/webkit-shard-calibration.test.mjs scripts/src/webkit-shard-selection.test.mjs scripts/src/pwa-worker-diagnostics.test.mjs
+        run: node --test scripts/src/ci-workflows.test.mjs scripts/src/browser-skip-inventory.test.mjs scripts/src/ci-browser-report.test.mjs scripts/src/slow-network-proxy.test.mjs scripts/src/full-page-evidence.test.mjs scripts/src/reload-diagnostic-proof.test.mjs scripts/src/webkit-shard-calibration.test.mjs scripts/src/webkit-shard-selection.test.mjs scripts/src/pwa-worker-diagnostics.test.mjs
       - name: Select complete lanes for this run
         id: lanes
         env:
@@ -154,7 +154,8 @@ jobs:
       matrix: ${{ fromJSON(needs.browser-matrix.outputs.matrix) }}
     services:
       postgres:
-        image: postgres:16
+        # Pull the official Docker Library image directly, not the hosted runner's ECR mirror.
+        image: docker.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -290,9 +291,18 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
+            project_args=()
+            if [[ -n "$LANE_TEST_PROJECTS" ]]; then
+              IFS=',' read -r -a selected_projects <<< "$LANE_TEST_PROJECTS"
+              for project in "${selected_projects[@]}"; do
+                [[ -n "$project" ]] && project_args+=(--project="$project")
+              done
+            else
+              project_args+=(--project=phone-chromium)
+            fi
             node ../../scripts/src/legacy-ci-guards.mjs -- pnpm exec playwright test \
               --config playwright.home-opening-measurement.config.ts \
-              --project=phone-chromium \
+              "${project_args[@]}" \
               --grep "measures five cold authenticated Home openings and deferred-panel first use" \
               --reporter=list,html \
               --trace=off
@@ -315,7 +325,7 @@ jobs:
           else
             args=(--config "playwright.${LANE_CONFIG}.config.ts")
             if [[ "$LANE_CONFIG" != "ci" && "$LANE_CONFIG" != "webkit-ci" ]]; then
-              args+=(--reporter=list,html)
+              args+=(--reporter='list,html')
             fi
             if [[ -n "$LANE_SHARD" ]]; then
               if [[ "$LANE_CONFIG" == "webkit-ci" ]]; then

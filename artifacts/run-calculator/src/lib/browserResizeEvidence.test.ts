@@ -1,6 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { Page } from "@playwright/test";
-import { observeWebKitResizeEvidence } from "../../e2e/webkit-resize-observer-evidence";
+import {
+  isWebKitResizeObserverLoopNotification,
+  observeWebKitResizeEvidence,
+  WEBKIT_RESIZE_OBSERVER_LOOP_MESSAGE,
+} from "../../e2e/webkit-resize-observer-evidence";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -24,11 +28,32 @@ it("records bounded resize evidence without swallowing callbacks or browser erro
   vi.stubGlobal("window", fakeWindow);
   const page = {
     on: vi.fn((_name, handler) => { consoleMessage = handler; }),
-    addInitScript: vi.fn(async (script, argument) => script(argument)),
+    addInitScript: vi.fn(async (
+      script: string | ((argument: unknown) => void),
+      argument: unknown,
+    ) => {
+      const body = typeof script === "string"
+        ? script
+        : `(${script.toString()})(${JSON.stringify(argument)});`;
+      const executeSerializedInitScript = new Function(
+        "window",
+        "performance",
+        "console",
+        body,
+      ) as (
+        windowValue: typeof fakeWindow,
+        performanceValue: { now: () => number },
+        consoleValue: { debug: (message: string) => void },
+      ) => void;
+      executeSerializedInitScript(
+        fakeWindow,
+        { now: () => 123 },
+        {
+          debug: (message) => consoleMessage({ text: () => String(message) }),
+        },
+      );
+    }),
   } as unknown as Page;
-  vi.spyOn(console, "debug").mockImplementation((text) => {
-    consoleMessage({ text: () => String(text) });
-  });
 
   const evidence = await observeWebKitResizeEvidence(page);
   const callback = vi.fn();
@@ -59,4 +84,19 @@ it("records bounded resize evidence without swallowing callbacks or browser erro
     .toEqual({ tag: "DIV", testId: "report-control", width: 12, height: 34 });
   expect(evidence.join("")).not.toContain("private-form-value");
   expect(evidence.join("")).not.toContain("private-form-text");
+});
+
+it("recognizes only the native WebKit resize-loop notification", () => {
+  expect(isWebKitResizeObserverLoopNotification({
+    name: "",
+    message: WEBKIT_RESIZE_OBSERVER_LOOP_MESSAGE,
+  })).toBe(true);
+  expect(isWebKitResizeObserverLoopNotification({
+    name: "Error",
+    message: WEBKIT_RESIZE_OBSERVER_LOOP_MESSAGE,
+  })).toBe(false);
+  expect(isWebKitResizeObserverLoopNotification({
+    name: "",
+    message: "ResizeObserver callback failed.",
+  })).toBe(false);
 });

@@ -290,15 +290,20 @@ async function readPendingManual(
   runId: string,
   section: string,
   scope: "live" | "sandbox" = "live",
+  id?: string,
 ): Promise<ManualPending | null> {
-  return await page.evaluate(({ owner, targetRun, targetSection }) => {
+  return await page.evaluate(({ owner, targetRun, targetSection, targetId }) => {
     const prefix = `run-calculator:manual-section-pending:v1:${owner}:`;
     for (let index = 0; index < localStorage.length; index++) {
       const key = localStorage.key(index);
       if (!key?.startsWith(prefix)) continue;
       try {
         const record = JSON.parse(localStorage.getItem(key) ?? "null");
-        if (record?.runId === targetRun && record?.section === targetSection) {
+        if (
+          record?.runId === targetRun
+          && record?.section === targetSection
+          && (!targetId || record?.id === targetId)
+        ) {
           return {
             id: String(record.id ?? ""),
             owner: String(record.owner ?? ""),
@@ -312,7 +317,7 @@ async function readPendingManual(
       } catch {}
     }
     return null;
-  }, { owner: `${scope}:${ownerId}`, targetRun: runId, targetSection: section });
+  }, { owner: `${scope}:${ownerId}`, targetRun: runId, targetSection: section, targetId: id });
 }
 
 async function close(fixture?: FixturePage): Promise<void> {
@@ -490,7 +495,19 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
       const selectedRun = await canonical(b.page, date);
       expect(selectedRun.runValues[runIds[0]]?.casesOnCurrentSkid).toBe(2);
       await expect(b.page.getByTestId("input-casesNeeded")).toHaveValue("220");
-      const retained = await readPendingManual(b.page, b.userId, runIds[0], "packaging");
+      await expect.poll(
+        () => readPendingManual(b.page, b.userId, runIds[0], "packaging", "live", held.body.id),
+        { timeout: API_TIMEOUT },
+      ).toMatchObject({
+        owner: `live:${b.userId}`,
+        runId: runIds[0],
+        section: "packaging",
+        values: { casesOnCurrentSkid: 1 },
+        deliveryState: "rejected",
+      });
+      const retained = await readPendingManual(
+        b.page, b.userId, runIds[0], "packaging", "live", held.body.id,
+      );
       expect(retained).toMatchObject({
         owner: `live:${b.userId}`,
         runId: runIds[0],

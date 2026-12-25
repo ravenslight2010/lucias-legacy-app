@@ -15,15 +15,19 @@ permissions:
 
 jobs:
   install-and-run:
-    name: Install from main and confirm it serves any login
+    name: Install checked revision and confirm it serves any login
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Run the installer
         shell: cmd
         env:
           CI: "1"
+          LEGACY_INSTALLER_REF: "${{ github.event.pull_request.head.sha || github.sha }}"
+          LEGACY_INSTALLER_REPOSITORY: "${{ github.event.pull_request.head.repo.full_name || github.repository }}"
         run: Get-Legacy.cmd
       - name: Confirm dependencies, SYSTEM task, and that the app answers
         shell: pwsh
@@ -55,20 +59,23 @@ jobs:
             accessCode = $managerCode.Split('=', 2)[1].Trim()
           } | ConvertTo-Json
           try {
-            $signup = Invoke-WebRequest http://127.0.0.1:8080/api/auth/sign-up -Method POST -Body $body -ContentType "application/json" -UseBasicParsing -TimeoutSec 30 -SessionVariable session
+            $signup = Invoke-WebRequest http://127.0.0.1:8080/api/auth/sign-up -Method POST -Body $body -ContentType "application/json" -UseBasicParsing -TimeoutSec 30
           } catch {
             $detail = $_.Exception.Message
             if ($_.ErrorDetails.Message) { $detail = $_.ErrorDetails.Message }
             throw "First user sign-up failed: $detail"
           }
           if ($signup.StatusCode -ne 201) { throw "Sign-up returned $($signup.StatusCode)" }
-          $me = Invoke-WebRequest http://127.0.0.1:8080/api/auth/session -WebSession $session -UseBasicParsing -TimeoutSec 20
-          if ($signup.Content -notmatch '"role":"manager"') { throw "First user was not manager: $($signup.Content)" }
-          if ($me.Content -notmatch "manager") { throw "Session did not contain the manager: $($me.Content)" }
-          Write-Host "First user signed up and has a session."
+          $signupResult = $signup.Content | ConvertFrom-Json
+          if (-not $signupResult.token) { throw "Sign-up response did not include a session token" }
+          if ($signupResult.user.role -ne "manager") { throw "First user was not manager: $($signupResult.user.role)" }
+          $me = Invoke-WebRequest http://127.0.0.1:8080/api/me -Headers @{ Authorization = "Bearer $($signupResult.token)" } -UseBasicParsing -TimeoutSec 20
+          $meResult = $me.Content | ConvertFrom-Json
+          if ($meResult.role -ne "manager") { throw "Authenticated user was not manager: $($meResult.role)" }
+          Write-Host "First user signed up and authenticated as manager."
       - name: Upload installer logs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-logs
           path: C:\runcalc\legacy\logs
