@@ -62,6 +62,7 @@ export default defineConfig({
     "live-authority-continuation.spec.ts",
     "calendar.spec.ts",
     "release-webkit-smoke.spec.ts",
+    "branded-browser-runtime.spec.ts",
     // Owner-reviewed dedicated harnesses; see docs/automated-test-coverage.md.
     // These require different servers, opt-in capture, engines, or build setup.
     "csp-production.spec.ts",

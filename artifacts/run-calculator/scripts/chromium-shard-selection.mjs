@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { playwrightTestList } from "./webkit-shard-calibration.mjs";
+import { playwrightCliInvocation } from "./playwright-cli.mjs";
 
 export const CHROMIUM_SHARD_COUNT = 4;
 export const MIX_PLAN_SPEC =
@@ -140,9 +141,12 @@ function discoverTests({
   extraArgs = [],
   env = process.env,
 }) {
+  const invocation = playwrightCliInvocation(calculatorRoot, [
+    "test", "--list", "--reporter=list", "--config", configName, ...extraArgs,
+  ]);
   const result = spawnSync(
-    resolve(calculatorRoot, "node_modules/.bin/playwright"),
-    ["test", "--list", "--reporter=list", "--config", configName, ...extraArgs],
+    invocation.command,
+    invocation.args,
     {
       cwd: calculatorRoot,
       env,

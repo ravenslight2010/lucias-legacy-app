@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.lanes.outputs.matrix }}
+      windows_matrix: ${{ steps.lanes.outputs.windows_matrix }}
       cold-browser-smoke: ${{ steps.cold-browser-smoke.outputs.run }}
     steps:
       - name: Check out source
@@ -243,7 +244,7 @@ jobs:
           echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(node --input-type=module -e 'import { chromium } from "@playwright/test"; console.log(chromium.executablePath())')" >> "$GITHUB_ENV"
         shell: bash
       - name: Build publish assets required by full-browser startup coverage
-        if: matrix.config == 'ci' || matrix.config == 'webkit-ci'
+        if: matrix.config == 'ci' || matrix.config == 'webkit-ci' || matrix.config == 'chrome-ci'
         env:
           NODE_ENV: production
         run: pnpm run build
@@ -280,6 +281,7 @@ jobs:
           CI_BROWSER_SHARD: ${{ matrix.shard || 'unsharded' }}
           CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'measured' }}
           PLAYWRIGHT_JSON_REPORT: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit-results.json' || 'playwright-report/ci-results.json' }}
+          PLAYWRIGHT_BROWSER_EVIDENCE_DIR: ${{ github.workspace }}/generated-artifacts/browser/google-chrome
           RECORD_VISUAL_BASELINES: ${{ matrix.baseline_capture && '1' || '' }}
           DIAGNOSTIC_SPEC: ${{ matrix.diagnostic_spec }}
           DIAGNOSTIC_SPECS: ${{ join(matrix.diagnostic_specs, ' ') }}
@@ -324,7 +326,7 @@ jobs:
             done
           else
             args=(--config "playwright.${LANE_CONFIG}.config.ts")
-            if [[ "$LANE_CONFIG" != "ci" && "$LANE_CONFIG" != "webkit-ci" ]]; then
+            if [[ "$LANE_CONFIG" != "ci" && "$LANE_CONFIG" != "webkit-ci" && "$LANE_CONFIG" != "chrome-ci" ]]; then
               args+=(--reporter='list,html')
             fi
             if [[ -n "$LANE_SHARD" ]]; then
@@ -365,6 +367,13 @@ jobs:
             node ../../scripts/src/legacy-ci-guards.mjs -- pnpm exec playwright test "${args[@]}" "--trace=$trace_policy"
           fi
         shell: bash
+      - name: Summarize branded Chrome browser and operating system
+        if: always() && matrix.config == 'chrome-ci'
+        working-directory: artifacts/run-calculator
+        env:
+          RUNNER_OS: ${{ runner.os }}
+        run: node ../../scripts/src/report-branded-chrome.mjs playwright-report/google-chrome-results.json ../../generated-artifacts/browser/google-chrome
+        shell: bash
       - name: Summarize browser coverage, reliability, and timing
         if: always() && !matrix.baseline_capture && !matrix.diagnostic_spec && !matrix.diagnostic_specs && (matrix.config == 'ci' || matrix.config == 'webkit-ci')
         working-directory: artifacts/run-calculator
@@ -387,5 +396,214 @@ jobs:
             artifacts/run-calculator/playwright-report/
             artifacts/run-calculator/e2e/visual-regression.spec.ts-snapshots/
             release-evidence/browser-full/
+            generated-artifacts/browser/google-chrome/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  windows-browser-regressions:
+    needs: browser-matrix
+    name: Browser Windows ${{ matrix.lane }}
+    runs-on: windows-latest
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.browser-matrix.outputs.windows_matrix) }}
+    env:
+      NODE_ENV: test
+      E2E_TEST_DB: "1"
+      E2E_APPROVED_DESTRUCTIVE_MODE: "1"
+      RELEASE_BROWSER_LOCAL_SERVERS: "1"
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:18084
+      PLAYWRIGHT_API_BASE_URL: http://127.0.0.1:18083
+      STAFF_SIGNUP_CODE: ci-disposable-staff-code
+      INITIAL_MANAGER_USERNAME: ci_disposable_manager
+      INITIAL_MANAGER_ACCESS_CODE: ci-disposable-manager-code
+      SESSION_SECRET: ci-only-disposable-session-key-not-for-production
+      AUTH_TOKEN_SECRET: ci-only-disposable-session-key-not-for-production
+      RAYON_NUM_THREADS: "1"
+      CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'measured' }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.26.1
+          run_install: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Add hosted PostgreSQL server tools to PATH
+        shell: pwsh
+        run: |
+          $postgresRoot = Join-Path $env:ProgramFiles "PostgreSQL"
+          $installation = Get-ChildItem -LiteralPath $postgresRoot -Directory |
+            Sort-Object Name -Descending |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "bin\initdb.exe") } |
+            Select-Object -First 1
+          if (-not $installation) { throw "GitHub's Windows image does not include PostgreSQL server tools." }
+          $bin = Join-Path $installation.FullName "bin"
+          foreach ($tool in @("initdb.exe", "pg_ctl.exe", "createdb.exe", "pg_config.exe")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $bin $tool))) { throw "Missing hosted PostgreSQL tool: $tool" }
+          }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Set isolated Playwright browser directory
+        run: echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/playwright-browsers" >> "$GITHUB_ENV"
+        shell: bash
+      - name: Restore compatible Windows browser downloads
+        id: browser-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/playwright-browsers
+          key: playwright-Windows-${{ runner.arch }}-windows-latest-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-v1
+          restore-keys: |
+            playwright-Windows-${{ runner.arch }}-windows-latest-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-
+      - name: Start isolated Windows PostgreSQL cluster
+        env:
+          BROWSER_LANE: ${{ matrix.lane }}
+        run: node scripts/src/start-windows-browser-postgres.mjs start
+      - name: Initialize disposable browser database
+        run: pnpm --filter @workspace/db run push
+      - name: Install and verify Playwright browser engines
+        run: pnpm --filter @workspace/run-calculator exec playwright install ${{ matrix.browsers }}
+      - name: Save verified Windows browser downloads
+        if: steps.browser-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/playwright-browsers
+          key: playwright-Windows-${{ runner.arch }}-windows-latest-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ matrix.browser_cache }}-v1
+      - name: Set the Playwright Chromium executable
+        if: contains(matrix.browsers, 'chromium')
+        working-directory: artifacts/run-calculator
+        run: |
+          echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(node --input-type=module -e 'import { chromium } from "@playwright/test"; console.log(chromium.executablePath())')" >> "$GITHUB_ENV"
+        shell: bash
+      - name: Build publish assets required by full-browser startup coverage
+        if: matrix.config == 'ci' || matrix.config == 'webkit-ci' || matrix.config == 'home-opening-measurement'
+        env:
+          NODE_ENV: production
+        run: pnpm run build
+      - name: Validate browser test syntax
+        run: pnpm --filter @workspace/run-calculator run check:e2e:syntax
+      - name: Verify complete Chromium shard inventory
+        if: matrix.config == 'ci' && matrix.lane == 'chromium-1'
+        run: pnpm --filter @workspace/run-calculator run check:e2e:ci-shards
+      - name: Verify complete Playwright WebKit shard inventory
+        if: matrix.config == 'webkit-ci' && matrix.lane == 'webkit-full-1'
+        env:
+          CI_BROWSER_ENGINE: webkit
+          CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'measured' }}
+        run: pnpm --filter @workspace/run-calculator run check:e2e:ci-webkit-shards
+      - name: Run isolated Windows browser lane
+        working-directory: artifacts/run-calculator
+        env:
+          LANE_CONFIG: ${{ matrix.config }}
+          LANE_SHARD: ${{ matrix.shard }}
+          LIVE_AUTHORITY_CASE: ${{ matrix.authority }}
+          CSP_TRUST_DISPOSABLE_CA: ${{ matrix.config == 'csp-production' && '1' || '0' }}
+          PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit' || 'playwright-report/ci' }}
+          CI_BROWSER_ENGINE: ${{ matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}
+          CI_BROWSER_SHARD: ${{ matrix.shard || 'unsharded' }}
+          CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'measured' }}
+          PLAYWRIGHT_JSON_REPORT: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit-results.json' || 'playwright-report/ci-results.json' }}
+          RECORD_VISUAL_BASELINES: ${{ matrix.baseline_capture && '1' || '' }}
+          DIAGNOSTIC_SPEC: ${{ matrix.diagnostic_spec }}
+          DIAGNOSTIC_SPECS: ${{ join(matrix.diagnostic_specs, ' ') }}
+          PWA_WORKER_DIAGNOSTICS: ${{ inputs.suite == 'pwa-diagnostic' && matrix.config == 'pwa' && '1' || '' }}
+          LANE_TEST_GREP: ${{ matrix.grep }}
+          LANE_TEST_PROJECTS: ${{ matrix.projects && join(matrix.projects, ',') || '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
+            node ../../scripts/src/legacy-ci-guards.mjs -- pnpm exec playwright test \
+              --config playwright.home-opening-measurement.config.ts \
+              --project=phone-chromium \
+              --grep "measures five cold authenticated Home openings and deferred-panel first use" \
+              --reporter=list,html \
+              --trace=off
+          elif [[ "$LANE_CONFIG" == "live-authority-continuation" && -z "$LIVE_AUTHORITY_CASE" ]]; then
+            cases=(
+              desktop-scope-end
+              chromium-phone-lifecycle-end
+              chromium-tablet-portrait-end
+              chromium-tablet-landscape-recovery-end
+              webkit-desktop-recovery-lifecycle-end
+              webkit-phone-lifecycle-end
+              webkit-tablet-portrait-full-remaining
+              webkit-tablet-landscape-full-remaining
+            )
+            for case in "${cases[@]}"; do
+              echo "=== authority case: $case ==="
+              LIVE_AUTHORITY_CASE="$case" node ../../scripts/src/legacy-ci-guards.mjs -- \
+                pnpm exec playwright test --config playwright.live-authority-continuation.config.ts --reporter=list --trace=off
+            done
+          else
+            args=(--config "playwright.${LANE_CONFIG}.config.ts")
+            if [[ "$LANE_CONFIG" != "ci" && "$LANE_CONFIG" != "webkit-ci" ]]; then
+              args+=(--reporter=list,html)
+            fi
+            if [[ -n "$LANE_SHARD" ]]; then
+              if [[ "$LANE_CONFIG" == "webkit-ci" ]]; then
+                selection="$(node scripts/webkit-shard-selection.mjs "$LANE_SHARD")"
+                mapfile -t shard_args <<< "$selection"
+                args+=("${shard_args[@]}")
+              elif [[ "$LANE_CONFIG" == "ci" ]]; then
+                selection="$(node scripts/chromium-shard-selection.mjs "$LANE_SHARD")"
+                mapfile -t shard_args <<< "$selection"
+                args+=("${shard_args[@]}")
+              else
+                args+=(--shard "$LANE_SHARD")
+              fi
+            fi
+            if [[ -n "$DIAGNOSTIC_SPECS" ]]; then
+              read -r -a diagnostic_specs <<< "$DIAGNOSTIC_SPECS"
+              args+=("${diagnostic_specs[@]}")
+            elif [[ -n "$DIAGNOSTIC_SPEC" ]]; then
+              args+=("$DIAGNOSTIC_SPEC")
+            fi
+            if [[ -n "$LANE_TEST_GREP" ]]; then args+=(--grep "$LANE_TEST_GREP"); fi
+            if [[ -n "$LANE_TEST_PROJECTS" ]]; then
+              IFS=',' read -r -a projects <<< "$LANE_TEST_PROJECTS"
+              for project in "${projects[@]}"; do args+=(--project "$project"); done
+            fi
+            if [[ "$RECORD_VISUAL_BASELINES" == "1" ]]; then
+              args+=(e2e/visual-regression.spec.ts --update-snapshots)
+            fi
+            node ../../scripts/src/legacy-ci-guards.mjs -- pnpm exec playwright test "${args[@]}" --trace=off
+          fi
+        shell: bash
+      - name: Summarize Windows full-browser coverage
+        if: always() && (matrix.config == 'ci' || matrix.config == 'webkit-ci')
+        working-directory: artifacts/run-calculator
+        env:
+          CI_BROWSER_ENGINE: ${{ matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}
+          CI_BROWSER_SHARD: ${{ matrix.shard || 'unsharded' }}
+          CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'measured' }}
+          PLAYWRIGHT_JSON_REPORT: ${{ matrix.config == 'webkit-ci' && 'playwright-report/ci-webkit-results.json' || 'playwright-report/ci-results.json' }}
+          PLAYWRIGHT_CACHE_HIT: ${{ steps.browser-cache.outputs.cache-hit }}
+          PLAYWRIGHT_CACHE_MATCHED_KEY: ${{ steps.browser-cache.outputs.cache-matched-key }}
+          RUNNER_OS: ${{ runner.os }}
+        run: node scripts/report-ci-browser-results.mjs
+      - name: Stop isolated Windows PostgreSQL cluster
+        if: always()
+        run: node scripts/src/start-windows-browser-postgres.mjs stop
+      - name: Upload Windows Playwright evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-windows-${{ matrix.lane }}-evidence
+          path: |
+            artifacts/run-calculator/test-results/
+            artifacts/run-calculator/playwright-report/
+            artifacts/run-calculator/e2e/visual-regression.spec.ts-snapshots/
           if-no-files-found: ignore
           retention-days: 14

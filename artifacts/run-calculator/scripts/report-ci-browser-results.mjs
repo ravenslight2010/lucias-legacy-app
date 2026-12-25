@@ -7,6 +7,7 @@ import {
 } from "./ci-browser-report.mjs";
 import { ciShardArguments } from "./webkit-shard-selection.mjs";
 import { chromiumShardArguments } from "./chromium-shard-selection.mjs";
+import { playwrightCliInvocation } from "./playwright-cli.mjs";
 
 const calculatorRoot = process.cwd();
 const reportPath = resolve(
@@ -16,7 +17,8 @@ const reportPath = resolve(
 const isWebkit = process.env.CI_BROWSER_ENGINE === "webkit";
 const engine = isWebkit
   ? "Playwright WebKit"
-  : "Chromium";
+  : "Playwright Chromium";
+const runner = `${process.env.RUNNER_OS ?? process.platform} (${process.env.ImageOS ?? "runner image unavailable"})`;
 const shard = process.env.CI_BROWSER_SHARD ?? "unsharded";
 const config = isWebkit
   ? "playwright.webkit-ci.config.ts"
@@ -30,11 +32,14 @@ function discoverAssignedCaseCount() {
   const selectionArgs = isWebkit
     ? ciShardArguments({ engine: "webkit", shard, calculatorRoot })
     : chromiumShardArguments({ shard, calculatorRoot, env: shardEnvironment });
-  const result = spawnSync(
-    resolve(calculatorRoot, "node_modules/.bin/playwright"),
+  const invocation = playwrightCliInvocation(calculatorRoot, [
     // Discovery must never load the configured JSON/HTML reporters: doing so
     // replaces the actual failure evidence with a successful discovery report.
-    ["test", "--list", "--reporter=list", "--config", config, ...selectionArgs],
+    "test", "--list", "--reporter=list", "--config", config, ...selectionArgs,
+  ]);
+  const result = spawnSync(
+    invocation.command,
+    invocation.args,
     {
       cwd: calculatorRoot,
       env: shardEnvironment,
@@ -72,7 +77,7 @@ try {
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   await appendSummary(
-    `### ${engine} browser shard ${shard}\n\n` +
+    `### ${engine} browser shard ${shard} on ${runner}\n\n` +
     `- Result report: unavailable (${message})\n` +
     `- Browser setup cache: ${exactCacheHit ? "warm exact hit" : matchedCacheKey ? "compatible restore" : "cold cache"}\n`,
   );
@@ -89,7 +94,7 @@ const cacheState = exactCacheHit
     : "cold cache; Playwright installs browser revisions";
 
 await appendSummary(
-  `### ${engine} browser shard ${shard}\n\n` +
+  `### ${engine} browser shard ${shard} on ${runner}\n\n` +
   `- Coverage: ${summary.attempted}/${assigned} assigned cases attempted (${summary.complete ? "complete" : "INCOMPLETE"})\n` +
   `- Reliability: ${summary.passed} passed, ${summary.flaky} flaky, ${summary.failed} failed, ${summary.skipped} skipped; ${summary.errors} runner errors\n` +
   `- Shard wall time: ${formatDuration(summary.wallDurationMs)}\n` +

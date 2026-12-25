@@ -40,6 +40,7 @@ export const BROWSER_CI_LANES = [
   { lane: "focused-startup-reload", config: "run-startup", browsers: "webkit", browser_cache: "webkit", projects: ["desktop-webkit"], grep: "reload preserves a started Run while its Sauce chunk is held in desktop WebKit" },
   { lane: "smoke", config: "smoke", browsers: "chromium", browser_cache: "chromium" },
   { lane: "field-checks", config: "field-checks", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
+  { lane: "google-chrome", config: "chrome-ci", browsers: "chrome", browser_cache: "chrome" },
 ];
 
 export function browserCiMatrix(scope = "all") {
@@ -253,6 +254,16 @@ export function browserCiMatrix(scope = "all") {
   return { include };
 }
 
+export function browserCiWindowsMatrix(scope = "all") {
+  return {
+    include: browserCiMatrix(scope).include.filter(
+      (lane) => lane.config !== "chrome-ci" && lane.config !== "csp-production",
+    ),
+  };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  console.log(`matrix=${JSON.stringify(browserCiMatrix(process.env.BROWSER_SUITE || "all"))}`);
+  const selected = browserCiMatrix(process.env.BROWSER_SUITE || "all");
+  console.log(`matrix=${JSON.stringify(selected)}`);
+  console.log(`windows_matrix=${JSON.stringify(browserCiWindowsMatrix(process.env.BROWSER_SUITE || "all"))}`);
 }
