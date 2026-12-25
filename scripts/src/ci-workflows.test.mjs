@@ -512,12 +512,14 @@ test("Windows build dependencies are not excluded from the lock graph", () => {
   assert.doesNotMatch(source, /"(?:lightningcss>lightningcss|@tailwindcss\/oxide>@tailwindcss\/oxide)-win32-x64-msvc":\s*["']-["']/);
 });
 
-test("Windows CI tests the isolated installer lifecycle and production loopback processes", () => {
+test("Windows CI tests installer lifecycle and SYSTEM startup recovery", () => {
   const workflow = read("ci.yml");
   const windows = workflow.slice(workflow.indexOf("  windows:"));
   assert.match(windows, /Build API and web app[\s\S]*?Test Windows installer lifecycle and loopback listeners/);
   assert.match(windows, /powershell\.exe -NoProfile -ExecutionPolicy Bypass -File scripts\/legacy\/test-installer\.ps1/);
   assert.match(windows, /node scripts\/src\/windows-host-smoke\.mjs/);
+  assert.match(windows, /Simulate SYSTEM startup recovery with database readiness[\s\S]*?test-startup-recovery\.ps1/);
+  assert.match(windows, /github\.event_name == 'workflow_dispatch' \|\| github\.ref == 'refs\/heads\/main'/);
   assert.doesNotMatch(workflow.slice(0, workflow.indexOf("  windows:")), /windows-host-smoke|test-installer\.ps1/);
 
   const installerTest = readFileSync(new URL("../../scripts/legacy/test-installer.ps1", import.meta.url), "utf8");
@@ -547,13 +549,28 @@ test("Windows CI tests the isolated installer lifecycle and production loopback 
   assert.match(smoke, /\/api\/readyz/);
   assert.match(smoke, /finally\s*\{[\s\S]*?stopChild\(web\)[\s\S]*?stopChild\(api\)/);
   assert.match(smoke, /DATABASE_URL: "postgresql:\/\/invalid:invalid@127\.0\.0\.1:1/);
-  assert.match(smoke, /database-backed 200 is verified only in Linux disposable-DB CI/);
+  assert.match(smoke, /Database-backed 200 is checked in Linux integration tests and the Windows SYSTEM startup simulation/);
+
+  const startupSimulation = readFileSync(new URL("../../scripts/legacy/test-startup-recovery.ps1", import.meta.url), "utf8");
+  assert.match(startupSimulation, /RUNNER_ENVIRONMENT -ne "github-hosted"/);
+  assert.match(startupSimulation, /Register-LegacyAppStartupTask/);
+  assert.match(startupSimulation, /Wait-ForAppReady 90/);
+  assert.match(startupSimulation, /simulated restart stop/);
+  assert.match(startupSimulation, /finally\s*\{[\s\S]*?Unregister-ScheduledTask[\s\S]*?Remove-Item -LiteralPath \$databaseData/);
+  assert.match(readFileSync(new URL("../../scripts/legacy/register-legacy-startup-task.ps1", import.meta.url), "utf8"),
+    /New-ScheduledTaskTrigger -AtStartup[\s\S]*?New-ScheduledTaskPrincipal -UserId "SYSTEM"/);
+  assert.match(readFileSync(new URL("../../scripts/legacy/setup.ps1", import.meta.url), "utf8"),
+    /Register-LegacyAppStartupTask -InstallRoot \$InstallRoot/);
+  const startupScript = readFileSync(new URL("../../scripts/legacy/start-legacy.ps1", import.meta.url), "utf8");
+  assert.match(startupScript, /param\(\[string\]\$InstallRoot = "C:\\runcalc\\legacy"\)/);
+  assert.match(startupScript, /LEGACY_NODE_EXE/);
 
   const uninstall = readFileSync(new URL("../../scripts/legacy/uninstall.ps1", import.meta.url), "utf8");
   assert.match(uninstall, /Unregister-ScheduledTask -TaskName "LuciaLegacyHostUpdate"/);
   const checklist = readFileSync(new URL("../../docs/windows-self-hosting.md", import.meta.url), "utf8");
   for (const acceptance of ["Isolated elevated-host acceptance", "Restart the machine", "`source-sha.txt` advances",
-    "previous `app` payload is restored", "Uninstall-Legacy.cmd"]) {
+    "previous `app` payload is restored", "Uninstall-Legacy.cmd", "startup-recovery simulation",
+    "not a machine reboot"]) {
     assert.ok(checklist.includes(acceptance), `Missing Windows host acceptance step: ${acceptance}`);
   }
 });

@@ -1,0 +1,239 @@
+#Requires -Version 5.1
+$ErrorActionPreference = "Stop"
+
+if ($env:GITHUB_ACTIONS -ne "true" -or $env:RUNNER_OS -ne "Windows" -or
+    $env:RUNNER_ENVIRONMENT -ne "github-hosted") {
+  throw "This startup simulation only runs on a disposable GitHub-hosted Windows runner."
+}
+
+$repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\.."))
+$installRoot = "C:\runcalc\legacy"
+$taskName = "LuciaLegacyApp"
+$databaseName = "legacy_startup_" + [Guid]::NewGuid().ToString("N")
+$databaseData = Join-Path $env:RUNNER_TEMP ("legacy-startup-pg-" + [Guid]::NewGuid().ToString("N"))
+$initdbLog = Join-Path $env:RUNNER_TEMP "legacy-startup-initdb.log"
+$databaseLog = Join-Path $env:RUNNER_TEMP "legacy-startup-postgres.log"
+$createdbLog = Join-Path $env:RUNNER_TEMP "legacy-startup-createdb.log"
+$schemaLog = Join-Path $env:RUNNER_TEMP "legacy-startup-schema.log"
+$databasePort = 0
+$postgresBin = $null
+$postgresStarted = $false
+$installRootCreated = $false
+$startupTaskCreated = $false
+$databaseUrl = $null
+
+function Assert([bool]$Condition, [string]$Message) {
+  if (-not $Condition) { throw $Message }
+}
+
+function Get-FreeLoopbackPort {
+  $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+  try {
+    $listener.Start()
+    return [int]$listener.LocalEndpoint.Port
+  } finally {
+    $listener.Stop()
+  }
+}
+
+function New-RandomSecret([int]$Bytes = 32) {
+  $buffer = New-Object byte[] $Bytes
+  $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+  try { $rng.GetBytes($buffer) } finally { $rng.Dispose() }
+  return [Convert]::ToBase64String($buffer)
+}
+
+function Get-ListeningConnections([int]$Port) {
+  return @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+}
+
+function Stop-AppListeners {
+  if (-not $startupTaskCreated) { return }
+  foreach ($port in @(5173, 8080)) {
+    foreach ($connection in (Get-ListeningConnections $port)) {
+      $processId = [int]$connection.OwningProcess
+      if ($processId -gt 4 -and $processId -ne $PID) {
+        Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
+      }
+    }
+  }
+}
+
+function Wait-ForAppReady([int]$TimeoutSeconds) {
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  while ((Get-Date) -lt $deadline) {
+    $webReady = $false
+    $liveReady = $false
+    $databaseReady = $false
+    try {
+      $web = Invoke-WebRequest -Uri "http://127.0.0.1:5173/" -UseBasicParsing -TimeoutSec 3
+      $webReady = $web.StatusCode -eq 200
+    } catch { }
+    try {
+      $live = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/livez" -UseBasicParsing -TimeoutSec 3
+      $liveReady = $live.StatusCode -eq 200
+    } catch { }
+    try {
+      $ready = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/readyz" -TimeoutSec 3
+      $databaseReady = $ready.status -eq "ok" -and
+        $ready.checks.database -eq "ok" -and $ready.checks.auditProtection -eq "ok"
+    } catch { }
+
+    $webListening = (Get-ListeningConnections 5173).Count -gt 0
+    $apiListening = (Get-ListeningConnections 8080).Count -gt 0
+    $taskRunning = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -eq "Running"
+    if ($webListening -and $apiListening -and $webReady -and $liveReady -and $databaseReady -and $taskRunning) {
+      return
+    }
+    Start-Sleep -Seconds 1
+  }
+  throw "The SYSTEM startup task did not restore both listeners and database-backed readiness in time."
+}
+
+function Wait-ForTaskStopped([int]$TimeoutSeconds) {
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  while ((Get-Date) -lt $deadline) {
+    $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    if (-not $task -or $task.State -eq "Ready") { return }
+    Start-Sleep -Milliseconds 250
+  }
+  throw "The SYSTEM startup task did not stop cleanly for the recovery simulation."
+}
+
+try {
+  Assert (-not (Test-Path -LiteralPath $installRoot)) "The disposable runner already has the legacy install path; refusing to overwrite it."
+  Assert (-not (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) "The disposable runner already has the LuciaLegacyApp task."
+  Assert ((Get-ListeningConnections 5173).Count -eq 0 -and (Get-ListeningConnections 8080).Count -eq 0) `
+    "The expected application ports are already in use."
+
+  $nodeCommand = Get-Command node.exe -ErrorAction Stop
+  $nodePath = $nodeCommand.Source
+  $pgRoot = Join-Path $env:ProgramFiles "PostgreSQL"
+  $postgresInstall = Get-ChildItem -LiteralPath $pgRoot -Directory -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending |
+    Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "bin\initdb.exe") } |
+    Select-Object -First 1
+  Assert ([bool]$postgresInstall) "The Windows runner image does not include PostgreSQL tools."
+  $postgresBin = Join-Path $postgresInstall.FullName "bin"
+  foreach ($tool in @("initdb.exe", "pg_ctl.exe", "createdb.exe")) {
+    Assert (Test-Path -LiteralPath (Join-Path $postgresBin $tool)) "A required PostgreSQL tool is missing."
+  }
+
+  $databasePort = Get-FreeLoopbackPort
+  New-Item -ItemType Directory -Path $databaseData -Force | Out-Null
+  $initdb = Join-Path $postgresBin "initdb.exe"
+  & $initdb -D $databaseData -U postgres --auth-local=trust --auth-host=trust --no-instructions *> $initdbLog
+  Assert ($LASTEXITCODE -eq 0) "Could not initialize the disposable PostgreSQL cluster."
+
+  $pgCtl = Join-Path $postgresBin "pg_ctl.exe"
+  $pgOptions = "-h 127.0.0.1 -p $databasePort"
+  & $pgCtl -D $databaseData -o $pgOptions -l $databaseLog start -w -t 30 *> $null
+  Assert ($LASTEXITCODE -eq 0) "Could not start the disposable PostgreSQL cluster."
+  $postgresStarted = $true
+
+  $createdb = Join-Path $postgresBin "createdb.exe"
+  & $createdb -h 127.0.0.1 -p $databasePort -U postgres $databaseName *> $createdbLog
+  Assert ($LASTEXITCODE -eq 0) "Could not create the disposable readiness database."
+
+  $databaseUrl = "postgres://postgres@127.0.0.1:$databasePort/$databaseName"
+  $previousDatabaseUrl = $env:DATABASE_URL
+  try {
+    $env:DATABASE_URL = $databaseUrl
+    Push-Location $repoRoot
+    try {
+      $pnpm = (Get-Command pnpm.cmd -ErrorAction Stop).Source
+      & $pnpm --filter @workspace/db run push *> $schemaLog
+      Assert ($LASTEXITCODE -eq 0) "Could not prepare the disposable database schema."
+    } finally {
+      Pop-Location
+    }
+  } finally {
+    if ($null -eq $previousDatabaseUrl) { Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue }
+    else { $env:DATABASE_URL = $previousDatabaseUrl }
+  }
+
+  New-Item -ItemType Directory -Path (Join-Path $installRoot "config") -Force | Out-Null
+  New-Item -ItemType Directory -Path (Join-Path $installRoot "logs") -Force | Out-Null
+  $installRootCreated = $true
+  Set-Content -LiteralPath (Join-Path $installRoot ".ci-startup-simulation") `
+    -Value "Disposable GitHub-hosted startup simulation" -Encoding ASCII
+  Copy-Item -LiteralPath (Join-Path $repoRoot "scripts\legacy\start-legacy.ps1") `
+    -Destination (Join-Path $installRoot "start-legacy.ps1") -Force
+  New-Item -ItemType Junction -Path (Join-Path $installRoot "app") -Target $repoRoot | Out-Null
+  $authTokenSecret = New-RandomSecret
+  $sessionSecret = New-RandomSecret
+  @(
+    "DATABASE_URL=$databaseUrl"
+    "PORT=8080"
+    "NODE_ENV=production"
+    "AUTH_TOKEN_SECRET=$authTokenSecret"
+    "SESSION_SECRET=$sessionSecret"
+    "LEGACY_NODE_EXE=$nodePath"
+  ) | Set-Content -LiteralPath (Join-Path $installRoot "config\.env") -Encoding ASCII
+
+  . (Join-Path $PSScriptRoot "register-legacy-startup-task.ps1")
+  $startupTaskCreated = $true
+  Register-LegacyAppStartupTask -InstallRoot $installRoot
+
+  $task = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
+  Assert ($task.Principal.UserId -in @("SYSTEM", "NT AUTHORITY\SYSTEM", "S-1-5-18")) `
+    "The startup task is not registered with the SYSTEM principal."
+  $hasBootTrigger = @($task.Triggers | Where-Object {
+    $_.CimClass.CimClassName -eq "MSFT_TaskBootTrigger"
+  }).Count -gt 0
+  Assert $hasBootTrigger "The startup task does not have an AtStartup trigger."
+
+  Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+  Wait-ForAppReady 90
+
+  # A real VM reboot is unavailable in a hosted runner. Stop the task and its
+  # children, then invoke the same SYSTEM startup task again as a boot simulation.
+  Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+  Wait-ForTaskStopped 20
+  Stop-AppListeners
+  $stopDeadline = (Get-Date).AddSeconds(15)
+  while ((Get-Date) -lt $stopDeadline -and
+      ((Get-ListeningConnections 5173).Count -gt 0 -or (Get-ListeningConnections 8080).Count -gt 0)) {
+    Stop-AppListeners
+    Start-Sleep -Milliseconds 250
+  }
+  Assert ((Get-ListeningConnections 5173).Count -eq 0 -and (Get-ListeningConnections 8080).Count -eq 0) `
+    "Application listeners remained open after the simulated restart stop."
+
+  & $pgCtl -D $databaseData -m fast stop -w -t 30 *> $null
+  Assert ($LASTEXITCODE -eq 0) "Could not stop the disposable PostgreSQL cluster for the recovery simulation."
+  $postgresStarted = $false
+  & $pgCtl -D $databaseData -o $pgOptions -l $databaseLog start -w -t 30 *> $null
+  Assert ($LASTEXITCODE -eq 0) "Could not restart the disposable PostgreSQL cluster for the recovery simulation."
+  $postgresStarted = $true
+
+  Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+  Wait-ForAppReady 90
+  Write-Output "Windows startup recovery simulation passed: SYSTEM task, AtStartup trigger, web 200, livez 200, database-backed readyz 200 after relaunch."
+} finally {
+  if ($startupTaskCreated) {
+    Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+  }
+  Stop-AppListeners
+  if ($postgresStarted -and $postgresBin) {
+    & (Join-Path $postgresBin "pg_ctl.exe") -D $databaseData -m fast stop -w -t 30 *> $null
+  }
+  $appPath = Join-Path $installRoot "app"
+  if ($installRootCreated -and (Test-Path -LiteralPath $installRoot)) {
+    $marker = Join-Path $installRoot ".ci-startup-simulation"
+    if ((Test-Path -LiteralPath $marker) -and
+        (Get-Content -LiteralPath $marker -Raw).Trim() -eq "Disposable GitHub-hosted startup simulation") {
+      if (Test-Path -LiteralPath $appPath) {
+        & $env:ComSpec /c "rmdir `"$appPath`"" *> $null
+      }
+      if (-not (Test-Path -LiteralPath $appPath)) {
+        Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue
+      }
+    }
+  }
+  if (Test-Path -LiteralPath $databaseData) {
+    Remove-Item -LiteralPath $databaseData -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  Remove-Item -LiteralPath $initdbLog, $databaseLog, $createdbLog, $schemaLog -Force -ErrorAction SilentlyContinue
+}

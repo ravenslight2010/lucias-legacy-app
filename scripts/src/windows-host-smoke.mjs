@@ -121,7 +121,7 @@ try {
     "API readiness",
   );
   assert.ok([200, 503].includes(readyProbe.response.status),
-    "Readiness endpoint must return a well-formed response. A database-backed 200 is verified only in Linux disposable-DB CI.");
+    "Readiness endpoint must return a well-formed response. Database-backed 200 is checked in Linux integration tests and the Windows SYSTEM startup simulation.");
   console.log("Windows production loopback smoke passed: web 200, API liveness 200, readiness endpoint responded.");
 } finally {
   await Promise.all([stopChild(web), stopChild(api)]);

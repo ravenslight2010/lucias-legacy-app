@@ -7,18 +7,33 @@ host.
 ## What CI verifies
 
 The Windows CI lane builds the production API and web app, then starts both
-processes on temporary loopback ports. It checks the web page, API liveness,
-and that the readiness endpoint returns a valid health response. Windows CI
-does not have the disposable PostgreSQL service needed to claim database-backed
-readiness is healthy; Linux disposable-PostgreSQL CI owns that assertion.
+processes on temporary loopback ports. Its basic smoke check verifies the web
+page, API liveness, and readiness response shape. A separate Windows startup
+simulation below verifies database-backed readiness against its own disposable
+PostgreSQL cluster.
 
 The Windows installer lifecycle test builds local source archives and uses a
 temporary installation root. It verifies fresh setup, updates that keep
 configuration, source revision recording, and restoration of the previous app
 after an injected build failure. Its setup path does not elevate, use
 `C:\runcalc`, install tools, download a model, create tasks, open firewall rules,
-or retain its temporary files. These tests do not prove Windows UAC, SYSTEM
-task, firewall, PostgreSQL service, or actual machine-wide installer behavior.
+or retain its temporary files. That lifecycle test does not prove Windows UAC,
+firewall setup, PostgreSQL service configuration, or a full machine-wide
+installer run.
+
+On main-branch and manually dispatched Windows CI runs, a startup-recovery
+simulation uses a disposable GitHub-hosted Windows runner. It builds a
+temporary PostgreSQL cluster, registers the same SYSTEM/AtStartup task used by
+setup, starts the task, stops it and its app processes, then starts that task
+again and requires the web page, API liveness, and database-backed readiness to
+return HTTP 200. This exercises the real Windows scheduler and startup script,
+but it is not a machine reboot. After the first successful run, the test stops
+the app task and its processes, restarts the disposable database, and manually
+launches the same SYSTEM task again. This does not verify Windows PostgreSQL
+service autostart, machine boot ordering, or full `Get-Legacy.cmd` setup, which
+still need the isolated elevated-host procedure below. The SYSTEM-task
+simulation is limited to GitHub-hosted runners and does not run on untrusted
+pull-request code.
 
 ## Isolated elevated-host acceptance
 
@@ -76,13 +91,18 @@ than copying configuration contents into test notes.
 ## Fresh install
 
 The isolated-host acceptance steps above cover this real elevated install. CI's
-temporary-root lifecycle test is a separate mock-backed check.
+temporary-root lifecycle test is a separate mock-backed check, while the
+startup-recovery simulation stages the built payload without running the full
+installer or downloading machine tools and models.
 
 ## Restart recovery
 
-Restart recovery is not proved by CI. On the disposable VM, restart Windows,
-then confirm the SYSTEM task restores the listeners and readiness as described
-above. Do not copy raw host logs into CI artifacts or test reports.
+CI automatically simulates a second launch of the SYSTEM startup task and
+checks both listeners plus database-backed readiness. It does not prove a real
+Windows reboot or PostgreSQL boot ordering. For that stronger claim, restart
+Windows on the disposable VM and confirm the SYSTEM task restores the listeners
+and readiness as described above. Do not copy raw host logs into CI artifacts or
+test reports.
 
 ## Update recovery
 

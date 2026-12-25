@@ -1,6 +1,6 @@
 #Requires -Version 5.1
+param([string]$InstallRoot = "C:\runcalc\legacy")
 $ErrorActionPreference = "Continue"
-$InstallRoot = "C:\runcalc\legacy"
 $LogDir = Join-Path $InstallRoot "logs"
 if (-not (Test-Path $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
 $LogFile = Join-Path $LogDir ("start-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
@@ -18,7 +18,9 @@ if (Test-Path $EnvFile) {
   }
 }
 
-$node = "$env:ProgramFiles\nodejs\node.exe"
+$node = [Environment]::GetEnvironmentVariable("LEGACY_NODE_EXE", "Process")
+if ($node -and -not (Test-Path -LiteralPath $node)) { Log "FAIL: configured node executable not found"; exit 1 }
+if (-not $node) { $node = "$env:ProgramFiles\nodejs\node.exe" }
 if (-not (Test-Path $node)) { $node = (Get-Command node -ErrorAction SilentlyContinue).Source }
 if (-not $node) { Log "FAIL: node not found"; exit 1 }
 Log "Using node: $node"

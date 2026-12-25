@@ -14,6 +14,7 @@ if ($TestMode) {
   . (Join-Path $PSScriptRoot "assert-test-install-root.ps1")
   Assert-TestInstallRoot $InstallRoot
 }
+. (Join-Path $PSScriptRoot "register-legacy-startup-task.ps1")
 $NodeVersion = "26.12.1"
 $LogDir = Join-Path $InstallRoot "logs"
 $EnvFile = Join-Path $InstallRoot "config\.env"
@@ -413,14 +414,7 @@ function Register-StartupTask {
     Info "Test mode substituted LuciaLegacyApp and LuciaLegacyHostUpdate scheduled tasks"
     return
   }
-  $startScript = Join-Path $InstallRoot "start-legacy.ps1"
-  $action = New-ScheduledTaskAction -Execute "powershell.exe" `
-    -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$startScript`""
-  $trigger = New-ScheduledTaskTrigger -AtStartup
-  $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
-  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-  Register-ScheduledTask -TaskName "LuciaLegacyApp" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
-  Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue | Out-Null
+  Register-LegacyAppStartupTask -InstallRoot $InstallRoot
   Info "Registered LuciaLegacyApp scheduled task (AtStartup, SYSTEM)"
   $updater = Join-Path $InstallRoot "update-host.ps1"
   Copy-Item (Join-Path $PSScriptRoot "update-host.ps1") $updater -Force
