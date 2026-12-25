@@ -25,12 +25,14 @@ The opt-in Windows installer acceptance job runs on a disposable elevated
 GitHub-hosted Windows runner. It installs the previous source revision, updates
 to the dispatched revision, seeds a unique synthetic record in the installation
 database, and verifies that record remains readable after application readiness
-passes. It then injects a failing build and verifies rollback and retained
-configuration/revision. After uninstall removes the app, it reads the same
-synthetic record directly through the retained PostgreSQL service, then deletes
-the record before the runner is discarded. It also verifies that shared tools
-remain. It makes machine-wide changes only on that ephemeral runner. It does
-not upload installer logs or configuration contents.
+passes. It then injects a failing build and a separate controlled schema-push
+failure, verifies rollback and retained configuration/revision, and confirms
+the restored app starts. After uninstall removes the app, the test reads the
+same synthetic record through the retained PostgreSQL service, then deletes it
+before discarding the runner. It also verifies that shared tools remain. The
+test makes machine-wide changes only on that ephemeral runner and uses only the
+runner's generated configuration and database. It does not upload installer
+logs or configuration contents.
 
 On main-branch and manually dispatched Windows CI runs, a startup-recovery
 simulation uses a disposable GitHub-hosted Windows runner. It builds a
@@ -117,11 +119,14 @@ test reports.
 
 ## Update recovery
 
-The successful update, retained configuration, and injected build-failure
-rollback are covered automatically with disposable data. Real machine-level
-recovery is covered only by the disposable-VM update steps above. Confirm that
-the prior app and installed revision remain intact after the controlled
-failure. Keep installer logs on the VM; do not attach unredacted logs to CI.
+The successful update, retained configuration, and injected build-failure and
+schema-push-failure rollbacks are covered automatically with disposable data.
+The schema failure is triggered only in the temporary update source copy; the
+acceptance test confirms that the prior app payload, installed revision, and
+configuration remain unchanged, verifies that the restored app starts, and
+checks that no application backup files remain. Real machine-level recovery is
+covered only by the disposable-VM update steps above. Keep installer logs on the
+VM; do not attach unredacted logs to CI.
 
 ## Uninstall cleanup
 

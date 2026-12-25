@@ -33,6 +33,7 @@ $uninstallScript = Join-Path $workspace "scripts\legacy\uninstall.ps1"
 $setupLog = Join-Path $logRoot "setup.log"
 $updateLog = Join-Path $logRoot "update.log"
 $failedUpdateLog = Join-Path $logRoot "failed-update.log"
+$schemaFailureLog = Join-Path $logRoot "schema-failure-update.log"
 $uninstallLog = Join-Path $logRoot "uninstall.log"
 $cleanupRequired = $false
 $failure = $null
@@ -173,6 +174,41 @@ function Assert-Revision([string]$Path, [string]$Expected) {
   $actual = (Get-Content -LiteralPath $Path -Raw).Trim()
   Assert ($actual -match "^[0-9a-f]{40}$") "The installed source revision is not a valid Git revision."
   Assert ($actual -eq $Expected) "The installed source revision does not match the expected revision."
+}
+
+function Get-DirectorySnapshot([string]$Path) {
+  Assert (Test-Path -LiteralPath $Path -PathType Container) "The app payload directory is missing."
+  $root = [IO.Path]::GetFullPath($Path).TrimEnd('\') + '\'
+  $entries = @(Get-ChildItem -LiteralPath $Path -Force -Recurse | Sort-Object FullName | ForEach-Object {
+    $relativePath = $_.FullName.Substring($root.Length)
+    if ($_.PSIsContainer) {
+      "D`t$relativePath"
+    } else {
+      $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+      "F`t$relativePath`t$($_.Length)`t$hash"
+    }
+  })
+  $bytes = [Text.Encoding]::UTF8.GetBytes(($entries -join "`n"))
+  $sha256 = [Security.Cryptography.SHA256]::Create()
+  try {
+    $hash = ([BitConverter]::ToString($sha256.ComputeHash($bytes))).Replace("-", "")
+  } finally {
+    $sha256.Dispose()
+  }
+  return [pscustomobject]@{ EntryCount = $entries.Count; Hash = $hash }
+}
+
+function Assert-DirectorySnapshotUnchanged([string]$Path, $Expected) {
+  $actual = Get-DirectorySnapshot $Path
+  Assert ($actual.EntryCount -eq $Expected.EntryCount -and $actual.Hash -eq $Expected.Hash) `
+    "The restored app payload changed during the failed schema update."
+}
+
+function Assert-NoAppBackupArtifacts {
+  $backups = @(Get-ChildItem -LiteralPath $installRoot -Directory -Filter "app.bak-*" -ErrorAction SilentlyContinue)
+  Assert ($backups.Count -eq 0) "A temporary application backup remained after the failed update."
+  $sourceBackups = @(Get-ChildItem -LiteralPath $sourceRoot -Directory -Filter "main.previous-*" -ErrorAction SilentlyContinue)
+  Assert ($sourceBackups.Count -eq 0) "A temporary source backup remained after the failed update."
 }
 
 function Get-ShortcutPaths {
@@ -419,7 +455,63 @@ try {
   Assert ((Get-Content -LiteralPath $appMarkerPath -Raw).Trim() -eq $appMarker) "The restored app marker changed."
   Assert ((Get-FileHash -LiteralPath (Join-Path $previousApp "package.json") -Algorithm SHA256).Hash -eq $previousPackageHash) `
     "The previous app package was not restored after the failed build."
-  Write-Output "Real Windows update rollback passed: prior app, installed revision, and configuration hashes were preserved."
+
+  # Reuse the disposable source copy, but restore its successful build script
+  # and redirect only its schema push to a reserved loopback port.
+  Copy-Item -LiteralPath (Join-Path $sourcePath "package.json") -Destination $failedPackagePath -Force
+  $schemaConfigPath = Join-Path $failedSource "lib\db\drizzle.config.ts"
+  Assert (Test-Path -LiteralPath $schemaConfigPath -PathType Leaf) "The database schema config is missing from the test source."
+  $schemaFailureInjection = @'
+if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
+  console.error("controlled-schema-push-unreachable-database");
+  process.env.DATABASE_URL = "postgresql://lucia_acceptance:synthetic-only@127.0.0.1:1/lucia_acceptance";
+}
+'@
+  $schemaConfig = $schemaFailureInjection + "`r`n" + (Get-Content -LiteralPath $schemaConfigPath -Raw)
+  [IO.File]::WriteAllText($schemaConfigPath, $schemaConfig, $utf8NoBom)
+  $appSnapshot = Get-DirectorySnapshot $previousApp
+
+  $previousSchemaFailureFlag = [Environment]::GetEnvironmentVariable("LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH", "Process")
+  try {
+    $env:LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH = "1"
+    $stage = "running the injected schema-push failure and verifying rollback"
+    Write-Output "Acceptance stage: $stage"
+    $schemaSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+      @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot) $schemaFailureLog
+  } finally {
+    if ($null -eq $previousSchemaFailureFlag) {
+      Remove-Item Env:LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH -ErrorAction SilentlyContinue
+    } else {
+      $env:LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH = $previousSchemaFailureFlag
+    }
+  }
+
+  Assert ($schemaSetupExit -ne 0) "The controlled schema-push failure unexpectedly succeeded."
+  $schemaFailureOutput = Get-Content -LiteralPath $schemaFailureLog -Raw
+  Assert ($schemaFailureOutput -match "Database schema push failed") "The update failed before reporting a schema-push failure."
+  $schemaPushLogPath = Join-Path $installRoot "logs\schema-push.log"
+  Assert (Test-Path -LiteralPath $schemaPushLogPath -PathType Leaf) "The schema-push log was not created."
+  $schemaPushOutput = Get-Content -LiteralPath $schemaPushLogPath -Raw
+  Assert ($schemaPushOutput -match "controlled-schema-push-unreachable-database") `
+    "The real schema-push command did not use the controlled synthetic database target."
+  Assert ($schemaPushOutput -match "ECONNREFUSED|connect") `
+    "The schema push did not fail while connecting to the controlled loopback database."
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert ((Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant() -eq $failedRevision) `
+    "The failed schema revision was not left pending."
+  Assert-ConfigHashesUnchanged $baselineConfig
+  Assert-DirectorySnapshotUnchanged $previousApp $appSnapshot
+  Assert ((Get-Content -LiteralPath $appMarkerPath -Raw).Trim() -eq $appMarker) "The restored app marker changed after the schema failure."
+  Assert-NoAppBackupArtifacts
+
+  $stage = "restarting the restored app after schema-push rollback"
+  Write-Output "Acceptance stage: $stage"
+  Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop | Out-Null
+  Start-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop
+  Wait-ForApplicationProbes
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert-ConfigHashesUnchanged $baselineConfig
+  Write-Output "Real Windows update rollback passed: build and schema failures preserved the prior app, installed revision, and configuration; the restored app started successfully."
 } catch {
   $failure = "{0}: {1}" -f $stage, [string]$_
 } finally {
@@ -496,6 +588,12 @@ try {
             $cleanupFailure = "Synthetic database record cleanup failed: $_"
           }
         }
+      }
+      if (Test-Path -LiteralPath $testRoot) {
+        $cleanupFailure = "The disposable update source files were not removed."
+      }
+      if (Test-Path -LiteralPath $logRoot) {
+        $cleanupFailure = "The disposable installer logs were not removed."
       }
     }
     $databasePassword = $null
