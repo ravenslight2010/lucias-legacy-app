@@ -87,6 +87,25 @@ function assertWorkflowGuidanceMatchesDefinitions(sourceGuidance, workflowSource
   }
 }
 
+function assertPlaywrightSuiteOptionsAreRouted(source) {
+  const suiteInput = /^      suite:[ \t]*\r?\n([\s\S]*?)(?=^      [a-z][a-z0-9_-]*:[ \t]*$|^[^\s#])/m
+    .exec(source);
+  assert.ok(suiteInput, "Playwright must define a manual suite input");
+  const optionsMatch = /^        options:[ \t]*\[([^\]]*)\][ \t]*$/m.exec(suiteInput[1]);
+  assert.ok(optionsMatch, "Playwright's manual suite input must declare its choices");
+
+  const options = optionsMatch[1].split(",").map((option) =>
+    option.trim().replace(/^(['"])(.*)\1$/, "$2"));
+  assert.ok(options.length > 0 && options.every(Boolean), "Playwright suite choices must not be empty");
+  assert.equal(new Set(options).size, options.length, "Playwright suite choices must be unique");
+
+  for (const option of options) {
+    const matrix = browserCiMatrix(option);
+    assert.ok(Array.isArray(matrix.include) && matrix.include.length > 0,
+      `Playwright suite "${option}" must route to at least one browser lane`);
+  }
+}
+
 test("workflow actions are pinned and pull requests cannot use trusted-target execution", () => {
   for (const name of readdirSync(workflowDirectory).filter((name) => name.endsWith(".yml"))) {
     const source = read(name);
@@ -604,6 +623,24 @@ test("bounded manual calibration retains every full-engine shard and routine CI 
   assert.match(read("playwright.yml"), /BROWSER_SUITE: \$\{\{ inputs\.suite \|\| 'all' \}\}/);
   assert.match(read("playwright.yml"), /!matrix\.baseline_capture/);
   assert.match(read("playwright.yml"), /args\+=\(e2e\/visual-regression\.spec\.ts --update-snapshots\)/);
+});
+
+test("every manual Playwright suite choice reaches a routed browser lane", () => {
+  const source = read("playwright.yml");
+  assertPlaywrightSuiteOptionsAreRouted(source);
+
+  const addedOption = source.replace(
+    "options: [all,",
+    "options: [unrouted-suite, all,",
+  );
+  assert.notEqual(addedOption, source, "mutation must add an option to workflow_dispatch");
+  assert.throws(() => assertPlaywrightSuiteOptionsAreRouted(addedOption),
+    /Unknown browser CI scope: unrouted-suite/);
+
+  const renamedOption = source.replace("webkit-calibration", "webkit-calibration-renamed");
+  assert.notEqual(renamedOption, source, "mutation must rename a declared suite option");
+  assert.throws(() => assertPlaywrightSuiteOptionsAreRouted(renamedOption),
+    /Unknown browser CI scope: webkit-calibration-renamed/);
 });
 
 test("CSP checks trust a disposable CA without disabling certificate verification", () => {
