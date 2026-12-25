@@ -36,6 +36,14 @@ function New-SourceArchive([string]$Name, [string]$Revision, [string]$Marker) {
   return $archivePath
 }
 
+function New-AppBackup([string]$Name, [string]$Marker) {
+  $backupPath = Join-Path $installRoot $Name
+  New-Item -ItemType Directory -Path $backupPath -Force | Out-Null
+  Set-Content -LiteralPath (Join-Path $backupPath "package.json") -Value '{"name":"installer-backup-fixture","version":"1.0.0"}' -Encoding ASCII
+  Set-Content -LiteralPath (Join-Path $backupPath "fixture-marker.txt") -Value $Marker -Encoding ASCII
+  return $backupPath
+}
+
 function Invoke-Bootstrap([string]$ArchivePath, [string]$Revision) {
   return Invoke-PowerShell $bootstrapScript @(
     "-InstallRoot", $installRoot, "-TestMode", "-CommitSha", $Revision, "-ArchivePath", $ArchivePath
@@ -102,6 +110,47 @@ try {
   Assert ($updateCommit.ExitCode -eq 0) "Updated source revision commit failed."
   Assert ((Get-Content (Join-Path $installRoot "config\source-sha.txt") -Raw).Trim() -eq $revisionTwo) "Successful update did not record the new source revision."
   Assert (-not (Test-Path (Join-Path $installRoot "config\source-sha.pending.txt"))) "Successful update left a pending revision."
+
+  $previousAppBackups = @(Get-ChildItem -LiteralPath $installRoot -Directory -Filter "app.bak-*")
+  foreach ($previousBackup in $previousAppBackups) {
+    Move-Item -LiteralPath $previousBackup.FullName -Destination (Join-Path $fixtureRoot ("prior-" + $previousBackup.Name))
+  }
+  $invalidRecoveryBackup = Join-Path $installRoot "app.bak-21000101-000000-cccccccccccccccccccccccccccccccc"
+  New-Item -ItemType Directory -Path $invalidRecoveryBackup -Force | Out-Null
+  Set-Content -LiteralPath (Join-Path $invalidRecoveryBackup "fixture-marker.txt") -Value "invalid-backup" -Encoding ASCII
+  Set-Content -LiteralPath (Join-Path $invalidRecoveryBackup "package.json") -Value "{ invalid-json" -Encoding ASCII
+  Remove-Item -LiteralPath (Join-Path $installRoot "app") -Recurse -Force
+  $invalidOnlyRecovery = Invoke-Setup $sourcePath
+  Assert ($invalidOnlyRecovery.ExitCode -ne 0) "Setup continued despite finding no valid preserved app backup."
+  Assert ($invalidOnlyRecovery.Output -match "no preserved backup contains a valid package\.json") "Invalid-backup diagnostics did not explain why recovery stopped."
+  Assert ($invalidOnlyRecovery.Output -match "restore it to") "Invalid-backup diagnostics did not provide recovery instructions."
+  Assert (-not (Test-Path -LiteralPath (Join-Path $installRoot "app"))) "Setup created an app folder after rejecting every preserved backup."
+  Assert ((Get-Content -LiteralPath (Join-Path $invalidRecoveryBackup "package.json") -Raw).Trim() -eq "{ invalid-json") "Setup changed or discarded the invalid preserved backup."
+
+  $olderRecoveryBackup = New-AppBackup "app.bak-20980101-000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "older-recovery-payload"
+  $newestRecoveryBackup = New-AppBackup "app.bak-20990101-000000-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" "newest-recovery-payload"
+
+  $recoveredButFailedUpdate = Invoke-Setup $sourcePath "build"
+  Assert ($recoveredButFailedUpdate.ExitCode -ne 0) "Injected build failure after recovery unexpectedly succeeded."
+  Assert ($recoveredButFailedUpdate.Output.Contains("Recovered missing app from preserved backup $newestRecoveryBackup")) "Setup did not select the newest valid preserved backup."
+  Assert ((Get-Content (Join-Path $installRoot "app\fixture-marker.txt") -Raw).Trim() -eq "newest-recovery-payload") "Failed update did not restore the recovered newest valid app."
+  Assert ((Get-Content (Join-Path $olderRecoveryBackup "fixture-marker.txt") -Raw).Trim() -eq "older-recovery-payload") "Recovery changed the older preserved backup."
+  Assert ((Get-Content (Join-Path $newestRecoveryBackup "fixture-marker.txt") -Raw).Trim() -eq "newest-recovery-payload") "Recovery changed the newest preserved backup."
+  Assert ((Get-Content (Join-Path $invalidRecoveryBackup "fixture-marker.txt") -Raw).Trim() -eq "invalid-backup") "Recovery changed the invalid backup."
+
+  Remove-Item -LiteralPath (Join-Path $installRoot "app") -Recurse -Force
+  $failedRecovery = Invoke-Setup $sourcePath "recovery"
+  Assert ($failedRecovery.ExitCode -ne 0) "Injected preserved-app recovery failure unexpectedly succeeded."
+  Assert ($failedRecovery.Output -match "Simulated app backup recovery failure") "Recovery failure diagnostics did not identify the failure."
+  Assert ($failedRecovery.Output.Contains("The preserved backup remains at $newestRecoveryBackup")) "Recovery failure did not provide clear instructions and the preserved backup location."
+  Assert (-not (Test-Path -LiteralPath (Join-Path $installRoot "app"))) "Failed recovery left an incomplete app folder."
+  Assert ((Get-Content (Join-Path $newestRecoveryBackup "fixture-marker.txt") -Raw).Trim() -eq "newest-recovery-payload") "Failed recovery changed or discarded the preserved backup."
+  Assert (@(Get-ChildItem -LiteralPath $installRoot -Directory -Filter "app.recovery-*").Count -eq 0) "Failed recovery left a partial staging folder."
+
+  $recoveryRetry = Invoke-Setup $sourcePath
+  Assert ($recoveryRetry.ExitCode -eq 0) "Setup did not recover from the preserved backup on retry."
+  Assert ((Get-Content (Join-Path $installRoot "app\fixture-marker.txt") -Raw).Trim() -eq "second-payload") "Setup retry did not complete the pending app update."
+  Assert ((Get-Content (Join-Path $newestRecoveryBackup "fixture-marker.txt") -Raw).Trim() -eq "newest-recovery-payload") "Successful recovery retry changed or discarded the preserved backup."
 
   $unsafeBootstrap = Invoke-PowerShell $bootstrapScript @(
     "-InstallRoot", "C:\runcalc\legacy", "-TestMode", "-CommitSha", $revisionOne, "-ArchivePath", $archiveOne
