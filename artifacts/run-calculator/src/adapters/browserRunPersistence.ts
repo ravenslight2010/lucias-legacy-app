@@ -9,10 +9,75 @@ import {
 } from "../types";
 import { browserRecordStore, recordCodec } from "./browserRecordStore";
 import { legacyFrontlineConsumption } from "@workspace/live-calc";
+import type {
+  PendingRunValueEdit,
+  PendingRunValueEdits,
+  PersistedFieldSnapshot,
+} from "../domain/runValueLocalEdits";
 
 /** Browser-only cache adapter. Domain conflict policy deliberately lives elsewhere. */
 const UPDATED_KEY = "run-calc-runvalues-updated";
+const FIELD_VERSIONS_KEY = "run-calc-runvalues-field-versions";
+const LOCAL_EDITS_PREFIX = "run-calc-runvalues-local-edits:";
 const WRITE_EVENT = "run-calculator:run-values-written";
+const FORM_VALUE_FIELDS = new Set([
+  ...Object.keys(DEFAULT_VALUES),
+  "pressOvenMin",
+  "frontlineMin",
+]);
+
+function isFieldSnapshot(value: unknown): value is PersistedFieldSnapshot {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const snapshot = value as Record<string, unknown>;
+  return typeof snapshot.present === "boolean"
+    && (!snapshot.present || Object.prototype.hasOwnProperty.call(snapshot, "value"));
+}
+
+function decodePendingRunValueEdits(value: unknown): PendingRunValueEdits | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const decoded: PendingRunValueEdits = {};
+  for (const [field, candidate] of Object.entries(value)) {
+    if (!FORM_VALUE_FIELDS.has(field) || !candidate || typeof candidate !== "object") continue;
+    const edit = candidate as Record<string, unknown>;
+    if (!isFieldSnapshot(edit.before) || !isFieldSnapshot(edit.after)) continue;
+    const persistedAfter = isFieldSnapshot(edit.persistedAfter) ? edit.persistedAfter : undefined;
+    const localHistory = Array.isArray(edit.localHistory)
+      ? edit.localHistory.filter(isFieldSnapshot).slice(-8)
+      : [];
+    decoded[field as keyof FormValues] = {
+      before: edit.before,
+      after: edit.after,
+      fieldVersion:
+        typeof edit.fieldVersion === "number"
+        && Number.isSafeInteger(edit.fieldVersion)
+        && edit.fieldVersion >= 0
+          ? edit.fieldVersion
+          : 0,
+      ...(persistedAfter ? { persistedAfter } : {}),
+      ...(localHistory.length ? { localHistory } : {}),
+    } satisfies PendingRunValueEdit;
+  }
+  return decoded;
+}
+
+function decodeRunValueFieldVersions(value: unknown): Record<string, Record<string, number>> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const decoded: Record<string, Record<string, number>> = {};
+  for (const [runId, candidate] of Object.entries(value).slice(0, 50)) {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
+    const versions: Record<string, number> = {};
+    for (const [field, version] of Object.entries(candidate).slice(0, 300)) {
+      if (
+        FORM_VALUE_FIELDS.has(field)
+        && typeof version === "number"
+        && Number.isSafeInteger(version)
+        && version >= 0
+      ) versions[field] = version;
+    }
+    if (Object.keys(versions).length > 0) decoded[runId] = versions;
+  }
+  return decoded;
+}
 
 function normalize(values: Record<string, unknown>, raw: Record<string, unknown>): FormValues {
   Object.assign(values, legacyFrontlineConsumption(raw));
@@ -76,6 +141,25 @@ export function loadRunValuesUpdated(): Record<string, number> {
     (value): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0,
   )).read();
 }
+
+export function loadRunValueFieldVersions(): Record<string, Record<string, number>> {
+  return browserRecordStore.record(
+    FIELD_VERSIONS_KEY,
+    () => ({}),
+    { decode: decodeRunValueFieldVersions },
+  ).read();
+}
+
+export function saveRunValueFieldVersions(
+  versions: Record<string, Record<string, number>>,
+): void {
+  const decoded = decodeRunValueFieldVersions(versions);
+  browserRecordStore.record(
+    FIELD_VERSIONS_KEY,
+    () => ({}),
+    { decode: decodeRunValueFieldVersions },
+  ).write(decoded ?? {});
+}
 export function saveRunValuesUpdated(values: Record<string, number>): void {
   browserRecordStore.record(UPDATED_KEY, () => ({}), recordCodec(
     (value): value is number => typeof value === "number",
@@ -85,4 +169,28 @@ export function markRunValuesUpdated(id: string, timestamp = Date.now()): void {
   const values = loadRunValuesUpdated();
   values[id] = timestamp;
   saveRunValuesUpdated(values);
+}
+
+export function loadRunValueLocalEdits(id: string): PendingRunValueEdits {
+  return browserRecordStore.record(
+    `${LOCAL_EDITS_PREFIX}${id}`,
+    () => ({}),
+    { decode: decodePendingRunValueEdits },
+  ).read();
+}
+
+export function saveRunValueLocalEdits(
+  id: string,
+  edits: PendingRunValueEdits,
+): void {
+  const record = browserRecordStore.record(
+    `${LOCAL_EDITS_PREFIX}${id}`,
+    () => ({}),
+    { decode: decodePendingRunValueEdits },
+  );
+  if (Object.keys(edits).length === 0) {
+    record.remove();
+    return;
+  }
+  record.write(edits);
 }

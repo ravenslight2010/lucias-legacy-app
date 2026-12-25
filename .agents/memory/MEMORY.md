@@ -25,3 +25,5 @@
 - [Live calculation test snapshots](live-calculation-test-snapshots.md) — compare displayed values to their exact adopted server frame, not a later independent projection.
 - [Delayed form-write rebasing](delayed-form-write-rebase.md) — same-field delayed writes yield to newer canonical state while preserving unrelated local edits.
 - [Run lifecycle baseline ordering](run-lifecycle-baseline.md) — persist a new blank-run baseline before Start; hold auto-tracking until its canonical receipt is adopted.
+- [Main and Replit branch sync](main-replit-sync.md) — the user created `Replit` as a bridge to keep GitHub `main` and local `main` aligned in both directions.
+- [Playwright cache location](playwright-cache-location.md) — resolve the configured browser-cache path before cleanup; workspace caches may hold multiple engines.

@@ -10,10 +10,17 @@ export {
   type StagedItemRevision,
   type StagedItemSnapshot,
 } from "./stagedItems";
+export {
+  carryRunValueFieldVersions,
+  stampChangedRunValueFieldVersions,
+  type RunValueFieldVersions,
+  type RunValueVersionIdMapping,
+} from "./runValueFieldVersions";
 
 export const SYNC_DELTA_MAP_SECTIONS = [
   "runValues",
   "runValuesUpdatedAt",
+  "runValueFieldVersions",
   "packagingProgress",
 ] as const;
 

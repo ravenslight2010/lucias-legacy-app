@@ -62,3 +62,9 @@ overwrite a later tab click and make unrelated dialog interactions flaky.
 **How to apply:** Browser helpers should first recognize an already-active
 destination, then wait on content that appears only after the deferred
 navigation finishes before proceeding.
+
+Every `@focused-only` browser case needs a named automated lane.
+
+**Why:** Full Chromium/WebKit inventory contracts intentionally exclude focused cases, so a tagged test can disappear from the default suite unless a focused CI lane selects it.
+
+**How to apply:** When adding or converting a focused regression, assign its Playwright config and grep/project selection in the CI matrix and keep the skip/lane inventory test aligned.

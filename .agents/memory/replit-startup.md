@@ -74,3 +74,15 @@ native engine verification is intended to run on the configured GitHub runner.
 **How to apply:** Treat this exact launch error as local host setup, not an
 application regression; use the pinned CI runner for WebKit verification unless
 the local runtime dependencies are explicitly provisioned.
+
+The pnpm executable can report Node 24 from its own runtime while a shell
+`node --version` reports Node 26.
+
+**Why:** The package manager emitted an engine warning even though direct Node
+commands in the same checkout used the required runtime, making the warning
+look like a project runtime failure.
+
+**How to apply:** Check the shell's `node --version` separately from pnpm's
+engine warning before diagnosing a package-script failure; confirm the actual
+failed command and missing prerequisites rather than treating the warning as
+the cause.

@@ -23,7 +23,18 @@ if (-not (Test-Path $node)) { $node = (Get-Command node -ErrorAction SilentlyCon
 if (-not $node) { Log "FAIL: node not found"; exit 1 }
 Log "Using node: $node"
 
-$svc = Get-Service -Name "postgresql*" -ErrorAction SilentlyContinue | Select-Object -First 1
+function Get-ConfiguredPostgresService([string]$ServiceNameFile) {
+  if (Test-Path -LiteralPath $ServiceNameFile) {
+    $serviceName = (Get-Content -LiteralPath $ServiceNameFile -Raw).Trim()
+    if ($serviceName -notmatch '^[A-Za-z0-9_.-]+$') { return $null }
+    return Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+  }
+  # Compatibility for installs created before setup saved the selected name.
+  return Get-Service -Name "postgresql*" -ErrorAction SilentlyContinue | Select-Object -First 1
+}
+
+$serviceNameFile = Join-Path $InstallRoot "config\postgres-service-name.txt"
+$svc = Get-ConfiguredPostgresService $serviceNameFile
 if ($svc -and $svc.Status -ne "Running") { Start-Service $svc.Name; Start-Sleep 5; Log "Started $($svc.Name)" }
 
 $app = Join-Path $InstallRoot "app"

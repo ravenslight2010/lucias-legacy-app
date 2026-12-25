@@ -13,6 +13,7 @@ import {
   type AutoTrackClaim,
 } from "./autoTrackCoordination";
 import { emptySyncData } from "./syncContract";
+import { stampChangedRunValueFieldVersions } from "@workspace/sync-contract";
 import { appendSyncOutboxEvent } from "./syncOutbox";
 import { replaceFreezerAlertProjection } from "./freezerAlertProjection";
 
@@ -205,6 +206,10 @@ export async function executeAutoTrackClaim(
             });
           }
         }
+        canonicalData = stampChangedRunValueFieldVersions(
+          existing?.data ?? emptySyncData(date),
+          canonicalData,
+        );
         if (applied.outcome === "accepted" && applied.inventoryConsumption?.kind === "sauce-barrel") {
           const consumption = applied.inventoryConsumption;
           await dependencies.consumeSauceBarrelInTransaction(

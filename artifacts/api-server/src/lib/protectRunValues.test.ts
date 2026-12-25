@@ -8,7 +8,13 @@
 // guard applies to both paths so an empty run value cannot erase populated data.
 
 import { describe, it, expect } from "vitest";
-import { protectRunValues, sanitizeSyncPayload, isSyncPayloadTooLarge, capMergedResult } from "./protectRunValues";
+import {
+  protectRunValues,
+  sanitizeSyncPayload,
+  isSyncPayloadTooLarge,
+  capMergedResult,
+  MergedRunStateWouldBeDroppedError,
+} from "./protectRunValues";
 
 type Payload = {
   runValues: Record<string, Record<string, unknown>>;
@@ -1152,6 +1158,22 @@ describe("sanitizeSyncPayload", () => {
     expect(Object.keys(out.runValues as object).length).toBe(50);
   });
 
+  it("preserves prototype-named run keys as data without mutating prototypes", () => {
+    const payload = JSON.parse(
+      '{"runValues":{"__proto__":{"casesNeeded":12}},"runValueFieldVersions":{"__proto__":{"__proto__":3}}}',
+    ) as Record<string, unknown>;
+    const out = sanitizeSyncPayload(payload) as Record<string, unknown>;
+    const runValues = out.runValues as Record<string, unknown>;
+    const versions = out.runValueFieldVersions as Record<string, Record<string, number>>;
+
+    expect(Object.hasOwn(runValues, "__proto__")).toBe(true);
+    expect(runValues["__proto__"]).toEqual({ casesNeeded: 12 });
+    expect(Object.hasOwn(versions, "__proto__")).toBe(true);
+    expect(Object.hasOwn(versions["__proto__"], "__proto__")).toBe(true);
+    expect(versions["__proto__"]["__proto__"]).toBe(3);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
   it("caps runValuesUpdatedAt at MAX_RUNS (50) keys", () => {
     const runValuesUpdatedAt: Record<string, unknown> = {};
     for (let i = 0; i < 60; i++) runValuesUpdatedAt[`r${i}`] = Date.now();
@@ -1217,6 +1239,37 @@ describe("capMergedResult", () => {
     const result = capMergedResult(merged) as Record<string, unknown>;
     expect(result.brands).toEqual(["Brand A", "Brand B"]);
     expect(byteSize(result)).toBeLessThanOrEqual(MAX_BYTES);
+  });
+
+  it("rejects a merged cap that would drop retained run values or revisions", () => {
+    const merged = {
+      runValues: { run: { operatorNote: "x".repeat(MAX_BYTES) } },
+      runValuesUpdatedAt: { run: 1 },
+      runValueFieldVersions: { run: { operatorNote: 1 } },
+      dayState: { runs: [] },
+    };
+
+    expect(() => capMergedResult(merged, { rejectIfRunStateWouldBeDropped: true }))
+      .toThrow(MergedRunStateWouldBeDroppedError);
+    expect((merged.runValues.run as Record<string, string>).operatorNote).toBe("x".repeat(MAX_BYTES));
+  });
+
+  it("preserves prototype-shaped run and revision keys as data while capping", () => {
+    const merged = JSON.parse(
+      '{"runValues":{"__proto__":{"field":1}},"runValuesUpdatedAt":{"__proto__":1},"runValueFieldVersions":{"__proto__":{"__proto__":4}},"brandFlavors":{"__proto__":["flavor"]}}',
+    ) as Record<string, unknown>;
+
+    const result = capMergedResult(merged) as Record<string, unknown>;
+    const values = result.runValues as Record<string, unknown>;
+    const revisions = result.runValueFieldVersions as Record<string, Record<string, number>>;
+    const flavors = result.brandFlavors as Record<string, string[]>;
+
+    expect(Object.hasOwn(values, "__proto__")).toBe(true);
+    expect(Object.hasOwn(revisions, "__proto__")).toBe(true);
+    expect(Object.hasOwn(revisions.__proto__, "__proto__")).toBe(true);
+    expect(revisions.__proto__.__proto__).toBe(4);
+    expect(Object.hasOwn(flavors, "__proto__")).toBe(true);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
   it("drops brandFlavors when blob exceeds 512 KB via disjoint pushes", () => {

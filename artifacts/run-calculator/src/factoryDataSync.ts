@@ -43,6 +43,7 @@ const readReceipts = new WeakMap<object, { epoch: number; order: number; writeEp
 let adoptedWriteEpoch = "unbound";
 let memoryQueue: FactoryQueueOp[] | null = null;
 let flushInFlight: Promise<void> | null = null;
+let onlineDirectoryRetry: Promise<void> | null = null;
 const settings = new Map<string, unknown>();
 const directoryReads = createDocumentReadScope(typeof window === "undefined" ? null : window);
 type FactoryQueueOp = { key: string; value: unknown; updatedAt: number; g: number; undoEpoch?: string };
@@ -52,7 +53,8 @@ export type FactoryDataMap = Record<string, FactoryDataEntry>;
 export function setFactoryDataIdentity(identity: string | null, writable: boolean): void {
   if (identity === scopeIdentity && writable === canWrite) return;
   scopeIdentity = identity; canWrite = writable; scopeEpoch++; adoptedWriteEpoch = "unbound";
-  memoryQueue = null; flushInFlight = null; reconnectFlushRequested = false; settings.clear();
+  memoryQueue = null; flushInFlight = null; reconnectFlushRequested = false;
+  onlineDirectoryRetry = null; settings.clear();
   setFactoryDirectoryIdentity(identity);
   notifyFactoryDirectory();
 }
@@ -320,8 +322,25 @@ export function flushFactoryQueue(): Promise<void> {
   flushInFlight = request;
   return request;
 }
+function retryFactoryDirectoryOnReconnect(): void {
+  if (!scopeIdentity || factoryDirectoryState().status === "ready" || onlineDirectoryRetry) return;
+  const retry = Promise.resolve().then(async () => {
+    try {
+      const data = await fetchFactoryData();
+      hydrateFromServer(data);
+      await flushFactoryQueue();
+    } catch {
+      // Keep saved commands pending; the retry button or the next reconnect can try again.
+    }
+  });
+  onlineDirectoryRetry = retry;
+  void retry.finally(() => {
+    if (onlineDirectoryRetry === retry) onlineDirectoryRetry = null;
+  });
+}
 if (typeof window !== "undefined") {
   window.addEventListener("online", () => {
+    retryFactoryDirectoryOnReconnect();
     if (flushInFlight) {
       reconnectFlushRequested = true;
       return;
@@ -518,5 +537,6 @@ export function resetFactoryDataSyncForTests(): void {
   scopeIdentity = null; canWrite = false; scopeEpoch++; generation = 0;
   adoptedWriteEpoch = "unbound";
   memoryQueue = null; flushInFlight = null; reconnectFlushRequested = false;
+  onlineDirectoryRetry = null;
   settings.clear(); resetFactoryDirectoryForTests();
 }
