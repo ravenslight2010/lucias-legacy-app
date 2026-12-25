@@ -377,6 +377,34 @@ test("Firefox runs the isolated authenticated lifecycle and reconnect scenarios"
   assert.match(config, /retries: 0/);
 });
 
+test("every Playwright lane cache group covers exactly its declared engines", () => {
+  const scopes = [
+    "all",
+    "full-browsers",
+    "webkit",
+    "webkit-calibration",
+    "full-browser-diagnostics",
+    "webkit-dialog-speed-diagnostic",
+    "baseline-repairs",
+    "manager-diagnostic",
+    "sync-diagnostic",
+    "pwa-diagnostic",
+    "visual-baselines",
+  ];
+
+  for (const scope of scopes) {
+    for (const lane of browserCiMatrix(scope).include) {
+      const engines = lane.browsers.trim().split(/\s+/).sort();
+      const cacheEngines = lane.browser_cache.split("-").sort();
+      assert.deepEqual(
+        cacheEngines,
+        engines,
+        `${scope}/${lane.lane}: browser cache group must match installed engines`,
+      );
+    }
+  }
+});
+
 test("toolchain changes run an isolated cold Chromium and WebKit setup smoke", () => {
   const source = read("playwright.yml");
   const detection = source.slice(
@@ -776,6 +804,26 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     /restore-keys:[\s\S]*matrix\.browser_cache \}\}-/,
   );
   assert.match(browserCacheBlock, /same lockfile, runner, and browser group/);
+  const restoreKey = /^          key: (.+)$/m.exec(browserCacheBlock)?.[1];
+  assert.ok(restoreKey, "browser cache restore must declare a cache key");
+  assert.ok(
+    restoreKey.includes("${{ matrix.browser_cache }}"),
+    "browser cache restore must use the lane's matrix cache group",
+  );
+  const saveStart = source.indexOf("Save verified Playwright browser downloads");
+  const saveEnd = source.indexOf("Set the Playwright Chromium executable", saveStart);
+  const browserCacheSaveBlock = source.slice(saveStart, saveEnd);
+  const saveKey = /^          key: (.+)$/m.exec(browserCacheSaveBlock)?.[1];
+  assert.ok(saveKey, "browser cache save must declare a cache key");
+  assert.ok(
+    saveKey.includes("${{ matrix.browser_cache }}"),
+    "browser cache save must use the lane's matrix cache group",
+  );
+  assert.equal(
+    saveKey,
+    restoreKey,
+    "browser cache restore and save must use the same matrix-scoped key",
+  );
   const resultReporter = readFileSync(
     new URL(
       "../../artifacts/run-calculator/scripts/report-ci-browser-results.mjs",
