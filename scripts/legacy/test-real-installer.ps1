@@ -219,7 +219,7 @@ function Get-DirectorySnapshot([string]$Path) {
 function Assert-DirectorySnapshotUnchanged([string]$Path, $Expected) {
   $actual = Get-DirectorySnapshot $Path
   Assert ($actual.EntryCount -eq $Expected.EntryCount -and $actual.Hash -eq $Expected.Hash) `
-    "The restored app payload changed during the failed schema update."
+    "The restored app payload changed during the failed update."
 }
 
 function Assert-NoAppBackupArtifacts {
@@ -312,8 +312,8 @@ function Wait-ForApplicationProbes {
   throw "The updated web, API liveness, and API readiness probes did not all return HTTP 200."
 }
 
-function New-FailureRevision([string]$BaseRevision) {
-  $bytes = [Text.Encoding]::UTF8.GetBytes("controlled-failed-build-$BaseRevision")
+function New-FailureRevision([string]$BaseRevision, [string]$FailureKind = "build") {
+  $bytes = [Text.Encoding]::UTF8.GetBytes("controlled-failed-$FailureKind-$BaseRevision")
   $sha1 = [Security.Cryptography.SHA1]::Create()
   try {
     return ([BitConverter]::ToString($sha1.ComputeHash($bytes))).Replace("-", "").ToLowerInvariant()
@@ -511,6 +511,42 @@ try {
   Assert ((Get-FileHash -LiteralPath (Join-Path $previousApp "package.json") -Algorithm SHA256).Hash -eq $previousPackageHash) `
     "The previous app package was not restored after the failed build."
 
+  $appSnapshot = Get-DirectorySnapshot $previousApp
+  $dependencyFailureRevision = New-FailureRevision $updateRevision "dependency-install"
+  Assert ($dependencyFailureRevision -ne $updateRevision) "The controlled dependency-failure revision did not change."
+  Set-Content -LiteralPath $pendingRevisionPath -Value $dependencyFailureRevision -Encoding ASCII
+  $stage = "running both injected dependency-install failures and verifying rollback"
+  Write-Output "Acceptance stage: $stage"
+  $dependencyFailureLog = Join-Path $logRoot "dependency-failure-update.log"
+  $dependencySetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+    @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot, "-AcceptanceTestFailDependencyInstall") `
+    $dependencyFailureLog
+  Assert ($dependencySetupExit -ne 0) "The controlled dependency-install failure unexpectedly succeeded."
+  $dependencyFailureOutput = Get-Content -LiteralPath $dependencyFailureLog -Raw
+  Assert ($dependencyFailureOutput -match "Acceptance test forced frozen-lockfile dependency install failure") `
+    "The frozen-lockfile dependency-install attempt was not controlled."
+  Assert ($dependencyFailureOutput -match "Acceptance test forced fallback dependency install failure") `
+    "The fallback dependency-install attempt was not controlled."
+  Assert ($dependencyFailureOutput -match "Dependency installation failed after both attempts") `
+    "The update did not stop after both dependency-install attempts failed."
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert ((Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant() -eq $dependencyFailureRevision) `
+    "The failed dependency-install revision was not left pending."
+  Assert-ConfigHashesUnchanged $baselineConfig
+  Assert-DirectorySnapshotUnchanged $previousApp $appSnapshot
+  Assert ((Get-Content -LiteralPath $appMarkerPath -Raw).Trim() -eq $appMarker) `
+    "The previous app marker changed after dependency-install rollback."
+  Assert-NoAppBackupArtifacts
+
+  $stage = "starting the restored app after dependency-install rollback"
+  Write-Output "Acceptance stage: $stage"
+  Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop | Out-Null
+  Start-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop
+  Wait-ForApplicationProbes
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert-ConfigHashesUnchanged $baselineConfig
+  $appSnapshot = Get-DirectorySnapshot $previousApp
+
   # Reuse the disposable source copy, but restore its successful build script
   # and redirect only its schema push to a reserved loopback port.
   Copy-Item -LiteralPath (Join-Path $sourcePath "package.json") -Destination $failedPackagePath -Force
@@ -524,7 +560,9 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
 '@
   $schemaConfig = $schemaFailureInjection + "`r`n" + (Get-Content -LiteralPath $schemaConfigPath -Raw)
   [IO.File]::WriteAllText($schemaConfigPath, $schemaConfig, $utf8NoBom)
-  $appSnapshot = Get-DirectorySnapshot $previousApp
+  $schemaFailureRevision = New-FailureRevision $updateRevision "schema-push"
+  Assert ($schemaFailureRevision -ne $updateRevision) "The controlled schema-failure revision did not change."
+  Set-Content -LiteralPath $pendingRevisionPath -Value $schemaFailureRevision -Encoding ASCII
 
   $previousSchemaFailureFlag = [Environment]::GetEnvironmentVariable("LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH", "Process")
   try {
@@ -552,7 +590,7 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
   Assert ($schemaPushOutput -match "ECONNREFUSED|connect") `
     "The schema push did not fail while connecting to the controlled loopback database."
   Assert-Revision $installedRevisionPath $updateRevision
-  Assert ((Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant() -eq $failedRevision) `
+  Assert ((Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant() -eq $schemaFailureRevision) `
     "The failed schema revision was not left pending."
   Assert-ConfigHashesUnchanged $baselineConfig
   Assert-DirectorySnapshotUnchanged $previousApp $appSnapshot
@@ -566,7 +604,7 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
   Wait-ForApplicationProbes
   Assert-Revision $installedRevisionPath $updateRevision
   Assert-ConfigHashesUnchanged $baselineConfig
-  Write-Output "Real Windows update rollback passed: build and schema failures preserved the prior app, installed revision, and configuration; the restored app started successfully."
+  Write-Output "Real Windows update rollback passed: build, dependency-install, and schema failures preserved the prior app, installed revision, and configuration; the restored app started successfully."
 } catch {
   $failure = "{0}: {1}" -f $stage, [string]$_
 } finally {
@@ -676,12 +714,6 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
           $cleanupFailure = "Reinstall verification failed: $_"
         }
       }
-      if (Test-Path -LiteralPath $testRoot) {
-        $cleanupFailure = "The disposable update source files were not removed."
-      }
-      if (Test-Path -LiteralPath $logRoot) {
-        $cleanupFailure = "The disposable installer logs were not removed."
-      }
     }
 
     if ($databaseMarkerSeeded) {
@@ -761,10 +793,36 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
 
     $databasePassword = $null
     if (Test-Path -LiteralPath $testRoot) {
-      Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+      try {
+        Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction Stop
+      } catch {
+        $cleanupFailure = "The disposable update source files could not be removed: $_"
+      }
+    }
+    if (Test-Path -LiteralPath $testRoot) {
+      if ($cleanupFailure) {
+        $cleanupFailure = "$cleanupFailure; the disposable update source files were not removed."
+      } else {
+        $cleanupFailure = "The disposable update source files were not removed."
+      }
     }
     if (Test-Path -LiteralPath $logRoot) {
-      Remove-Item -LiteralPath $logRoot -Recurse -Force -ErrorAction SilentlyContinue
+      try {
+        Remove-Item -LiteralPath $logRoot -Recurse -Force -ErrorAction Stop
+      } catch {
+        if ($cleanupFailure) {
+          $cleanupFailure = "$cleanupFailure; disposable installer logs could not be removed: $_"
+        } else {
+          $cleanupFailure = "The disposable installer logs could not be removed: $_"
+        }
+      }
+    }
+    if (Test-Path -LiteralPath $logRoot) {
+      if ($cleanupFailure) {
+        $cleanupFailure = "$cleanupFailure; disposable installer logs were not removed."
+      } else {
+        $cleanupFailure = "The disposable installer logs were not removed."
+      }
     }
   }
 }

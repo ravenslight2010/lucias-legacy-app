@@ -27,8 +27,11 @@ to the dispatched revision, seeds a unique synthetic record in the installation
 database, and verifies that record remains readable after application readiness
 passes. It also adds the marker to the application's operational brand data
 and creates a disposable staff session. The test injects a failing build and a
-separate controlled schema-push failure, verifies rollback and retained
-configuration/revision, and confirms the restored app starts. After uninstall
+controlled failure of both dependency-install attempts, and a separate
+controlled schema-push failure. It verifies rollback and retained
+configuration/revision after each failure and confirms the restored app starts
+after dependency-install rollback. The dependency failures are injected directly
+and do not depend on registry availability. After uninstall
 removes the app, it reads the marker directly through the retained PostgreSQL
 service, reinstalls the app with a temporary copy of its original
 configuration, signs the staff account in again, and reads the marker through
@@ -124,14 +127,17 @@ test reports.
 
 ## Update recovery
 
-The successful update, retained configuration, and injected build-failure and
-schema-push-failure rollbacks are covered automatically with disposable data.
+The successful update, retained configuration, and injected build-failure,
+dependency-install-failure, and schema-push-failure rollbacks are covered
+automatically with disposable data. The dependency test forces both the
+frozen-lockfile and fallback install attempts to fail without contacting a
+package registry.
 The schema failure is triggered only in the temporary update source copy; the
 acceptance test confirms that the prior app payload, installed revision, and
 configuration remain unchanged, verifies that the restored app starts, and
-checks that no application backup files remain. Real machine-level recovery is
-covered only by the disposable-VM update steps above. Keep installer logs on the
-VM; do not attach unredacted logs to CI.
+checks that no application backup files or temporary test files remain.
+Real machine-level recovery is covered only by the disposable-VM update steps
+above. Keep installer logs on the VM; do not attach unredacted logs to CI.
 
 ## Uninstall cleanup
 
