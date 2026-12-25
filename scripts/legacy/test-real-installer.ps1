@@ -45,9 +45,28 @@ function Assert($Condition, [string]$Message) {
 }
 
 function Invoke-InstallerPowerShell([string]$ScriptPath, [string[]]$Arguments, [string]$LogPath) {
-  & $windowsPowerShell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass `
-    -File $ScriptPath @Arguments *> $LogPath
-  return $LASTEXITCODE
+  $previousErrorActionPreference = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    & $windowsPowerShell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+      -File $ScriptPath @Arguments *> $LogPath
+    return $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+  }
+}
+
+function Get-SafeSetupFailureSummary {
+  $setupLogPath = Join-Path $installRoot "logs\setup.log"
+  if (Test-Path -LiteralPath $setupLogPath -PathType Leaf) {
+    $failureLine = Get-Content -LiteralPath $setupLogPath -ErrorAction SilentlyContinue |
+      Where-Object { $_ -match "FAIL:" } |
+      Select-Object -Last 1
+    if ($failureLine) {
+      return ($failureLine -replace "^\[[0-9:]+\]\s*", "")
+    }
+  }
+  return "no safe failure summary was recorded; detailed logs stay private to the disposable runner"
 }
 
 function Refresh-ProcessPath {
@@ -278,7 +297,9 @@ try {
   # Exercise the current setup code against a previous app payload.
   $baselineSetup = Join-Path $workspace "scripts\legacy\setup.ps1"
   $exitCode = Invoke-InstallerPowerShell $baselineSetup @("-RepoRoot", $sourcePath, "-InstallRoot", $installRoot) $setupLog
-  Assert ($exitCode -eq 0) "The real baseline install failed; its log remains local to the disposable runner."
+  if ($exitCode -ne 0) {
+    throw "The real baseline install failed (exit $exitCode): $(Get-SafeSetupFailureSummary)"
+  }
   $exitCode = Invoke-InstallerPowerShell (Join-Path $sourcePath "scripts\legacy\commit-source-revision.ps1") `
     @("-InstallRoot", $installRoot) (Join-Path $logRoot "baseline-revision.log")
   Assert ($exitCode -eq 0) "The baseline installed revision could not be recorded."
