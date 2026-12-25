@@ -164,7 +164,7 @@ beforeEach(() => {
   cheesePool.rows = [];
 });
 
-describe.skipIf(!existsSync(LIB))("merge → workbook re-import lands on the survivor (mixes; requires private source-library fixtures)", () => {
+describe.skipIf(!existsSync(LIB))("merge → workbook re-import lands on the survivor (mixes; requires private source-library fixtures) [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
   it("pre-links the merged-away sheet name onto the surviving mix and does not resurrect it", async () => {
     // 1. First import of a real .xlsx workbook, confirm all.
     const first = await preparePremixImport([cleanPremixBuf()]);
@@ -230,7 +230,7 @@ describe.skipIf(!existsSync(LIB))("merge → workbook re-import lands on the sur
   });
 });
 
-describe.skipIf(!existsSync(LIB))("merge → real workbook re-import lands on the survivor (cheese; requires private source-library fixtures)", () => {
+describe.skipIf(!existsSync(LIB))("merge → real workbook re-import lands on the survivor (cheese; requires private source-library fixtures) [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
   it("rejects the unmodified source's oversized formatted range without pool writes", async () => {
     await expect(prepareCheeseImport([rawCheeseBuf()])).rejects.toThrow(
       /worksheet range exceeds import limits/i,

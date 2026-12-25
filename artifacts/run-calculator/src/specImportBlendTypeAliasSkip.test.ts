@@ -142,7 +142,7 @@ beforeEach(() => {
   parseSpy.mockImplementation(async () => fixtureParse());
 });
 
-describe.skipIf(!fs.existsSync(REAL_XLSX))("prepare — blend-name aliases rename recipe + slots in lockstep (requires private workbook)", () => {
+describe.skipIf(!fs.existsSync(REAL_XLSX))("prepare — blend-name aliases rename recipe + slots in lockstep (requires private workbook) [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
   it("applies the remembered blend link to the recipe AND its slot together, and still aliases the plain topping", async () => {
     const prepared = await prepareSpecImportWithAi(realBuffer(), "specs.xlsx");
 

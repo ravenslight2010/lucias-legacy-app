@@ -157,7 +157,7 @@ function summarizeSpec(prepared: Awaited<ReturnType<typeof prepareSpecImport>>) 
 
 describe("source-bound workbook preparation audit", () => {
   it.skipIf(process.env.WORKBOOK_AUDIT !== "1")(
-    "prepares every distinct workbook through its existing web import boundary without applying data",
+    "prepares every distinct workbook through its existing web import boundary without applying data [skip reason: Set WORKBOOK_AUDIT=1 to run this opt-in audit.]",
     async () => {
       parseSpy.mockReset();
       const manifestBytes = await readFile(path.join(evidenceDir, "manifest.json"));

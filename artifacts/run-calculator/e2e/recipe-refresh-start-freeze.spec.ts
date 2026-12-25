@@ -805,7 +805,7 @@ async function readScheduledRunValues(
   return payload.runValues?.[runId];
 }
 
-test.skip("@focused-only remembered plain ingredient batch weights rehydrate in a peer without changing the active run", async ({
+test.skip("@focused-only remembered plain ingredient batch weights rehydrate in a peer without changing the active run [skip reason: This regression is excluded from routine runs; select @focused-only to run it directly.]", async ({
   browser,
   page,
 }) => {
@@ -1087,7 +1087,7 @@ test("a delayed shared recipe refresh stays with its original run after a rapid 
       | { observed: Promise<void>; release: () => Promise<void> }
       | undefined;
 */
-test.skip("@focused-only a delayed shared recipe refresh stays with its original run after a rapid switch", async ({
+test.skip("@focused-only a delayed shared recipe refresh stays with its original run after a rapid switch [skip reason: This regression is excluded from routine runs; select @focused-only to run it directly.]", async ({
   page,
 }) => {
   test.setTimeout(90_000);

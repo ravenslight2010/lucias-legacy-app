@@ -10,6 +10,16 @@ export function skippedReason(test, format) {
     : [test.title, ...(test.annotations ?? []).map((annotation) => annotation.description)]
       .filter(Boolean).join(" ");
 
+  if (format === "playwright") {
+    const descriptions = (test.annotations ?? [])
+      .filter((annotation) => annotation.type === "skip" && annotation.description)
+      .map((annotation) => String(annotation.description).trim());
+    if (descriptions.length) return descriptions.join("; ");
+  }
+
+  const declaredReason = title.match(/\[skip reason:\s*([^\]]+)\]/i)?.[1]?.trim();
+  if (declaredReason) return declaredReason;
+
   if (/private (?:source[- ]library )?(?:workbook|fixture)|requires private|Aldo workbook/i.test(title)) {
     return "Private workbook/source-library fixtures are unavailable in this public archive.";
   }
@@ -20,18 +30,154 @@ export function skippedReason(test, format) {
     return "Docker/Caddy configuration is omitted from this archive.";
   }
 
-  if (format === "playwright") {
-    const descriptions = (test.annotations ?? [])
-      .filter((annotation) => annotation.type === "skip" && annotation.description)
-      .map((annotation) => String(annotation.description).trim());
-    if (descriptions.length) return descriptions.join("; ");
-  }
-
   const caseName = format === "vitest"
     ? test.fullName ?? test.title ?? "unnamed test"
     : test.title ?? "unnamed test";
   const visibleName = String(caseName).replace(/\s+/g, " ").trim().slice(0, 180);
   return `No skip reason was recorded for "${visibleName}"; inspect its retained report.`;
+}
+
+const OPTIONAL_SKIP_METHODS = new Set(["skip", "skipIf", "skipUnless", "fixme"]);
+const SKIP_REASON_MARKER = /\[skip reason:\s*([^\]]+)\]/i;
+
+function tokenizeSource(source) {
+  const tokens = [];
+  for (let index = 0; index < source.length;) {
+    const char = source[index];
+    if (/\s/.test(char)) {
+      index += 1;
+      continue;
+    }
+    if (char === "/" && source[index + 1] === "/") {
+      index = source.indexOf("\n", index + 2);
+      if (index === -1) break;
+      continue;
+    }
+    if (char === "/" && source[index + 1] === "*") {
+      const close = source.indexOf("*/", index + 2);
+      index = close === -1 ? source.length : close + 2;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === "`") {
+      const quote = char;
+      let value = "";
+      index += 1;
+      while (index < source.length && source[index] !== quote) {
+        if (source[index] === "\\" && index + 1 < source.length) {
+          value += source[index + 1];
+          index += 2;
+        } else {
+          value += source[index];
+          index += 1;
+        }
+      }
+      if (source[index] === quote) index += 1;
+      tokens.push({ kind: "string", value });
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(char)) {
+      const start = index;
+      index += 1;
+      while (index < source.length && /[\w$]/.test(source[index])) index += 1;
+      tokens.push({ kind: "identifier", value: source.slice(start, index) });
+      continue;
+    }
+    tokens.push({ kind: "punctuation", value: char });
+    index += 1;
+  }
+  return tokens;
+}
+
+function callArguments(tokens, openIndex) {
+  if (tokens[openIndex]?.value !== "(") return undefined;
+  const args = [];
+  let start = openIndex + 1;
+  let parentheses = 1;
+  let brackets = 0;
+  let braces = 0;
+  for (let index = openIndex + 1; index < tokens.length; index += 1) {
+    const value = tokens[index].value;
+    if (value === "(") parentheses += 1;
+    else if (value === ")") {
+      parentheses -= 1;
+      if (parentheses === 0) {
+        if (index > start || args.length) args.push(tokens.slice(start, index));
+        return { args, closeIndex: index };
+      }
+    } else if (value === "[") brackets += 1;
+    else if (value === "]") brackets -= 1;
+    else if (value === "{") braces += 1;
+    else if (value === "}") braces -= 1;
+    else if (value === "," && parentheses === 1 && brackets === 0 && braces === 0) {
+      args.push(tokens.slice(start, index));
+      start = index + 1;
+    }
+  }
+  return undefined;
+}
+
+function stringArgument(argument) {
+  return argument?.length === 1 && argument[0].kind === "string"
+    ? argument[0].value.trim()
+    : "";
+}
+
+function declarationTitle(tokens, closeIndex) {
+  let next = closeIndex + 1;
+  while (tokens[next]?.value === "." && tokens[next + 1]?.value === "each") {
+    const eachCall = callArguments(tokens, next + 2);
+    if (!eachCall) return "";
+    next = eachCall.closeIndex + 1;
+  }
+  return tokens[next]?.value === "(" && tokens[next + 1]?.kind === "string"
+    ? tokens[next + 1].value.trim()
+    : "";
+}
+
+/**
+ * Finds supported Vitest/Playwright opt-outs that do not carry a stable reason.
+ * Playwright conditional skips use a literal reason argument; Vitest skipIf
+ * declarations and unconditional Playwright declaration skips use a reportable
+ * [skip reason: ...] marker in their test title.
+ */
+export function findUnreasonedOptionalSkips(files) {
+  const violations = [];
+  for (const file of files) {
+    const tokens = tokenizeSource(file.content);
+    for (let index = 0; index < tokens.length - 3; index += 1) {
+      if (!["test", "it", "describe"].includes(tokens[index].value) ||
+          tokens[index + 1].value !== "." ||
+          !OPTIONAL_SKIP_METHODS.has(tokens[index + 2].value) ||
+          tokens[index + 3].value !== "(") continue;
+
+      const method = tokens[index + 2].value;
+      const invocation = callArguments(tokens, index + 3);
+      if (!invocation) continue;
+
+      let reason = "";
+      let title = "";
+      if (method === "skipIf" || method === "skipUnless") {
+        title = declarationTitle(tokens, invocation.closeIndex);
+        reason = title.match(SKIP_REASON_MARKER)?.[1]?.trim() ?? "";
+      } else if (stringArgument(invocation.args[0])) {
+        // test.skip("title", callback) and test.fixme("title", callback) are
+        // declaration-level opt-outs, not conditional calls with descriptions.
+        reason = stringArgument(invocation.args[0])
+          .match(SKIP_REASON_MARKER)?.[1]?.trim() ?? "";
+      } else {
+        reason = stringArgument(invocation.args[1]);
+      }
+
+      if (!reason) {
+        violations.push({
+          file: file.path,
+          method,
+          message: `${file.path}: ${tokens[index].value}.${method} is missing a stable skip reason`,
+        });
+      }
+    }
+  }
+  return violations;
 }
 
 export function summarizeSkippedTests(report, format) {

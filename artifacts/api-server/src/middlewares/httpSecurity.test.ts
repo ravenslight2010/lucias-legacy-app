@@ -85,7 +85,8 @@ describe("HTTP security headers", () => {
 // The standalone Replit archive deliberately excludes the Docker/Caddy deployment.
 // Keep this cross-deployment assertion active in checkouts that include it.
 it.skipIf(!existsSync(new URL("../../../../docker/Caddyfile", import.meta.url)))(
-  "keeps the optional Docker/Caddy policy aligned with the Express policy", async () => {
+  "keeps the optional Docker/Caddy policy aligned with the Express policy [skip reason: Docker/Caddy configuration is omitted from this archive.]",
+  async () => {
   const caddyfile = await readFile(
     new URL("../../../../docker/Caddyfile", import.meta.url),
     "utf8",

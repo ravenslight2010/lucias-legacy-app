@@ -1,9 +1,35 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { renderSkipSummary, summarizeSkippedTests } from "./test-skip-summary.mjs";
+import { fileURLToPath } from "node:url";
+import {
+  findUnreasonedOptionalSkips,
+  renderSkipSummary,
+  summarizeSkippedTests,
+} from "./test-skip-summary.mjs";
+
+const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const optionalTestRoots = [
+  path.join(repositoryRoot, "artifacts/run-calculator/src"),
+  path.join(repositoryRoot, "artifacts/run-calculator/e2e"),
+  path.join(repositoryRoot, "artifacts/api-server"),
+];
+
+async function readTestSources(directory) {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const nested = await Promise.all(entries.map(async (entry) => {
+    const entryPath = path.join(directory, entry.name);
+    if (entry.isDirectory()) return readTestSources(entryPath);
+    if (!entry.isFile() || !/\.(?:test|spec)\.(?:[cm]?[jt]sx?)$/.test(entry.name)) return [];
+    return [{
+      path: path.relative(repositoryRoot, entryPath),
+      content: await readFile(entryPath, "utf8"),
+    }];
+  }));
+  return nested.flat();
+}
 
 test("Vitest summary counts skipped cases and names unavailable private fixtures", () => {
   const summary = summarizeSkippedTests({
@@ -57,6 +83,60 @@ test("unannotated skips identify the affected case without inventing a reason", 
     'No skip reason was recorded for "mobile reconnect is limited to a real device"; inspect its retained report.',
     1,
   ]]);
+});
+
+test("report summaries use the stable reason marker in declared skip titles", () => {
+  const marker = "[skip reason: Set WORKBOOK_AUDIT=1 to run this opt-in audit.]";
+  const vitest = summarizeSkippedTests({
+    testResults: [{
+      assertionResults: [{
+        status: "skipped",
+        fullName: `workbook audit ${marker}`,
+        title: `workbook audit ${marker}`,
+      }],
+    }],
+  }, "vitest");
+  assert.deepEqual(vitest.reasons, [["Set WORKBOOK_AUDIT=1 to run this opt-in audit.", 1]]);
+
+  const playwright = summarizeSkippedTests({
+    suites: [{
+      specs: [{
+        title: `focused test ${marker}`,
+        tests: [{ status: "skipped", annotations: [] }],
+      }],
+    }],
+  }, "playwright");
+  assert.deepEqual(playwright.reasons, [["Set WORKBOOK_AUDIT=1 to run this opt-in audit.", 1]]);
+});
+
+test("optional test skip declarations require an explicit reason", () => {
+  const violations = findUnreasonedOptionalSkips([
+    {
+      path: "missing-reasons.spec.ts",
+      content: `
+        test.skip(isUnavailable);
+        it.skipIf(!fixtureExists)("fixture-dependent suite", () => {});
+        test.skip("@focused-only declared skip", () => {});
+      `,
+    },
+    {
+      path: "reasoned-skips.spec.ts",
+      content: `
+        test.skip(isUnavailable, "Requires the isolated browser runner.");
+        it.skipIf(!fixtureExists)(
+          "fixture-dependent suite [skip reason: Private fixtures are not included.]",
+          () => {},
+        );
+        test.skip("@focused-only declared skip [skip reason: Run only when debugging this regression.]", () => {});
+      `,
+    },
+  ]);
+  assert.deepEqual(violations.map(({ method }) => method), ["skip", "skipIf", "skip"]);
+});
+
+test("every optional Vitest and Playwright skip has a stable reason", async () => {
+  const files = (await Promise.all(optionalTestRoots.map(readTestSources))).flat();
+  assert.deepEqual(findUnreasonedOptionalSkips(files), []);
 });
 
 test("known omitted Docker/Caddy checks have a concrete skip reason", () => {
