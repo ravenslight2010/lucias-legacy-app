@@ -1,12 +1,12 @@
 // @vitest-environment node
 //
 // Scripted check for: "Make dough/sauce re-imports remember merges" — proves a
-// merged-away dough/sauce recipe name on a real re-imported workbook PRE-LINKS
+// merged-away dough/sauce recipe name on a synthetic re-imported workbook PRE-LINKS
 // onto the surviving pool recipe instead of resurrecting the deleted one.
 //
 // Loop under test (mirrors the Manage Lists UI):
-//   1. Import real dough/sauce workbooks from attached_assets/source-library
-//      (real bytes → readWorkbookGrids → prepareSpecImportMulti; only the AI
+//   1. Import generated dough/sauce workbooks
+//      (synthetic bytes → readWorkbookGrids → prepareSpecImportMulti; only the AI
 //      parse is mocked to a deterministic per-workbook read), push the recipes
 //      into the in-memory server pools the way home.tsx's commit does.
 //   2. Merge recipe A into recipe B the way handleApplyRecipeNameMerge does:
@@ -20,10 +20,9 @@
 //        linkExisting path) leaves the pool WITHOUT a resurrected A row.
 
 import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { recipeLinkSuggestionKey, type SpecImportAlias } from "@workspace/spec-import";
 import { normalizeNamedRecipes, type NamedRecipe } from "@workspace/named-recipes";
+import { syntheticWorkbookBuffer } from "./test/syntheticImportWorkbooks";
 
 // ── In-memory server stores (shared across mocks) ───────────────────────────
 const { aliasStore } = vi.hoisted(() => ({
@@ -108,7 +107,7 @@ vi.mock("./dieLineDefaultsServer", () => ({
   toOverridesMap: () => ({}),
 }));
 
-// Deterministic "AI" parse: recognize each real workbook by a distinctive
+// Deterministic "AI" parse: recognize each synthetic workbook by a distinctive
 // token in its prompt text and return the recipes/profiles that sheet holds.
 // Keeps the REAL byte-read → grid → prompt-text → canonicalize → link pipeline
 // while pinning the one non-deterministic step.
@@ -234,29 +233,41 @@ import { buildRecipeNameChangeAliases } from "./specImportAliases";
 import { addNamedRecipesToServerIfAbsent } from "./namedRecipes";
 import { namedRecipeFromDraft } from "@workspace/named-recipes";
 
-const LIB = resolve(__dirname, "../../../attached_assets/source-library");
+const DOUGH_WORKBOOKS = () => [
+  syntheticWorkbookBuffer("Naan Dough", [
+    ["Naan Dough"],
+    ["", "LBS"],
+    ["Flour", "100"],
+    ["Total", "100"],
+  ], { supplementalSheets: [{ name: "Fixture Notes", rows: [["Review-only fixture note"]] }] }),
+  syntheticWorkbookBuffer("Masa Dough", [
+    ["Masa Dough"],
+    ["", "LBS"],
+    ["Masa Flour", "80"],
+    ["Total", "80"],
+  ], { supplementalSheets: [{ name: "Fixture Notes", rows: [["Review-only fixture note"]] }] }),
+];
+const SAUCE_WORKBOOKS = () => [
+  syntheticWorkbookBuffer("Asiago Sauce", [
+    ["Asiago Sauce"],
+    ["", "LBS"],
+    ["Asiago Cheese", "20"],
+    ["Total", "20"],
+  ], { supplementalSheets: [{ name: "Fixture Notes", rows: [["Review-only fixture note"]] }] }),
+  syntheticWorkbookBuffer("Gravy Sauce", [
+    ["Gravy Sauce"],
+    ["", "LBS"],
+    ["Tomato Paste", "50"],
+    ["Total", "50"],
+  ], { supplementalSheets: [{ name: "Fixture Notes", rows: [["Review-only fixture note"]] }] }),
+];
 
-function readAsArrayBuffer(path: string): ArrayBuffer {
-  const buf = readFileSync(path);
-  const out = new ArrayBuffer(buf.byteLength);
-  new Uint8Array(out).set(buf);
-  return out;
-}
-
-const DOUGH_FILES = [
-  "Naan_Dough_Mixing_Procedure_-_12_1784339684591.xlsx",
-  "Masa_Dough_Mixing_Procedure_-_12_1784339684313.xlsx",
-].map((n) => resolve(LIB, "dough", n));
-const SAUCE_FILES = [
-  "Asiago_Sauce_02_1784339519196.xlsx",
-  "Gravy_Sauce_-_05_1784339519678.xlsx",
-].map((n) => resolve(LIB, "sauce", n));
-
-function importOnce(paths: string[]): Promise<SpecImportPrepared> {
+function importOnce(createBuffers: () => ArrayBuffer[]): Promise<SpecImportPrepared> {
+  const buffers = createBuffers();
   return prepareSpecImportMultiWithAi(
-    paths.map(readAsArrayBuffer),
+    buffers,
     undefined,
-    paths.map((p) => p.split("/").pop()!),
+    buffers.map((_, index) => `synthetic-${index + 1}.xlsx`),
   );
 }
 
@@ -324,27 +335,27 @@ function suggestLinkMirror(
     .find((n) => n.trim().toLowerCase() === suggested.trim().toLowerCase());
 }
 
-describe.skipIf(!existsSync(LIB)).each([
+describe.each([
   {
     kind: "dough" as const,
-    files: DOUGH_FILES,
+    workbooks: DOUGH_WORKBOOKS,
     source: "Naan Dough",
     target: "Masa Dough",
     profileField: "doughName" as const,
   },
   {
     kind: "sauce" as const,
-    files: SAUCE_FILES,
+    workbooks: SAUCE_WORKBOOKS,
     source: "Asiago Sauce",
     target: "Gravy Sauce",
     profileField: "sauceName" as const,
   },
 ])(
-  "merge → real $kind workbook re-import lands on the survivor",
-  ({ kind, files, source, target, profileField }) => {
+  "merge → synthetic $kind workbook re-import lands on the survivor",
+  ({ kind, workbooks, source, target, profileField }) => {
     it(`pre-links the merged-away ${kind} name onto the survivor and does not resurrect it`, async () => {
-      // 1. First import of the real workbooks, confirm all into the pool.
-      const first = await importOnce(files);
+      // 1. First import of the synthetic workbooks, confirm all into the pool.
+      const first = await importOnce(workbooks);
       const names = first.parsed.recipes
         .filter((r) => r.kind === kind)
         .map((r) => r.name);
@@ -359,7 +370,7 @@ describe.skipIf(!existsSync(LIB)).each([
       learnMergeAliases(kind, [source], target);
 
       // 3. Re-import the SAME workbooks.
-      const second = await importOnce(files);
+      const second = await importOnce(workbooks);
 
       // The review must PRE-LINK the merged-away sheet name onto the survivor.
       expect(second.aliasLinkSuggestions?.[recipeLinkSuggestionKey(kind, source)]).toBe(
@@ -388,11 +399,11 @@ describe.skipIf(!existsSync(LIB)).each([
     });
 
     it(`without the learned alias the merged-away ${kind} name WOULD resurrect (guard is the alias)`, async () => {
-      const first = await importOnce(files);
+      const first = await importOnce(workbooks);
       await pushRecipes(first, kind);
       pools[kind] = pools[kind].filter((r) => r.name !== source);
       // NO learnMergeAliases here — simulate the pre-fix world.
-      const second = await importOnce(files);
+      const second = await importOnce(workbooks);
       expect(
         second.aliasLinkSuggestions?.[recipeLinkSuggestionKey(kind, source)],
       ).toBeUndefined();

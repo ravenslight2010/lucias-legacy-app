@@ -5,6 +5,7 @@ import { db, ingredientsTable, doughRecipesTable, sauceRecipesTable, cheeseRecip
   type MasterDataEntity, type MasterDataFact, type MasterDataReferenceFact } from "@workspace/db";
 import { and, eq, sql, inArray, getTableColumns, getTableName } from "drizzle-orm";
 import { OPERATIONAL_DIRECTORY_KEYS, MASTER_DATA_REFERENCE_VALUE_FIELDS } from "@workspace/factory-constants";
+import { stampChangedRunValueFieldVersions } from "@workspace/sync-contract";
 import { appendSyncOutboxEvent } from "./syncOutbox";
 import { lockMasterDataScope, type MasterDataTransaction } from "./masterDataWriteFence";
 import { buildMasterDataPlan, planPendingReferences, masterHash, canonicalMasterJson, masterJsonClone,
@@ -370,10 +371,11 @@ async function applyReferenceFacts(tx: MasterDataTransaction, scope: Scope, days
         data.runValuesUpdatedAt[edit.runId] = Math.max(now, Number(data.runValuesUpdatedAt[edit.runId] ?? 0) + 1);
       }
     }
-    const [written] = await tx.update(dailySyncTable).set({ data, canonicalRevision: sql`${dailySyncTable.canonicalRevision} + 1`, updatedAt: new Date() })
+    const nextData = stampChangedRunValueFieldVersions(day.data, data);
+    const [written] = await tx.update(dailySyncTable).set({ data: nextData as any, canonicalRevision: sql`${dailySyncTable.canonicalRevision} + 1`, updatedAt: new Date() })
       .where(and(eq(dailySyncTable.scope, scope), eq(dailySyncTable.date, day.date))).returning();
     if (!written) throw new MasterDataOperationConflict();
-    await replaceFreezerAlertProjection(tx, scope, day.date, data);
+    await replaceFreezerAlertProjection(tx, scope, day.date, nextData);
     await appendSyncOutboxEvent(tx, { kind: "day-state", scope, date: day.date, canonicalRevision: written.canonicalRevision, senderId: "" });
   }
 }

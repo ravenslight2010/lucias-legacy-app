@@ -165,6 +165,19 @@ console.log("  [webkit] › example.spec.ts:1:1 › example");
     assert.match(run.stdout, /Sum of test-attempt time: 0m 02s/);
     assert.match(run.stdout, /cold cache/);
     assert.equal(readFileSync(reportPath, "utf8"), report);
+    const skippedReport = JSON.stringify({
+      stats: { duration: 2500 },
+      suites: [{ specs: [result("skipped", [["skipped", 0]])] }],
+    });
+    writeFileSync(reportPath, skippedReport);
+    const skipped = spawnSync(process.execPath, [script], {
+      cwd,
+      env: { PATH: process.env.PATH, CI_BROWSER_ENGINE: "webkit", CI_BROWSER_SHARD: "1/4" },
+      encoding: "utf8",
+    });
+    assert.equal(skipped.status, 1);
+    assert.match(skipped.stdout, /1 skipped/);
+    assert.match(skipped.stdout, /Coverage: 0\/1 assigned cases attempted \(INCOMPLETE\)/);
     rmSync(reportPath);
     const missing = spawnSync(process.execPath, [script], {
       cwd, env: { PATH: process.env.PATH, CI_BROWSER_ENGINE: "webkit", CI_BROWSER_SHARD: "1/4" },

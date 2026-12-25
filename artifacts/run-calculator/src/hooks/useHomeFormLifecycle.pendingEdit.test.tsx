@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useForm, useWatch } from "react-hook-form";
+import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { DEFAULT_VALUES, type DayState, type FormValues } from "../types";
 import { shouldResetLiveFormForSync } from "../syncStaleBaseRecovery";
 import { useHomeFormLifecycle } from "./useHomeFormLifecycle";
 
 const persistence = vi.hoisted(() => ({
   loadRunValues: vi.fn(), saveRunValues: vi.fn(), markRunValuesUpdated: vi.fn(),
+  loadRunValueLocalEdits: vi.fn(), saveRunValueLocalEdits: vi.fn(),
+  loadRunValueFieldVersions: vi.fn(),
 }));
 vi.mock("../adapters/browserRunPersistence", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../adapters/browserRunPersistence")>()),
@@ -24,21 +26,38 @@ afterEach(() => { cleanup(); vi.clearAllTimers(); vi.useRealTimers(); });
 function mount(readOnly = false, extra: Partial<FormValues> = {}) {
   const initial = { ...DEFAULT_VALUES, casesNeeded: 120, app1Type: "Mix", ...extra };
   let stored = structuredClone(initial);
+  let journal = {} as Record<string, any>;
+  let fieldVersions = {} as Record<string, Record<string, number>>;
   persistence.loadRunValues.mockImplementation(() => structuredClone(stored));
   persistence.saveRunValues.mockImplementation((_id: string, values: FormValues) => {
     stored = structuredClone(values);
   });
+  persistence.loadRunValueLocalEdits.mockImplementation(() => structuredClone(journal));
+  persistence.saveRunValueLocalEdits.mockImplementation((_id: string, values: Record<string, any>) => {
+    journal = structuredClone(values);
+  });
+  persistence.loadRunValueFieldVersions.mockImplementation(() => structuredClone(fieldVersions));
   const editRef = { current: 0 };
+  const programmaticResetRef = { current: null as {
+    snapshot: FormValues;
+    fields: ReadonlyArray<keyof FormValues>;
+    preserveJournal?: boolean;
+  } | null };
   const dayStateRef = { current: { runs: [{ id: "run-a", brand: "" }], currentIndex: 0 } as DayState };
   const result = renderHook(() => {
     const form = useForm<FormValues>({ defaultValues: initial });
+    useFieldArray({ control: form.control, name: "app1CheeseRecipe" });
     const values = useWatch({ control: form.control });
     useHomeFormLifecycle({
       currentRunId: "run-a", persistenceScope: "pending-edit-test", dayStateRef, form,
       values, fences: {
         lastFormRunIdRef: { current: "run-a" }, formHandoffRef: { current: false },
+         programmaticResetRef,
       },
-      lastLocalEditRef: editRef, resetFieldArrays: vi.fn(),
+      lastLocalEditRef: editRef,
+      resetFieldArrays: (values) => {
+        programmaticResetRef.current = { snapshot: structuredClone(values), fields: ["app1CheeseRecipe"] };
+      },
       mergeRunDefaults: (values) => ({ ...DEFAULT_VALUES, ...values }),
       saveDayState: vi.fn(), setDayState: vi.fn(), canManageProfiles: false, readOnly,
       saveProfileForRun: () => false, propagateProfileToPendingRuns: async () => {},
@@ -50,7 +69,11 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
     ...result,
     editRef,
     initial,
+    programmaticResetRef,
     adoptStored: (values: FormValues) => { stored = structuredClone(values); },
+    adoptFieldVersions: (versions: Record<string, Record<string, number>>) => {
+      fieldVersions = structuredClone(versions);
+    },
   };
 }
 
@@ -125,6 +148,52 @@ it("does not publish an unchanged old form over a newly confirmed recipe", () =>
   );
 });
 
+it("does not persist a stale programmatic recipe reset over a confirmed recipe", () => {
+  const { result, initial, adoptStored, programmaticResetRef } = mount();
+  const canonical = {
+    ...initial, app1CheeseRecipe: [{ ingredient: "Synthetic cheese", lbs: 20 }],
+  };
+  adoptStored(canonical);
+  act(() => {
+    result.current.reset(canonical);
+    programmaticResetRef.current = { snapshot: structuredClone(canonical), fields: ["app1CheeseRecipe"] };
+  });
+  // A delayed profile reset can restore the old values without representing
+  // an operator edit. It must not become a durable write or a later sync push.
+  act(() => {
+    result.current.reset(initial);
+    programmaticResetRef.current = { snapshot: structuredClone(initial), fields: ["app1CheeseRecipe"] };
+  });
+  act(() => vi.advanceTimersByTime(200));
+  expect(persistence.saveRunValues).not.toHaveBeenCalled();
+  expect(persistence.markRunValuesUpdated).not.toHaveBeenCalled();
+
+  // A deliberate recipe edit remains eligible for autosave after that reset.
+  const operatorRows = [{ ingredient: "Synthetic cheese", lbs: 15 }];
+  act(() => result.current.setValue("app1CheeseRecipe", operatorRows, { shouldDirty: true }));
+  act(() => vi.advanceTimersByTime(120));
+  expect(persistence.saveRunValues).toHaveBeenLastCalledWith(
+    "run-a", expect.objectContaining({ app1CheeseRecipe: operatorRows }),
+  );
+});
+
+it("persists a deliberate recipe revert after an earlier edit was saved", () => {
+  const { result, initial } = mount();
+  const editedRows = [{ ingredient: "Synthetic cheese", lbs: 15 }];
+  act(() => result.current.setValue("app1CheeseRecipe", editedRows, { shouldDirty: true }));
+  act(() => vi.advanceTimersByTime(120));
+  expect(persistence.saveRunValues).toHaveBeenCalledTimes(1);
+
+  // RHF clears isDirty when the operator returns to the original default,
+  // but this is a real second edit because the field previously changed.
+  act(() => result.current.setValue("app1CheeseRecipe", initial.app1CheeseRecipe, { shouldDirty: true }));
+  act(() => vi.advanceTimersByTime(120));
+  expect(persistence.saveRunValues).toHaveBeenCalledTimes(2);
+  expect(persistence.saveRunValues).toHaveBeenLastCalledWith(
+    "run-a", expect.objectContaining({ app1CheeseRecipe: initial.app1CheeseRecipe }),
+  );
+});
+
 it("coalesces two real edits without claiming a stale recipe that never changed in the form", () => {
   const { result, initial, adoptStored } = mount();
   const canonical = {
@@ -169,6 +238,51 @@ it("retains a genuine recipe edit alongside a concurrent unrelated canonical upd
   expect(persistence.saveRunValues).toHaveBeenLastCalledWith(
     "run-a", expect.objectContaining({ casesNeeded: 150, app1CheeseRecipe: editedRows }),
   );
+});
+
+it("keeps operator attribution for another recipe when a programmatic update touches one field", () => {
+  const { result, initial, programmaticResetRef } = mount();
+  const editedRows = [{ ingredient: "Synthetic cheese", lbs: 15 }];
+  act(() => result.current.setValue("app1CheeseRecipe", editedRows, { shouldDirty: true }));
+  act(() => vi.advanceTimersByTime(120));
+  expect(persistence.saveRunValues).toHaveBeenCalledTimes(1);
+
+  const programmaticRows = [{ ingredient: "Programmatic sauce", lbs: 8 }];
+  act(() => {
+    result.current.setValue("frontlineRecipe", programmaticRows);
+    programmaticResetRef.current = {
+      snapshot: result.current.getValues(),
+      fields: ["frontlineRecipe"],
+      preserveJournal: true,
+    };
+  });
+  // `frontlineRecipe` is not dirty, while the cheese field's dirty state is reset below.
+  act(() => result.current.setValue("app1CheeseRecipe", initial.app1CheeseRecipe, { shouldDirty: true }));
+  act(() => vi.advanceTimersByTime(120));
+
+  expect(persistence.saveRunValues).toHaveBeenCalledTimes(2);
+  expect(persistence.saveRunValues).toHaveBeenLastCalledWith(
+    "run-a", expect.objectContaining({ app1CheeseRecipe: initial.app1CheeseRecipe }),
+  );
+});
+
+it("does not let a delayed durable write revive a superseded field revision", () => {
+  const { result, initial, adoptStored, adoptFieldVersions } = mount();
+  act(() => result.current.setValue("casesNeeded", 121, { shouldDirty: true }));
+  act(() => vi.advanceTimersByTime(20));
+  act(() => result.current.setValue("app1Type", "New applicator", { shouldDirty: true }));
+  // Sync adopted a newer canonical value but has not yet refreshed the live form.
+  adoptStored(initial);
+  adoptFieldVersions({ "run-a": { casesNeeded: 1 } });
+
+  act(() => vi.advanceTimersByTime(120));
+
+  expect(persistence.saveRunValues).toHaveBeenCalledTimes(1);
+  expect(persistence.saveRunValues).toHaveBeenLastCalledWith(
+    "run-a",
+    expect.objectContaining({ casesNeeded: 120, app1Type: "New applicator" }),
+  );
+  expect(persistence.markRunValuesUpdated).toHaveBeenCalledTimes(1);
 });
 
 it("does not turn ingredient identity enrichment into a stale recipe replacement", () => {

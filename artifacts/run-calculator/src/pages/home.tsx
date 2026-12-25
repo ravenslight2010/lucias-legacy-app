@@ -24,6 +24,7 @@ import { useEvent } from "../hooks/useEvent";
 import { createFrameRepeater } from "../frameRepeater";
 import {
   flushPendingHomeFormWrites,
+  HOME_RECIPE_ROW_FIELDS,
   useHomeFormIdentityFences,
   useHomeFormLifecycle,
 } from "../hooks/useHomeFormLifecycle";
@@ -205,13 +206,27 @@ import { loadDayState, saveDayState, loadHistory, filterMeaningfulHistory, overl
 import { COMPLETED_HISTORY_OUTBOX_EVENT, flushCompletedHistoryOutbox, hydrateCompletedHistory, loadCompletedHistoryForActiveScope, pendingCompletedHistoryCount, queueCompletedRun, setCompletedHistoryScope, startRunAndQueueCompetingCompletions } from "../completedHistorySync";
 import { applyResetWipe, applyRolloverEpoch, getStoredResetEpoch } from "../adapters/browserResetPersistence";
 import {
+  loadRunValueLocalEdits,
+  loadRunValueFieldVersions,
   loadRunValues,
   loadRunValuesUpdated,
   markRunValuesUpdated,
+  saveRunValueLocalEdits,
+  saveRunValueFieldVersions,
   saveRunValues,
   saveRunValuesUpdated,
   subscribeRunValuesWrites,
 } from "../adapters/browserRunPersistence";
+import {
+  mergeDirtyFormRunValueEdits,
+  applyAdvancedRunValueFieldsToLiveForm,
+  markPendingRunValueEditsPersisted,
+  mergePendingRunValueEdits,
+  reconcilePendingRunValueEdits,
+  reconcileVersionedRunValues,
+  removeAcknowledgedRunValueEdits,
+  runValueSyncNeedsRepush,
+} from "../domain/runValueLocalEdits";
 import {
   acceptRemoteRunValueOnSync,
   adoptStrictlyNewerRemoteLifecycles,
@@ -489,6 +504,7 @@ import {
 import { captureOperationalIdentityFence, capturePreEndLifecycle, fenceActiveManualSectionValues, fencePendingEndSnapshots, fencePendingOperationalValues, flushOperationalIntentOutbox, getOperationalDeviceId, operationalIntentBlocksLifecycle, operationalIntentBlocksLifecycleAdoption, queueOperationalIntent, reportRejectedManualSectionErrors, retainOperationalSnapshotReview, setOperationalIntentCanonicalAdopter, setOperationalIntentIdentity, submitManualSection } from "../operationalIntentOutbox";
 import type { ManualSectionStockAdjustment } from "../operationalIntentOutbox";
 import {
+  COMMAND_OWNED_VALUE_FIELDS,
   MANUAL_SECTION_FIELDS,
   isStagedItemVersion,
   manualSectionForField,
@@ -716,6 +732,28 @@ import {
   DeferredScheduledDaysDialog,
   DeferredSurface,
 } from "../departments/DeferredDepartmentSurface";
+
+function queueRunValueEdits(
+  runId: string,
+  before: FormValues,
+  next: FormValues,
+  fieldVersions: Partial<Record<keyof FormValues, number>> = loadRunValueFieldVersions()[runId] ?? {},
+) {
+  const pending = mergePendingRunValueEdits(
+    loadRunValueLocalEdits(runId),
+    before,
+    next,
+    fieldVersions,
+  );
+  saveRunValueLocalEdits(runId, pending);
+  return pending;
+}
+
+function saveJournaledRunValues(runId: string, before: FormValues, next: FormValues): void {
+  const pending = queueRunValueEdits(runId, before, next);
+  saveRunValues(runId, next);
+  saveRunValueLocalEdits(runId, markPendingRunValueEditsPersisted(pending, next));
+}
 
 const loadExcelImportDialog = () => import("@/components/ExcelImportDialog");
 const loadSpecImportDialog = () => import("@/components/SpecImportDialog");
@@ -2086,7 +2124,7 @@ export default function Home() {
       if (needsUpdate) {
         const newVals = { ...vals };
         for (const f of appFields) { if (newVals[f] === from) newVals[f] = trimmed; }
-        saveRunValues(run.id, newVals);
+        saveJournaledRunValues(run.id, vals, newVals);
         markRunValuesUpdated(run.id, now);
         if (run.id === currentRunId) {
           for (const f of appFields) { if (vals[f] === from) form.setValue(f, trimmed); }
@@ -6245,7 +6283,7 @@ export default function Home() {
   // (form.reset hasn't fired yet for the new run), the effect would stamp A's
   // applicator/recipe data onto B's localStorage slot — cross-run contamination.
   // Guard: skip the autosave whenever the form ID and the current run ID disagree.
-  const { lastFormRunIdRef, formHandoffRef } = useHomeFormIdentityFences();
+  const { lastFormRunIdRef, formHandoffRef, programmaticResetRef } = useHomeFormIdentityFences();
   // The first server snapshot must switch the run list and bind the live form as
   // one handoff. The fence rises immediately before that identity change; local
   // offline edits remain available before a connection establishes a baseline.
@@ -7104,6 +7142,10 @@ export default function Home() {
       // unedited/imported runs (both ts 0) still adopt the remote exactly as
       // before. `rejectedStale` triggers a re-push so peers converge on our edit.
       const remoteUpd = payload.runValuesUpdatedAt ?? {};
+      const remoteFieldVersions = payload.runValueFieldVersions ?? {};
+      const localFieldVersions = loadRunValueFieldVersions();
+      const hasFieldVersionContract =
+        Object.prototype.hasOwnProperty.call(payload, "runValueFieldVersions");
       const localUpd = loadRunValuesUpdated();
       let rejectedStale = queuedIntentReapplied;
       const localPackaging = loadPackagingProgress();
@@ -7139,6 +7181,7 @@ export default function Home() {
 
       // ── Run values (only accept if we're taking the remote day) ──
       if (acceptRemoteDay) {
+        saveRunValueFieldVersions(remoteFieldVersions);
         const mergedUpd: Record<string, number> = { ...localUpd };
         const runValueServerNow = Date.now() + serverClockOffsetMsRef.current;
         for (const [id, vals] of Object.entries(payload.runValues)) {
@@ -7155,6 +7198,26 @@ export default function Home() {
           // carries the run's real stamp, so a re-push at the same stamp couldn't
           // overwrite it.
           const localVals = loadRunValues(id);
+          let pendingLocalEdits = loadRunValueLocalEdits(id);
+          const fieldVersions = remoteFieldVersions[id] ?? {};
+          const currentFormRunId =
+            dayStateRef.current.runs[dayStateRef.current.currentIndex]?.id;
+          if (id === currentFormRunId && screenMode === null) {
+            const liveFormValues = form.getValues();
+            const dirtyFormFields = (Object.keys(liveFormValues) as Array<keyof FormValues>)
+              .filter((field) =>
+                !COMMAND_OWNED_VALUE_FIELDS.includes(field)
+                && form.getFieldState(field, form.formState).isDirty,
+              );
+            pendingLocalEdits = mergeDirtyFormRunValueEdits(
+              pendingLocalEdits,
+              localVals,
+              liveFormValues,
+              dirtyFormFields,
+              localFieldVersions[id] ?? {},
+            );
+            saveRunValueLocalEdits(id, pendingLocalEdits);
+          }
           const acceptWholeRun = acceptRemoteRunValueOnSync(
             vals as FormValues,
             localVals,
@@ -7166,7 +7229,55 @@ export default function Home() {
             && !isEmptyOverPopulated(vals as FormValues, localVals)
           );
           let acceptedVals = localVals;
-          if (!acceptWholeRun) {
+          if (hasFieldVersionContract) {
+            const remoteVals = vals as FormValues;
+            const remoteWinsUnversionedFields = acceptWholeRun;
+            const fieldMerge = reconcileVersionedRunValues(
+              remoteVals,
+              localVals,
+              pendingLocalEdits,
+              localFieldVersions[id] ?? {},
+              fieldVersions,
+              remoteWinsUnversionedFields,
+            );
+            acceptedVals = {
+              ...fieldMerge.values,
+              ...(remoteVals.casesNeeded === 0
+                && localVals.casesNeeded > 0
+                && (fieldVersions.casesNeeded ?? 0)
+                  <= (localFieldVersions[id]?.casesNeeded ?? 0)
+                ? { casesNeeded: localVals.casesNeeded }
+                : {}),
+              casesOnCurrentSkid: Math.round(Number(remoteVals.casesOnCurrentSkid) || 0),
+            };
+            saveRunValueLocalEdits(id, fieldMerge.pending);
+            if (isEmptyOverPopulated(remoteVals, localVals)) {
+              mergedUpd[id] = runValueServerNow;
+            }
+            if (runValueSyncNeedsRepush(acceptedVals, remoteVals)) {
+              // Preserve local fields whose canonical field revision did not
+              // advance, but never replay a field whose revision changed while
+              // this device was away—even when its value returned to baseline.
+              mergedUpd[id] = Math.max(runValueServerNow, rTs + 1);
+              rejectedStale = true;
+            } else if (
+              rTs > lTs
+              || isRunValueStampAheadOfServerTime(lTs, runValueServerNow)
+            ) {
+              mergedUpd[id] = rTs;
+            }
+          } else if (!acceptWholeRun) {
+            // A stale frame can already contain an acknowledgement for one of
+            // our pending fields. Retire only those acknowledged entries; keep
+            // every unresolved edit for the next canonical snapshot.
+            saveRunValueLocalEdits(
+              id,
+              removeAcknowledgedRunValueEdits(
+                vals as FormValues,
+                pendingLocalEdits,
+                fieldVersions,
+              ),
+            );
             // Rejected: keep ours and re-push later. When the reject is the
             // empty-over-populated corruption, advance our stamp so the heal
             // re-push strictly wins; a genuinely-fresher local edit keeps its
@@ -7179,9 +7290,21 @@ export default function Home() {
             // casesNeeded=0; if they make any real edit their newer stamp wins
             // the LWW check above, but we must NOT let their 0 wipe our target.
             const remoteVals = vals as FormValues;
+            const acceptsExplicitCanonical =
+              options?.acceptCanonicalRunValueIds?.includes(id) === true;
+            const localEditMerge = reconcilePendingRunValueEdits(
+              remoteVals,
+              pendingLocalEdits,
+              fieldVersions,
+            );
+            const hasRebasedLocalEdits =
+              Object.keys(localEditMerge.pending).length > 0;
             acceptedVals = {
-              ...remoteVals,
-              ...(remoteVals.casesNeeded === 0 && localVals.casesNeeded > 0
+              ...localEditMerge.values,
+              ...(remoteVals.casesNeeded === 0
+                && localVals.casesNeeded > 0
+                && (fieldVersions.casesNeeded ?? 0)
+                  <= (localFieldVersions[id]?.casesNeeded ?? 0)
                 ? { casesNeeded: localVals.casesNeeded }
                 : {}),
               // Guard against float values written before the modulo paths were
@@ -7189,15 +7312,26 @@ export default function Home() {
               // arrives via SSE would otherwise display with decimals on screen.
               casesOnCurrentSkid: Math.round(Number(remoteVals.casesOnCurrentSkid) || 0),
             };
-            if (options?.acceptCanonicalRunValueIds?.includes(id) === true) {
+            saveRunValueLocalEdits(id, localEditMerge.pending);
+            if (hasRebasedLocalEdits) {
+              // Re-publish only after adopting the unrelated canonical changes.
+              // A run-wide stamp cannot describe field-level edits, so the
+              // durable journal carries the local fields across this adoption.
+              mergedUpd[id] = Math.max(runValueServerNow, rTs + 1);
+              rejectedStale = true;
+            }
+            if (acceptsExplicitCanonical) {
               // An explicit stale-base rebase already resolved this run
               // against the canonical server snapshot. Align its local stamp
               // with that canonical value instead of letting the older
               // queued edit's stamp reject the server-wins result.
               mergedUpd[id] = rTs;
             } else if (
-              rTs > lTs
-              || isRunValueStampAheadOfServerTime(lTs, runValueServerNow)
+              !hasRebasedLocalEdits
+              && (
+                rTs > lTs
+                || isRunValueStampAheadOfServerTime(lTs, runValueServerNow)
+              )
             ) mergedUpd[id] = rTs;
           }
           // Packaging progress is a separate causal register. Its winning pair
@@ -7218,6 +7352,26 @@ export default function Home() {
           if (stockProgress) acceptedVals = { ...acceptedVals, ...stockProgress };
           acceptedVals = canonicalOperationalValues(acceptedVals, vals as FormValues);
           saveRunValues(id, acceptedVals);
+          if (
+            hasFieldVersionContract
+            && id === dayStateRef.current.runs[dayStateRef.current.currentIndex]?.id
+          ) {
+            const currentFormValues = form.getValues();
+            const formRebase = applyAdvancedRunValueFieldsToLiveForm(
+              currentFormValues,
+              acceptedVals,
+              localFieldVersions[id] ?? {},
+              fieldVersions,
+            );
+            for (const key of formRebase.updatedFields) {
+              form.setValue(key, acceptedVals[key] as never, {
+                shouldDirty: false,
+                shouldTouch: false,
+                shouldValidate: false,
+              });
+              markProgrammaticRecipeFieldUpdate(key);
+            }
+          }
         }
         // A partial sync may carry an accepted progress register without a
         // corresponding runValues entry. Persist that register against the
@@ -9755,6 +9909,7 @@ export default function Home() {
       dayState: { runs: fencePendingEndSnapshots(overlayRunMetaStamps(pushRuns)), shiftNotes: ds.shiftNotes, runToTime: dayStateRef.current.runToTime, resetAt: ds.resetAt, date: todayStr(), substitutions: ds.substitutions ?? [], substitutionLog: ds.substitutionLog ?? [], stagedItems: ds.stagedItems ?? {}, stagedItemVersions: ds.stagedItemVersions ?? {}, prepPhase: ds.prepPhase, breaks: normalizeDayBreaks(ds.breaks), breaksUpdatedAt: ds.breaksUpdatedAt },
       runValues: fenceActiveManualSectionValues(fencePendingOperationalValues(runValues)),
       runValuesUpdatedAt,
+      runValueFieldVersions: loadRunValueFieldVersions(),
       ...(() => {
         try {
           const controls = JSON.parse(localStorage.getItem("run-calculator:dough-timer-controls") ?? "{}");
@@ -10091,12 +10246,25 @@ export default function Home() {
     }
   }
   function resetFieldArrays(vals: FormValues) {
+    programmaticResetRef.current = {
+      snapshot: structuredClone(vals),
+      fields: [...HOME_RECIPE_ROW_FIELDS],
+    };
     replaceCheese1(vals.app1CheeseRecipe ?? []);
     replaceCheese2(vals.app2CheeseRecipe ?? []);
     replaceCheese3(vals.app3CheeseRecipe ?? []);
     replaceCheese4(vals.app4CheeseRecipe ?? []);
     replaceDough(vals.doughRecipe ?? []);
     replaceFrontline(vals.frontlineRecipe ?? []);
+  }
+  function markProgrammaticRecipeFieldUpdate(field: keyof FormValues) {
+    if (HOME_RECIPE_ROW_FIELDS.includes(field as typeof HOME_RECIPE_ROW_FIELDS[number])) {
+      programmaticResetRef.current = {
+        snapshot: structuredClone(form.getValues()),
+        fields: [field],
+        preserveJournal: true,
+      };
+    }
   }
 
   // This hook owns the settled-form identity fence and its two coupled effects.
@@ -10107,7 +10275,7 @@ export default function Home() {
     dayStateRef,
     form,
     values: v,
-    fences: { lastFormRunIdRef, formHandoffRef },
+    fences: { lastFormRunIdRef, formHandoffRef, programmaticResetRef },
     lastLocalEditRef,
     resetFieldArrays,
     mergeRunDefaults,
@@ -10218,7 +10386,11 @@ export default function Home() {
       return;
     }
     const now = Date.now();
-    saveRunValues(liveRun.id, next as unknown as FormValues);
+    saveJournaledRunValues(
+      liveRun.id,
+      loadRunValues(liveRun.id),
+      next as unknown as FormValues,
+    );
     markRunValuesUpdated(liveRun.id, now);
     lastLocalEditRef.current = now;
 
@@ -10299,7 +10471,7 @@ export default function Home() {
       const stored = loadRunValues(r.id);
       const merged = mergeProfileIntoOpenForm(stored, profile);
       if (merged === stored) continue;
-      saveRunValues(r.id, merged);
+      saveJournaledRunValues(r.id, stored, merged);
       markRunValuesUpdated(r.id, now);
       todayChanged = true;
     }
@@ -10347,13 +10519,22 @@ export default function Home() {
         }
         const rv = { ...(payload.runValues ?? {}) };
         const stamps = { ...(payload.runValuesUpdatedAt ?? {}) };
+        const pendingRunWrites = new Map<string, FormValues>();
         let dayChanged = false;
         for (const run of payload.dayState.runs) {
           if (!matches(run) || !isSharedRecipeRefreshEligible(run)) continue;
           const stored = rv[run.id];
-          const merged = mergeProfileIntoOpenForm(stored ?? { ...DEFAULT_VALUES }, profile);
+          const baseline = { ...DEFAULT_VALUES, ...(stored ?? {}) } as FormValues;
+          const merged = mergeProfileIntoOpenForm(baseline, profile);
           if (stored && merged === stored) continue;
+          queueRunValueEdits(
+            run.id,
+            baseline,
+            merged,
+            payload.runValueFieldVersions?.[run.id] ?? {},
+          );
           rv[run.id] = merged;
+          pendingRunWrites.set(run.id, merged);
           stamps[run.id] = now;
           dayChanged = true;
         }
@@ -10381,6 +10562,12 @@ export default function Home() {
         const result = await consumeCanonicalSyncWriteResponse(res, false);
         const fallback = result.body as { partialFallback?: boolean } | null;
         if (result.stale || fallback?.partialFallback) { allOk = false; continue; }
+        for (const [runId, values] of pendingRunWrites) {
+          saveRunValueLocalEdits(
+            runId,
+            markPendingRunValueEditsPersisted(loadRunValueLocalEdits(runId), values),
+          );
+        }
         updatedAny = true;
       }
       if (updatedAny) void refreshScheduledDays();
@@ -10450,7 +10637,7 @@ export default function Home() {
         runChanged = true;
       }
       if (!runChanged) continue;
-      saveRunValues(run.id, next);
+      saveJournaledRunValues(run.id, stored, next);
       markRunValuesUpdated(run.id, now);
       changed = true;
     }
@@ -11103,7 +11290,7 @@ export default function Home() {
     if (dayState.runs.length >= MAX_RUNS) return;
     flushPendingHomeFormWrites();
     const cur = form.getValues();
-    saveRunValues(currentRunId, cur);
+    saveJournaledRunValues(currentRunId, loadRunValues(currentRunId), cur);
     // Profile writes are manager-only: run values still save for everyone,
     // but only a manager's open form persists back to the shared profile.
     if (canManageProfiles && (currentRun?.brand || currentRun?.flavor)) {
@@ -11280,7 +11467,9 @@ export default function Home() {
     if (targetRunId && outgoingRun?.id !== targetRunId) return false;
     if (outgoingDay.runs.length >= MAX_RUNS) return false;
     const cur = form.getValues();
-    if (outgoingRun) saveRunValues(outgoingRun.id, cur);
+    if (outgoingRun) {
+      saveJournaledRunValues(outgoingRun.id, loadRunValues(outgoingRun.id), cur);
+    }
     // Profile writes are manager-only: run values still save for everyone,
     // but only a manager's open form persists back to the shared profile.
     if (canManageProfiles && outgoingRun && (outgoingRun.brand || outgoingRun.flavor)) {
@@ -11312,8 +11501,13 @@ export default function Home() {
         profile.frontlineRecipeName = "";
         profile.frontlineRecipe = [];
       }
-      form.reset(profile);
-      resetFieldArrays(profile);
+      const profileValues = mergeRunDefaults(profile);
+      form.reset(profileValues);
+      resetFieldArrays(profileValues);
+      const now = Date.now();
+      saveJournaledRunValues(newId, loadRunValues(newId), profileValues);
+      markRunValuesUpdated(newId, now);
+      lastLocalEditRef.current = now;
     } else {
       form.reset(DEFAULT_VALUES);
       resetFieldArrays(DEFAULT_VALUES);
@@ -11364,7 +11558,7 @@ export default function Home() {
     if (!liveRun || (targetRunId && liveRun.id !== targetRunId)) return;
     // Save current values to old profile.
     const cur = form.getValues();
-    saveRunValues(liveRun.id, cur);
+    saveJournaledRunValues(liveRun.id, loadRunValues(liveRun.id), cur);
     // Profile writes are manager-only: run values still save for everyone,
     // but only a manager's open form persists back to the shared profile.
     if (canManageProfiles && (liveRun.brand || liveRun.flavor)) {
@@ -11406,8 +11600,13 @@ export default function Home() {
         profile.frontlineRecipeName = "";
         profile.frontlineRecipe = [];
       }
-      form.reset(profile);
-      resetFieldArrays(profile);
+      const profileValues = mergeRunDefaults(profile);
+      form.reset(profileValues);
+      resetFieldArrays(profileValues);
+      const now = Date.now();
+      saveJournaledRunValues(liveRun.id, cur, profileValues);
+      markRunValuesUpdated(liveRun.id, now);
+      lastLocalEditRef.current = now;
     } else {
       // No saved profile for the new identity — reset to defaults. Keeping the
       // OLD run's values here silently rebrands them as the new brand/flavor,
@@ -11416,6 +11615,10 @@ export default function Home() {
       // product's numbers" cross-profile data bleed). Mirrors addRunWithIdentity.
       form.reset(DEFAULT_VALUES);
       resetFieldArrays(DEFAULT_VALUES);
+      const now = Date.now();
+      saveJournaledRunValues(liveRun.id, cur, DEFAULT_VALUES);
+      markRunValuesUpdated(liveRun.id, now);
+      lastLocalEditRef.current = now;
     }
     schedulePush(newDs, 0);
   }
@@ -11783,11 +11986,14 @@ export default function Home() {
       const vals = run.id === currentRunId ? form.getValues() : loadRunValues(run.id);
       if (!vals.doughRecipe.some(r => r.ingredient === oldName)) continue;
       const newVals = { ...vals, doughRecipe: vals.doughRecipe.map(r => r.ingredient === oldName ? { ...r, ingredient: trimmed } : r) };
-      saveRunValues(run.id, newVals);
+      saveJournaledRunValues(run.id, vals, newVals);
       // Stamp: this bypasses the form-watch autosave; an unstamped value loses
       // the per-run LWW merge to a peer's stale stamped copy.
       markRunValuesUpdated(run.id, now);
-      if (run.id === currentRunId) form.setValue("doughRecipe", newVals.doughRecipe);
+      if (run.id === currentRunId) {
+        form.setValue("doughRecipe", newVals.doughRecipe);
+        markProgrammaticRecipeFieldUpdate("doughRecipe");
+      }
     }
     lastLocalEditRef.current = now;
     schedulePush(ds);
@@ -11813,10 +12019,13 @@ export default function Home() {
       const vals = run.id === currentRunId ? form.getValues() : loadRunValues(run.id);
       if (!vals.frontlineRecipe.some(r => r.ingredient === oldName)) continue;
       const newVals = { ...vals, frontlineRecipe: vals.frontlineRecipe.map(r => r.ingredient === oldName ? { ...r, ingredient: trimmed } : r) };
-      saveRunValues(run.id, newVals);
+      saveJournaledRunValues(run.id, vals, newVals);
       // Stamp: bypasses the form-watch autosave (see renameDoughIngredient).
       markRunValuesUpdated(run.id, now);
-      if (run.id === currentRunId) form.setValue("frontlineRecipe", newVals.frontlineRecipe);
+      if (run.id === currentRunId) {
+        form.setValue("frontlineRecipe", newVals.frontlineRecipe);
+        markProgrammaticRecipeFieldUpdate("frontlineRecipe");
+      }
     }
     lastLocalEditRef.current = now;
     schedulePush(ds);
@@ -11845,10 +12054,13 @@ export default function Home() {
       const patch: Partial<typeof vals> = {};
       for (const f of appFields) patch[f] = (vals[f] as RecipeRow[]).map(r => r.ingredient === oldName ? { ...r, ingredient: trimmed } : r);
       const newVals = { ...vals, ...patch };
-      saveRunValues(run.id, newVals);
+      saveJournaledRunValues(run.id, vals, newVals);
       // Stamp: bypasses the form-watch autosave (see renameDoughIngredient).
       markRunValuesUpdated(run.id, now);
-      if (run.id === currentRunId) for (const f of appFields) form.setValue(f, patch[f]!);
+      if (run.id === currentRunId) for (const f of appFields) {
+        form.setValue(f, patch[f]!);
+        markProgrammaticRecipeFieldUpdate(f);
+      }
     }
     lastLocalEditRef.current = now;
     schedulePush(ds);
@@ -11876,10 +12088,13 @@ export default function Home() {
       const patch: Partial<typeof vals> = {};
       for (const f of appFields) patch[f] = (vals[f] as RecipeRow[]).map(r => r.ingredient === oldName ? { ...r, ingredient: trimmed } : r);
       const newVals = { ...vals, ...patch };
-      saveRunValues(run.id, newVals);
+      saveJournaledRunValues(run.id, vals, newVals);
       // Stamp: bypasses the form-watch autosave (see renameDoughIngredient).
       markRunValuesUpdated(run.id, now);
-      if (run.id === currentRunId) for (const f of appFields) form.setValue(f, patch[f]!);
+      if (run.id === currentRunId) for (const f of appFields) {
+        form.setValue(f, patch[f]!);
+        markProgrammaticRecipeFieldUpdate(f);
+      }
     }
     lastLocalEditRef.current = now;
     schedulePush(ds);
@@ -11934,7 +12149,7 @@ export default function Home() {
       if (needsUpdate) {
         const newVals = { ...vals };
         for (const f of pepFields) { if (newVals[f] === from) newVals[f] = trimmed; }
-        saveRunValues(run.id, newVals);
+        saveJournaledRunValues(run.id, vals, newVals);
         markRunValuesUpdated(run.id, now);
         if (run.id === currentRunId) {
           for (const f of pepFields) { if (vals[f] === from) form.setValue(f, trimmed); }
@@ -11971,7 +12186,7 @@ export default function Home() {
       const vals = run.id === currentRunId ? form.getValues() : loadRunValues(run.id);
       if (vals.dieType === oldName) {
         const newVals = { ...vals, dieType: trimmed };
-        saveRunValues(run.id, newVals);
+        saveJournaledRunValues(run.id, vals, newVals);
         // Stamp: bypasses the form-watch autosave (see renameDoughIngredient).
         markRunValuesUpdated(run.id, now);
         if (run.id === currentRunId) form.setValue("dieType", trimmed);
@@ -12107,11 +12322,13 @@ export default function Home() {
       // EXISTING per-run write paths, no new write surface.
       write: (targetId, recipeId, next) => {
         if (targetId === currentRunId) {
+          const before = form.getValues();
           formWriters[recipeId](next);
-          saveRunValues(currentRunId, form.getValues());
+          saveJournaledRunValues(currentRunId, before, form.getValues());
         } else {
-          const vals = { ...DEFAULT_VALUES, ...loadRunValues(targetId), [recipeId]: next };
-          saveRunValues(targetId, vals as FormValues);
+          const before = { ...DEFAULT_VALUES, ...loadRunValues(targetId) } as FormValues;
+          const vals = { ...before, [recipeId]: next };
+          saveJournaledRunValues(targetId, before, vals);
         }
         // Stamp: bypasses the form-watch autosave; unstamped values lose the
         // per-run LWW merge to a peer's stale stamped copy.
@@ -12878,11 +13095,12 @@ export default function Home() {
     const now = Date.now();
     for (const o of accepted) {
       if (o.runId === currentRunIdRef.current) {
+        const before = form.getValues();
         form.setValue("casesNeeded", o.to, { shouldDirty: true });
-        saveRunValues(o.runId, form.getValues());
+        saveJournaledRunValues(o.runId, before, form.getValues());
       } else {
         const vals = loadRunValues(o.runId);
-        saveRunValues(o.runId, { ...vals, casesNeeded: o.to });
+        saveJournaledRunValues(o.runId, vals, { ...vals, casesNeeded: o.to });
       }
       // Stamp the edit ourselves: this path bypasses the form-watch autosave
       // (saveRunValues above makes the watcher's loadRunValues===v guard skip),

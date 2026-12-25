@@ -432,8 +432,6 @@ test("authenticated managers review committed imports with stale conflict, retry
       environment: "isolated disposable PostgreSQL only",
       engine: testInfo.project.name,
       viewports: viewports.map(({ name, width, height }) => ({ name, width, height })),
-      physicalAndroidChrome: "NOT RUN",
-      physicalIosSafariPwa: "NOT RUN",
       counts: { taskRouteStatuses: taskRouteStatuses.length, consoleDiagnostics: diagnostics.filter((entry) => entry.startsWith("console:")).length },
       taskRouteStatuses,
       taskRouteFailures,
