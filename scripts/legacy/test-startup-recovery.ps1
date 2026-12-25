@@ -92,8 +92,8 @@ function Wait-ForAppReady([int]$TimeoutSeconds) {
         $ready.checks.database -eq "ok" -and $ready.checks.auditProtection -eq "ok"
     } catch { }
 
-    $webListening = (Get-ListeningConnections 5173).Count -gt 0
-    $apiListening = (Get-ListeningConnections 8080).Count -gt 0
+    $webListening = @(Get-ListeningConnections 5173).Count -gt 0
+    $apiListening = @(Get-ListeningConnections 8080).Count -gt 0
     $taskRunning = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -eq "Running"
     if ($webListening -and $apiListening -and $webReady -and $liveReady -and $databaseReady -and $taskRunning) {
       return
@@ -117,7 +117,7 @@ function Wait-ForTaskStopped([int]$TimeoutSeconds) {
 try {
   Assert (-not (Test-Path -LiteralPath $installRoot)) "The disposable runner already has the legacy install path; refusing to overwrite it."
   Assert (-not (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) "The disposable runner already has the LuciaLegacyApp task."
-  Assert ((Get-ListeningConnections 5173).Count -eq 0 -and (Get-ListeningConnections 8080).Count -eq 0) `
+  Assert (@(Get-ListeningConnections 5173).Count -eq 0 -and @(Get-ListeningConnections 8080).Count -eq 0) `
     "The expected application ports are already in use."
 
   $nodeCommand = Get-Command node.exe -ErrorAction Stop
@@ -206,11 +206,11 @@ try {
   Stop-AppListeners
   $stopDeadline = (Get-Date).AddSeconds(15)
   while ((Get-Date) -lt $stopDeadline -and
-      ((Get-ListeningConnections 5173).Count -gt 0 -or (Get-ListeningConnections 8080).Count -gt 0)) {
+      (@(Get-ListeningConnections 5173).Count -gt 0 -or @(Get-ListeningConnections 8080).Count -gt 0)) {
     Stop-AppListeners
     Start-Sleep -Milliseconds 250
   }
-  Assert ((Get-ListeningConnections 5173).Count -eq 0 -and (Get-ListeningConnections 8080).Count -eq 0) `
+  Assert (@(Get-ListeningConnections 5173).Count -eq 0 -and @(Get-ListeningConnections 8080).Count -eq 0) `
     "Application listeners remained open after the simulated restart stop."
 
   Assert ((Invoke-PgCtl $pgStop) -eq 0) "Could not stop the disposable PostgreSQL cluster for the recovery simulation."
