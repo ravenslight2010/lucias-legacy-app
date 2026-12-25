@@ -49,7 +49,7 @@ if ($TestMode) {
   Assert-TestInstallRoot $InstallRoot
 }
 . (Join-Path $PSScriptRoot "register-legacy-startup-task.ps1")
-$NodeVersion = "26.12.1"
+$NodeVersion = "26.15.1"
 $LogDir = Join-Path $InstallRoot "logs"
 $EnvFile = Join-Path $InstallRoot "config\.env"
 $ApiPort = 8080
