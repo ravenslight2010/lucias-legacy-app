@@ -323,8 +323,13 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   ), "utf8");
   assert.match(resultReporter, /Shard wall time/);
   assert.match(resultReporter, /Sum of test-attempt time/);
+  assert.match(resultReporter, /summary\.skippedReasons/);
   assert.match(resultReporter, /Browser setup cache/);
   assert.match(resultReporter, /"--reporter=list"/);
+  assert.ok(read("ci.yml").includes(
+    "--reporter=default --reporter=json --outputFile.json=../../generated-artifacts/vitest/web-unit-linux.json",
+  ));
+  assert.match(read("ci.yml"), /Summarize skipped workspace tests/);
 });
 
 test("Chromium shard selection spreads Mix Plan cases without changing other assignments", () => {
@@ -647,6 +652,12 @@ test("physical-device credentials are gated behind manual execution", () => {
   assert.match(physical, /secrets\.PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT/);
   assert.match(physical, /secrets\.PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT/);
   assert.match(physical, /NOT RUN/);
+  assert.match(source, /Summarize skipped WebKit PWA tests/);
+  const pwaConfig = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.pwa.config.ts", import.meta.url,
+  ), "utf8");
+  assert.match(pwaConfig, /pwa-results\.json/);
+  assert.match(pwaConfig, /playwright-report\/pwa/);
 });
 
 test("CI reporting does not invoke the incomplete legacy evidence infrastructure", () => {

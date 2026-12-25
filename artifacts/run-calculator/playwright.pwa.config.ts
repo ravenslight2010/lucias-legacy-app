@@ -47,7 +47,11 @@ export default defineConfig({
   timeout: 120_000,
   retries: 0,
   workers: 1,
-  reporter: "list",
+  reporter: [
+    ["list"],
+    ["html", { outputFolder: "playwright-report/pwa", open: "never" }],
+    ["json", { outputFile: "playwright-report/pwa-results.json" }],
+  ],
   use: {
     headless: true,
     trace: "on-first-retry",

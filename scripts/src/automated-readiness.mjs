@@ -34,7 +34,8 @@ export function renderReadiness(report) {
     "Results apply only to this workflow's tested revision and run attempt.",
     "PASS means the configured automated jobs succeeded, not that every test ran or production is approved.",
     "Private workbook qualification and physical devices are not part of this automatic result.",
-    "Optional/fixture-dependent test skips remain visible in the underlying reports.",
+    "Suite-level skipped-test counts and reasons are listed in the CI, browser and mobile job summaries.",
+    "Missing test reports are shown as unavailable; skipped tests are not passing evidence.",
     "",
   ].join("\n");
 }

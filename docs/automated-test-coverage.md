@@ -149,8 +149,22 @@ specific accessibility defects rather than excluding the failing assertions.
 
 PASS means the configured automatic jobs succeeded. Some private-fixture or
 environment-dependent cases intentionally report skipped in their own test
-reports. Aggregate workflow status cannot certify that every individual test
-executed. Inspect retained test reports for exact passed/skipped counts.
+reports. The readiness summary points to the CI, browser and mobile job
+summaries, which list suite-level skipped-test counts and reasons. Missing test
+reports are reported as unavailable, not as zero skips. Aggregate workflow
+status cannot certify that every individual test executed, and skipped tests
+are not passing evidence.
+
+The workspace summaries classify known private-workbook, source-library,
+opt-in workbook-audit and omitted Docker/Caddy cases. Browser shard summaries
+include skipped counts and Playwright skip annotations; any skipped assigned
+case still makes full-shard coverage incomplete. The macOS WebKit PWA summary
+reports its skipped count and annotations, and identifies a skipped case when
+the test did not provide an annotation. Physical-device checks are opt-in:
+when their endpoints or isolated test URL are missing, the step says `NOT RUN`
+with the missing requirement instead of treating the unavailable check as a
+test pass. Failures to run required jobs or tests remain workflow failures;
+these reporting steps do not change the readiness gate.
 
 - Private source workbooks/corpus are not in this public archive; available
   synthetic and regression fixtures still run. Never publish private customer
