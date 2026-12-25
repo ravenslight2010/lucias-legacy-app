@@ -518,7 +518,7 @@ test("Windows CI tests installer lifecycle and SYSTEM startup recovery", () => {
   assert.match(windows, /Build API and web app[\s\S]*?Test Windows installer lifecycle and loopback listeners/);
   assert.match(windows, /powershell\.exe -NoProfile -ExecutionPolicy Bypass -File scripts\/legacy\/test-installer\.ps1/);
   assert.match(windows, /node scripts\/src\/windows-host-smoke\.mjs/);
-  assert.match(windows, /Simulate SYSTEM startup recovery with database readiness[\s\S]*?test-startup-recovery\.ps1/);
+  assert.match(windows, /Simulate SYSTEM startup and API crash recovery[\s\S]*?test-startup-recovery\.ps1/);
   assert.match(windows, /github\.event_name == 'workflow_dispatch' \|\| github\.ref == 'refs\/heads\/main'/);
   assert.doesNotMatch(workflow.slice(0, workflow.indexOf("  windows:")), /windows-host-smoke|test-installer\.ps1/);
 
@@ -555,6 +555,10 @@ test("Windows CI tests installer lifecycle and SYSTEM startup recovery", () => {
   assert.match(startupSimulation, /RUNNER_ENVIRONMENT -ne "github-hosted"/);
   assert.match(startupSimulation, /Register-LegacyAppStartupTask/);
   assert.match(startupSimulation, /Wait-ForAppReady 90/);
+  assert.match(startupSimulation, /Wait-ForApiCrashRecovery \$apiProcessId \$webProcessId \$apiCrashRecoveryTimeoutSeconds/);
+  assert.match(startupSimulation, /Stop-Process -Id \$apiProcessId -Force/);
+  assert.match(startupSimulation, /Windows unexpected API crash recovery passed\./);
+  assert.match(startupSimulation, /databaseReady -and \$taskRunning/);
   assert.match(startupSimulation, /simulated restart stop/);
   assert.match(startupSimulation, /finally\s*\{[\s\S]*?Unregister-ScheduledTask[\s\S]*?Remove-Item -LiteralPath \$databaseData/);
   assert.match(readFileSync(new URL("../../scripts/legacy/register-legacy-startup-task.ps1", import.meta.url), "utf8"),

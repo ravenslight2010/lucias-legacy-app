@@ -189,7 +189,7 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/legacy/test-installer.ps1
           node scripts/src/windows-host-smoke.mjs
         shell: bash
-      - name: Simulate SYSTEM startup recovery with database readiness
+      - name: Simulate SYSTEM startup and API crash recovery
         if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
         timeout-minutes: 10
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/legacy/test-startup-recovery.ps1

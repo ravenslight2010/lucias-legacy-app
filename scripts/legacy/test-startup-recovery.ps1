@@ -25,6 +25,7 @@ $databaseUrl = $null
 $apiStartupRetrySeconds = 45
 $lateDatabaseDelaySeconds = 55
 $databaseNeverStartsTimeoutSeconds = 60
+$apiCrashRecoveryTimeoutSeconds = 90
 
 function Assert([bool]$Condition, [string]$Message) {
   if (-not $Condition) { throw $Message }
@@ -49,6 +50,12 @@ function New-RandomSecret([int]$Bytes = 32) {
 
 function Get-ListeningConnections([int]$Port) {
   return @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+}
+
+function Get-ListenerProcessId([int]$Port) {
+  $processIds = @(Get-ListeningConnections $Port | Select-Object -ExpandProperty OwningProcess -Unique)
+  if ($processIds.Count -ne 1) { return $null }
+  return [int]$processIds[0]
 }
 
 function Stop-AppListeners {
@@ -92,6 +99,45 @@ function Wait-ForAppReady([int]$TimeoutSeconds) {
     Start-Sleep -Seconds 1
   }
   throw "The SYSTEM startup task did not restore both listeners and database-backed readiness in time."
+}
+
+function Wait-ForApiCrashRecovery([int]$CrashedApiProcessId, [int]$ExpectedWebProcessId, [int]$TimeoutSeconds) {
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  while ((Get-Date) -lt $deadline) {
+    $taskRunning = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -eq "Running"
+    if (-not $taskRunning) {
+      throw "The SYSTEM startup task stopped during API crash recovery."
+    }
+    $webProcessId = Get-ListenerProcessId 5173
+    if ($webProcessId -ne $ExpectedWebProcessId) {
+      throw "The web listener stopped or changed process during API crash recovery."
+    }
+
+    $webReady = $false
+    $liveReady = $false
+    $databaseReady = $false
+    try {
+      $web = Invoke-WebRequest -Uri "http://127.0.0.1:5173/" -UseBasicParsing -TimeoutSec 3
+      $webReady = $web.StatusCode -eq 200
+    } catch { }
+    try {
+      $live = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/livez" -UseBasicParsing -TimeoutSec 3
+      $liveReady = $live.StatusCode -eq 200
+    } catch { }
+    try {
+      $ready = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/readyz" -TimeoutSec 3
+      $databaseReady = $ready.status -eq "ok" -and
+        $ready.checks.database -eq "ok" -and $ready.checks.auditProtection -eq "ok"
+    } catch { }
+
+    $apiProcessId = Get-ListenerProcessId 8080
+    if ($webReady -and $apiProcessId -and $apiProcessId -ne $CrashedApiProcessId -and
+        $liveReady -and $databaseReady -and $taskRunning) {
+      return
+    }
+    Start-Sleep -Seconds 1
+  }
+  throw "The SYSTEM supervisor did not restore database-backed API readiness after an unexpected API exit."
 }
 
 function Wait-ForAppUnavailable([int]$TimeoutSeconds) {
@@ -223,6 +269,13 @@ try {
 
   Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
   Wait-ForAppReady 90
+
+  $webProcessId = Get-ListenerProcessId 5173
+  $apiProcessId = Get-ListenerProcessId 8080
+  Assert ($webProcessId -and $apiProcessId) "Could not identify the running web and API processes."
+  Stop-Process -Id $apiProcessId -Force -ErrorAction Stop
+  Wait-ForApiCrashRecovery $apiProcessId $webProcessId $apiCrashRecoveryTimeoutSeconds
+  Write-Output "Windows unexpected API crash recovery passed."
 
   # A real VM reboot is unavailable in a hosted runner. Stop the task and its
   # children, then invoke the same SYSTEM startup task again as a boot simulation.
