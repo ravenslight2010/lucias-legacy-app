@@ -38,7 +38,11 @@ the production process.
 
 `pnpm test` is the quick local check. GitHub Actions adds the full workspace
 tests, type checks, build, and a disposable PostgreSQL database on Linux; it
-also builds and runs the portable checks on Windows.
+also builds and runs the portable checks on Windows. When a required check
+cannot run in the local environment, use the matching hosted workflow and
+verify its completed result against the intended revision. See
+[automatic test coverage](docs/automated-test-coverage.md) for the complete
+readiness result, focused diagnostics, and evidence limits.
 
 ## Self-hosting
 

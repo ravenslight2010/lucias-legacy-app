@@ -23,6 +23,47 @@ manual dispatch for focused diagnosis. Triggering them separately does not
 create a complete readiness result. Configure the named result as a required
 branch-protection check separately; this PR does not change repository settings.
 
+## Choosing and verifying a hosted run
+
+Run local checks that are supported in the current environment. A test,
+type-check, or build that runs and fails is a failure to investigate, not an
+infrastructure limitation. If a required check cannot run because the local
+environment lacks its operating system, disposable database service, browser
+engine, physical-device endpoint, or hosted-runner resources, use GitHub Actions
+instead of weakening the check or claiming a substitute proves the same thing.
+
+Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) when the
+complete repository result is needed. Its summary covers CI, security, browser,
+mobile-web, and API-load workflows for the same workflow revision and attempt.
+Use the focused workflows for diagnosis:
+
+- `CI` (`.github/workflows/ci.yml`) runs its normal Linux and Windows lanes when
+  manually dispatched with the default input. The real Windows installer
+  acceptance option selects that installer lane instead of the normal checks.
+- `Playwright` (`.github/workflows/playwright.yml`) accepts a `suite` input for
+  a focused browser run.
+- `Security and dependencies`, `Mobile browser coverage`, and `API load
+  workload` can each be manually dispatched for their own checks.
+
+A focused run is diagnostic evidence only; it does not produce the complete
+readiness result. Before reporting a hosted check as verified, inspect its
+completed status, workflow, event or PR, intended source revision, and run
+attempt. For a push or manual dispatch, confirm the run's commit SHA matches the
+intended revision. For a pull request, confirm the run belongs to that PR and
+tests its current head; GitHub may label the run with a merge commit SHA rather
+than the PR head SHA. Do not reuse a success from an earlier revision or attempt.
+Uncommitted changes or changes not present on the remote have not been tested by
+Actions.
+
+Report a check as unverified if it failed, is still running, was cancelled, was
+skipped at the workflow/job level, targets another revision, or cannot be
+inspected. If repository permissions or GitHub access prevent triggering or
+inspecting a run, report the blocker and the repository-owner action needed to
+provide access or share the matching completed result. Do not claim a workflow
+ran when it was not triggered. Successful aggregate status also does not mean
+every individual test ran; inspect retained reports and preserve the
+environment-dependent and private-fixture limits below.
+
 ## Coverage map
 
 The complete V1/V2 source-file comparison and newly adapted planning scenarios
