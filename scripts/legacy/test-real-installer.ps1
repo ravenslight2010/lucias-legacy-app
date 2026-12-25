@@ -38,6 +38,7 @@ $cleanupRequired = $false
 $failure = $null
 $cleanupFailure = $null
 $sharedToolPaths = $null
+$stage = "runner preflight"
 
 function Assert($Condition, [string]$Message) {
   if (-not $Condition) { throw $Message }
@@ -250,8 +251,12 @@ New-Item -ItemType Directory -Path $logRoot -Force | Out-Null
 $cleanupRequired = $true
 
 try {
+  $stage = "starting PostgreSQL"
+  Write-Output "Acceptance stage: $stage"
   Start-ExistingPostgresService
 
+  $stage = "reading dispatched source revision"
+  Write-Output "Acceptance stage: $stage"
   $headCommit = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/commits/$headSha" `
     -Headers @{ "User-Agent" = "lucia-legacy-windows-acceptance" }
   Assert (([string]$headCommit.sha).ToLowerInvariant() -eq $headSha) "GitHub returned a different test revision."
@@ -259,6 +264,8 @@ try {
   $baselineSha = ([string]$headCommit.parents[0].sha).ToLowerInvariant()
   Assert ($baselineSha -match "^[0-9a-f]{40}$") "GitHub returned an invalid baseline revision."
 
+  $stage = "downloading previous source revision"
+  Write-Output "Acceptance stage: $stage"
   $baselineSource = Expand-SourceRevision $baselineSha "baseline"
 
   New-Item -ItemType Directory -Path $sourceRoot -Force | Out-Null
@@ -266,6 +273,8 @@ try {
   Move-Item -LiteralPath $baselineSource -Destination $sourcePath
   Set-Content -LiteralPath $pendingRevisionPath -Value $baselineSha -Encoding ASCII
 
+  $stage = "installing previous source revision"
+  Write-Output "Acceptance stage: $stage"
   $baselineSetup = Join-Path $sourcePath "scripts\legacy\setup.ps1"
   $exitCode = Invoke-InstallerPowerShell $baselineSetup @("-RepoRoot", $sourcePath, "-InstallRoot", $installRoot) $setupLog
   Assert ($exitCode -eq 0) "The real baseline install failed; its log remains local to the disposable runner."
@@ -276,6 +285,8 @@ try {
   $baselineConfig = @(Get-ConfigHashes)
 
   # Stage the dispatched source revision as a real update, then commit its revision.
+  $stage = "downloading dispatched source revision"
+  Write-Output "Acceptance stage: $stage"
   $updateSource = Expand-SourceRevision $headSha "current"
   $sourceBackup = Join-Path $sourceRoot "main.previous-$runId"
   Move-Item -LiteralPath $sourcePath -Destination $sourceBackup
@@ -295,6 +306,8 @@ try {
   $updateRevision = (Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant()
   Assert ($updateRevision -eq $headSha) "The dispatched source revision was not staged."
   Assert ($updateRevision -ne $baselineSha) "The source revision did not change between the baseline and update."
+  $stage = "updating to the dispatched source revision"
+  Write-Output "Acceptance stage: $stage"
   $exitCode = Invoke-InstallerPowerShell (Join-Path $sourcePath "scripts\legacy\setup.ps1") `
     @("-RepoRoot", $sourcePath, "-InstallRoot", $installRoot) $updateLog
   Assert ($exitCode -eq 0) "The real successful update failed; its log remains local to the disposable runner."
@@ -303,6 +316,8 @@ try {
   Assert ($exitCode -eq 0) "The successful update revision could not be recorded."
   Assert-Revision $installedRevisionPath $updateRevision
   Assert-ConfigHashesUnchanged $baselineConfig
+  $stage = "checking application readiness and installed resources"
+  Write-Output "Acceptance stage: $stage"
   Wait-ForApplicationProbes
   $sharedToolPaths = Get-SharedToolPaths
   Assert-InstalledAppResources
@@ -328,6 +343,8 @@ try {
   Assert ($failedRevision -ne $updateRevision) "The controlled failure revision did not change."
   Set-Content -LiteralPath $pendingRevisionPath -Value $failedRevision -Encoding ASCII
 
+  $stage = "running the injected build failure and verifying rollback"
+  Write-Output "Acceptance stage: $stage"
   $failedSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
     @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot) $failedUpdateLog
   Assert ($failedSetupExit -ne 0) "The controlled failing build unexpectedly succeeded."
@@ -343,10 +360,12 @@ try {
     "The previous app package was not restored after the failed build."
   Write-Output "Real Windows update rollback passed: prior app, installed revision, and configuration hashes were preserved."
 } catch {
-  $failure = $_
+  $failure = "{0}: {1}" -f $stage, [string]$_
 } finally {
   if ($cleanupRequired) {
     try {
+      $stage = "uninstalling and verifying cleanup"
+      Write-Output "Acceptance stage: $stage"
       $uninstallExit = Invoke-InstallerPowerShell $uninstallScript @("-InstallRoot", $installRoot) $uninstallLog
       Assert ($uninstallExit -eq 0) "The uninstall script returned a failure status."
       Assert-NoInstalledAppResources
@@ -367,7 +386,7 @@ try {
         Write-Output "Shared Node.js, pnpm, PostgreSQL, and Ollama installations remain present."
       }
     } catch {
-      $cleanupFailure = $_
+      $cleanupFailure = [string]$_
     } finally {
       if (Test-Path -LiteralPath $testRoot) {
         Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
@@ -380,8 +399,8 @@ try {
 }
 
 if ($cleanupFailure) {
-  throw "Uninstall verification failed on the disposable runner: $($cleanupFailure.Exception.Message)"
+  throw "Uninstall verification failed on the disposable runner: $cleanupFailure"
 }
 if ($failure) {
-  throw "Real Windows installer acceptance failed: $($failure.Exception.Message)"
+  throw "Real Windows installer acceptance failed: $failure"
 }
