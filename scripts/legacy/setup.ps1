@@ -4,6 +4,7 @@ param(
   [string]$InstallRoot = "C:\runcalc\legacy",
   [switch]$TestMode,
   [switch]$AcceptanceTestFailDependencyInstall,
+  [switch]$AcceptanceTestFailRollbackRestore,
   [ValidateSet("none", "build", "schema")]
   [string]$TestFailureStage = "none"
 )
@@ -18,6 +19,15 @@ if ($AcceptanceTestFailDependencyInstall) {
       -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
       $TestMode) {
     throw "Dependency-install failure injection is restricted to elevated GitHub Actions acceptance."
+  }
+}
+if ($AcceptanceTestFailRollbackRestore) {
+  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+  $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+  if ($env:GITHUB_ACTIONS -ne "true" -or
+      -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+      $TestMode) {
+    throw "Backup-restore failure injection is restricted to elevated GitHub Actions acceptance."
   }
 }
 if ($TestMode) {
@@ -400,9 +410,28 @@ function Install-App {
     } finally { Pop-Location }
   } catch {
     if ($backupPath -and (Test-Path $backupPath)) {
-      if (Test-Path $appDest) { Remove-Item -LiteralPath $appDest -Recurse -Force -ErrorAction SilentlyContinue }
-      Move-Item -LiteralPath $backupPath -Destination $appDest -Force
-      Info "Restored previous application after update failure"
+      $updateFailure = [string]$_.Exception.Message
+      try {
+        if (Test-Path $appDest) {
+          Remove-Item -LiteralPath $appDest -Recurse -Force -ErrorAction Stop
+        }
+        if ($AcceptanceTestFailRollbackRestore) {
+          Info "Acceptance test forced backup restore failure"
+          throw "Acceptance test forced backup restore failure"
+        }
+        Move-Item -LiteralPath $backupPath -Destination $appDest -Force -ErrorAction Stop
+        Info "Restored previous application after update failure"
+      } catch {
+        $rollbackFailure = [string]$_.Exception.Message
+        if (Test-Path -LiteralPath $backupPath -PathType Container) {
+          $backupStatus = "Previous application backup preserved at $backupPath."
+        } else {
+          $backupStatus = "The previous application backup is no longer at $backupPath."
+        }
+        $rollbackSummary = "ROLLBACK FAILED: $rollbackFailure. $backupStatus"
+        Info $rollbackSummary
+        throw "Update failed: $updateFailure. $rollbackSummary"
+      }
     }
     throw
   }

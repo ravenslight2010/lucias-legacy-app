@@ -34,6 +34,7 @@ $setupLog = Join-Path $logRoot "setup.log"
 $updateLog = Join-Path $logRoot "update.log"
 $failedUpdateLog = Join-Path $logRoot "failed-update.log"
 $schemaFailureLog = Join-Path $logRoot "schema-failure-update.log"
+$rollbackFailureLog = Join-Path $logRoot "rollback-failure-update.log"
 $uninstallLog = Join-Path $logRoot "uninstall.log"
 $reinstallLog = Join-Path $logRoot "reinstall.log"
 $reinstallConfigBackup = Join-Path $testRoot "reinstall-config"
@@ -604,7 +605,57 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
   Wait-ForApplicationProbes
   Assert-Revision $installedRevisionPath $updateRevision
   Assert-ConfigHashesUnchanged $baselineConfig
+
+  $rollbackMarkerPath = Join-Path $previousApp "windows-acceptance-rollback-preserve.txt"
+  $rollbackMarker = "rollback-preserve-$runId"
+  Set-Content -LiteralPath $rollbackMarkerPath -Value $rollbackMarker -Encoding ASCII
+  $rollbackAppSnapshot = Get-DirectorySnapshot $previousApp
+  $rollbackFailureRevision = New-FailureRevision $updateRevision "rollback-restore"
+  Assert ($rollbackFailureRevision -ne $updateRevision) "The controlled rollback-failure revision did not change."
+  $rollbackFailurePackage = Get-Content -LiteralPath $failedPackagePath -Raw | ConvertFrom-Json
+  $rollbackFailurePackage.scripts.build = 'node -e "process.exit(1)"'
+  [IO.File]::WriteAllText($failedPackagePath, ($rollbackFailurePackage | ConvertTo-Json -Depth 100), $utf8NoBom)
+  Set-Content -LiteralPath $pendingRevisionPath -Value $rollbackFailureRevision -Encoding ASCII
+
+  $stage = "forcing backup restore failure and verifying the prior app remains recoverable"
+  Write-Output "Acceptance stage: $stage"
+  $rollbackSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+    @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot, "-AcceptanceTestFailRollbackRestore") `
+    $rollbackFailureLog
+  Assert ($rollbackSetupExit -ne 0) "The controlled backup-restore failure unexpectedly succeeded."
+  $rollbackFailureOutput = Get-Content -LiteralPath $rollbackFailureLog -Raw
+  Assert ($rollbackFailureOutput -match "Build failed") "The controlled update did not fail during its build."
+  Assert ($rollbackFailureOutput -match "Acceptance test forced backup restore failure") `
+    "The backup-restore failure injection did not run."
+  Assert ($rollbackFailureOutput -match "ROLLBACK FAILED:") "Setup did not report the rollback failure clearly."
+  Assert ($rollbackFailureOutput -match "Previous application backup preserved at") `
+    "Setup did not report where it preserved the prior application."
+  Assert (-not (Test-Path -LiteralPath $previousApp)) `
+    "The failed update unexpectedly left an application folder at the install destination."
+  $recoverableBackups = @(Get-ChildItem -LiteralPath $installRoot -Directory -Filter "app.bak-*" -ErrorAction SilentlyContinue)
+  Assert ($recoverableBackups.Count -eq 1) "The prior application backup was not preserved as one recoverable folder."
+  Assert-DirectorySnapshotUnchanged $recoverableBackups[0].FullName $rollbackAppSnapshot
+  Assert ((Get-Content -LiteralPath (Join-Path $recoverableBackups[0].FullName "windows-acceptance-rollback-preserve.txt") -Raw).Trim() -eq $rollbackMarker) `
+    "The preserved backup did not contain the original synthetic app marker."
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert ((Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant() -eq $rollbackFailureRevision) `
+    "The failed rollback revision was not left pending."
+  Assert-ConfigHashesUnchanged $baselineConfig
+
+  # Restore only after proving setup retained the original payload under backup.
+  Move-Item -LiteralPath $recoverableBackups[0].FullName -Destination $previousApp -ErrorAction Stop
+  Assert-DirectorySnapshotUnchanged $previousApp $rollbackAppSnapshot
+  Assert-NoAppBackupArtifacts
+  $stage = "restarting the manually recovered prior app after the restore-failure test"
+  Write-Output "Acceptance stage: $stage"
+  Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop | Out-Null
+  Start-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop
+  Wait-ForApplicationProbes
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert-ConfigHashesUnchanged $baselineConfig
+
   Write-Output "Real Windows update rollback passed: build, dependency-install, and schema failures preserved the prior app, installed revision, and configuration; the restored app started successfully."
+  Write-Output "Controlled backup-restore failure passed: setup reported rollback failure, preserved the complete prior app backup, and the test recovered and removed it."
 } catch {
   $failure = "{0}: {1}" -f $stage, [string]$_
 } finally {
