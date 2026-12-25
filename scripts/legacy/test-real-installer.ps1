@@ -556,6 +556,56 @@ try {
   Assert-ConfigHashesUnchanged $baselineConfig
   $appSnapshot = Get-DirectorySnapshot $previousApp
 
+  $appRemovalMarkerPath = Join-Path $previousApp "windows-acceptance-app-removal-preserve.txt"
+  $appRemovalMarker = "app-removal-preserve-$runId"
+  Set-Content -LiteralPath $appRemovalMarkerPath -Value $appRemovalMarker -Encoding ASCII
+  $appRemovalSnapshot = Get-DirectorySnapshot $previousApp
+  $appRemovalFailureRevision = New-FailureRevision $updateRevision "app-removal"
+  Assert ($appRemovalFailureRevision -ne $updateRevision) "The controlled app-removal revision did not change."
+  Set-Content -LiteralPath $pendingRevisionPath -Value $appRemovalFailureRevision -Encoding ASCII
+
+  $stage = "failing to remove the failed app folder and verifying backup preservation"
+  Write-Output "Acceptance stage: $stage"
+  $appRemovalSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+    @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot, "-AcceptanceTestFailAppRemoval") `
+    $appRemovalFailureLog
+  Assert ($appRemovalSetupExit -ne 0) "The controlled failed-app removal unexpectedly succeeded."
+  $appRemovalFailureOutput = Get-Content -LiteralPath $appRemovalFailureLog -Raw
+  Assert ($appRemovalFailureOutput -match "Build failed") "The update did not report its build failure."
+  Assert ($appRemovalFailureOutput -match "Update failed: Build failed\. ROLLBACK FAILED:") `
+    "Setup did not report both the update and rollback errors together."
+  Assert ($appRemovalFailureOutput -match "forced failed app folder removal failure") `
+    "The failed-app removal injection did not run."
+  Assert ($appRemovalFailureOutput -match "ROLLBACK FAILED: Access to the failed app folder was denied") `
+    "Setup did not report the failed rollback removal clearly."
+  Assert ($appRemovalFailureOutput -match "Previous application backup preserved at") `
+    "Setup did not report where it preserved the prior application."
+  Assert (Test-Path -LiteralPath $previousApp) "The failed update folder was not retained after removal failed."
+  $appRemovalBackups = @(Get-ChildItem -LiteralPath $installRoot -Directory -Filter "app.bak-*" -ErrorAction SilentlyContinue)
+  Assert ($appRemovalBackups.Count -eq 1) "The prior application backup was not preserved as one recoverable folder."
+  Assert-DirectorySnapshotUnchanged $appRemovalBackups[0].FullName $appRemovalSnapshot
+  Assert ((Get-Content -LiteralPath (Join-Path $appRemovalBackups[0].FullName "windows-acceptance-app-removal-preserve.txt") -Raw).Trim() -eq $appRemovalMarker) `
+    "The preserved backup did not contain the original synthetic app marker."
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert ((Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant() -eq $appRemovalFailureRevision) `
+    "The failed app-removal revision was not left pending."
+  Assert-ConfigHashesUnchanged $baselineConfig
+
+  # Recover the verified backup only after proving setup left it byte-for-byte intact.
+  Remove-Item -LiteralPath $previousApp -Recurse -Force -ErrorAction Stop
+  Move-Item -LiteralPath $appRemovalBackups[0].FullName -Destination $previousApp -ErrorAction Stop
+  Assert-DirectorySnapshotUnchanged $previousApp $appRemovalSnapshot
+  Assert-NoAppBackupArtifacts
+  $appSnapshot = $appRemovalSnapshot
+  Write-Output "Controlled failed-app removal passed: setup reported both failures, preserved the complete prior app backup, and the test recovered and removed it."
+  $stage = "restarting the manually recovered prior app after the app-removal failure test"
+  Write-Output "Acceptance stage: $stage"
+  Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop | Out-Null
+  Start-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop
+  Wait-ForApplicationProbes
+  Assert-Revision $installedRevisionPath $updateRevision
+  Assert-ConfigHashesUnchanged $baselineConfig
+
   # Reuse the disposable source copy, but restore its successful build script
   # and redirect only its schema push to a reserved loopback port.
   Copy-Item -LiteralPath (Join-Path $sourcePath "package.json") -Destination $failedPackagePath -Force
@@ -662,57 +712,8 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
   Assert-Revision $installedRevisionPath $updateRevision
   Assert-ConfigHashesUnchanged $baselineConfig
 
-  $appRemovalMarkerPath = Join-Path $previousApp "windows-acceptance-app-removal-preserve.txt"
-  $appRemovalMarker = "app-removal-preserve-$runId"
-  Set-Content -LiteralPath $appRemovalMarkerPath -Value $appRemovalMarker -Encoding ASCII
-  $appRemovalSnapshot = Get-DirectorySnapshot $previousApp
-  $appRemovalFailureRevision = New-FailureRevision $updateRevision "app-removal"
-  Assert ($appRemovalFailureRevision -ne $updateRevision) "The controlled app-removal revision did not change."
-  Set-Content -LiteralPath $pendingRevisionPath -Value $appRemovalFailureRevision -Encoding ASCII
-
-  $stage = "failing to remove the failed app folder and verifying backup preservation"
-  Write-Output "Acceptance stage: $stage"
-  $appRemovalSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
-    @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot, "-AcceptanceTestFailAppRemoval") `
-    $appRemovalFailureLog
-  Assert ($appRemovalSetupExit -ne 0) "The controlled failed-app removal unexpectedly succeeded."
-  $appRemovalFailureOutput = Get-Content -LiteralPath $appRemovalFailureLog -Raw
-  Assert ($appRemovalFailureOutput -match "Build failed") "The update did not report its build failure."
-  Assert ($appRemovalFailureOutput -match "Update failed: Build failed\. ROLLBACK FAILED:") `
-    "Setup did not report both the update and rollback errors together."
-  Assert ($appRemovalFailureOutput -match "forced failed app folder removal failure") `
-    "The failed-app removal injection did not run."
-  Assert ($appRemovalFailureOutput -match "ROLLBACK FAILED: Access to the failed app folder was denied") `
-    "Setup did not report the failed rollback removal clearly."
-  Assert ($appRemovalFailureOutput -match "Previous application backup preserved at") `
-    "Setup did not report where it preserved the prior application."
-  Assert (Test-Path -LiteralPath $previousApp) "The failed update folder was not retained after removal failed."
-  $appRemovalBackups = @(Get-ChildItem -LiteralPath $installRoot -Directory -Filter "app.bak-*" -ErrorAction SilentlyContinue)
-  Assert ($appRemovalBackups.Count -eq 1) "The prior application backup was not preserved as one recoverable folder."
-  Assert-DirectorySnapshotUnchanged $appRemovalBackups[0].FullName $appRemovalSnapshot
-  Assert ((Get-Content -LiteralPath (Join-Path $appRemovalBackups[0].FullName "windows-acceptance-app-removal-preserve.txt") -Raw).Trim() -eq $appRemovalMarker) `
-    "The preserved backup did not contain the original synthetic app marker."
-  Assert-Revision $installedRevisionPath $updateRevision
-  Assert ((Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant() -eq $appRemovalFailureRevision) `
-    "The failed app-removal revision was not left pending."
-  Assert-ConfigHashesUnchanged $baselineConfig
-
-  # Recover the verified backup only after proving setup left it byte-for-byte intact.
-  Remove-Item -LiteralPath $previousApp -Recurse -Force -ErrorAction Stop
-  Move-Item -LiteralPath $appRemovalBackups[0].FullName -Destination $previousApp -ErrorAction Stop
-  Assert-DirectorySnapshotUnchanged $previousApp $appRemovalSnapshot
-  Assert-NoAppBackupArtifacts
-  $stage = "restarting the manually recovered prior app after the app-removal failure test"
-  Write-Output "Acceptance stage: $stage"
-  Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop | Out-Null
-  Start-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop
-  Wait-ForApplicationProbes
-  Assert-Revision $installedRevisionPath $updateRevision
-  Assert-ConfigHashesUnchanged $baselineConfig
-
   Write-Output "Real Windows update rollback passed: build, dependency-install, and schema failures preserved the prior app, installed revision, and configuration; the restored app started successfully."
   Write-Output "Controlled backup-restore failure passed: setup reported rollback failure, preserved the complete prior app backup, and the test recovered and removed it."
-  Write-Output "Controlled failed-app removal passed: setup reported both failures, preserved the complete prior app backup, and the test recovered and removed it."
 } catch {
   $failure = "{0}: {1}" -f $stage, [string]$_
 } finally {

@@ -1408,6 +1408,10 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   );
   assert.match(
     acceptance,
+    /Controlled failed-app removal passed[\s\S]*?running the injected schema-push failure and verifying rollback/,
+  );
+  assert.match(
+    acceptance,
     /Assert-DirectorySnapshotUnchanged \$previousApp \$appSnapshot/,
   );
   assert.match(acceptance, /Assert-NoAppBackupArtifacts/);
