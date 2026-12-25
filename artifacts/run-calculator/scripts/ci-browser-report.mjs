@@ -50,6 +50,12 @@ export function summarizeBrowserReport(report, assigned) {
   };
 }
 
+export function renderSkippedReasonSummary(skippedReasons) {
+  return skippedReasons.length
+    ? skippedReasons.map(([reason, count]) => `- ${count} skipped: ${reason}\n`).join("")
+    : "- Skipped-test reason: no skipped cases were reported.\n";
+}
+
 export function browserShardDiscoveryEnvironment(isWebkit, environment = process.env) {
   return isWebkit
     ? { ...environment }
