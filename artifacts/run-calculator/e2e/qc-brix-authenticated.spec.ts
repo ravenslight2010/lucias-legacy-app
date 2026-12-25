@@ -72,7 +72,7 @@ test("QC manager and operator record, correct, and sign off Brix evidence", asyn
   playwright,
   baseURL,
 }, testInfo) => {
-  test.skip(!baseURL, "The isolated browser runner must provide a local web origin.");
+  if (!baseURL) throw new Error("The isolated browser runner must provide a local web origin.");
   const webOrigin = baseURL!;
   const apiBase = requireLocalFixtureApiOrigin("Brix authenticated browser verification");
   const fixtureDbUrl = requireDedicatedTestDatabase("Brix authenticated browser verification");

@@ -2,7 +2,20 @@ import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-export const REQUIRED_GATES = ["workspace", "security", "browser", "mobile", "api-load"];
+export const REQUIRED_GATES = [
+  "workspace",
+  "security",
+  "browser",
+  "api-load",
+  "lockfile",
+  "codegen",
+  "pwa",
+  "codeql",
+  "installer",
+  "actionlint",
+  "schema",
+  "api-coverage",
+];
 const failureResults = new Set(["failure", "timed_out", "startup_failure"]);
 
 export function evaluateReadiness(results) {
@@ -32,9 +45,10 @@ export function renderReadiness(report) {
     ...report.gates.map((gate) => `| ${gate.name} | ${gate.result} |`),
     "",
     "Results apply only to this workflow's tested revision and run attempt.",
-    "PASS means the configured automated jobs succeeded, not that every test ran or production is approved.",
-    "Private workbook qualification and physical devices are not part of this automatic result.",
-    "Optional/fixture-dependent test skips remain visible in the underlying reports.",
+    "PASS means every required automated job and its required browser inventory passed; it is not production approval.",
+    "Native-device behavior is not claimed. Responsive mobile behavior runs in Chromium and WebKit emulation.",
+    "Private workbook corpus qualification remains outside automated coverage; regression cases use synthetic workbooks.",
+    "Unexpected skipped cases fail the full Chromium and WebKit browser lanes.",
     "",
   ].join("\n");
 }

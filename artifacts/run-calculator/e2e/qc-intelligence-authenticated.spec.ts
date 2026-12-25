@@ -20,7 +20,7 @@ async function openQc(page: Page, origin: string) {
 test("QC manager filters, exports and reloads effective reports while staff are denied", async ({
   browser, playwright, baseURL,
 }, testInfo) => {
-  test.skip(!baseURL, "Requires the isolated browser runner.");
+  if (!baseURL) throw new Error("Requires the isolated browser runner.");
   const apiOrigin = requireLocalFixtureApiOrigin("QC intelligence synthetic browser verification");
   const fixtures = await AuthorizedBrowserFixtures.create(playwright, apiOrigin, process.env.STAFF_SIGNUP_CODE ?? "");
   const db = new Client({ connectionString: requireDedicatedTestDatabase("QC intelligence synthetic browser verification") });

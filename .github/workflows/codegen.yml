@@ -19,5 +19,6 @@ jobs:
           set -euo pipefail
           test -d lib/api-zod/src/generated
           test -d lib/api-client-react/src/generated
-          find lib/api-zod/src/generated lib/api-client-react/src/generated -type f | grep -q .
+          generated_file="$(find lib/api-zod/src/generated lib/api-client-react/src/generated -type f -print -quit)"
+          test -n "$generated_file"
           echo "Generated client files are present."

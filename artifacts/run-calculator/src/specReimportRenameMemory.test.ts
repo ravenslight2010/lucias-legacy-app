@@ -4,21 +4,20 @@
 // merge/rename" — brands, flavors, ingredients, applicator/pep types — across
 // both the fresh-parse path (canonicalizeParsed) and the saved-parse reuse
 // path (applyBrandFlavorAliasesToParse). Exercises the FULL client import
-// pipeline (real workbook bytes → readWorkbookGrids → chunking → parse →
+// pipeline (synthetic workbook bytes → readWorkbookGrids → chunking → parse →
 // canonicalize) with the AI parse mocked to a DETERMINISTIC fixture and the
 // network glue mocked to in-memory stores. Pattern of
-// brandRenameReimportRealWorkbooks.test.ts (#216).
+// brand-rename re-import regression.
 //
 // Loop under test:
-//   1. Import the real spec workbook (fixture parse), see the sheet's names.
+//   1. Import a generated spec workbook (fixture parse), see the sheet's names.
 //   2. Merge/rename via the SAME learn helpers the app's UI paths call.
 //   3. Re-import the SAME workbook and assert the old names land on the
 //      merged/renamed targets — nothing resurrects.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { sanitizeSpecAliases, type ParsedSpecImport, type SpecImportAlias } from "@workspace/spec-import";
+import { syntheticWorkbookBuffer } from "./test/syntheticImportWorkbooks";
 
 // ── In-memory server stores (shared across mocks) ───────────────────────────
 const { aliasStore, knownStore, parseSpy, fetchSheetsSpy } = vi.hoisted(() => ({
@@ -142,18 +141,17 @@ import {
   buildIngredientChangeAliases,
 } from "./specImportAliases";
 
-// ── Real workbook bytes (grids/chunking path stays real) ────────────────────
-const SPEC_PATH = resolve(
-  __dirname,
-  "../../../attached_assets/source-library/specs/Aldo's_Pizza_Specs_-_09_1784339783417.xlsx",
-);
-const SPEC_NAME = "Aldo's_Pizza_Specs_-_09.xlsx";
+// Small deterministic workbook bytes exercise the real grid/chunking path.
+const SPEC_NAME = "Synthetic Spec Regression.xlsx";
 
 function specBuf(): ArrayBuffer {
-  const buf = readFileSync(SPEC_PATH);
-  const out = new ArrayBuffer(buf.byteLength);
-  new Uint8Array(out).set(buf);
-  return out;
+  return syntheticWorkbookBuffer("Synthetic Specs", [
+    ["Brand", "Aldo's"],
+    ["Flavor", "Cheese"],
+    ["Dough", "Aldo Dough"],
+    ["Sauce", "Aldo Sauce"],
+    ["Ingredient", "High Gluten Flour", "50"],
+  ]);
 }
 
 // ── Deterministic fixture parse ("what the sheet says") ─────────────────────
@@ -231,7 +229,7 @@ beforeEach(() => {
   knownStore.sauceIngredients = ["Tomato Paste"];
 });
 
-describe.skipIf(!existsSync(SPEC_PATH))("spec re-import remembers merges/renames (requires private workbook, deterministic parse)", () => {
+describe("spec re-import remembers merges/renames (synthetic workbook)", () => {
   it("1. brand merge → re-import does not resurrect the old brand", async () => {
     const first = await reimport();
     expect(first.parsed.profiles.some((p) => lc(p.brand) === "aldo's")).toBe(true);

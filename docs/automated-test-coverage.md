@@ -10,11 +10,13 @@ selectors, or authentication fixtures into this app.
 
 ## One automatic result, full underlying coverage
 
-`readiness.yml` runs on every pull request, every push to `main`, weekday
-schedules, and manual dispatch. It calls five reusable workflows and waits for
-all of them. The **Legacy automated readiness result** check fails unless every
-required workflow succeeds. Missing, skipped, cancelled and unknown job results
-are **BLOCKED**, never PASS. Failed jobs are FAIL.
+[`readiness.yml`](../.github/workflows/readiness.yml) runs on every pull request,
+every push to `main`, weekday schedules, and manual dispatch. It waits for all
+12 required gates: workspace, security, browser, API load, lockfile, codegen,
+PWA, CodeQL, installer, actionlint, schema, and API coverage. The **Legacy
+automated readiness result** check fails unless every required gate succeeds.
+Missing, skipped, cancelled and unknown job results are **BLOCKED**, never PASS.
+Failed jobs are FAIL.
 
 All required results belong to the same workflow revision and run attempt;
 there is no API polling, previous-commit green-status reuse, external service,
@@ -41,9 +43,9 @@ baseline, including restored shared-builder and tooling tests.
 | Import review and application | Audited import review/dialogs, authority checks and ordinary importer browser specs | `playwright.yml` |
 | Database and auth | Disposable PostgreSQL API integration tests, role boundaries, session/security tests | `ci.yml` |
 | Sync and data loss | Dedicated server convergence tests plus browser recovery, lifecycle and authority lanes | Both CI and Playwright |
-| Browser engines | Full Chromium shards; focused authenticated WebKit journeys; **new Firefox desktop/narrow lifecycle and reconnect journeys** | `playwright.yml` |
-| Responsive/accessibility | Existing phone, tablet, keyboard/axe, calendar, reduced-motion, recipe-picker and related browser tests | `playwright.yml` |
-| PWA and mobile web | Offline/update/account handoff and macOS WebKit PWA emulation | Playwright and `mobile-platforms.yml` |
+| Browser engines | Full 241-case Chromium and WebKit contracts; focused authenticated WebKit journeys; Firefox desktop/narrow lifecycle and reconnect journeys | `playwright.yml` |
+| Responsive/accessibility | Phone/tablet emulation, keyboard/axe, calendar, reduced-motion, recipe-picker and related browser tests | `playwright.yml` |
+| PWA and mobile web | Offline/update/account handoff and WebKit PWA emulation; no physical-device lane | `playwright.yml` |
 | Security | Credential-pattern tests/scan, dependency audit/review, extended CodeQL, production CSP browser checks | `security.yml`, Playwright |
 | Portable behavior | Linux database-backed full workspace and Windows portable units/build/type checks | `ci.yml` |
 | Gate integrity | **New** missing/cancelled/failed/malformed-result regression tests, safe reporting and orchestrator wiring guards | `pnpm test:readiness`, final summary |
@@ -93,8 +95,8 @@ Important differences:
 - Uncaught page errors fail the shared release-smoke module's lifecycle,
   reconnect, report and transfer cases. This is not claimed as an automatic
   change to every historical spec.
-- The tested output filter is wired into Linux core test suites, browser jobs
-  and macOS PWA jobs; it preserves nonzero exits and filters both output
+- The tested output filter is wired into Linux core test suites and browser
+  jobs; it preserves nonzero exits and filters both output
   streams. It masks long opaque IDs as well as token-like values and known
   synthetic fixture credentials. It is a best-effort log safeguard, not a
   guarantee that browser artifacts contain no data. No workspace secrets are
@@ -106,16 +108,18 @@ specific accessibility defects rather than excluding the failing assertions.
 
 ## What PASS does and does not mean
 
-PASS means the configured automatic jobs succeeded. Some private-fixture or
-environment-dependent cases intentionally report skipped in their own test
-reports. Aggregate workflow status cannot certify that every individual test
-executed. Inspect retained test reports for exact passed/skipped counts.
+PASS means all twelve required gates listed above succeeded for the tested
+revision. The readiness workflow and
+[`automated-readiness.mjs`](../scripts/src/automated-readiness.mjs) define the
+authoritative gate list. Full Chromium and WebKit shards also verify that every
+assigned case was attempted and that no case was skipped; their summaries
+expose passed, skipped, flaky, failed, and runner-error counts.
 
-- Private source workbooks/corpus are not in this public archive; available
-  synthetic and regression fixtures still run. Never publish private customer
-  workbooks merely to make CI green.
-- Physical Android/iOS tests require isolated device endpoints and explicit
-  manual dispatch. They are not required by the automatic result.
+- Re-import regression cases use deterministic synthetic workbooks. Optional
+  private-corpus qualification remains outside automated regression coverage.
+- Responsive mobile, touch, sync, lifecycle, and PWA behavior runs in browser
+  emulation. Physical Android/iOS and native operating-system behavior are not
+  claimed as verified.
 - The Docker/Caddy deployment harness and optional mockup sandbox require files
   intentionally omitted from the archive.
 - Browser emulation is not physical-device evidence. Axe and keyboard checks
@@ -124,6 +128,53 @@ executed. Inspect retained test reports for exact passed/skipped counts.
   backup/recovery qualification, or release approval.
 - Existing failing tests remain failures. This gate does not skip, retry away,
   auto-rebaseline or change assertions to create a green result.
+
+## Skips and focused-lane assignments
+
+The only remaining test-level skip gates in browser/importer `.spec.ts` and
+`.test.ts` files have these classifications:
+
+| Source gate | Why the selection exists | Automated assignment |
+| --- | --- | --- |
+| `e2e/home-opening-measurement.spec.ts` | This timing measurement supports Chromium desktop and phone projects only. | `home-opening` selects `desktop-chromium` and `phone-chromium`, so neither selected project skips it. |
+| `e2e/run-live-status-recovery.spec.ts` | The scenario runs in phone-sized Chromium emulation and the full browser projects. | Full Chromium and WebKit; isolated phone recovery config. |
+| `e2e/run-startup-slow-network.spec.ts` | One reload case is desktop WebKit-specific. | `focused-startup-reload` selects only `desktop-webkit` and greps for that case. |
+| `e2e/task3494-audited-import.spec.ts` | This authenticated importer journey is a single-engine regression. | `audited-import` selects Chromium. |
+| `src/workbookPreparationAudit.test.ts` | This opt-in qualification depends on a private workbook corpus, not deterministic regression behavior. | Deliberately outside automated regression; related import behavior runs with synthetic fixtures. |
+
+Cases marked `@focused-only` have dedicated CI assignments:
+
+| Lane | Coverage |
+| --- | --- |
+| `focused-schedule-save` | Schedule save/reload in Chromium and WebKit |
+| `focused-multi-device` | Multi-device convergence in Chromium browser contexts |
+| `focused-wake-retry` | Screen-off wake/retry recovery in Chromium emulation |
+| `phone-touch-emulation` | Phone-layout and touch behavior in Chromium/WebKit emulation |
+| `focused-startup-reload` | Delayed optional-panel reload in desktop WebKit |
+
+`scripts/src/browser-skip-inventory.test.mjs` locks the remaining skip counts
+and these lane assignments. CI fails when a skip gate is added, removed, moved,
+or a required focused lane is absent without updating the inventory. The full
+browser shards independently fail when a case is skipped, never attempted,
+missing from the result report, or accompanied by a runner error.
+
+Other full-suite exclusions are deliberate lane splits:
+
+| Full-suite exclusion | Automated lane or boundary |
+| --- | --- |
+| Focused phone/layout and `@focused-only` cases | Phone emulation, schedule-save, multi-device, and wake-retry lanes |
+| Delayed Sauce-chunk reload case | `focused-startup-reload` desktop WebKit lane |
+| PWA handoff cases | PWA browser-emulation lane; three reviewed sentinels also remain in the full contract |
+| Audited importer, history archive, authority, calendar, CSP, reduced motion, WebKit smoke/HTTPS, recipe picker, and Home-opening harnesses | Their corresponding `audited-import`, full CI, authority, calendar, `csp-security`, reduced-motion, `webkit`/PWA, recipe-picker, and Home-opening lanes |
+| Docker/Caddy packaging harness | Optional packaging harness; its required Docker/Caddy source assets are omitted from this archive, so it is not a retained V1 product regression |
+
+The bounded compatibility projects omit the failed-sync-recovery case from
+their WebKit viewport repetitions because the dedicated WebKit lane runs it.
+The management-performance desktop project omits only the slow-network tagged
+case; the full Chromium inventory runs that case. Database cleanup hooks that
+return when no database is configured do not silently skip tests: authenticated
+fixtures fail explicitly when their required disposable database or base URL
+is absent.
 
 ## Maintaining coverage
 

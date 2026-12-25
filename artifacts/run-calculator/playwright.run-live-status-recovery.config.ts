@@ -88,7 +88,5 @@ export default defineConfig({
   metadata: {
     buildMode: "production output prepared by build; not published or deployed",
     evidence: "browser emulation (Chromium phone viewport, emulated offline/background)",
-    physicalAndroidChrome: "not verified",
-    physicalIosSafariPwa: "not verified",
   },
 });

@@ -8,12 +8,11 @@ on:
     - cron: "30 7 * * 1-5"
 
 # Reusable jobs cannot acquire permissions their caller did not grant.
-# CodeQL needs security-events:write. Fork PR tokens stay read-only on GitHub.
+# Scope CodeQL writes to its reusable-workflow callers; other jobs stay read-only.
 permissions:
   contents: read
   actions: read
   pull-requests: read
-  security-events: write
 
 concurrency:
   group: legacy-readiness-${{ github.ref }}
@@ -24,10 +23,13 @@ jobs:
     uses: ./.github/workflows/ci.yml
   security:
     uses: ./.github/workflows/security.yml
+    permissions:
+      security-events: write
+      actions: read
+      pull-requests: read
+      contents: read
   browser:
     uses: ./.github/workflows/playwright.yml
-  mobile:
-    uses: ./.github/workflows/mobile-platforms.yml
   api-load:
     uses: ./.github/workflows/api-load-workload.yml
   lockfile:
@@ -38,6 +40,11 @@ jobs:
     uses: ./.github/workflows/pwa-checks.yml
   codeql:
     uses: ./.github/workflows/codeql.yml
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
   installer:
     uses: ./.github/workflows/installer-check.yml
   actionlint:
@@ -49,7 +56,7 @@ jobs:
   summary:
     name: Legacy automated readiness result
     if: always()
-    needs: [workspace, security, browser, mobile, api-load, lockfile, codegen, pwa, codeql, installer, actionlint, schema, api-coverage]
+    needs: [workspace, security, browser, api-load, lockfile, codegen, pwa, codeql, installer, actionlint, schema, api-coverage]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

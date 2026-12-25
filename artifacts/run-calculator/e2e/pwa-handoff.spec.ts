@@ -2448,6 +2448,7 @@ test.describe("PWA update handoff", () => {
       await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
 
       await page.context().setOffline(true);
+      await page.waitForFunction(() => navigator.onLine === false);
       await expect(page.getByRole("button", { name: "STOP RUN" })).toBeVisible();
       await page.getByRole("button", { name: /PAUSE RUN/i }).click();
       await expect.poll(() => page.evaluate(() => {
@@ -3110,6 +3111,7 @@ test.describe("PWA update handoff", () => {
 
       offlineBoundaryActive = true;
       await page.context().setOffline(true);
+      await page.waitForFunction(() => navigator.onLine === false);
       await page.getByRole("button", { name: /PAUSE RUN/i }).click();
       await expect.poll(() => page.evaluate(() => {
         const prefix = "run-calculator:operational-intent-outbox:v1:pending:";
@@ -3536,6 +3538,7 @@ test.describe("PWA update handoff", () => {
       await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
 
       await page.context().setOffline(true);
+      await page.waitForFunction(() => navigator.onLine === false);
       await expect(page.getByRole("button", { name: "STOP RUN" })).toBeVisible();
       server.dropSessionEventStreams();
       await page.context().setOffline(false);
