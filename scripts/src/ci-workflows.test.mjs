@@ -1435,6 +1435,8 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   );
   assert.match(acceptance, /Assert-ApplicationCanReadMarker/);
   assert.match(acceptance, /WITH removed AS \(DELETE FROM factory_kv[\s\S]*?RETURNING key\) SELECT key FROM removed/);
+  assert.match(acceptance, /if \(\[string\]::IsNullOrWhiteSpace\(\$Password\)\)/);
+  assert.match(acceptance, /The installation database password file is empty/);
   assert.match(
     acceptance,
     /reinstalling against the retained database and reading the saved record[\s\S]*?auth\/sign-in[\s\S]*?Assert-ApplicationCanReadMarker/,
@@ -1445,6 +1447,7 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   assert.match(acceptance, /controlled-schema-push-unreachable-database/);
   assert.match(acceptance, /ECONNREFUSED\|connect/);
   assert.match(acceptance, /AcceptanceTestFailRollbackRestore/);
+  assert.match(acceptance, /AcceptanceTestFailAppRemoval/);
   assert.match(acceptance, /ROLLBACK FAILED:/);
   assert.match(acceptance, /Previous application backup preserved at/);
   assert.match(
@@ -1455,11 +1458,37 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
     acceptance,
     /Move-Item -LiteralPath \$recoverableBackups\[0\]\.FullName -Destination \$previousApp/,
   );
+  assert.match(acceptance, /app-removal-failure-update\.log/);
+  assert.match(
+    acceptance,
+    /Update failed: Build failed\\\. ROLLBACK FAILED:/,
+  );
+  assert.match(
+    acceptance,
+    /ROLLBACK FAILED: Access to the failed app folder was denied[\s\S]*?Previous application backup preserved at/,
+  );
+  assert.match(
+    acceptance,
+    /Assert-DirectorySnapshotUnchanged \$appRemovalBackups\[0\]\.FullName \$appRemovalSnapshot[\s\S]*?Move-Item -LiteralPath \$appRemovalBackups\[0\]\.FullName -Destination \$previousApp/,
+  );
+  assert.match(
+    acceptance,
+    /Controlled failed-app removal passed[\s\S]*?running the injected schema-push failure and verifying rollback/,
+  );
   assert.match(
     acceptance,
     /Assert-DirectorySnapshotUnchanged \$previousApp \$appSnapshot/,
   );
   assert.match(acceptance, /Assert-NoAppBackupArtifacts/);
+  assert.match(acceptance, /\$psql -X -q -w/);
+  assert.match(
+    acceptance,
+    /A successful update keeps the replaced app folder[\s\S]*?Remove-Item -Recurse -Force -ErrorAction Stop\s+Assert-NoAppBackupArtifacts/,
+  );
+  assert.match(
+    acceptance,
+    /if \(\$cleanupFailure\) \{[\s\S]*?if \(\$failure\) \{[\s\S]*?acceptance failed: \$failure; disposable-runner cleanup also failed: \$cleanupFailure/,
+  );
   assert.match(acceptance, /Start-ScheduledTask -TaskName "LuciaLegacyApp"/);
   assert.match(acceptance, /schema-failure-update\.log/);
   assert.match(acceptance, /removing the reinstalled application resources/);
@@ -1485,6 +1514,14 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
   assert.match(
     setup,
     /if \(\$AcceptanceTestFailRollbackRestore\)[\s\S]*?restricted to elevated GitHub Actions acceptance/,
+  );
+  assert.match(
+    setup,
+    /if \(\$AcceptanceTestFailAppRemoval\)[\s\S]*?restricted to elevated GitHub Actions acceptance/,
+  );
+  assert.match(
+    setup,
+    /Acceptance test forced failed app folder removal failure[\s\S]*?Remove-Item -LiteralPath \$appDest -Recurse -Force -ErrorAction Stop/,
   );
   assert.match(setup, /ROLLBACK FAILED: \$rollbackFailure/);
   assert.match(setup, /Previous application backup preserved at \$backupPath/);

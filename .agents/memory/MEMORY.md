@@ -26,5 +26,5 @@
 - [Delayed form-write rebasing](delayed-form-write-rebase.md) — same-field delayed writes yield to newer canonical state while preserving unrelated local edits.
 - [Run lifecycle baseline ordering](run-lifecycle-baseline.md) — persist a new blank-run baseline before Start; hold auto-tracking until its canonical receipt is adopted.
 - [Stacked PR history](stacked-pr-history.md) — preserve parent ancestry when merging dependent PRs; retarget each child only after its parent lands.
-- [Windows installer test host](windows-installer-host.md) — runner services may be disabled, PowerShell can return null for zero-row queries, and SYSTEM updates need preinstalled tools.
+- [Windows installer test host](windows-installer-host.md) — account for disabled PostgreSQL services, null query output, SYSTEM updates, and typed PowerShell strings that default to empty.
 - [Field-level sync revisions](field-level-sync-revisions.md) — use server-owned per-field counters so an edit-and-restore cannot masquerade as an untouched value.

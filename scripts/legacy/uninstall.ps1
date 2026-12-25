@@ -11,28 +11,43 @@ Unregister-ScheduledTask -TaskName "LuciaLegacyHostUpdate" -Confirm:$false -Erro
 Info "Removed LuciaLegacyApp and LuciaLegacyHostUpdate tasks"
 Step "Stopping processes"
 $InstallRootFull = [IO.Path]::GetFullPath($InstallRoot).TrimEnd("\")
+$processes = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
 $listenerProcessIds = @(
   Get-NetTCPConnection -LocalPort 5173,8080 -State Listen -ErrorAction SilentlyContinue |
     Select-Object -ExpandProperty OwningProcess -Unique
 )
 $appProcesses = @(
-  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+  $processes |
     Where-Object {
-      if ($_.ProcessId -eq $PID) { return $false }
-      if ($_.Name -ieq "node.exe" -and $_.CommandLine) {
-        if ($_.CommandLine.IndexOf($InstallRootFull, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+      if ($_.ProcessId -eq $PID -or -not $_.CommandLine) { return $false }
+      if ($_.Name -ieq "node.exe") {
+        if ($_.CommandLine.IndexOf($InstallRootFull, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+          return $true
+        }
         # The API starts with a relative entry path, so identify it by its port as well.
         return ($listenerProcessIds -contains $_.ProcessId) -and ($_.CommandLine -match 'dist[\\/]index\.mjs')
       }
-      if ($_.Name -in @("powershell.exe", "pwsh.exe") -and $_.CommandLine) {
-        return $_.CommandLine -match [regex]::Escape($InstallRootFull) + "\\(start-legacy|update-host)\.ps1"
+      if ($_.Name -in @("powershell.exe", "pwsh.exe")) {
+        return $_.CommandLine -match ([regex]::Escape($InstallRootFull) + "\\(start-legacy|update-host)\.ps1")
       }
       return $false
-    }
+    } |
+    Sort-Object { $_.Name -notin @("powershell.exe", "pwsh.exe") }
 )
+for ($i = 0; $i -lt $appProcesses.Count; $i++) {
+  $parent = $appProcesses[$i]
+  # Include app children without selecting unrelated processes that reused a PID.
+  $appProcesses += @($processes | Where-Object {
+    $_.ParentProcessId -eq $parent.ProcessId -and $_.CreationDate -ge $parent.CreationDate -and
+    @($appProcesses | ForEach-Object { $_.ProcessId }) -notcontains $_.ProcessId
+  })
+}
 foreach ($process in $appProcesses) {
   Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
   Info "Stopped $($process.ProcessId)"
+}
+foreach ($process in $appProcesses) {
+  Wait-Process -Id $process.ProcessId -Timeout 15 -ErrorAction SilentlyContinue
 }
 Start-Sleep -Seconds 2
 Step "Removing shortcuts"
