@@ -28,7 +28,15 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
   for (const name of readdirSync(workflowDirectory).filter((name) => name.endsWith(".yml"))) {
     const source = read(name);
     assert.doesNotMatch(source, /pull_request_target/);
-    assert.match(source, /permissions:\s*\n\s+contents: read/);
+    if (name === "auto-merge.yml") {
+      assert.match(
+        source,
+        /permissions:\s*\n\s+contents: write\s*\n\s+pull-requests: write\s*\n\s+actions: read\s*\n\s+checks: read/,
+        "Auto-merge needs write access only for contents and pull requests",
+      );
+    } else {
+      assert.match(source, /permissions:\s*\n\s+contents: read/);
+    }
     for (const match of source.matchAll(/uses:\s+([^\s#]+)/g)) {
       if (/^\.\/\.github\/workflows\/[a-z-]+\.yml$/.test(match[1])) {
         assert.equal(name, "readiness.yml", "Only the readiness orchestrator may call local workflows");
@@ -276,7 +284,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     });
     assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === `webkit-full-${n}`), {
       lane: `webkit-full-${n}`, config: "webkit-ci", shard: `${n}/4`, browsers: "webkit",
-      browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured",
+      browser_cache: "webkit", shard_strategy: "measured",
     });
   }
   assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === "compatibility"), {
@@ -307,7 +315,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /matrix\.browsers/);
   assert.match(source, /Verify complete Chromium shard inventory/);
   assert.match(source, /Verify complete Playwright WebKit shard inventory/);
-  assert.match(source, /PWTEST_SHARD_WEIGHTS: \$\{\{ matrix\.shard_weights \|\| '19:3:14:14' \}\}/);
+  assert.match(source, /CI_WEBKIT_SHARD_STRATEGY: \$\{\{ matrix\.shard_strategy \|\| 'measured' \}\}/);
   assert.match(source, /matrix\.lane == 'chromium-1'/);
   assert.match(source, /Select complete lanes for this run/);
   assert.match(source, /browser-ci-matrix\.mjs/);

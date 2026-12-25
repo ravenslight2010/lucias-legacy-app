@@ -4,13 +4,13 @@ import { pathToFileURL } from "node:url";
 // scopes never change the inventory of any selected full-browser shard.
 export const BROWSER_CI_LANES = [
   { lane: "chromium-1", config: "ci", shard: "1/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-1", config: "webkit-ci", shard: "1/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
+  { lane: "webkit-full-1", config: "webkit-ci", shard: "1/4", browsers: "webkit", browser_cache: "webkit", shard_strategy: "measured" },
   { lane: "chromium-2", config: "ci", shard: "2/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-2", config: "webkit-ci", shard: "2/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
+  { lane: "webkit-full-2", config: "webkit-ci", shard: "2/4", browsers: "webkit", browser_cache: "webkit", shard_strategy: "measured" },
   { lane: "chromium-3", config: "ci", shard: "3/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-3", config: "webkit-ci", shard: "3/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
+  { lane: "webkit-full-3", config: "webkit-ci", shard: "3/4", browsers: "webkit", browser_cache: "webkit", shard_strategy: "measured" },
   { lane: "chromium-4", config: "ci", shard: "4/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-4", config: "webkit-ci", shard: "4/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
+  { lane: "webkit-full-4", config: "webkit-ci", shard: "4/4", browsers: "webkit", browser_cache: "webkit", shard_strategy: "measured" },
   { lane: "phone-touch-emulation", config: "phone", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
   { lane: "focused-schedule-save", config: "schedule-dialog-layering", browsers: "chromium webkit", browser_cache: "chromium-webkit", grep: "@focused-only" },
   { lane: "focused-multi-device", config: "multi-device", browsers: "chromium", browser_cache: "chromium", grep: "@focused-only" },
