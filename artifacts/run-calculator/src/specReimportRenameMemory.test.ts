@@ -231,7 +231,7 @@ beforeEach(() => {
   knownStore.sauceIngredients = ["Tomato Paste"];
 });
 
-describe.skipIf(!existsSync(SPEC_PATH))("spec re-import remembers merges/renames (requires private workbook, deterministic parse) [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+describe.skipIf(!existsSync(SPEC_PATH))("spec re-import remembers merges/renames (requires private workbook, deterministic parse) [skip condition: !existsSync(SPEC_PATH)] [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
   it("1. brand merge → re-import does not resurrect the old brand", async () => {
     const first = await reimport();
     expect(first.parsed.profiles.some((p) => lc(p.brand) === "aldo's")).toBe(true);

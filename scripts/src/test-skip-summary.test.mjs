@@ -59,7 +59,10 @@ test("Playwright summary retains skip annotations as reasons", () => {
         title: "physical device reconnect",
         tests: [{
           status: "skipped",
-          annotations: [{ type: "skip", description: "requires a configured iOS device" }],
+          annotations: [{
+            type: "skip",
+            description: '[skip condition: !["ios"].includes(device)] requires a configured iOS device',
+          }],
         }],
       }],
     }],
@@ -122,9 +125,9 @@ test("optional test skip declarations require an explicit reason", () => {
     {
       path: "reasoned-skips.spec.ts",
       content: `
-        test.skip(isUnavailable, "Requires the isolated browser runner.");
+        test.skip(isUnavailable, "[skip condition: isUnavailable] Requires the isolated browser runner.");
         it.skipIf(!fixtureExists)(
-          "fixture-dependent suite [skip reason: Private fixtures are not included.]",
+          "fixture-dependent suite [skip condition: !fixtureExists] [skip reason: Private fixtures are not included.]",
           () => {},
         );
         test.skip("@focused-only declared skip [skip reason: Run only when debugging this regression.]", () => {});
@@ -132,6 +135,38 @@ test("optional test skip declarations require an explicit reason", () => {
     },
   ]);
   assert.deepEqual(violations.map(({ method }) => method), ["skip", "skipIf", "skip"]);
+});
+
+test("optional skip conditions must still match their reportable explanations", () => {
+  const originalSources = [
+    {
+      path: "conditional-vitest.test.ts",
+      content: `
+        it.skipIf(!fixtureExists)(
+          "fixture-dependent suite [skip condition: !fixtureExists] [skip reason: Private fixtures are not included.]",
+          () => {},
+        );
+      `,
+    },
+    {
+      path: "conditional-playwright.spec.ts",
+      content: `
+        test.skip(!baseURL, "[skip condition: !baseURL] Requires the isolated browser runner.");
+      `,
+    },
+  ];
+  assert.deepEqual(findUnreasonedOptionalSkips(originalSources), []);
+
+  const changedSources = originalSources.map((file) => ({
+    ...file,
+    content: file.content
+      .replace("!fixtureExists", "!fixtureAvailable")
+      .replace("!baseURL", "baseURL === undefined"),
+  }));
+  const violations = findUnreasonedOptionalSkips(changedSources);
+  assert.equal(violations.length, 2);
+  assert.match(violations[0].message, /does not match its current gate/);
+  assert.match(violations[1].message, /does not match its current gate/);
 });
 
 test("every optional Vitest and Playwright skip has a stable reason", async () => {

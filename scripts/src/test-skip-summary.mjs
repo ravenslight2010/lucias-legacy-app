@@ -13,7 +13,7 @@ export function skippedReason(test, format) {
   if (format === "playwright") {
     const descriptions = (test.annotations ?? [])
       .filter((annotation) => annotation.type === "skip" && annotation.description)
-      .map((annotation) => String(annotation.description).trim());
+      .map((annotation) => reportablePlaywrightReason(String(annotation.description)));
     if (descriptions.length) return descriptions.join("; ");
   }
 
@@ -39,6 +39,48 @@ export function skippedReason(test, format) {
 
 const OPTIONAL_SKIP_METHODS = new Set(["skip", "skipIf", "skipUnless", "fixme"]);
 const SKIP_REASON_MARKER = /\[skip reason:\s*([^\]]+)\]/i;
+const SKIP_CONDITION_MARKER = "[skip condition:";
+
+function conditionMarker(value) {
+  const lowerValue = value.toLowerCase();
+  const markerStart = lowerValue.indexOf(SKIP_CONDITION_MARKER);
+  if (markerStart === -1) return undefined;
+  const contentStart = markerStart + SKIP_CONDITION_MARKER.length;
+  let nestedBrackets = 0;
+  for (let index = contentStart; index < value.length; index += 1) {
+    if (value[index] === "[") nestedBrackets += 1;
+    else if (value[index] === "]") {
+      if (nestedBrackets === 0) {
+        return {
+          start: markerStart,
+          end: index + 1,
+          value: value.slice(contentStart, index).trim(),
+        };
+      }
+      nestedBrackets -= 1;
+    }
+  }
+  return undefined;
+}
+
+function extractConditionMarker(value) {
+  return conditionMarker(value)?.value ?? "";
+}
+
+function normalizeExpression(source) {
+  return tokenizeSource(source)
+    .map((token) => token.kind === "string" ? JSON.stringify(token.value) : token.value)
+    .join("");
+}
+
+function reportablePlaywrightReason(description) {
+  const declaredReason = description.match(SKIP_REASON_MARKER)?.[1]?.trim();
+  if (declaredReason) return declaredReason;
+  const marker = conditionMarker(description);
+  return marker
+    ? `${description.slice(0, marker.start)}${description.slice(marker.end)}`.trim()
+    : description.trim();
+}
 
 function tokenizeSource(source) {
   const tokens = [];
@@ -135,10 +177,8 @@ function declarationTitle(tokens, closeIndex) {
 }
 
 /**
- * Finds supported Vitest/Playwright opt-outs that do not carry a stable reason.
- * Playwright conditional skips use a literal reason argument; Vitest skipIf
- * declarations and unconditional Playwright declaration skips use a reportable
- * [skip reason: ...] marker in their test title.
+ * Finds supported Vitest/Playwright opt-outs without a stable reason or a
+ * condition marker that still matches their current gate.
  */
 export function findUnreasonedOptionalSkips(files) {
   const violations = [];
@@ -156,9 +196,17 @@ export function findUnreasonedOptionalSkips(files) {
 
       let reason = "";
       let title = "";
+      let condition = "";
+      let conditionMarker = "";
       if (method === "skipIf" || method === "skipUnless") {
+        condition = normalizeExpression(
+          invocation.args[0]?.map((token) => token.kind === "string"
+            ? JSON.stringify(token.value)
+            : token.value).join("") ?? "",
+        );
         title = declarationTitle(tokens, invocation.closeIndex);
         reason = title.match(SKIP_REASON_MARKER)?.[1]?.trim() ?? "";
+        conditionMarker = extractConditionMarker(title);
       } else if (stringArgument(invocation.args[0])) {
         // test.skip("title", callback) and test.fixme("title", callback) are
         // declaration-level opt-outs, not conditional calls with descriptions.
@@ -166,13 +214,24 @@ export function findUnreasonedOptionalSkips(files) {
           .match(SKIP_REASON_MARKER)?.[1]?.trim() ?? "";
       } else {
         reason = stringArgument(invocation.args[1]);
+        condition = invocation.args[0]
+          ?.map((token) => token.kind === "string" ? JSON.stringify(token.value) : token.value)
+          .join("") ?? "";
+        conditionMarker = extractConditionMarker(reason);
       }
 
-      if (!reason) {
+      const issues = [];
+      if (!reason) issues.push("is missing a stable skip reason");
+      if (condition && !conditionMarker) {
+        issues.push("is missing a [skip condition: ...] marker");
+      } else if (condition && normalizeExpression(conditionMarker) !== condition) {
+        issues.push("has a [skip condition: ...] marker that does not match its current gate");
+      }
+      if (issues.length) {
         violations.push({
           file: file.path,
           method,
-          message: `${file.path}: ${tokens[index].value}.${method} is missing a stable skip reason`,
+          message: `${file.path}: ${tokens[index].value}.${method} ${issues.join(" and ")}`,
         });
       }
     }

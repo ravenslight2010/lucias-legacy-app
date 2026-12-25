@@ -80,7 +80,7 @@ test.afterAll(async () => {
 });
 
 test("manager spec import is reviewed atomically before apply and survives reload/history", async ({ page }, info) => {
-  test.skip(info.project.name !== "chromium", "real importer journey runs once on desktop Chromium");
+  test.skip(info.project.name !== "chromium", "[skip condition: info.project.name !== \"chromium\"] real importer journey runs once on desktop Chromium");
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors: string[] = [];
   let accountPhase = "staff-onboarding";

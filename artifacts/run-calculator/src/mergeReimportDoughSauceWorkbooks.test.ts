@@ -340,7 +340,7 @@ describe.skipIf(!existsSync(LIB)).each([
     profileField: "sauceName" as const,
   },
 ])(
-  "merge → real $kind workbook re-import lands on the survivor [skip reason: Private source-library workbook fixtures are not included in this public archive.]",
+  "merge → real $kind workbook re-import lands on the survivor [skip condition: !existsSync(LIB)] [skip reason: Private source-library workbook fixtures are not included in this public archive.]",
   ({ kind, files, source, target, profileField }) => {
     it(`pre-links the merged-away ${kind} name onto the survivor and does not resurrect it`, async () => {
       // 1. First import of the real workbooks, confirm all into the pool.

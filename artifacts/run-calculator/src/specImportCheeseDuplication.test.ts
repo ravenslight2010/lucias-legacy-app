@@ -168,7 +168,7 @@ beforeEach(() => {
 // Grounding: the fixture reflects the REAL workbook (same mix, two weights).
 // ---------------------------------------------------------------------------
 
-describe.skipIf(!fs.existsSync(ALDO_XLSX))("Aldo workbook — fixture stays honest to the real file (requires private workbook) [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+describe.skipIf(!fs.existsSync(ALDO_XLSX))("Aldo workbook — fixture stays honest to the real file (requires private workbook) [skip condition: !fs.existsSync(ALDO_XLSX)] [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
   it("the real workbook lists one named cheese mix at two per-pizza weights", async () => {
     const grids = await readWorkbookGrids(realAldoBuffer());
     const text = gridsToPromptText(grids);
@@ -187,7 +187,7 @@ function cheeseRecipesOf(parsed: ParsedSpecImport) {
   return parsed.recipes.filter((r) => r.kind === "cheese");
 }
 
-describe.skipIf(!fs.existsSync(ALDO_XLSX))("spec-import pipeline — one named cheese mix does not split into two (requires private workbook) [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+describe.skipIf(!fs.existsSync(ALDO_XLSX))("spec-import pipeline — one named cheese mix does not split into two (requires private workbook) [skip condition: !fs.existsSync(ALDO_XLSX)] [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
   it("prepareSpecImport collapses both weights to a single cheese pool recipe", async () => {
     const prepared = await prepareSpecImportWithAi(realAldoBuffer(), "Aldo's_Pizza_Specs.xlsx");
 
