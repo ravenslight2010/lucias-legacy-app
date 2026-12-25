@@ -41,6 +41,7 @@ $sharedToolPaths = $null
 $databaseMarkerKey = "windows-acceptance-$runId"
 $databaseMarker = $runId
 $databaseMarkerSeeded = $false
+$databasePassword = $null
 $stage = "runner preflight"
 
 function Assert($Condition, [string]$Message) {
@@ -123,14 +124,17 @@ function Get-SharedToolPaths {
   }
 }
 
-function Invoke-InstallationDatabaseScalar([string]$Query) {
+function Invoke-InstallationDatabaseScalar([string]$Query, [string]$Password = $null) {
   $psql = Get-PostgresPsqlPath
   Assert $psql "PostgreSQL psql.exe is not available for the database preservation check."
-  $passwordPath = Join-Path $configRoot "postgres-password.txt"
-  Assert (Test-Path -LiteralPath $passwordPath -PathType Leaf) "The installation database password file is missing."
+  if ($null -eq $Password) {
+    $passwordPath = Join-Path $configRoot "postgres-password.txt"
+    Assert (Test-Path -LiteralPath $passwordPath -PathType Leaf) "The installation database password file is missing."
+    $Password = (Get-Content -LiteralPath $passwordPath -Raw).Trim()
+  }
   $previousPassword = $env:PGPASSWORD
   try {
-    $env:PGPASSWORD = (Get-Content -LiteralPath $passwordPath -Raw).Trim()
+    $env:PGPASSWORD = $Password
     $output = & $psql -X -w -v ON_ERROR_STOP=1 -U legacy -h 127.0.0.1 -d legacy -t -A -c $Query 2>$null
     $exitCode = $LASTEXITCODE
     Assert ($exitCode -eq 0) "The disposable installation database query failed."
@@ -422,12 +426,11 @@ try {
   if ($cleanupRequired) {
     if ($databaseMarkerSeeded) {
       try {
-        $removedMarker = Invoke-InstallationDatabaseScalar `
-          "DELETE FROM factory_kv WHERE scope = 'live' AND key = '$databaseMarkerKey' AND value->>'marker' = '$databaseMarker' RETURNING key;"
-        Assert ($removedMarker -eq $databaseMarkerKey) "The synthetic installation database record could not be removed."
-        $databaseMarkerSeeded = $false
+        $passwordPath = Join-Path $configRoot "postgres-password.txt"
+        Assert (Test-Path -LiteralPath $passwordPath -PathType Leaf) "The installation database password file is missing before uninstall."
+        $databasePassword = (Get-Content -LiteralPath $passwordPath -Raw).Trim()
       } catch {
-        $cleanupFailure = "Synthetic database record cleanup failed: $_"
+        $cleanupFailure = "Could not retain the database password for post-uninstall verification: $_"
       }
     }
     try {
@@ -436,7 +439,15 @@ try {
       $uninstallExit = Invoke-InstallerPowerShell $uninstallScript @("-InstallRoot", $installRoot) $uninstallLog
       Assert ($uninstallExit -eq 0) "The uninstall script returned a failure status."
       Assert-NoInstalledAppResources
-      if ($sharedToolPaths) {
+    } catch {
+      if ($cleanupFailure) {
+        $cleanupFailure = "$cleanupFailure; uninstall verification failed: $_"
+      } else {
+        $cleanupFailure = [string]$_
+      }
+    }
+    if ($sharedToolPaths) {
+      try {
         foreach ($toolPath in @(
           $sharedToolPaths.Node,
           $sharedToolPaths.Pnpm,
@@ -447,24 +458,52 @@ try {
         }
         $service = Get-Service -Name $sharedToolPaths.PostgresService -ErrorAction SilentlyContinue
         Assert $service "Uninstall removed the shared PostgreSQL service."
-      }
-      Write-Output "Real Windows uninstall passed: app tasks, firewall rules, shortcuts, and installation folder were removed."
-      if ($sharedToolPaths) {
         Write-Output "Shared Node.js, pnpm, PostgreSQL, and Ollama installations remain present."
+      } catch {
+        if ($cleanupFailure) {
+          $cleanupFailure = "$cleanupFailure; shared-tool verification failed: $_"
+        } else {
+          $cleanupFailure = [string]$_
+        }
       }
-    } catch {
-      if ($cleanupFailure) {
-        $cleanupFailure = "$cleanupFailure; uninstall verification failed: $_"
-      } else {
-        $cleanupFailure = [string]$_
+    }
+    if ($databaseMarkerSeeded) {
+      try {
+        Assert ($null -ne $databasePassword) "The database password was not retained before uninstall."
+        $preservedAfterUninstall = Invoke-InstallationDatabaseScalar `
+          "SELECT value->>'marker' FROM factory_kv WHERE scope = 'live' AND key = '$databaseMarkerKey';" `
+          $databasePassword
+        Assert ($preservedAfterUninstall -eq $databaseMarker) "The synthetic database record did not remain readable after uninstall."
+        Write-Output "Real Windows uninstall preserved the synthetic database record in the retained PostgreSQL service."
+      } catch {
+        if ($cleanupFailure) {
+          $cleanupFailure = "$cleanupFailure; post-uninstall database verification failed: $_"
+        } else {
+          $cleanupFailure = "Post-uninstall database verification failed: $_"
+        }
+      } finally {
+        try {
+          Assert ($null -ne $databasePassword) "The database password was not retained for synthetic-record cleanup."
+          $removedMarker = Invoke-InstallationDatabaseScalar `
+            "DELETE FROM factory_kv WHERE scope = 'live' AND key = '$databaseMarkerKey' AND value->>'marker' = '$databaseMarker' RETURNING key;" `
+            $databasePassword
+          Assert ($removedMarker -eq $databaseMarkerKey) "The synthetic installation database record could not be removed."
+          $databaseMarkerSeeded = $false
+        } catch {
+          if ($cleanupFailure) {
+            $cleanupFailure = "$cleanupFailure; synthetic database record cleanup failed: $_"
+          } else {
+            $cleanupFailure = "Synthetic database record cleanup failed: $_"
+          }
+        }
       }
-    } finally {
-      if (Test-Path -LiteralPath $testRoot) {
-        Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
-      }
-      if (Test-Path -LiteralPath $logRoot) {
-        Remove-Item -LiteralPath $logRoot -Recurse -Force -ErrorAction SilentlyContinue
-      }
+    }
+    $databasePassword = $null
+    if (Test-Path -LiteralPath $testRoot) {
+      Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path -LiteralPath $logRoot) {
+      Remove-Item -LiteralPath $logRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
   }
 }
@@ -475,3 +514,4 @@ if ($cleanupFailure) {
 if ($failure) {
   throw "Real Windows installer acceptance failed: $failure"
 }
+Write-Output "Real Windows uninstall passed: app tasks, firewall rules, shortcuts, and installation folder were removed."

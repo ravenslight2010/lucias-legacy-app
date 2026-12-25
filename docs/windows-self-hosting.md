@@ -25,10 +25,12 @@ The opt-in Windows installer acceptance job runs on a disposable elevated
 GitHub-hosted Windows runner. It installs the previous source revision, updates
 to the dispatched revision, seeds a unique synthetic record in the installation
 database, and verifies that record remains readable after application readiness
-passes. It then injects a failing build, verifies rollback and retained
-configuration/revision, removes the synthetic record, and runs uninstall while
-verifying that shared tools remain. It makes machine-wide changes only on that
-ephemeral runner. It does not upload installer logs or configuration contents.
+passes. It then injects a failing build and verifies rollback and retained
+configuration/revision. After uninstall removes the app, it reads the same
+synthetic record directly through the retained PostgreSQL service, then deletes
+the record before the runner is discarded. It also verifies that shared tools
+remain. It makes machine-wide changes only on that ephemeral runner. It does
+not upload installer logs or configuration contents.
 
 On main-branch and manually dispatched Windows CI runs, a startup-recovery
 simulation uses a disposable GitHub-hosted Windows runner. It builds a
