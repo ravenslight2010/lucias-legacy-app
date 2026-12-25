@@ -25,13 +25,18 @@ The opt-in Windows installer acceptance job runs on a disposable elevated
 GitHub-hosted Windows runner. It installs the previous source revision, updates
 to the dispatched revision, seeds a unique synthetic record in the installation
 database, and verifies that record remains readable after application readiness
-passes. It then injects a failing build and a separate controlled schema-push
-failure, verifies rollback and retained configuration/revision, and confirms
-the restored app starts. After uninstall removes the app, the test reads the
-same synthetic record through the retained PostgreSQL service, then deletes it
-before discarding the runner. It also verifies that shared tools remain. The
-test makes machine-wide changes only on that ephemeral runner and uses only the
-runner's generated configuration and database. It does not upload installer
+passes. It also adds the marker to the application's operational brand data
+and creates a disposable staff session. The test injects a failing build and a
+separate controlled schema-push failure, verifies rollback and retained
+configuration/revision, and confirms the restored app starts. After uninstall
+removes the app, it reads the marker directly through the retained PostgreSQL
+service, reinstalls the app with a temporary copy of its original
+configuration, signs the staff account in again, and reads the marker through
+the authenticated application API. The test restores any prior brand data,
+deletes its synthetic database row and staff account, and uninstalls the app
+again before discarding the runner. It also verifies that shared tools remain.
+The test makes machine-wide changes only on that ephemeral runner and uses only
+the runner's generated configuration and database. It does not upload installer
 logs or configuration contents.
 
 On main-branch and manually dispatched Windows CI runs, a startup-recovery

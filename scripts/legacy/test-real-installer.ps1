@@ -35,6 +35,8 @@ $updateLog = Join-Path $logRoot "update.log"
 $failedUpdateLog = Join-Path $logRoot "failed-update.log"
 $schemaFailureLog = Join-Path $logRoot "schema-failure-update.log"
 $uninstallLog = Join-Path $logRoot "uninstall.log"
+$reinstallLog = Join-Path $logRoot "reinstall.log"
+$reinstallConfigBackup = Join-Path $testRoot "reinstall-config"
 $cleanupRequired = $false
 $failure = $null
 $cleanupFailure = $null
@@ -43,6 +45,12 @@ $databaseMarkerKey = "windows-acceptance-$runId"
 $databaseMarker = $runId
 $databaseMarkerSeeded = $false
 $databasePassword = $null
+$operationalBrandsSnapshotTaken = $false
+$operationalBrandsExisted = $false
+$operationalBrandsOriginalValue = $null
+$operationalBrandsOriginalUpdatedAt = $null
+$acceptanceToken = $null
+$acceptanceUserId = $null
 $stage = "runner preflight"
 
 function Assert($Condition, [string]$Message) {
@@ -147,6 +155,16 @@ function Invoke-InstallationDatabaseScalar([string]$Query, [string]$Password = $
       $env:PGPASSWORD = $previousPassword
     }
   }
+}
+
+function Assert-ApplicationCanReadMarker([string]$Token, [string]$ExpectedMarker) {
+  Assert $Token "The disposable application session is missing."
+  $response = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/factory-data/operational" `
+    -Headers @{ Authorization = "Bearer $Token" } -TimeoutSec 15
+  $brandsProperty = $response.data.PSObject.Properties["run-calc-brands"]
+  Assert $brandsProperty "The installed application did not return its saved brand records."
+  Assert (@($brandsProperty.Value.value) -contains $ExpectedMarker) `
+    "The installed application could not read the synthetic database record."
 }
 
 function Get-ConfigHashes {
@@ -419,6 +437,43 @@ try {
   Assert ($preservedMarker -eq $databaseMarker) "The synthetic database record did not survive the successful update."
   Write-Output "Successful Windows update preserved the synthetic installation database record."
 
+  $stage = "seeding an app-readable marker and disposable staff account"
+  Write-Output "Acceptance stage: $stage"
+  $brandsExists = Invoke-InstallationDatabaseScalar `
+    "SELECT EXISTS (SELECT 1 FROM factory_kv WHERE scope = 'live' AND key = 'run-calc-brands');"
+  Assert ($brandsExists -eq "t" -or $brandsExists -eq "f") "Could not snapshot the existing application brand record."
+  $operationalBrandsExisted = $brandsExists -eq "t"
+  if ($operationalBrandsExisted) {
+    $operationalBrandsOriginalValue = Invoke-InstallationDatabaseScalar `
+      "SELECT value::text FROM factory_kv WHERE scope = 'live' AND key = 'run-calc-brands';"
+    $operationalBrandsOriginalUpdatedAt = Invoke-InstallationDatabaseScalar `
+      "SELECT updated_at::text FROM factory_kv WHERE scope = 'live' AND key = 'run-calc-brands';"
+    Assert $operationalBrandsOriginalValue "The existing application brand record could not be retained."
+    Assert $operationalBrandsOriginalUpdatedAt "The existing application brand timestamp could not be retained."
+  }
+  $operationalBrandsSnapshotTaken = $true
+  Invoke-InstallationDatabaseScalar `
+    "INSERT INTO factory_kv (scope, key, value) VALUES ('live', 'run-calc-brands', COALESCE((SELECT value FROM factory_kv WHERE scope = 'live' AND key = 'run-calc-brands'), '[]'::jsonb) || to_jsonb('$databaseMarker'::text)) ON CONFLICT (scope, key) DO UPDATE SET value = factory_kv.value || to_jsonb('$databaseMarker'::text), updated_at = NOW() RETURNING key;" |
+    Out-Null
+
+  $envContent = Get-Content -LiteralPath (Join-Path $configRoot ".env") -Raw
+  $signupCodeMatch = [regex]::Match($envContent, "(?m)^STAFF_SIGNUP_CODE=(.*)$")
+  Assert $signupCodeMatch.Success "The disposable staff signup code is missing from the installation configuration."
+  $acceptanceUsername = "accept-" + $runId.Substring(0, 20)
+  $acceptancePassword = $runId + "aA1!"
+  $signupBody = @{
+    username = $acceptanceUsername
+    password = $acceptancePassword
+    accessCode = $signupCodeMatch.Groups[1].Value.Trim()
+  } | ConvertTo-Json -Compress
+  $signupResponse = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/auth/sign-up" `
+    -ContentType "application/json" -Body $signupBody -TimeoutSec 15
+  $acceptanceToken = [string]$signupResponse.token
+  $acceptanceUserId = [string]$signupResponse.user.userId
+  Assert $acceptanceToken "The disposable staff account did not receive an application session."
+  Assert ($acceptanceUserId -match "^[0-9a-fA-F-]{36}$") "The disposable staff account ID is invalid."
+  Assert-ApplicationCanReadMarker $acceptanceToken $databaseMarker
+
   # A marker proves the exact previous app directory was put back after the build fails.
   $previousApp = Join-Path $installRoot "app"
   $previousPackageHash = (Get-FileHash -LiteralPath (Join-Path $previousApp "package.json") -Algorithm SHA256).Hash
@@ -521,15 +576,20 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
         $passwordPath = Join-Path $configRoot "postgres-password.txt"
         Assert (Test-Path -LiteralPath $passwordPath -PathType Leaf) "The installation database password file is missing before uninstall."
         $databasePassword = (Get-Content -LiteralPath $passwordPath -Raw).Trim()
+        if (Test-Path -LiteralPath $configRoot -PathType Container) {
+          Copy-Item -LiteralPath $configRoot -Destination $reinstallConfigBackup -Recurse -Force
+        }
       } catch {
-        $cleanupFailure = "Could not retain the database password for post-uninstall verification: $_"
+        $cleanupFailure = "Could not retain installation configuration for post-uninstall verification: $_"
       }
     }
     try {
       $stage = "uninstalling and verifying cleanup"
       Write-Output "Acceptance stage: $stage"
-      $uninstallExit = Invoke-InstallerPowerShell $uninstallScript @("-InstallRoot", $installRoot) $uninstallLog
-      Assert ($uninstallExit -eq 0) "The uninstall script returned a failure status."
+      if (Test-Path -LiteralPath $installRoot) {
+        $uninstallExit = Invoke-InstallerPowerShell $uninstallScript @("-InstallRoot", $installRoot) $uninstallLog
+        Assert ($uninstallExit -eq 0) "The uninstall script returned a failure status."
+      }
       Assert-NoInstalledAppResources
     } catch {
       if ($cleanupFailure) {
@@ -573,20 +633,47 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
         } else {
           $cleanupFailure = "Post-uninstall database verification failed: $_"
         }
-      } finally {
-        try {
-          Assert ($null -ne $databasePassword) "The database password was not retained for synthetic-record cleanup."
-          $removedMarker = Invoke-InstallationDatabaseScalar `
-            "DELETE FROM factory_kv WHERE scope = 'live' AND key = '$databaseMarkerKey' AND value->>'marker' = '$databaseMarker' RETURNING key;" `
-            $databasePassword
-          Assert ($removedMarker -eq $databaseMarkerKey) "The synthetic installation database record could not be removed."
-          $databaseMarkerSeeded = $false
-        } catch {
-          if ($cleanupFailure) {
-            $cleanupFailure = "$cleanupFailure; synthetic database record cleanup failed: $_"
-          } else {
-            $cleanupFailure = "Synthetic database record cleanup failed: $_"
-          }
+      }
+    }
+
+    if ($null -eq $failure -and -not $cleanupFailure -and $databaseMarkerSeeded) {
+      try {
+        $stage = "reinstalling against the retained database and reading the saved record"
+        Write-Output "Acceptance stage: $stage"
+        Assert (Test-Path -LiteralPath $reinstallConfigBackup -PathType Container) `
+          "The temporary retained-configuration copy is missing."
+        New-Item -ItemType Directory -Path $configRoot -Force | Out-Null
+        Get-ChildItem -LiteralPath $reinstallConfigBackup -Force |
+          Copy-Item -Destination $configRoot -Recurse -Force
+        $reinstallSource = Expand-SourceRevision $headSha "reinstall"
+        New-Item -ItemType Directory -Path $sourceRoot -Force | Out-Null
+        Move-Item -LiteralPath $reinstallSource -Destination $sourcePath
+        Set-Content -LiteralPath $pendingRevisionPath -Value $headSha -Encoding ASCII
+        $reinstallExit = Invoke-InstallerPowerShell (Join-Path $sourcePath "scripts\legacy\setup.ps1") `
+          @("-RepoRoot", $sourcePath, "-InstallRoot", $installRoot) $reinstallLog
+        Assert ($reinstallExit -eq 0) "The real reinstall against retained PostgreSQL failed."
+        $reinstallRevisionExit = Invoke-InstallerPowerShell `
+          (Join-Path $sourcePath "scripts\legacy\commit-source-revision.ps1") `
+          @("-InstallRoot", $installRoot) (Join-Path $logRoot "reinstall-revision.log")
+        Assert ($reinstallRevisionExit -eq 0) "The reinstalled source revision could not be recorded."
+        Assert-Revision $installedRevisionPath $headSha
+        Wait-ForApplicationProbes
+        Assert-InstalledAppResources
+        $signinBody = @{
+          username = $acceptanceUsername
+          password = $acceptancePassword
+        } | ConvertTo-Json -Compress
+        $signinResponse = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/auth/sign-in" `
+          -ContentType "application/json" -Body $signinBody -TimeoutSec 15
+        $reinstalledToken = [string]$signinResponse.token
+        Assert $reinstalledToken "The reinstalled application could not sign in the retained staff account."
+        Assert-ApplicationCanReadMarker $reinstalledToken $databaseMarker
+        Write-Output "Real Windows reinstall read the saved record through the authenticated application API."
+      } catch {
+        if ($cleanupFailure) {
+          $cleanupFailure = "$cleanupFailure; reinstall verification failed: $_"
+        } else {
+          $cleanupFailure = "Reinstall verification failed: $_"
         }
       }
       if (Test-Path -LiteralPath $testRoot) {
@@ -596,6 +683,82 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
         $cleanupFailure = "The disposable installer logs were not removed."
       }
     }
+
+    if ($databaseMarkerSeeded) {
+      try {
+        Assert ($null -ne $databasePassword) "The database password was not retained for synthetic-record cleanup."
+        $removedMarker = Invoke-InstallationDatabaseScalar `
+          "DELETE FROM factory_kv WHERE scope = 'live' AND key = '$databaseMarkerKey' AND value->>'marker' = '$databaseMarker' RETURNING key;" `
+          $databasePassword
+        Assert ($removedMarker -eq $databaseMarkerKey) "The synthetic installation database record could not be removed."
+        $databaseMarkerSeeded = $false
+      } catch {
+        if ($cleanupFailure) {
+          $cleanupFailure = "$cleanupFailure; synthetic database record cleanup failed: $_"
+        } else {
+          $cleanupFailure = "Synthetic database record cleanup failed: $_"
+        }
+      }
+    }
+    if ($operationalBrandsSnapshotTaken) {
+      try {
+        Assert ($null -ne $databasePassword) "The database password was not retained for application-record cleanup."
+        if ($operationalBrandsExisted) {
+          $escapedBrandsValue = $operationalBrandsOriginalValue.Replace("'", "''")
+          $escapedBrandsUpdatedAt = $operationalBrandsOriginalUpdatedAt.Replace("'", "''")
+          $restoredBrands = Invoke-InstallationDatabaseScalar `
+            "UPDATE factory_kv SET value = '$escapedBrandsValue'::jsonb, updated_at = '$escapedBrandsUpdatedAt'::timestamptz WHERE scope = 'live' AND key = 'run-calc-brands' RETURNING key;" `
+            $databasePassword
+          Assert ($restoredBrands -eq "run-calc-brands") "The prior application brand record could not be restored."
+        } else {
+          $removedBrands = Invoke-InstallationDatabaseScalar `
+            "DELETE FROM factory_kv WHERE scope = 'live' AND key = 'run-calc-brands' RETURNING key;" `
+            $databasePassword
+          Assert ($removedBrands -eq "run-calc-brands") "The synthetic application brand record could not be removed."
+        }
+        $operationalBrandsSnapshotTaken = $false
+      } catch {
+        if ($cleanupFailure) {
+          $cleanupFailure = "$cleanupFailure; application-record cleanup failed: $_"
+        } else {
+          $cleanupFailure = "Application-record cleanup failed: $_"
+        }
+      }
+    }
+    if ($acceptanceUserId) {
+      try {
+        Assert ($null -ne $databasePassword) "The database password was not retained for disposable-account cleanup."
+        $removedUser = Invoke-InstallationDatabaseScalar `
+          "DELETE FROM users WHERE id = '$acceptanceUserId' RETURNING id;" `
+          $databasePassword
+        Assert ($removedUser -eq $acceptanceUserId) "The disposable application account could not be removed."
+        $acceptanceUserId = $null
+        $acceptanceToken = $null
+      } catch {
+        if ($cleanupFailure) {
+          $cleanupFailure = "$cleanupFailure; disposable-account cleanup failed: $_"
+        } else {
+          $cleanupFailure = "Disposable-account cleanup failed: $_"
+        }
+      }
+    }
+
+    try {
+      $stage = "removing the reinstalled application resources"
+      if (Test-Path -LiteralPath $installRoot) {
+        $finalUninstallExit = Invoke-InstallerPowerShell $uninstallScript `
+          @("-InstallRoot", $installRoot) (Join-Path $logRoot "final-uninstall.log")
+        Assert ($finalUninstallExit -eq 0) "The final uninstall script returned a failure status."
+      }
+      Assert-NoInstalledAppResources
+    } catch {
+      if ($cleanupFailure) {
+        $cleanupFailure = "$cleanupFailure; final application cleanup failed: $_"
+      } else {
+        $cleanupFailure = "Final application cleanup failed: $_"
+      }
+    }
+
     $databasePassword = $null
     if (Test-Path -LiteralPath $testRoot) {
       Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
@@ -612,4 +775,4 @@ if ($cleanupFailure) {
 if ($failure) {
   throw "Real Windows installer acceptance failed: $failure"
 }
-Write-Output "Real Windows uninstall passed: app tasks, firewall rules, shortcuts, and installation folder were removed."
+Write-Output "Real Windows uninstall and reinstall acceptance passed: the saved record remained readable through the app, synthetic data was removed, and app resources were uninstalled."
