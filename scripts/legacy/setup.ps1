@@ -4,7 +4,7 @@ param(
   [string]$InstallRoot = "C:\runcalc\legacy"
 )
 $ErrorActionPreference = "Stop"
-$NodeVersion = "26.12.1"
+$NodeVersion = "26.15.1"
 $LogDir = Join-Path $InstallRoot "logs"
 $EnvFile = Join-Path $InstallRoot "config\.env"
 $ApiPort = 8080
