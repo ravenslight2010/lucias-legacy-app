@@ -25,3 +25,6 @@
 - [Live calculation test snapshots](live-calculation-test-snapshots.md) — compare displayed values to their exact adopted server frame, not a later independent projection.
 - [Delayed form-write rebasing](delayed-form-write-rebase.md) — same-field delayed writes yield to newer canonical state while preserving unrelated local edits.
 - [Run lifecycle baseline ordering](run-lifecycle-baseline.md) — persist a new blank-run baseline before Start; hold auto-tracking until its canonical receipt is adopted.
+- [Stacked PR history](stacked-pr-history.md) — preserve parent ancestry when merging dependent PRs; retarget each child only after its parent lands.
+- [Windows installer test host](windows-installer-host.md) — hosted Windows can have a disabled PostgreSQL service and null output from zero-row psql queries.
+- [Field-level sync revisions](field-level-sync-revisions.md) — use server-owned per-field counters so an edit-and-restore cannot masquerade as an untouched value.

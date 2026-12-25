@@ -62,3 +62,14 @@ overwrite a later tab click and make unrelated dialog interactions flaky.
 **How to apply:** Browser helpers should first recognize an already-active
 destination, then wait on content that appears only after the deferred
 navigation finishes before proceeding.
+
+Isolated Git worktrees may not have their own `node_modules`, even when the
+primary checkout has the needed tools installed.
+
+**Why:** A focused syntax command failed from a fresh worktree because its
+package-local `tsx` path was absent; invoking the shell wrapper with the
+primary checkout's executable succeeded.
+
+**How to apply:** Check which checkout owns the installed executable before
+installing packages. If using a shared `.bin` wrapper, run it as a shell
+command rather than passing the shell script to `node`.
