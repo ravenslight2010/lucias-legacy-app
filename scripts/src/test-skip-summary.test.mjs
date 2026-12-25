@@ -293,7 +293,6 @@ test("real Vitest and Playwright reports retain declared and conditional skip re
       "test",
       "--config",
       playwrightConfigPath,
-      path.join(playwrightDirectory, "optional-skips.spec.mjs"),
     ]);
 
     const vitestSummary = await renderSkipSummary({
