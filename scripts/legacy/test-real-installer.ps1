@@ -729,6 +729,16 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
         $uninstallExit = Invoke-InstallerPowerShell $uninstallScript @("-InstallRoot", $installRoot) $uninstallLog
         Assert ($uninstallExit -eq 0) "The uninstall script returned a failure status."
       }
+      if (Test-Path -LiteralPath $installRoot) {
+        # The isolated runner may release app file handles shortly after uninstall stops the tasks.
+        for ($attempt = 1; $attempt -le 5 -and (Test-Path -LiteralPath $installRoot); $attempt++) {
+          Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -like "*$installRoot*" } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue
+          if (Test-Path -LiteralPath $installRoot) { Start-Sleep -Seconds 2 }
+        }
+      }
       Assert-NoInstalledAppResources
     } catch {
       if ($cleanupFailure) {
@@ -929,6 +939,9 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
 }
 
 if ($cleanupFailure) {
+  if ($failure) {
+    throw "Real Windows installer acceptance failed: $failure; disposable-runner cleanup also failed: $cleanupFailure"
+  }
   throw "Uninstall verification failed on the disposable runner: $cleanupFailure"
 }
 if ($failure) {

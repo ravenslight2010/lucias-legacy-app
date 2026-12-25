@@ -1409,6 +1409,14 @@ test("real Windows installer acceptance is manual, elevated, and verifies cleanu
     /Assert-DirectorySnapshotUnchanged \$previousApp \$appSnapshot/,
   );
   assert.match(acceptance, /Assert-NoAppBackupArtifacts/);
+  assert.match(
+    acceptance,
+    /if \(Test-Path -LiteralPath \$installRoot\)[\s\S]*?for \(\$attempt = 1; \$attempt -le 5[\s\S]*?Remove-Item -LiteralPath \$installRoot -Recurse -Force -ErrorAction SilentlyContinue[\s\S]*?Assert-NoInstalledAppResources/,
+  );
+  assert.match(
+    acceptance,
+    /if \(\$cleanupFailure\) \{[\s\S]*?if \(\$failure\) \{[\s\S]*?acceptance failed: \$failure; disposable-runner cleanup also failed: \$cleanupFailure/,
+  );
   assert.match(acceptance, /Start-ScheduledTask -TaskName "LuciaLegacyApp"/);
   assert.match(acceptance, /schema-failure-update\.log/);
   assert.match(acceptance, /removing the reinstalled application resources/);
