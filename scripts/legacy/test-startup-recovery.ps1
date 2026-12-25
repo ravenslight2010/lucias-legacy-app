@@ -17,10 +17,14 @@ $createdbLog = Join-Path $env:RUNNER_TEMP "legacy-startup-createdb.log"
 $schemaLog = Join-Path $env:RUNNER_TEMP "legacy-startup-schema.log"
 $databasePort = 0
 $postgresBin = $null
+$pgCtl = $null
 $postgresStarted = $false
 $installRootCreated = $false
 $startupTaskCreated = $false
 $databaseUrl = $null
+$apiStartupRetrySeconds = 45
+$lateDatabaseDelaySeconds = 55
+$databaseNeverStartsTimeoutSeconds = 60
 
 function Assert([bool]$Condition, [string]$Message) {
   if (-not $Condition) { throw $Message }
@@ -88,6 +92,40 @@ function Wait-ForAppReady([int]$TimeoutSeconds) {
     Start-Sleep -Seconds 1
   }
   throw "The SYSTEM startup task did not restore both listeners and database-backed readiness in time."
+}
+
+function Wait-ForAppUnavailable([int]$TimeoutSeconds) {
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  $webListening = $false
+  $apiListening = $false
+  $webReady = $false
+  $liveReady = $false
+  $taskRunning = $false
+  while ((Get-Date) -lt $deadline) {
+    $ready = $false
+    try {
+      $web = Invoke-WebRequest -Uri "http://127.0.0.1:5173/" -UseBasicParsing -TimeoutSec 3
+      $webReady = $web.StatusCode -eq 200
+    } catch { $webReady = $false }
+    try {
+      $live = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/livez" -UseBasicParsing -TimeoutSec 3
+      $liveReady = $live.StatusCode -eq 200
+    } catch { $liveReady = $false }
+    try {
+      $response = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/readyz" -UseBasicParsing -TimeoutSec 3
+      $ready = $response.StatusCode -eq 200
+    } catch { $ready = $false }
+
+    if ($ready) {
+      throw "The app reported database-backed readiness while the disposable database was stopped."
+    }
+    $webListening = (Get-ListeningConnections 5173).Count -gt 0
+    $apiListening = (Get-ListeningConnections 8080).Count -gt 0
+    $taskRunning = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -eq "Running"
+    Start-Sleep -Seconds 1
+  }
+  Assert ($webListening -and $apiListening -and $webReady -and $liveReady -and $taskRunning) `
+    "The app did not keep both listeners and liveness available during the bounded database outage."
 }
 
 function Wait-ForTaskStopped([int]$TimeoutSeconds) {
@@ -201,15 +239,36 @@ try {
     "Application listeners remained open after the simulated restart stop."
 
   & $pgCtl -D $databaseData -m fast stop -w -t 30 *> $null
-  Assert ($LASTEXITCODE -eq 0) "Could not stop the disposable PostgreSQL cluster for the recovery simulation."
+  Assert ($LASTEXITCODE -eq 0) "Could not stop the disposable PostgreSQL cluster for the late-start simulation."
   $postgresStarted = $false
-  & $pgCtl -D $databaseData -o $pgOptions -l $databaseLog start -w -t 30 *> $null
-  Assert ($LASTEXITCODE -eq 0) "Could not restart the disposable PostgreSQL cluster for the recovery simulation."
-  $postgresStarted = $true
-
   Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
-  Wait-ForAppReady 90
-  Write-Output "Windows startup recovery simulation passed: SYSTEM task, AtStartup trigger, web 200, livez 200, database-backed readyz 200 after relaunch."
+  Wait-ForAppUnavailable $lateDatabaseDelaySeconds
+  & $pgCtl -D $databaseData -o $pgOptions -l $databaseLog start -w -t 30 *> $null
+  Assert ($LASTEXITCODE -eq 0) "Could not start the disposable PostgreSQL cluster after the app task began."
+  $postgresStarted = $true
+  Wait-ForAppReady ($apiStartupRetrySeconds + 75)
+
+  # Prove a permanently unavailable database does not hang the CI test: the
+  # API remains live but database-backed readiness stays unavailable for the
+  # documented 60-second observation bound.
+  Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+  Wait-ForTaskStopped 20
+  Stop-AppListeners
+  $stopDeadline = (Get-Date).AddSeconds(15)
+  while ((Get-Date) -lt $stopDeadline -and
+      ((Get-ListeningConnections 5173).Count -gt 0 -or (Get-ListeningConnections 8080).Count -gt 0)) {
+    Stop-AppListeners
+    Start-Sleep -Milliseconds 250
+  }
+  Assert ((Get-ListeningConnections 5173).Count -eq 0 -and (Get-ListeningConnections 8080).Count -eq 0) `
+    "Application listeners remained open before the no-database timeout check."
+  & $pgCtl -D $databaseData -m fast stop -w -t 30 *> $null
+  Assert ($LASTEXITCODE -eq 0) "Could not stop the disposable PostgreSQL cluster for the bounded outage check."
+  $postgresStarted = $false
+  Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+  Wait-ForAppUnavailable $databaseNeverStartsTimeoutSeconds
+  Write-Output "Windows late-PostgreSQL recovery passed: both listeners and database-backed readiness recovered after PostgreSQL started late."
+  Write-Output "Windows unavailable-PostgreSQL bound passed: database-backed readiness stayed unavailable for the 60-second check."
 } finally {
   if ($startupTaskCreated) {
     Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue

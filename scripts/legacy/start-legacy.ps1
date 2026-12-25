@@ -49,13 +49,45 @@ function Start-Web {
     -RedirectStandardOutput (Join-Path $LogDir "web.out.log") `
     -RedirectStandardError (Join-Path $LogDir "web.err.log")
 }
+function Test-ApiLive {
+  try {
+    $response = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/livez" -UseBasicParsing -TimeoutSec 3
+    return $response.StatusCode -eq 200
+  } catch {
+    return $false
+  }
+}
+function Test-ApiReady {
+  try {
+    $response = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/readyz" -UseBasicParsing -TimeoutSec 3
+    return $response.StatusCode -eq 200
+  } catch {
+    return $false
+  }
+}
 
 $apiProc = Start-Api
 $webProc = Start-Web
+$apiStartedAt = Get-Date
+$apiStartupRetrySeconds = 45
 Log "API PID $($apiProc.Id), Web PID $($webProc.Id)"
 
 while ($true) {
   Start-Sleep 15
-  if ($apiProc.HasExited) { Log "API exited; restarting"; $apiProc = Start-Api }
+  if ($apiProc.HasExited) {
+    Log "API exited; restarting"
+    $apiProc = Start-Api
+    $apiStartedAt = Get-Date
+  } elseif ((Get-Date) -ge $apiStartedAt.AddSeconds($apiStartupRetrySeconds) -and
+      (Test-ApiLive) -and -not (Test-ApiReady)) {
+    # A database outage during startup leaves the API listener alive but its
+    # startup phase failed. Retry initialization periodically so PostgreSQL
+    # becoming available later can restore database-backed readiness.
+    Log "API remained live but unready; retrying startup"
+    Stop-Process -Id $apiProc.Id -Force -ErrorAction SilentlyContinue
+    $apiProc.WaitForExit(5000)
+    $apiProc = Start-Api
+    $apiStartedAt = Get-Date
+  }
   if ($webProc.HasExited) { Log "Web exited; restarting"; $webProc = Start-Web }
 }
