@@ -294,7 +294,6 @@ export function useHomeFormLifecycle({
       lastLocalEditRef.current = Date.now();
       if (
         !currentRunId
-        || fences.formHandoffRef.current
         || fences.lastFormRunIdRef.current !== currentRunId
       ) return;
       const fieldName = event.name?.split(".")[0] as keyof FormValues | undefined;
@@ -315,7 +314,6 @@ export function useHomeFormLifecycle({
     return () => subscription.unsubscribe();
   }, [
     currentRunId,
-    fences.formHandoffRef,
     fences.lastFormRunIdRef,
     form.getValues,
     form.watch,

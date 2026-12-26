@@ -44,6 +44,8 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
     fields: ReadonlyArray<keyof FormValues>;
     preserveJournal?: boolean;
   } | null };
+  const lastFormRunIdRef = { current: "run-a" };
+  const formHandoffRef = { current: false };
   const dayStateRef = { current: { runs: [{ id: "run-a", brand: "" }], currentIndex: 0 } as DayState };
   const frontlineOnChange = { current: null as null | ((value: number) => void) };
   const result = renderHook(() => {
@@ -57,7 +59,7 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
     useHomeFormLifecycle({
       currentRunId: "run-a", persistenceScope: "pending-edit-test", dayStateRef, form,
       values, fences: {
-        lastFormRunIdRef: { current: "run-a" }, formHandoffRef: { current: false },
+        lastFormRunIdRef, formHandoffRef,
          programmaticResetRef,
       },
       lastLocalEditRef: editRef,
@@ -75,6 +77,8 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
     ...result,
     editRef,
     initial,
+    formHandoffRef,
+    lastFormRunIdRef,
     programmaticResetRef,
     frontlineOnChange,
     adoptStored: (values: FormValues) => { stored = structuredClone(values); },
@@ -149,6 +153,32 @@ it("marks a direct field change before a sync acknowledgement can reset the form
   );
   expect(rebased.values.frontlineMin).toBe(0.1);
   probe.unsubscribe();
+});
+
+it("journals a direct edit during a handoff when the form identity still matches", () => {
+  const { formHandoffRef, getJournal, frontlineOnChange } = mount();
+  formHandoffRef.current = true;
+
+  act(() => {
+    frontlineOnChange.current?.(0.1);
+  });
+
+  expect(getJournal().frontlineMin).toMatchObject({
+    after: { present: true, value: 0.1 },
+    fieldVersion: 0,
+  });
+});
+
+it("does not journal a handoff edit against a different run identity", () => {
+  const { formHandoffRef, lastFormRunIdRef, getJournal, frontlineOnChange } = mount();
+  formHandoffRef.current = true;
+  lastFormRunIdRef.current = "run-before-handoff";
+
+  act(() => {
+    frontlineOnChange.current?.(0.1);
+  });
+
+  expect(getJournal()).toEqual({});
 });
 
 it("does not claim an editing window or write for a read-only display", () => {
