@@ -59,8 +59,9 @@ being prepared. No production data or credentials belong in the repository.
 ## GitHub browser coverage
 
 - Readiness is fail-closed and runs on pull requests, branch pushes, scheduled
-  runs, and manual dispatch. The full shared Playwright matrix runs on Linux and
-  Windows for Chromium, Firefox, and WebKit.
+  runs, and manual dispatch. The full four-shard Playwright Chromium and WebKit
+  suites run on Linux and Windows. The existing Firefox desktop and narrow-screen
+  lifecycle/reconnect lanes run on both operating systems as well.
 - Branded Google Chrome runs as a distinct Linux channel check. Native Safari
   runs on macOS through Apple WebDriver; Playwright WebKit remains separately
   labeled and is not claimed as Safari.

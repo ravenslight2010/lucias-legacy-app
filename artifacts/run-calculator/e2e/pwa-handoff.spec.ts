@@ -48,6 +48,7 @@ const execFileAsync = promisify(execFile);
 const packageRoot =
   process.env.PWA_HANDOFF_PACKAGE_ROOT?.trim() ||
   path.resolve(import.meta.dirname, "..");
+const viteCliPath = path.join(packageRoot, "node_modules", "vite", "bin", "vite.js");
 
 function expectedWebKitIncidentDiagnosticUrl(
   error: Error,
@@ -178,8 +179,8 @@ async function buildTwoVersionFixture() {
     // release browser run serves dist/public at the same time; rebuilding there
     // can temporarily erase its JS chunks and break unrelated pages.
     for (const [version, outputDir] of [["old", oldDir], ["new", newDir]] as const) {
-      await execFileAsync("pnpm", [
-        "exec", "vite", "build", "--config", "vite.config.ts", "--outDir", outputDir,
+      await execFileAsync(process.execPath, [
+        viteCliPath, "build", "--config", "vite.config.ts", "--outDir", outputDir,
       ], {
         cwd: packageRoot,
         // Production uses one minute. Keep the exact policy path while making

@@ -462,6 +462,10 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /matrix: \$\{\{ fromJSON\(needs\.browser-matrix\.outputs\.windows_matrix\) \}\}/);
   assert.match(source, /Start isolated Windows PostgreSQL cluster/);
   assert.match(source, /Summarize Windows full-browser coverage/);
+  assert.match(
+    source,
+    /if: always\(\) && !matrix\.baseline_capture && !matrix\.diagnostic_spec && !matrix\.diagnostic_specs && \(matrix\.config == 'ci' \|\| matrix\.config == 'webkit-ci'\)/,
+  );
   assert.match(source, /Stop isolated Windows PostgreSQL cluster/);
   assert.match(source, /Summarize branded Chrome browser and operating system/);
   for (const lane of BROWSER_CI_LANES) {
@@ -492,7 +496,11 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     "../../artifacts/run-calculator/e2e/mix-plan.spec.ts", import.meta.url,
   ), "utf8");
   assert.match(mixPlan, /test\.describe\.parallel\("Mix Plan/);
-  assert.match(mixPlan, /test\.beforeEach\(async \(\) => \{[\s\S]*?DELETE FROM daily_sync/);
+  assert.match(mixPlan, /async function browserTodayStr\(page: Page\)/);
+  assert.match(
+    mixPlan,
+    /test\.beforeEach\(async \(\{ page \}\) => \{[\s\S]*?DELETE FROM daily_sync[\s\S]*?browserTodayStr\(page\)/,
+  );
   const packageJson = JSON.parse(readFileSync(new URL(
     "../../artifacts/run-calculator/package.json", import.meta.url,
   ), "utf8"));

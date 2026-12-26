@@ -582,7 +582,7 @@ jobs:
           fi
         shell: bash
       - name: Summarize Windows full-browser coverage
-        if: always() && (matrix.config == 'ci' || matrix.config == 'webkit-ci')
+        if: always() && !matrix.baseline_capture && !matrix.diagnostic_spec && !matrix.diagnostic_specs && (matrix.config == 'ci' || matrix.config == 'webkit-ci')
         working-directory: artifacts/run-calculator
         env:
           CI_BROWSER_ENGINE: ${{ matrix.config == 'webkit-ci' && 'webkit' || 'chromium' }}

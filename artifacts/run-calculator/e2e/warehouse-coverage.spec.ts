@@ -681,9 +681,102 @@ test("operator staging check and uncheck converge across devices and reload", as
     const peerStageButton = peerPage.getByTestId(`stage-${runId}-${material}__lbs`);
     await expect(peerStageButton).toHaveAttribute("aria-pressed", "true");
 
+    const peerSyncDiagnostics: Array<Record<string, string | number | boolean | null>> = [];
+    const peerResponseEvidence: Promise<void>[] = [];
+    peerPage.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname !== "/api/sync/today" || request.method() !== "PUT") return;
+      try {
+        const body = request.postDataJSON() as {
+          syncMeta?: unknown;
+          payload?: {
+            baseSnapshotId?: unknown;
+            completeness?: unknown;
+            dayState?: {
+              stagedItems?: Record<string, unknown>;
+              stagedItemVersions?: Record<string, unknown>;
+            };
+          };
+        };
+        const stagedItems = body.payload?.dayState?.stagedItems;
+        const versions = body.payload?.dayState?.stagedItemVersions;
+        peerSyncDiagnostics.push({
+          event: "request",
+          stagePresent: !!stagedItems && Object.hasOwn(stagedItems, stagedKey),
+          stageValue: stagedItems && Object.hasOwn(stagedItems, stagedKey)
+            ? Boolean(stagedItems[stagedKey])
+            : null,
+          versionPresent: !!versions && Object.hasOwn(versions, stagedKey),
+          completeness: typeof body.payload?.completeness === "string"
+            ? body.payload.completeness
+            : null,
+          baseSnapshotPresent: typeof body.payload?.baseSnapshotId === "string",
+          syncMetaPresent: !!body.syncMeta,
+        });
+      } catch {
+        peerSyncDiagnostics.push({ event: "request", parseFailed: true });
+      }
+    });
+    peerPage.on("response", (response) => {
+      const url = new URL(response.url());
+      if (url.pathname !== "/api/sync/today" || response.request().method() !== "PUT") return;
+      peerResponseEvidence.push((async () => {
+        let reasonCode: string | null = null;
+        let partialFallback: boolean | null = null;
+        let stale: boolean | null = null;
+        let responseStageValue: boolean | null = null;
+        let responseStagePresent = false;
+        try {
+          const body = await response.json() as {
+            reasonCode?: unknown;
+            code?: unknown;
+            partialFallback?: unknown;
+            stale?: unknown;
+            data?: { dayState?: { stagedItems?: Record<string, unknown> } };
+          };
+          const code = body.reasonCode ?? body.code;
+          if (typeof code === "string") reasonCode = code;
+          if (typeof body.partialFallback === "boolean") partialFallback = body.partialFallback;
+          if (typeof body.stale === "boolean") stale = body.stale;
+          const stagedItems = body.data?.dayState?.stagedItems;
+          if (stagedItems && Object.hasOwn(stagedItems, stagedKey)) {
+            responseStagePresent = true;
+            responseStageValue = Boolean(stagedItems[stagedKey]);
+          }
+        } catch {
+          // Keep only protocol metadata when the response is not JSON.
+        }
+        peerSyncDiagnostics.push({
+          event: "response",
+          status: response.status(),
+          syncResponse: await response.headerValue("x-sync-response"),
+          convergence: await response.headerValue("x-sync-convergence"),
+          reasonCode,
+          partialFallback,
+          stale,
+          responseStagePresent,
+          responseStageValue,
+        });
+      })());
+    });
     await peerStageButton.click();
     await expect(peerStageButton).toHaveAttribute("aria-pressed", "false");
-    await expect.poll(readSavedStage, { timeout: 20_000 }).toBe("false");
+    try {
+      await expect.poll(readSavedStage, { timeout: 20_000 }).toBe("false");
+    } catch (error) {
+      await Promise.all(peerResponseEvidence);
+      await testInfo.attach("warehouse-peer-staging-sync-diagnostics.json", {
+        body: JSON.stringify({
+          savedStage: await readSavedStage(),
+          peerButtonPressed: await peerStageButton.getAttribute("aria-pressed").catch(() => null),
+          peerSyncStatus: await peerPage.getByTestId("sync-status-button")
+            .getAttribute("aria-label").catch(() => null),
+          peerSyncDiagnostics,
+        }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     await expect(stageButton).toHaveAttribute("aria-pressed", "false");
 
     await stageButton.click();

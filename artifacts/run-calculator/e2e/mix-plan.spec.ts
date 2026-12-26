@@ -553,6 +553,24 @@ function todayStr(): string {
   return localDateStr(new Date());
 }
 
+async function browserTodayStr(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const today = new Date();
+    return [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, "0"),
+      String(today.getDate()).padStart(2, "0"),
+    ].join("-");
+  });
+}
+
+function addCalendarDays(date: string, days: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days))
+    .toISOString()
+    .slice(0, 10);
+}
+
 // ── DB lifecycle ──────────────────────────────────────────────────────────────
 
 let db: Client;
@@ -576,14 +594,16 @@ test.afterAll(async () => {
   await db.end();
 });
 
-test.beforeEach(async () => {
+test.beforeEach(async ({ page }) => {
   // Each browser test signs up a fresh user, but today's live day-state is
   // factory-scoped and is written back by the app during startup and edits.
   // Clearing it per test prevents a previous test's runs (including ended
   // runs) from changing which products qualify for the next test's Mix Plan.
   // Future scheduled rows are deliberately left alone; tests that create one
   // snapshot and restore their own date-scoped fixture.
-  await db.query("DELETE FROM daily_sync WHERE date = $1", [todayStr()]);
+  await db.query("DELETE FROM daily_sync WHERE date = $1", [
+    await browserTodayStr(page),
+  ]);
 });
 
 // ── tests ─────────────────────────────────────────────────────────────────────
@@ -1975,9 +1995,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
     // Tomorrow in YYYY-MM-DD using the shared local-calendar helper — consistent
     // with todayStr() and the app's ?today= keying so both dates are in the same
     // time zone frame and the step-10 "switch back to today" assertion is correct.
-    const tomorrowLocal = new Date();
-    tomorrowLocal.setDate(tomorrowLocal.getDate() + 1);
-    const tomorrowStr = localDateStr(tomorrowLocal);
+    const today = await browserTodayStr(page);
+    const tomorrowStr = addCalendarDays(today, 1);
 
     const scheduledRunId = `sched-run-${suffix}`;
 
@@ -2120,7 +2139,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       expect(rowText).not.toContain(wrongFallbackLbs.toFixed(2));
 
       // ── Step 10: Switch back to today → empty-state is restored ─────────────
-      await makeDayPicker.fill(todayStr());
+      await makeDayPicker.fill(today);
       await makeDayPicker.press("Tab");
       await page.waitForTimeout(800);
 
@@ -2188,9 +2207,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
     const totalPizzas = CASES_NEEDED * PIZZAS_PER_CASE; // 800
     const expectedPullLbs = (RUN_OZ / 16) * totalPizzas; // 100.00
 
-    const tomorrowLocal = new Date();
-    tomorrowLocal.setDate(tomorrowLocal.getDate() + 1);
-    const tomorrowStr = localDateStr(tomorrowLocal);
+    const today = await browserTodayStr(page);
+    const tomorrowStr = addCalendarDays(today, 1);
 
     const scheduledRunId = `sched-ze-run-${suffix}`;
     let preExistingRow: { data: unknown; updated_at: Date } | null = null;
@@ -3283,15 +3301,11 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
     const CASES_NEEDED = 100;
     const PIZZAS_PER_CASE = 8;
 
-    // The scheduled run is two days from today.
-    const runDateLocal = new Date();
-    runDateLocal.setDate(runDateLocal.getDate() + 2);
-    const runDateStr = localDateStr(runDateLocal);
-
-    // The "one day early" make-day is tomorrow.
-    const oneDayEarlyLocal = new Date();
-    oneDayEarlyLocal.setDate(oneDayEarlyLocal.getDate() + 1);
-    const oneDayEarlyStr = localDateStr(oneDayEarlyLocal);
+    // Use the browser's local date because the calendar and Mix Plan are
+    // evaluated in the browser's timezone, which can differ from the runner.
+    const today = await browserTodayStr(page);
+    const runDateStr = addCalendarDays(today, 2);
+    const oneDayEarlyStr = addCalendarDays(today, 1);
 
     const scheduledRunId = `sched-de-run-${suffix}`;
 
@@ -3409,7 +3423,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       ).toBeVisible({ timeout: 5_000 });
 
       // ── Scenario D: switch back to today → absent again ───────────────────────
-      await makeDayPicker.fill(todayStr());
+      await makeDayPicker.fill(today);
       await makeDayPicker.press("Tab");
       await page.waitForTimeout(800);
 
