@@ -532,7 +532,26 @@ test.describe("multi-device convergence", () => {
         await expect(recoveredPeer.getByTestId("sync-status-button"))
           .toHaveAttribute("title", /^Transport connected · /, { timeout: 15_000 });
         const documentBeforeReload = await recoveredPeer.evaluate(() => performance.timeOrigin);
-        await recoveredPeer.goto(recoveredPeer.url(), { waitUntil: "domcontentloaded" });
+        try {
+          await recoveredPeer.goto(recoveredPeer.url(), { waitUntil: "domcontentloaded" });
+        } catch (error) {
+          if (
+            !(error instanceof Error) ||
+            !/Navigation to .* is interrupted by another navigation/.test(error.message)
+          ) {
+            throw error;
+          }
+          // Reset recovery can complete its own same-URL navigation while the
+          // test requests a reload. Accept that replacement only if it creates
+          // a new document; the persistence assertions below still run after it.
+          await expect.poll(
+            () => recoveredPeer.evaluate(() => performance.timeOrigin),
+            {
+              timeout: 15_000,
+              message: "recovery navigation did not replace the page after reload was interrupted",
+            },
+          ).not.toBe(documentBeforeReload);
+        }
         await recoveredPeer.getByTestId("tab-run").waitFor({ state: "attached" });
         expect(await recoveredPeer.evaluate(() => performance.timeOrigin))
           .not.toBe(documentBeforeReload);
