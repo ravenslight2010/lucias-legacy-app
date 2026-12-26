@@ -5,7 +5,75 @@ import {
   clampWebPeriodMs,
   dueCaseIntervals,
   capCaseExpectedRawByDueIntervals,
+  getAutoTrackTiming,
 } from "./autoTrackEngine";
+
+describe("auto-track timer period bounds", () => {
+  const validTimingInputs = fc.record({
+    ppm: fc.integer({ min: 0, max: 10_000 }).map((tenths) => tenths / 10),
+    pizzasPerCase: fc.integer({ min: 0, max: 1_000 }),
+    perTray: fc.integer({ min: 0, max: 1_000 }),
+    perBatch: fc.integer({ min: 0, max: 100_000 }),
+    machine: fc.option(
+      fc.record({
+        spinSec: fc.integer({ min: 0, max: 100_000 }),
+        hopperSec: fc.integer({ min: 0, max: 100_000 }),
+      }),
+      { nil: undefined },
+    ),
+  });
+
+  const expectEnabledBasePeriod = (periodMs: number, enabled: boolean) => {
+    if (!enabled) {
+      expect(periodMs).toBe(0);
+      return;
+    }
+    expect(periodMs).toBeGreaterThanOrEqual(1_000);
+    expect(periodMs).toBeLessThanOrEqual(60 * 60 * 1_000);
+  };
+
+  it("keeps enabled base periods clamped and disabled periods at zero", () => {
+    fc.assert(
+      fc.property(validTimingInputs, ({ ppm, pizzasPerCase, perTray, perBatch, machine }) => {
+        const timing = getAutoTrackTiming(ppm, pizzasPerCase, perTray, perBatch, machine);
+        const lineDemandEnabled = ppm > 0 && perBatch > 0;
+        const hopperEnabled = Number.isFinite(machine?.hopperSec) && (machine?.hopperSec ?? 0) > 0;
+        const mixerEnabled = Number.isFinite(machine?.spinSec) && (machine?.spinSec ?? 0) > 0;
+
+        expectEnabledBasePeriod(timing.caseMs, ppm > 0 && pizzasPerCase > 0);
+        expectEnabledBasePeriod(timing.trayMs, ppm > 0 && perTray > 0);
+        expectEnabledBasePeriod(timing.batchConsumptionMs, lineDemandEnabled || hopperEnabled);
+        expectEnabledBasePeriod(timing.batchProductionMs, lineDemandEnabled || mixerEnabled);
+        expectEnabledBasePeriod(timing.hopperMs, hopperEnabled);
+
+        if (timing.trayMs === 0) {
+          expect(timing.trayProductionMs).toBe(0);
+        }
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it("uses half the clamped tray period for tray production", () => {
+    const positiveTrayInputs = fc.record({
+      ppm: fc.integer({ min: 1, max: 10_000 }).map((tenths) => tenths / 10),
+      perTray: fc.integer({ min: 1, max: 1_000 }),
+    });
+
+    fc.assert(
+      fc.property(positiveTrayInputs, ({ ppm, perTray }) => {
+        const timing = getAutoTrackTiming(ppm, 0, perTray, 0);
+
+        expect(timing.trayMs).toBeGreaterThanOrEqual(1_000);
+        expect(timing.trayMs).toBeLessThanOrEqual(60 * 60 * 1_000);
+        expect(timing.trayProductionMs).toBe(timing.trayMs / 2);
+        expect(timing.trayProductionMs).toBeGreaterThanOrEqual(500);
+        expect(timing.trayProductionMs).toBeLessThanOrEqual(30 * 60 * 1_000);
+      }),
+      { numRuns: 500 },
+    );
+  });
+});
 
 describe("web timer period clamping", () => {
   it("keeps every valid positive finite period within the documented bounds", () => {
