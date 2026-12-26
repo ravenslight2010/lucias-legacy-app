@@ -51,7 +51,6 @@ test("all browser and importer skip gates remain explicitly inventoried", () => 
 
   assert.deepEqual(actual, {
     "e2e/home-opening-measurement.spec.ts": 1,
-    "e2e/recipe-refresh-start-freeze.spec.ts": 2,
     "e2e/run-live-status-recovery.spec.ts": 2,
     "e2e/run-startup-slow-network.spec.ts": 1,
     "e2e/task3494-audited-import.spec.ts": 1,

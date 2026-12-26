@@ -1955,6 +1955,10 @@ export default function Home() {
   const [runValuesRevision, setRunValuesRevision] = useState(0);
   useEffect(
     () => subscribeRunValuesWrites((runId) => {
+      // Server-computed totals describe the values before this write. Drop
+      // them so Summary recalculates locally until the server sends fresh ones.
+      const serverStats = serverSummaryStatsRef.current as Record<string, unknown> | null;
+      if (serverStats) delete serverStats[runId];
       if (runId !== currentRunIdRef.current) {
         setRunValuesRevision((revision) => revision + 1);
       }

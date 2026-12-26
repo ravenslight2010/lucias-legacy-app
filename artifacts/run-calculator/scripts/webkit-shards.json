@@ -14,7 +14,7 @@
   "shards": [
     {
       "shard": "1/4",
-      "estimatedTestMs": 1269751,
+      "estimatedTestMs": 1300551,
       "cases": [
         {
           "identity": "artifacts/run-calculator/e2e/audit-log-export.spec.ts :: exports the filtered audit PDF and safely retries rejected downloads",
@@ -129,12 +129,20 @@
           "durationMs": 42798
         },
         {
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: a cheese batch weight edit reaches pending and scheduled runs but not the started run",
+          "durationMs": 18200
+        },
+        {
           "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: a delayed learned batch weight reaches future pending runs but preserves started and paused snapshots",
           "durationMs": 3975
         },
         {
           "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: cheese recipe edits refresh pending runs across browsers but freeze after Start",
           "durationMs": 69333
+        },
+        {
+          "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: cheese recipe refresh stays with its original run after a rapid switch",
+          "durationMs": 12600
         },
         {
           "identity": "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: dough recipe edits refresh pending runs across browsers but freeze after Start",
