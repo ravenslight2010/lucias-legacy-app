@@ -65,7 +65,7 @@
     "prepare:e2e:department": "pnpm --filter @workspace/scripts run prepare:e2e:department",
     "test:e2e:dough-correction": "bash ../../scripts/src/run-release-node.sh env npm_config_offline=true bash ../../scripts/src/run-isolated-browser-suite.sh --playwright-config=playwright.dough-correction.config.ts",
     "test:e2e:recipe-refresh": "E2E_TEST_DB=1 E2E_APPROVED_DESTRUCTIVE_MODE=1 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=${PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH:-$(command -v chromium)} playwright test --config playwright.recipe-refresh.config.ts",
-    "check:e2e:syntax": "../../scripts/node_modules/.bin/tsx e2e/validate-browser-spec-syntax.ts",
+    "check:e2e:syntax": "node ../../scripts/node_modules/tsx/dist/cli.mjs e2e/validate-browser-spec-syntax.ts",
     "test:e2e:ai-outage:phone": "E2E_TEST_DB=1 E2E_APPROVED_DESTRUCTIVE_MODE=1 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=${PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH:-$(command -v chromium)} playwright test --config playwright.ai-outage-phone.config.ts",
     "test:e2e:a11y": "E2E_TEST_DB=1 E2E_APPROVED_DESTRUCTIVE_MODE=1 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=${PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH:-$(command -v chromium)} playwright test --config playwright.a11y.config.ts",
     "test:e2e:phone": "E2E_TEST_DB=1 E2E_APPROVED_DESTRUCTIVE_MODE=1 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=${PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH:-$(command -v chromium)} playwright test --config playwright.phone.config.ts",
