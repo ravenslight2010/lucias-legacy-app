@@ -12,7 +12,16 @@ import {
 } from "./chromium-shard-selection.mjs";
 
 const calculatorRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const engine = process.env.CI_BROWSER_ENGINE === "webkit" ? "webkit" : "chromium";
+const engineArguments = process.argv.slice(2);
+if (
+  engineArguments.length > 1 ||
+  (engineArguments.length === 1 && !/^--engine=(?:chromium|webkit)$/u.test(engineArguments[0]))
+) {
+  throw new Error("Use only --engine=chromium or --engine=webkit.");
+}
+const requestedEngine = engineArguments[0]?.slice("--engine=".length);
+const engine = requestedEngine
+  ?? (process.env.CI_BROWSER_ENGINE === "webkit" ? "webkit" : "chromium");
 const config = engine === "webkit"
   ? "playwright.webkit-ci.config.ts"
   : "playwright.ci.config.ts";

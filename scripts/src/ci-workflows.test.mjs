@@ -399,11 +399,13 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.equal(packageJson.scripts["check:e2e:ci-shards"], "node scripts/check-ci-shards.mjs");
   assert.equal(
     packageJson.scripts["check:e2e:ci-webkit-shards"],
-    "CI_BROWSER_ENGINE=webkit node scripts/check-ci-shards.mjs",
+    "node scripts/check-ci-shards.mjs --engine=webkit",
   );
   const inventoryScript = readFileSync(new URL(
     "../../artifacts/run-calculator/scripts/check-ci-shards.mjs", import.meta.url,
   ), "utf8");
+  assert.match(inventoryScript, /--engine=chromium/u);
+  assert.match(inventoryScript, /--engine=webkit/u);
   assert.match(inventoryScript, /--list/);
   assert.match(inventoryScript, /ciShardArguments/);
   assert.match(inventoryScript, /buildChromiumShardLists/);
