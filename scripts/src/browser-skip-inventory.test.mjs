@@ -105,7 +105,7 @@ test("focused regressions have explicit automated lane assignments", () => {
 });
 
 test("full-suite file exclusions are assigned to another lane or documented as optional infrastructure", () => {
-  const config = readFileSync(path.join(calculatorRoot, "playwright.config.ts"), "utf8");
+  const config = readFileSync(path.join(calculatorRoot, "playwright.base.config.ts"), "utf8");
   const ignoredBlock = config.match(/testIgnore:\s*\[([\s\S]*?)\],/u)?.[1];
   assert.ok(ignoredBlock, "could not find the full-suite file exclusion list");
   const ignoredFiles = [...ignoredBlock.matchAll(/"([^"]+\.spec\.ts)"/gu)]

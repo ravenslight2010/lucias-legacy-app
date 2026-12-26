@@ -270,6 +270,15 @@ test("mixed-engine configs cannot apply the Chromium executable to WebKit", () =
   }
 });
 
+test("WebKit CI can load its config without resolving a Chromium executable", () => {
+  const calculatorRoot = new URL("../../artifacts/run-calculator/", import.meta.url);
+  const ciConfig = readFileSync(new URL("playwright.ci.config.ts", calculatorRoot), "utf8");
+  const sharedConfig = readFileSync(new URL("playwright.base.config.ts", calculatorRoot), "utf8");
+  assert.match(ciConfig, /playwrightBaseConfig/);
+  assert.doesNotMatch(ciConfig, /resolveChromiumExecutable|from "\.\/playwright\.config"/);
+  assert.match(sharedConfig, /validateBrowserSpecSyntaxDirectory/);
+});
+
 test("bounded workload coverage owns an isolated database and retains only synthetic metrics", () => {
   const source = read("ci.yml");
   assert.match(source, /pg_config --bindir/);
@@ -365,7 +374,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(config, /workers: 1/);
   assert.match(config, /Keep the CI runner concurrency unchanged/);
   const baseConfig = readFileSync(new URL(
-    "../../artifacts/run-calculator/playwright.config.ts", import.meta.url,
+    "../../artifacts/run-calculator/playwright.base.config.ts", import.meta.url,
   ), "utf8");
   assert.match(baseConfig, /screenshot: "only-on-failure"/);
   assert.match(baseConfig, /trace: "retain-on-failure"/);
