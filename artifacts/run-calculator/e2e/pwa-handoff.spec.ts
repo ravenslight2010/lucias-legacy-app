@@ -1149,9 +1149,13 @@ async function startVersionedServer(
       if (target.endsWith("service-worker.js")) headers["service-worker-allowed"] = "/";
       response.writeHead(200, headers).end(bodyContent);
     } catch (error) {
-      fixtureErrors.push(error instanceof Error ? error.message : String(error));
-      response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-      response.end(error instanceof Error ? error.message : "Fixture server failed");
+      const message = error instanceof Error ? error.message : String(error);
+      const expectedClientAbort = request.aborted && message === "aborted";
+      if (!expectedClientAbort) fixtureErrors.push(message);
+      if (!response.destroyed && !response.headersSent) {
+        response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+        response.end(expectedClientAbort ? "" : message);
+      }
     }
   });
 

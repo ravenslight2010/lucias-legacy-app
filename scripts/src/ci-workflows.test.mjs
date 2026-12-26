@@ -34,6 +34,12 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
         /permissions:\s*\n\s+contents: write\s*\n\s+pull-requests: write\s*\n\s+actions: read\s*\n\s+checks: read/,
         "Auto-merge needs write access only for contents and pull requests",
       );
+    } else if (name === "codeql.yml") {
+      assert.match(
+        source,
+        /analyze:[\s\S]*?permissions:\s*\n\s+security-events: write[\s\S]*?contents: read/,
+        "CodeQL write access stays scoped to its analysis job",
+      );
     } else {
       assert.match(source, /permissions:\s*\n\s+contents: read/);
     }
