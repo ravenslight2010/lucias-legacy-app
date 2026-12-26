@@ -1173,46 +1173,80 @@ useEffect(() => {
   // countdowns from the edit instant so an old due timestamp cannot make the
   // next tick fire at the previous speed. The initial ref baseline preserves
   // the established first-tick behavior on mount.
-  const timingBasisRef = useRef({
-    ppm: calc.ppm,
-    pizzasPerCase: v.pizzasPerCase,
-    perTray: calc.perTray,
-    perBatch: calc.perBatch,
-    spinSec: machine?.spinSec ?? 0,
-    hopperSec: machine?.hopperSec ?? 0,
-  });
+  const timingBasisRef = useRef(getAutoTrackTiming(
+    calc.ppm,
+    v.pizzasPerCase,
+    calc.perTray,
+    calc.perBatch,
+    machine,
+  ));
   useEffect(() => {
-    const nextBasis = {
-      ppm: calc.ppm,
-      pizzasPerCase: v.pizzasPerCase,
-      perTray: calc.perTray,
-      perBatch: calc.perBatch,
-      spinSec: machine?.spinSec ?? 0,
-      hopperSec: machine?.hopperSec ?? 0,
-    };
+    const nextTiming = getAutoTrackTiming(
+      calc.ppm,
+      v.pizzasPerCase,
+      calc.perTray,
+      calc.perBatch,
+      machine,
+    );
     const previous = timingBasisRef.current;
-    const changed =
-      previous.ppm !== nextBasis.ppm
-      || previous.pizzasPerCase !== nextBasis.pizzasPerCase
-      || previous.perTray !== nextBasis.perTray
-      || previous.perBatch !== nextBasis.perBatch
-      || previous.spinSec !== nextBasis.spinSec
-      || previous.hopperSec !== nextBasis.hopperSec;
-    timingBasisRef.current = nextBasis;
-    if (changed && runStatus === "running") {
-      const nowMs = Date.now();
-      rearmCaseTimer(nowMs);
-      if (doughTimerPausedRef.current === 0) rearmDoughTimers(nowMs);
+    timingBasisRef.current = nextTiming;
+    const caseChanged = previous.caseMs !== nextTiming.caseMs;
+    const trayChanged = previous.trayMs !== nextTiming.trayMs;
+    const trayProductionChanged = previous.trayProductionMs !== nextTiming.trayProductionMs;
+    const batchConsumptionChanged =
+      previous.batchConsumptionMs !== nextTiming.batchConsumptionMs;
+    const batchProductionChanged = previous.batchProductionMs !== nextTiming.batchProductionMs;
+    const hopperChanged = previous.hopperMs !== nextTiming.hopperMs;
+    if (
+      runStatus !== "running"
+      || !(
+        caseChanged
+        || trayChanged
+        || trayProductionChanged
+        || batchConsumptionChanged
+        || batchProductionChanged
+        || hopperChanged
+      )
+    ) return;
+
+    const nowMs = Date.now();
+    clearServerSchedule();
+    if (caseChanged) {
+      caseNextDueMsRef.current = nextTiming.caseMs > 0 ? nowMs + nextTiming.caseMs : 0;
+    }
+    if (doughTimerPausedRef.current !== 0) return;
+    if (trayChanged) {
+      trayNextDueMsRef.current = nextTiming.trayMs > 0 ? nowMs + nextTiming.trayMs : 0;
+      trayLastMsRef.current = 0;
+    }
+    if (trayProductionChanged) {
+      trayProdNextDueMsRef.current = nextTiming.trayProductionMs > 0
+        ? nowMs + nextTiming.trayProductionMs
+        : 0;
+    }
+    if (batchConsumptionChanged) {
+      batchNextDueMsRef.current = nextTiming.batchConsumptionMs > 0
+        ? nowMs + nextTiming.batchConsumptionMs
+        : 0;
+      batchLastMsRef.current = 0;
+    }
+    if (batchProductionChanged) {
+      batchProdNextDueMsRef.current = nextTiming.batchProductionMs > 0
+        ? nowMs + nextTiming.batchProductionMs
+        : 0;
+    }
+    if (hopperChanged) {
+      hopperProdNextDueMsRef.current = nextTiming.hopperMs > 0
+        ? nowMs + nextTiming.hopperMs
+        : 0;
     }
   }, [
+    clearServerSchedule,
     calc.perBatch,
     calc.perTray,
     calc.ppm,
-    doughTimerPausedRef,
     machine?.hopperSec,
     machine?.spinSec,
-    rearmCaseTimer,
-    rearmDoughTimers,
     runStatus,
     v.pizzasPerCase,
   ]);
