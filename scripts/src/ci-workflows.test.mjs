@@ -365,6 +365,20 @@ test("WebKit CI can load its config without resolving a Chromium executable", ()
   );
 });
 
+test("Playwright local server commands remain portable across operating systems", () => {
+  const source = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.release-servers.ts", import.meta.url,
+  ), "utf8");
+  assert.match(source, /command: "pnpm run build && node --enable-source-maps \.\/dist\/index\.mjs"/);
+  assert.match(source, /cwd: apiRoot/);
+  assert.match(source, /NODE_ENV: "development"/);
+  assert.match(source, /PORT: releaseApiPort/);
+  assert.match(source, /command: webCommand/);
+  assert.match(source, /pnpm exec vite preview/);
+  assert.match(source, /VITE_API_PROXY_TARGET: RELEASE_BROWSER_API_URL/);
+  assert.doesNotMatch(source, /\bexport\s+NODE_ENV|\bexec\s+\.\/node_modules\/\.bin\/vite/);
+});
+
 test("bounded workload coverage owns an isolated database and retains only synthetic metrics", () => {
   const source = read("ci.yml");
   assert.match(source, /pg_config --bindir/);
