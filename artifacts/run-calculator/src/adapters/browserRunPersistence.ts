@@ -20,6 +20,7 @@ const UPDATED_KEY = "run-calc-runvalues-updated";
 const FIELD_VERSIONS_KEY = "run-calc-runvalues-field-versions";
 const LOCAL_EDITS_PREFIX = "run-calc-runvalues-local-edits:";
 const WRITE_EVENT = "run-calculator:run-values-written";
+const EDIT_STAMP_EVENT = "run-calculator:run-values-edited";
 const FORM_VALUE_FIELDS = new Set([
   ...Object.keys(DEFAULT_VALUES),
   "pressOvenMin",
@@ -169,6 +170,14 @@ export function markRunValuesUpdated(id: string, timestamp = Date.now()): void {
   const values = loadRunValuesUpdated();
   values[id] = timestamp;
   saveRunValuesUpdated(values);
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(EDIT_STAMP_EVENT, { detail: { id } }));
+}
+/** Fires only for real local edits, never for sync adoption. */
+export function subscribeRunValuesEditStamps(listener: (id: string) => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const handler = (event: Event) => listener((event as CustomEvent<{ id?: string }>).detail?.id ?? "");
+  window.addEventListener(EDIT_STAMP_EVENT, handler);
+  return () => window.removeEventListener(EDIT_STAMP_EVENT, handler);
 }
 
 export function loadRunValueLocalEdits(id: string): PendingRunValueEdits {

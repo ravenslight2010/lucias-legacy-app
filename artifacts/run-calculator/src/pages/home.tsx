@@ -215,8 +215,10 @@ import {
   saveRunValueFieldVersions,
   saveRunValues,
   saveRunValuesUpdated,
+  subscribeRunValuesEditStamps,
   subscribeRunValuesWrites,
 } from "../adapters/browserRunPersistence";
+import { createServerDerivedFence, withoutAdjustedRunLines } from "../serverDerivedFence";
 import {
   mergeDirtyFormRunValueEdits,
   applyAdvancedRunValueFieldsToLiveForm,
@@ -1896,7 +1898,7 @@ export default function Home() {
         manualOverrideUntil,
         beforeOverride,
       );
-      invalidateOperationalCalcForPackagingRun(runId);
+      invalidateOperationalCalcForRun(runId);
     },
   );
   const persistAutomaticPackagingProgress = packagingManager.persistAutomaticProgress;
@@ -1959,6 +1961,7 @@ export default function Home() {
       // them so Summary recalculates locally until the server sends fresh ones.
       const serverStats = serverSummaryStatsRef.current as Record<string, unknown> | null;
       if (serverStats) delete serverStats[runId];
+      delete serverRunLinesRef.current[runId];
       if (runId !== currentRunIdRef.current) {
         setRunValuesRevision((revision) => revision + 1);
       }
@@ -6388,9 +6391,19 @@ export default function Home() {
   const serverCalcReceiptRef = useRef<OperationalSnapshotReceipt | null>(null);
   const [serverCalcReceipt, setServerCalcReceipt] =
     useState<OperationalSnapshotReceipt | null>(null);
-  function invalidateOperationalCalcForPackagingRun(runId: string) {
+  const serverDerivedFenceRef = useRef(createServerDerivedFence());
+  const [serverDerivedRevision, setServerDerivedRevision] = useState(0);
+  function invalidateServerDerivedForLocalEdit(runId: string) {
+    serverDerivedFenceRef.current.markEdited(runId);
+    delete serverSummaryStatsRef.current[runId];
+    delete serverRunLinesRef.current[runId];
+    invalidateOperationalCalcForRun(runId);
+    setServerDerivedRevision((revision) => revision + 1);
+  }
+  useEffect(() => subscribeRunValuesEditStamps(invalidateServerDerivedForLocalEdit), []);
+  function invalidateOperationalCalcForRun(runId: string) {
     if (serverCalcReceiptRef.current?.runId !== runId) return;
-    // The register now owns this run's corrected packaging counters. Revoke
+    // This device now holds newer counters or inputs for this run. Revoke
     // the cached calculation's display receipt so LiveRunContext falls back to
     // those values until a fresh server projection arrives. Keep the projection
     // ref as a monotonic watermark so a late, older frame cannot be adopted.
@@ -6429,6 +6442,7 @@ export default function Home() {
     snapshotId: string | undefined,
   ) {
     if (!projection || !snapshotId || !Number.isFinite(projection.serverTimeMs)) return;
+    if (serverDerivedFenceRef.current.isStale(projection.runId)) return;
     // A deterministic browser fixture can advance the authoritative
     // projection clock ahead of wall time.  The ordinary SSE heartbeat and
     // calc tick must not move that projection backwards when they arrive
@@ -7172,7 +7186,7 @@ export default function Home() {
         !!packagingRunAtApplyStart &&
         packagingMerge.acceptedRemoteIds.has(packagingRunAtApplyStart);
       if (packagingFenceRaised) {
-        invalidateOperationalCalcForPackagingRun(packagingRunAtApplyStart!);
+        invalidateOperationalCalcForRun(packagingRunAtApplyStart!);
         const accepted = packagingMerge.merged[packagingRunAtApplyStart];
         autoSuppressUntilRef.current = accepted?.manualOverrideUntil ?? 0;
         // A newly accepted packaging register changes the case counter's
@@ -8279,7 +8293,7 @@ export default function Home() {
         }
         if (msg.operationalProjection) {
           adoptOperationalProjection(msg.operationalProjection, msg.snapshotId);
-        } else if (msg.serverCalc) {
+        } else if (msg.serverCalc && !serverDerivedFenceRef.current.isStale(msg.serverCalc.runId)) {
           serverCalcRef.current = msg.serverCalc;
           setServerCalc(msg.serverCalc.calc);
           adoptServerCalcReceipt(msg.serverCalc, msg.snapshotId, msg.serverTime);
@@ -8296,11 +8310,13 @@ export default function Home() {
           serverSummaryStatsRef.current = msg.completeness === "partial"
             ? mergeSparseServerRunMap(serverSummaryStatsRef.current, msg.summaryStats)
             : msg.summaryStats;
+          serverSummaryStatsRef.current = serverDerivedFenceRef.current.withoutStale(serverSummaryStatsRef.current);
         }
         if (msg.runLines && typeof msg.runLines === "object") {
           serverRunLinesRef.current = msg.completeness === "partial"
             ? mergeSparseServerRunMap(serverRunLinesRef.current, msg.runLines)
             : msg.runLines;
+          serverRunLinesRef.current = serverDerivedFenceRef.current.withoutStale(serverRunLinesRef.current);
         }
         if (msg.initial || msg.canonicalReconcile) {
           // An initial frame is also the reconnect baseline: refresh every
@@ -9121,6 +9137,7 @@ export default function Home() {
     res: Response,
     applyToLiveDay: boolean,
     shouldConsume?: () => boolean,
+    sentPayload?: SyncPayload,
   ): Promise<{ body: unknown; stale: boolean; recoverableConflict: boolean }> {
     const result = await consumeSyncWriteResponse<SyncPayload>(res, {
       shouldConsume,
@@ -9192,6 +9209,10 @@ export default function Home() {
       canonicalRunValuesUpdatedAtRef.current = { ...(canonical.runValuesUpdatedAt ?? {}) };
       if (!partialFallbackBody?.partialFallback) forceCompleteSyncRef.current = false;
     }
+    // Lift before adopting the acknowledgement's own projection below.
+    if (sentPayload && res.ok && !result.stale && !partialFallbackBody?.partialFallback) {
+      serverDerivedFenceRef.current.payloadAccepted(sentPayload);
+    }
     const operationalProjection = (
       result.body as (typeof result.body & { operationalProjection?: unknown }) | null | undefined
     )?.operationalProjection;
@@ -9237,7 +9258,9 @@ export default function Home() {
     };
     assertCurrentDelivery();
     const scope = me ? `${me.sandbox ? "sandbox" : "live"}:${me.userId}` : "";
+    const builtPayload = payload;
     payload = omitArchivedSyncHistory(payload);
+    serverDerivedFenceRef.current.payloadCopied(builtPayload, payload);
     const date = payload.dayState.date ?? todayStr();
     const work = {
       payload,
@@ -9275,7 +9298,7 @@ export default function Home() {
         signal: controller.signal,
       });
       assertCurrentDelivery();
-      let result = await consumeCanonicalSyncWriteResponse(res, true, isCurrentDelivery);
+      let result = await consumeCanonicalSyncWriteResponse(res, true, isCurrentDelivery, work.payload);
       assertCurrentDelivery();
       if (!res.ok && !result.recoverableConflict) throw new Error(`sync write failed: ${res.status}`);
       if (result.stale) throw new Error("sync write was rejected by the reset boundary");
@@ -9298,6 +9321,7 @@ export default function Home() {
           partialFallbackBody.serverTime,
         );
         if (recovery.reappliedChanges === 0) {
+          serverDerivedFenceRef.current.payloadAccepted(work.payload);
           clearPendingSyncIntent(scope, date, work.pendingIntentId);
           return res;
         }
@@ -9310,7 +9334,7 @@ export default function Home() {
           signal: controller.signal,
         });
         assertCurrentDelivery();
-        result = await consumeCanonicalSyncWriteResponse(res, true, isCurrentDelivery);
+        result = await consumeCanonicalSyncWriteResponse(res, true, isCurrentDelivery, work.payload);
         assertCurrentDelivery();
         const secondFallback = result.body as
           | { partialFallback?: boolean; data?: SyncPayload; snapshotId?: string; serverTime?: number }
@@ -9514,6 +9538,7 @@ export default function Home() {
         res,
         true,
         deliveryIsCurrent,
+        work.payload,
       );
       recoverableConflictResponse = canonicalResult.recoverableConflict;
       if (!deliveryIsCurrent()) return;
@@ -9558,6 +9583,7 @@ export default function Home() {
             res,
             true,
             deliveryIsCurrent,
+            work.payload,
           );
           recoverableConflictResponse = canonicalResult.recoverableConflict;
           if (!deliveryIsCurrent()) return;
@@ -9593,6 +9619,7 @@ export default function Home() {
       }
       const { stale } = canonicalResult;
       if (recoveredWithoutReplay && !stale) {
+        serverDerivedFenceRef.current.payloadAccepted(work.payload);
         emitProductionRunSaveOutcome("success", requestStartedAt);
         clearPendingSyncIntent(pendingScope, pendingDate, work.pendingIntentId);
         pushAcknowledgedRef.current = true;
@@ -9929,6 +9956,7 @@ export default function Home() {
       resetEpoch: getStoredResetEpoch(),
       generation: syncPushGenerationRef.current,
     });
+    serverDerivedFenceRef.current.payloadBuilt(payload);
     return payload;
   }
 
@@ -10162,6 +10190,7 @@ export default function Home() {
         checkOperationalSnapshotRecovery(work, { operationalUpdateRequired: true, data: canonical });
       }
       work.baseSnapshot = canonical;
+      serverDerivedFenceRef.current.payloadCopied(work.payload, recovery.payload);
       work.payload = recovery.payload;
       work.sig = JSON.stringify(recovery.payload);
       work.recoveryBlocked = false;
@@ -10291,6 +10320,7 @@ export default function Home() {
     schedulePush: (state, delay, trigger) => schedulePush(state, delay, trigger),
     flashSaved,
     readOnly: screenMode !== null,
+    onLocalEdit: invalidateServerDerivedForLocalEdit,
   });
 
   // ── Unified setup editing: edit once, updates everywhere ──────────────────
@@ -13357,12 +13387,15 @@ export default function Home() {
   const needsWarehouseSnapshot = activeTab === "warehouse" || activeTab === "quality" || screenMode === "warehouse";
   const needsInventorySnapshot = activeTab === "inventory";
   const needsSummarySnapshot = activeTab === "summary" || screenMode === "summary";
+  // The server derives run lines and summary stats without today's ingredient
+  // swaps, so this device's math must win while any swap is active.
+  const serverRunMapsMatchSwaps = !dayState.substitutions?.length;
   const persistedRunSummaryStats = useMemo(
     () => {
       if (!needsSummarySnapshot) return new Map();
       const summaries = new Map<string, ReturnType<typeof computeSummaryStats>>();
       const serverSS = serverSummaryStatsRef.current;
-      const hasServer = isOnline && serverSS && typeof serverSS === "object" && Object.keys(serverSS).length > 0;
+      const hasServer = serverRunMapsMatchSwaps && isOnline && serverSS && typeof serverSS === "object" && Object.keys(serverSS).length > 0;
       for (const run of dayState.runs) {
         const runId = run.id;
         const vals = persistedRunValues.get(runId);
@@ -13376,7 +13409,7 @@ export default function Home() {
       }
       return summaries;
     },
-    [needsSummarySnapshot, dayState.runs, persistedRunValues, isOnline],
+    [needsSummarySnapshot, dayState.runs, persistedRunValues, isOnline, serverDerivedRevision, dayState.substitutions],
   );
   const runSummaryStatsById = useMemo(
     () => {
@@ -13387,7 +13420,7 @@ export default function Home() {
         // Adopt server-computed stats for the current run when online and the
         // server has data (it only has data after a sync push, which happens on
         // every form change).  Offline or no server data → compute locally.
-        if (isOnline && serverSS && typeof serverSS === "object" && serverSS[currentRunId]) {
+        if (serverRunMapsMatchSwaps && isOnline && serverSS && typeof serverSS === "object" && serverSS[currentRunId]) {
           summaries.set(currentRunId, serverSS[currentRunId] as ReturnType<typeof computeSummaryStats>);
         } else {
           summaries.set(currentRunId, computeSummaryStats(v));
@@ -13395,7 +13428,7 @@ export default function Home() {
       }
       return summaries;
     },
-    [needsSummarySnapshot, persistedRunSummaryStats, currentRunId, v, isOnline],
+    [needsSummarySnapshot, persistedRunSummaryStats, currentRunId, v, isOnline, serverDerivedRevision, dayState.substitutions],
   );
   const activeRunIds = useMemo(() => buildActiveRunIds(dayState.runs), [dayState.runs]);
   const activeRuns = useMemo(
@@ -13560,10 +13593,14 @@ export default function Home() {
     [needsInventorySnapshot, dayState.runs, runValuesById, effectiveValuesForRun],
   );
   const inventoryServerRunLines = useMemo(
-    () => needsInventorySnapshot
-      ? (serverRunLinesRef.current as Record<string, ConsumeLine[]>)
+    () => needsInventorySnapshot && serverRunMapsMatchSwaps
+      ? withoutAdjustedRunLines(
+        serverRunLinesRef.current as Record<string, ConsumeLine[]>,
+        inventoryRunSources,
+        runValuesById,
+      )
       : {},
-    [needsInventorySnapshot],
+    [needsInventorySnapshot, inventoryRunSources, runValuesById, serverDerivedRevision, dayState.substitutions],
   );
   const inventoryCandidates = useMemo(
     () => needsInventorySnapshot ? deriveCandidateItems(inventoryRunValues) : [],
