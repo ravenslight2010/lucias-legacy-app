@@ -234,6 +234,11 @@ export function capCaseExpectedRawByDueIntervals(input: {
   nowMs: number;
   periodMs: number;
 }): number {
+  if (!Number.isFinite(input.expectedRaw)) {
+    return Number.isFinite(input.previousExpected) && input.previousExpected >= 0
+      ? Math.floor(input.previousExpected)
+      : 0;
+  }
   if (
     input.previousExpected < 0
     || !Number.isFinite(input.previousExpected)
