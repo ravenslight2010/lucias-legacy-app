@@ -52,7 +52,7 @@ function validatePath(fixtureData, guidePath, markdown) {
   });
 }
 
-test("selects tracked project guides without generated or vendored Markdown", () => {
+test("selects tracked guides and app READMEs without generated or vendored files", () => {
   assert.deepEqual(
     selectProjectGuidePaths([
       "README.md",
@@ -64,7 +64,15 @@ test("selects tracked project guides without generated or vendored Markdown", ()
       "docs/generated-artifacts/report.md",
       "docs/vendor/reference.md",
       "docs/node_modules/package/README.md",
+      "artifacts/run-calculator/README.md",
+      "artifacts/api-server/src/routes/README.md",
       "packages/example/README.md",
+      "lib/db/dev/README.md",
+      "artifacts/run-calculator/dist/README.md",
+      "packages/example/node_modules/dependency/README.md",
+      "lib/vendor/reference/README.md",
+      "artifacts/run-calculator/.output/README.md",
+      "packages/example/third_party/reference/README.md",
       ".agents/skills/example/SKILL.md",
       "docs/guide.json",
     ]),
@@ -74,6 +82,10 @@ test("selects tracked project guides without generated or vendored Markdown", ()
       "replit.md",
       "docs/guide.md",
       "docs/testing/review.md",
+      "artifacts/run-calculator/README.md",
+      "artifacts/api-server/src/routes/README.md",
+      "packages/example/README.md",
+      "lib/db/dev/README.md",
     ],
   );
 });

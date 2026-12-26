@@ -246,9 +246,22 @@ export function validateGuideReferences({ rootDir, guidePaths, packageFiles }) {
 }
 
 const ignoredProjectGuideDirectories = new Set([
+  ".next",
+  ".nuxt",
+  ".output",
+  ".vite",
+  "bower_components",
+  "build",
+  "coverage",
   "generated",
   "generated-artifacts",
+  "dist",
+  "jspm_packages",
   "node_modules",
+  "out",
+  "target",
+  "third-party",
+  "third_party",
   "vendor",
   "vendors",
 ]);
@@ -256,13 +269,16 @@ const ignoredProjectGuideDirectories = new Set([
 export function selectProjectGuidePaths(trackedPaths) {
   return trackedPaths.filter((file) => {
     if (["README.md", "SOURCE.md", "replit.md"].includes(file)) return true;
-    if (!file.startsWith("docs/") || !file.endsWith(".md")) return false;
 
-    return !file
-      .split("/")
-      .some((segment) =>
-        ignoredProjectGuideDirectories.has(segment.toLowerCase()),
-      );
+    const pathSegments = file.split("/");
+    const isDocumentedProjectFile =
+      (file.startsWith("docs/") && file.endsWith(".md")) ||
+      (/^(?:artifacts|packages|lib)\/.+\/README\.md$/.test(file));
+    if (!isDocumentedProjectFile) return false;
+
+    return !pathSegments.some((segment) =>
+      ignoredProjectGuideDirectories.has(segment.toLowerCase()),
+    );
   });
 }
 
@@ -291,7 +307,16 @@ function run(args = process.argv.slice(2)) {
   const projectGuides = args.includes("--project-guides");
   const guidePaths = projectGuides
     ? selectProjectGuidePaths(
-        trackedFiles(rootDir, "README.md", "SOURCE.md", "replit.md", "docs"),
+        trackedFiles(
+          rootDir,
+          "README.md",
+          "SOURCE.md",
+          "replit.md",
+          "docs",
+          "artifacts",
+          "packages",
+          "lib",
+        ),
       )
     : trackedFiles(rootDir, ".agents/skills").filter((file) =>
         /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(file),
