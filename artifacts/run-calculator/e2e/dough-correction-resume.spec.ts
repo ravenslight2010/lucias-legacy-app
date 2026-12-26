@@ -175,7 +175,9 @@ async function configureLineSetup(page: Page): Promise<void> {
   await setNumberField(page, "input-pizzasPerCase", "1");
   await setNumberField(page, "input-casesPerSkid", "10");
   await setNumberField(page, "input-freezerTime", "0");
-  await setNumberField(page, "input-doughballsPerTray", "6");
+  // Keep the one-tray Dough pause comfortably longer than the next Packaging
+  // case boundary, including under slow browser-runner scheduling.
+  await setNumberField(page, "input-doughballsPerTray", "10");
   await setNumberField(page, "input-doughBatchYield", "4");
   await waitForCanonicalRunValues(page, {
     casesNeeded: 200,
@@ -184,7 +186,7 @@ async function configureLineSetup(page: Page): Promise<void> {
     pizzasPerCase: 1,
     casesPerSkid: 10,
     freezerTime: 0,
-    doughballsPerTray: 6,
+    doughballsPerTray: 10,
     doughBatchYield: 4,
   });
 
@@ -195,7 +197,7 @@ async function configureLineSetup(page: Page): Promise<void> {
     ["input-pizzasPerCase", "1"],
     ["input-casesPerSkid", "10"],
     ["input-freezerTime", "0"],
-    ["input-doughballsPerTray", "6"],
+    ["input-doughballsPerTray", "10"],
     ["input-doughBatchYield", "4"],
   ] as const) {
     await expect(page.getByTestId(testId)).toHaveValue(expected);
