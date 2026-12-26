@@ -133,28 +133,30 @@ if (
   );
 }
 
-const releaseExpectedTests = countIdentities(
-  readIdentityArray("FULL_BROWSER_EXPECTED_CASE_IDENTITIES"),
-);
-const releaseDiscoveredTests = countIdentities(
-  discoverTests(["--reporter=list"], "playwright.config.ts"),
-);
-const releaseMismatch = differences(releaseExpectedTests, releaseDiscoveredTests);
-const releaseDuplicates = [...releaseDiscoveredTests]
-  .filter(([, count]) => count > 1)
-  .map(([identity, count]) => `${identity} (found ${count} times)`);
-if (
-  releaseMismatch.missing.length > 0 ||
-  releaseMismatch.unexpected.length > 0 ||
-  releaseDuplicates.length > 0
-) {
-  const sections = [
-    ["missing from the reviewed release contract", releaseMismatch.missing],
-    ["unexpected in the release inventory", releaseMismatch.unexpected],
-    ["duplicate release identities", releaseDuplicates],
-  ].filter(([, values]) => values.length > 0)
-    .map(([label, values]) => `${label}:\n${values.map((value) => `  ${value}`).join("\n")}`);
-  throw new Error(`Chromium release inventory mismatch:\n${sections.join("\n")}`);
+if (engine === "chromium") {
+  const releaseExpectedTests = countIdentities(
+    readIdentityArray("FULL_BROWSER_EXPECTED_CASE_IDENTITIES"),
+  );
+  const releaseDiscoveredTests = countIdentities(
+    discoverTests(["--reporter=list"], "playwright.config.ts"),
+  );
+  const releaseMismatch = differences(releaseExpectedTests, releaseDiscoveredTests);
+  const releaseDuplicates = [...releaseDiscoveredTests]
+    .filter(([, count]) => count > 1)
+    .map(([identity, count]) => `${identity} (found ${count} times)`);
+  if (
+    releaseMismatch.missing.length > 0 ||
+    releaseMismatch.unexpected.length > 0 ||
+    releaseDuplicates.length > 0
+  ) {
+    const sections = [
+      ["missing from the reviewed release contract", releaseMismatch.missing],
+      ["unexpected in the release inventory", releaseMismatch.unexpected],
+      ["duplicate release identities", releaseDuplicates],
+    ].filter(([, values]) => values.length > 0)
+      .map(([label, values]) => `${label}:\n${values.map((value) => `  ${value}`).join("\n")}`);
+    throw new Error(`Chromium release inventory mismatch:\n${sections.join("\n")}`);
+  }
 }
 
 const selections = engine === "webkit"

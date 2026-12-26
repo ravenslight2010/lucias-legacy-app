@@ -346,9 +346,23 @@ test("WebKit CI can load its config without resolving a Chromium executable", ()
   const calculatorRoot = new URL("../../artifacts/run-calculator/", import.meta.url);
   const ciConfig = readFileSync(new URL("playwright.ci.config.ts", calculatorRoot), "utf8");
   const sharedConfig = readFileSync(new URL("playwright.base.config.ts", calculatorRoot), "utf8");
+  const inventoryScript = readFileSync(
+    new URL("scripts/check-ci-shards.mjs", calculatorRoot),
+    "utf8",
+  );
   assert.match(ciConfig, /playwrightBaseConfig/);
   assert.doesNotMatch(ciConfig, /resolveChromiumExecutable|from "\.\/playwright\.config"/);
   assert.match(sharedConfig, /validateBrowserSpecSyntaxDirectory/);
+  const releaseInventoryCheck = inventoryScript.slice(
+    inventoryScript.indexOf('if (engine === "chromium") {'),
+    inventoryScript.indexOf("const selections ="),
+  );
+  assert.ok(releaseInventoryCheck.includes("playwright.config.ts"));
+  assert.doesNotMatch(
+    inventoryScript.slice(0, inventoryScript.indexOf('if (engine === "chromium") {')),
+    /playwright\.config\.ts/,
+    "WebKit inventory must not resolve the release Chromium config",
+  );
 });
 
 test("bounded workload coverage owns an isolated database and retains only synthetic metrics", () => {
