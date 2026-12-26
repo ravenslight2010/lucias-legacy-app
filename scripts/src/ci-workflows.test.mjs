@@ -707,6 +707,20 @@ test("browser syntax validation launches the TypeScript runner cross-platform", 
   );
 });
 
+test("Windows browser lanes launch Playwright through Node without command shims", () => {
+  const workflow = read("playwright.yml");
+  const windows = workflow.slice(workflow.indexOf("  windows-browser-regressions:"));
+  const lane = windows.slice(
+    windows.indexOf("      - name: Run isolated Windows browser lane"),
+    windows.indexOf("      - name: Summarize Windows full-browser coverage"),
+  );
+  assert.match(
+    lane,
+    /legacy-ci-guards\.mjs -- node node_modules\/@playwright\/test\/cli\.js test/u,
+  );
+  assert.doesNotMatch(lane, /pnpm exec playwright/u);
+});
+
 test("mobile browser summaries separate pass, failure, skips, and unavailable evidence", () => {
   const runner = { RUNNER_OS: "macOS", ImageOS: "macos15" };
   const passed = renderPlaywrightMobileSummary({
