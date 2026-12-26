@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { validateGuideReferences } from "./validate-agent-guide-references.mjs";
+
+function fixture(t) {
+  const rootDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), "guide-reference-check-"),
+  );
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+
+  const guidePath = ".agents/skills/example/SKILL.md";
+  const packageFiles = ["package.json", "packages/example/package.json"];
+  for (const relativePath of [guidePath, "docs/guide.md", ...packageFiles]) {
+    const absolutePath = path.join(rootDir, relativePath);
+    fs.mkdirSync(path.dirname(absolutePath), { recursive: true });
+  }
+  fs.writeFileSync(
+    path.join(rootDir, "package.json"),
+    JSON.stringify({
+      name: "example-root",
+      scripts: { "check:guides": "node scripts/check.mjs" },
+    }),
+  );
+  fs.writeFileSync(
+    path.join(rootDir, "packages/example/package.json"),
+    JSON.stringify({
+      name: "@workspace/example",
+      scripts: { test: "node --test" },
+    }),
+  );
+  fs.writeFileSync(path.join(rootDir, "docs/guide.md"), "# Guide\n");
+  return { rootDir, guidePath, packageFiles };
+}
+
+function validate(fixtureData, markdown) {
+  fs.writeFileSync(
+    path.join(fixtureData.rootDir, fixtureData.guidePath),
+    markdown,
+  );
+  return validateGuideReferences({
+    rootDir: fixtureData.rootDir,
+    guidePaths: [fixtureData.guidePath],
+    packageFiles: fixtureData.packageFiles,
+  });
+}
+
+test("accepts existing local Markdown links and scripts in the selected workspace package", (t) => {
+  const data = fixture(t);
+  const errors = validate(
+    data,
+    [
+      "# Example",
+      "Read [the guide](../../../docs/guide.md#overview).",
+      "Run `bash scripts/src/run-project-pnpm.sh --filter @workspace/example test`.",
+    ].join("\n"),
+  );
+  assert.deepEqual(errors, []);
+});
+
+test("reports missing local paths and package scripts", (t) => {
+  const data = fixture(t);
+  const errors = validate(
+    data,
+    [
+      "See [the old guide](../../../docs/missing.md).",
+      "Run `pnpm --filter @workspace/example run test:gone`.",
+    ].join("\n"),
+  );
+  assert.equal(errors.length, 2);
+  assert.match(errors[0].message, /missing path/);
+  assert.match(errors[1].message, /missing package script "test:gone"/);
+});
+
+test("rejects .local references even when the target happens to exist", (t) => {
+  const data = fixture(t);
+  const privatePath = path.join(data.rootDir, ".local/tasks/task.md");
+  fs.mkdirSync(path.dirname(privatePath), { recursive: true });
+  fs.writeFileSync(privatePath, "Local-only task details.");
+
+  const errors = validate(
+    data,
+    "See [the local task](../../../.local/tasks/task.md).",
+  );
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /unsupported \.local\//);
+});
+
+test("checks the root package when a guide runs a root script", (t) => {
+  const data = fixture(t);
+  const errors = validate(data, "Run `pnpm run check:guides`.");
+  assert.deepEqual(errors, []);
+});
