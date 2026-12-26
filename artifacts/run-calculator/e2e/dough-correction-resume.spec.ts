@@ -20,7 +20,7 @@ import { signUpAndHandleOnboarding } from "./onboarding";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
-const MAX_TRAY_PAUSE_MS = 15_000;
+const MAX_TRAY_PAUSE_MS = 35_000;
 const testUsernames = new Set<string>();
 
 type SyncDoughObservation = {
@@ -175,9 +175,9 @@ async function configureLineSetup(page: Page): Promise<void> {
   await setNumberField(page, "input-pizzasPerCase", "1");
   await setNumberField(page, "input-casesPerSkid", "10");
   await setNumberField(page, "input-freezerTime", "0");
-  // Keep the one-tray Dough pause comfortably longer than the next Packaging
-  // case boundary, including under slow browser-runner scheduling.
-  await setNumberField(page, "input-doughballsPerTray", "10");
+  // Keep the one-tray Dough pause well beyond the next Packaging case
+  // boundary, including its client/server scheduling margin.
+  await setNumberField(page, "input-doughballsPerTray", "20");
   await setNumberField(page, "input-doughBatchYield", "4");
   await waitForCanonicalRunValues(page, {
     casesNeeded: 200,
@@ -186,7 +186,7 @@ async function configureLineSetup(page: Page): Promise<void> {
     pizzasPerCase: 1,
     casesPerSkid: 10,
     freezerTime: 0,
-    doughballsPerTray: 10,
+    doughballsPerTray: 20,
     doughBatchYield: 4,
   });
 
@@ -197,7 +197,7 @@ async function configureLineSetup(page: Page): Promise<void> {
     ["input-pizzasPerCase", "1"],
     ["input-casesPerSkid", "10"],
     ["input-freezerTime", "0"],
-    ["input-doughballsPerTray", "10"],
+    ["input-doughballsPerTray", "20"],
     ["input-doughBatchYield", "4"],
   ] as const) {
     await expect(page.getByTestId(testId)).toHaveValue(expected);
