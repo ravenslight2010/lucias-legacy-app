@@ -5,6 +5,7 @@ export type UpdateState = { phase: UpdatePhase; running: string; target?: string
 const ATTEMPT_KEY = "run-calc:pwa-update-attempt:v1";
 export const UPDATE_STAGE_TIMEOUT_MS = 15_000;
 export const WORKER_ACTIVATION_SETTLE_MS = 400;
+export const PUBLISHED_BUILD_RETRY_DELAY_MS = 500;
 const validBuild = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9._:-]{1,160}$/.test(value) && value !== "local";
 
@@ -47,6 +48,10 @@ async function fetchPublishedBuildWithRetry(identity: () => Promise<string>): Pr
     return await identity();
   } catch (firstError) {
     if (typeof navigator !== "undefined" && navigator.onLine === false) throw firstError;
+    // An old page can briefly lose its identity fetch while the browser retires
+    // the previous worker. Retry after that lifecycle transition, not in the
+    // same turn where both requests can fail together.
+    await new Promise<void>((resolve) => setTimeout(resolve, PUBLISHED_BUILD_RETRY_DELAY_MS));
     return identity();
   }
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { confirmUpdateStartup, createUpdateCoordinator, prepareUpdatedWorker, UPDATE_STAGE_TIMEOUT_MS, WORKER_ACTIVATION_SETTLE_MS } from "./pwaUpdateCoordinator";
+import { confirmUpdateStartup, createUpdateCoordinator, prepareUpdatedWorker, PUBLISHED_BUILD_RETRY_DELAY_MS, UPDATE_STAGE_TIMEOUT_MS, WORKER_ACTIVATION_SETTLE_MS } from "./pwaUpdateCoordinator";
 import { updateAndReload } from "./pwaUpdateRecovery";
 
 beforeEach(() => vi.useFakeTimers());
@@ -26,7 +26,9 @@ describe("data-safe update coordinator", () => {
       .mockRejectedValueOnce(new Error("temporarily unavailable"))
       .mockResolvedValue("new-build");
     const c = setup({ identity });
-    await c.check();
+    const checking = c.check();
+    await vi.advanceTimersByTimeAsync(PUBLISHED_BUILD_RETRY_DELAY_MS);
+    await checking;
     expect(c.snapshot()).toMatchObject({ phase: "ready", target: "new-build" });
     expect(identity).toHaveBeenCalledTimes(2);
   });
@@ -36,7 +38,9 @@ describe("data-safe update coordinator", () => {
       .mockRejectedValueOnce(new Error("still unavailable"))
       .mockResolvedValue("old-build");
     const c = setup({ identity });
-    await c.check();
+    const checking = c.check();
+    await vi.advanceTimersByTimeAsync(PUBLISHED_BUILD_RETRY_DELAY_MS);
+    await checking;
     expect(c.snapshot()).toMatchObject({ phase: "failed", stage: "identity" });
     expect(identity).toHaveBeenCalledTimes(2);
     await c.check();
@@ -191,8 +195,12 @@ describe("data-safe update coordinator", () => {
     const identity = vi.fn().mockResolvedValueOnce("new-build").mockRejectedValue(new Error());
     const c = setup({ identity });
     await c.check();
-    await c.check();
-    await c.update();
+    const failedCheck = c.check();
+    await vi.advanceTimersByTimeAsync(PUBLISHED_BUILD_RETRY_DELAY_MS);
+    await failedCheck;
+    const failedUpdate = c.update();
+    await vi.advanceTimersByTimeAsync(PUBLISHED_BUILD_RETRY_DELAY_MS);
+    await failedUpdate;
     expect(c.reload).not.toHaveBeenCalled();
   });
   it("waits for actual activation without relying on controlling, and times out retryably", async () => {
