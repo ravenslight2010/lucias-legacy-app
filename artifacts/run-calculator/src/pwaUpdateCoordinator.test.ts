@@ -21,13 +21,27 @@ describe("data-safe update coordinator", () => {
     }, vi.fn().mockResolvedValue(undefined), reload);
     expect(reload).not.toHaveBeenCalled();
   });
+  it("recovers when the published identity check fails once", async () => {
+    const identity = vi.fn()
+      .mockRejectedValueOnce(new Error("temporarily unavailable"))
+      .mockResolvedValue("new-build");
+    const c = setup({ identity });
+    await c.check();
+    expect(c.snapshot()).toMatchObject({ phase: "ready", target: "new-build" });
+    expect(identity).toHaveBeenCalledTimes(2);
+  });
   it("does not call an unavailable identity current and supports retry", async () => {
-    const identity = vi.fn().mockRejectedValueOnce(new Error("unavailable")).mockResolvedValue("old-build");
+    const identity = vi.fn()
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockRejectedValueOnce(new Error("still unavailable"))
+      .mockResolvedValue("old-build");
     const c = setup({ identity });
     await c.check();
     expect(c.snapshot()).toMatchObject({ phase: "failed", stage: "identity" });
+    expect(identity).toHaveBeenCalledTimes(2);
     await c.check();
     expect(c.snapshot().phase).toBe("current");
+    expect(identity).toHaveBeenCalledTimes(3);
   });
   it("requires the intended next-page identity before reporting completion", async () => {
     const c = setup();

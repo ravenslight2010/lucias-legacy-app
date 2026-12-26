@@ -42,6 +42,15 @@ export async function fetchPublishedBuild(): Promise<string> {
   } finally { controller.abort(); }
 }
 
+async function fetchPublishedBuildWithRetry(identity: () => Promise<string>): Promise<string> {
+  try {
+    return await identity();
+  } catch (firstError) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) throw firstError;
+    return identity();
+  }
+}
+
 /** Wait for activation, not update() resolution or installation. Never claim tabs. */
 export async function prepareUpdatedWorker(
   registration: ServiceWorkerRegistration,
@@ -133,7 +142,10 @@ export function createUpdateCoordinator(options: {
     publish("checking");
     activeCheck = (async () => {
       try {
-        state = { ...state, target: await (options.identity ?? fetchPublishedBuild)() };
+        state = {
+          ...state,
+          target: await fetchPublishedBuildWithRetry(options.identity ?? fetchPublishedBuild),
+        };
         publish(state.target === running ? "current" : "ready");
       } catch { publish(navigator.onLine === false ? "offline" : "failed", "identity"); }
     })().finally(() => { busy = false; activeCheck = undefined; });
@@ -159,7 +171,7 @@ export function createUpdateCoordinator(options: {
           await bounded(navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL), "discovery"));
       if (registration) await prepareUpdatedWorker(registration, options.requestSkipWaiting);
       // A second fresh check fences a release changing during installation.
-      const target = await (options.identity ?? fetchPublishedBuild)();
+      const target = await fetchPublishedBuildWithRetry(options.identity ?? fetchPublishedBuild);
       if (target !== state.target) throw new Error("identity-changed");
       if (verifyBeforeReload && !await bounded(verifyBeforeReload(), "safety")) {
         publish("blocked", "safety");

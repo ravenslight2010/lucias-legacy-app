@@ -284,6 +284,17 @@ export function useHomeFormLifecycle({
   const formState = form.formState;
   const dirtyFields = formState.dirtyFields;
   useEffect(() => {
+    if (readOnly) return;
+    // RHF invokes watch observers synchronously from a native change event.
+    // Record user intent before a pending sync response can reset the form;
+    // the value-diff effect below still owns journaling and durable writes.
+    const subscription = form.watch((_values, event) => {
+      if (event.type === "change") lastLocalEditRef.current = Date.now();
+    });
+    return () => subscription.unsubscribe();
+  }, [form.watch, lastLocalEditRef, readOnly]);
+
+  useEffect(() => {
     // The previous run/scope's delayed callback captured its immutable identity.
     // Persist it before settling the visible form for a different identity.
     flushPendingHomeFormWrites();

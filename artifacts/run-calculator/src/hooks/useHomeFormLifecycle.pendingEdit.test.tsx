@@ -100,6 +100,39 @@ it("protects a selected recipe from an old acknowledgement before the durable de
   expect(persistence.markRunValuesUpdated).toHaveBeenCalledTimes(1);
 });
 
+it("marks a direct field change before a sync acknowledgement can reset the form", () => {
+  const { result, editRef } = mount();
+  const field = result.current.register("frontlineMin", { valueAsNumber: true });
+  let resetAllowedBeforeEffects = true;
+
+  act(() => {
+    field.onChange({
+      target: {
+        name: "frontlineMin",
+        type: "number",
+        value: "0.1",
+        valueAsNumber: 0.1,
+      },
+      type: "change",
+    });
+    resetAllowedBeforeEffects = shouldResetLiveFormForSync({
+      currentRunId: "run-a",
+      hasCurrentRunValues: true,
+      adoptedPackaging: false,
+      explicitRebaseAdoption: false,
+      localUpdatedAt: 100,
+      remoteUpdatedAt: 200,
+      allowForegroundCanonicalFormReset: false,
+      localEditQuietMs: Date.now() - editRef.current,
+      pushAcknowledged: true,
+      emptyOverPopulated: false,
+    });
+  });
+
+  expect(editRef.current).toBe(Date.now());
+  expect(resetAllowedBeforeEffects).toBe(false);
+});
+
 it("does not claim an editing window or write for a read-only display", () => {
   const { result, editRef } = mount(true);
   act(() => result.current.setValue("app1Type", "Canonical refresh"));
