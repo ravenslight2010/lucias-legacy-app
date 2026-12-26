@@ -875,7 +875,6 @@ test.skip("remembered plain ingredient batch weights rehydrate in a peer without
   const brand = `Weight Sync ${uniqueTestId("brand")}`;
   const flavor = "Manager Journey";
 
-  const otherBrand = `Other Weight ${uniqueTestId("brand")}`;
   const recipeId = uniqueTestId(`${scenario.label}-recipe`);
   const recipeName = `Shared ${scenario.label} ${uniqueTestId("recipe")}`;
   const currentRunId = uniqueTestId("current-run");

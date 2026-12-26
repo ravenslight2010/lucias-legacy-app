@@ -16,6 +16,7 @@ import {
   type Route,
   type TestInfo,
 } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import { testForRoutedTransport } from "./routed-transport-fixture";
 import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 import { trackPageErrorsWithReloadProof, verifyReloadDiagnostics } from "./reload-diagnostic-proof.mjs";
@@ -55,7 +56,7 @@ const MANAGER_CAPABILITIES = DEFAULT_MANAGER_CAPABILITIES;
 test.use({ serviceWorkers: "block" });
 
 function uid(): string {
-  return `e2e_sync_${Math.random().toString(36).slice(2, 10)}`;
+  return `e2e_sync_${randomUUID()}`;
 }
 
 function today(): string {
@@ -173,7 +174,7 @@ function scheduleMoveFixture(): ScheduleMoveFixture {
     d.setDate(d.getDate() + 1);
     return d.toISOString().slice(0, 10);
   })();
-  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const suffix = randomUUID();
   return {
     currentDate,
     futureDate,
