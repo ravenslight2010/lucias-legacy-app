@@ -31,7 +31,8 @@ export function renderPlaywrightMobileSummary(report, env = process.env) {
   const unexpected = Number(stats?.unexpected);
   const skipped = Number(stats?.skipped);
   const flaky = Number(stats?.flaky);
-  const available = [expected, unexpected, skipped, flaky].every(Number.isFinite) && expected > 0;
+  const available = [expected, unexpected, skipped, flaky].every(Number.isFinite)
+    && expected + unexpected + skipped + flaky > 0;
 
   if (!available) {
     return {
@@ -40,7 +41,11 @@ export function renderPlaywrightMobileSummary(report, env = process.env) {
     };
   }
 
-  const result = unexpected > 0 ? "FAIL" : skipped > 0 ? "INCOMPLETE" : "PASS";
+  const result = unexpected > 0
+    ? "FAIL"
+    : skipped > 0 || flaky > 0
+      ? "INCOMPLETE"
+      : "PASS";
   const skippedCases = collectSkipped(report.suites);
   return {
     complete: result === "PASS",
