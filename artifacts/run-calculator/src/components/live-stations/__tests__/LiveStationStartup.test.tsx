@@ -6,7 +6,8 @@ import { FormProvider, useForm, useFormContext, useWatch } from "react-hook-form
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HomeCtx } from "../../../contexts/HomeCtx";
 import { HomeTabCtx } from "../../../contexts/HomeTabCtx";
-import { LiveRunProvider } from "../../../contexts/LiveRunContext";
+import { LiveRunProvider, useLiveRun } from "../../../contexts/LiveRunContext";
+import { getAutoTrackTiming } from "../../../hooks/useAutoTrack";
 import {
   claimManualSectionLock,
   clearManualSectionLocks,
@@ -193,7 +194,10 @@ function StationProviders({
             upcomingRunLabels={[]}
             prefs={undefined}
             screenMode={null}
-            machine={{ spinSec: 510, hopperSec: 70 }}
+            machine={{
+              spinSec: (Number(values.mixerLowSec) || 0) + (Number(values.mixerHighSec) || 0),
+              hopperSec: Number(values.hopperSec) || 0,
+            }}
             externalAutoSuppressRef={autoSuppressUntilRef}
           >
             {children}
@@ -269,6 +273,21 @@ const STATIONS = [
     runningSelector: { text: "Active Skid Building" },
   },
 ] as const;
+
+function DoughTimerScheduleObserver() {
+  const { calc, tickDueRefs } = useLiveRun();
+  return (
+    <output data-testid="dough-timer-schedule">
+      {JSON.stringify({
+        mixerDueAtMs: tickDueRefs.batchProd.current,
+        hopperDueAtMs: tickDueRefs.hopperProd.current,
+        ppm: calc.ppm,
+        perTray: calc.perTray,
+        perBatch: calc.perBatch,
+      })}
+    </output>
+  );
+}
 
 const FRONTLINE_APPLICATOR_VALUES: FormValues = {
   ...STATION_VALUES,
@@ -687,6 +706,58 @@ describe("live station startup", () => {
       expectSelector(station.runningSelector);
     });
   }
+
+  it.each([
+    { label: "below the one-hour limit", mixerLowSec: 200, mixerHighSec: 300, hopperSec: 700 },
+    { label: "above the one-hour limit", mixerLowSec: 2_700, mixerHighSec: 2_700, hopperSec: 4_500 },
+  ])("keeps mixer and hopper countdowns aligned with scheduled periods $label", async (measured) => {
+    vi.useFakeTimers();
+    const mountedAtMs = new Date("2026-12-26T12:00:00.000Z").getTime();
+    vi.setSystemTime(mountedAtMs);
+    const values = {
+      ...STATION_VALUES,
+      mixerLowSec: measured.mixerLowSec,
+      mixerHighSec: measured.mixerHighSec,
+      hopperSec: measured.hopperSec,
+    };
+
+    render(
+      <StationProviders status="running" values={values}>
+        <LiveDoughTabContent />
+        <DoughTimerScheduleObserver />
+      </StationProviders>,
+    );
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+
+    const schedule = JSON.parse(screen.getByTestId("dough-timer-schedule").textContent ?? "{}") as {
+      mixerDueAtMs: number;
+      hopperDueAtMs: number;
+      ppm: number;
+      perTray: number;
+      perBatch: number;
+    };
+    const timing = getAutoTrackTiming(
+      schedule.ppm,
+      values.pizzasPerCase,
+      schedule.perTray,
+      schedule.perBatch,
+      {
+        spinSec: measured.mixerLowSec + measured.mixerHighSec,
+        hopperSec: measured.hopperSec,
+      },
+    );
+    const mixerPeriodSec = timing.batchProductionMs / 1_000;
+    const hopperPeriodSec = timing.hopperMs / 1_000;
+    const formatted = (seconds: number) =>
+      `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}`;
+    const mixerCountdown = screen.getByText("2 · Spinning").parentElement?.children[1];
+    const hopperCountdown = screen.getByText("3 · In Hopper").parentElement?.children[1];
+
+    expect(schedule.mixerDueAtMs - mountedAtMs).toBe(timing.batchProductionMs);
+    expect(schedule.hopperDueAtMs - mountedAtMs).toBe(timing.hopperMs);
+    expect(mixerCountdown?.textContent).toBe(formatted(mixerPeriodSec - 1));
+    expect(hopperCountdown?.textContent).toBe(formatted(hopperPeriodSec - 1));
+  });
 
   it("reports a clear HomeTabCtx wiring error", () => {
     expect(() => render(<LiveFrontlineTabContent />)).toThrow(
