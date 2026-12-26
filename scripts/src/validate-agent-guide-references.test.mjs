@@ -55,9 +55,29 @@ test("accepts existing local Markdown links and scripts in the selected workspac
       "# Example",
       "Read [the guide](../../../docs/guide.md#overview).",
       "Run `bash scripts/src/run-project-pnpm.sh --filter @workspace/example test`.",
+      "Run `pnpm --filter @workspace/example run test`.",
+      "Run `pnpm --filter @workspace/example exec node --version`.",
     ].join("\n"),
   );
   assert.deepEqual(errors, []);
+});
+
+test("reports missing package filters for script and exec commands", (t) => {
+  const data = fixture(t);
+  const errors = validate(
+    data,
+    [
+      "Run `pnpm --filter @workspace/missing run test`.",
+      "Run `pnpm --filter @workspace/missing exec node --version`.",
+    ].join("\n"),
+  );
+
+  assert.equal(errors.length, 2);
+  assert.match(errors[0].message, /unknown package "@workspace\/missing"/);
+  assert.match(
+    errors[1].message,
+    /unknown workspace package filter "@workspace\/missing"/,
+  );
 });
 
 test("reports missing local paths and package scripts", (t) => {

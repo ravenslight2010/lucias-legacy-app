@@ -156,15 +156,30 @@ function validatePackageScripts(guidePath, markdown, packages, errors) {
     const filter = wrapperCommand ? match[1] : match[3];
     const explicitRun = wrapperCommand ? false : match[4] === "run";
     const scriptName = wrapperCommand ? match[2] : match[5];
-    if (!explicitRun && packageManagerCommands.has(scriptName)) continue;
-
     const packageRecord = filter
       ? packages.packages.get(filter)
       : packages.rootPackage;
+
+    if (filter && !packageRecord && !packageManagerCommands.has(scriptName)) {
+      errors.push({
+        guidePath,
+        message: `references package script "${scriptName}" for unknown package "${filter}"`,
+      });
+      continue;
+    }
+    if (filter && !packageRecord) {
+      errors.push({
+        guidePath,
+        message: `references unknown workspace package filter "${filter}"`,
+      });
+      continue;
+    }
+    if (!explicitRun && packageManagerCommands.has(scriptName)) continue;
+
     if (!packageRecord) {
       errors.push({
         guidePath,
-        message: `references package script "${scriptName}" for unknown package${filter ? ` "${filter}"` : ""}`,
+        message: `references package script "${scriptName}" for unknown package`,
       });
     } else if (!packageRecord.scripts.has(scriptName)) {
       errors.push({
