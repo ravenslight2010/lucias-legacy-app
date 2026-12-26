@@ -1,8 +1,7 @@
 import type { PlaywrightTestConfig } from "@playwright/test";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
-const calculatorRoot = fileURLToPath(new URL(".", import.meta.url));
+const calculatorRoot = process.cwd();
 const apiRoot = resolve(calculatorRoot, "../api-server");
 const releaseApiPort = process.env.RELEASE_BROWSER_API_PORT ?? "18083";
 const releaseWebPort = process.env.RELEASE_BROWSER_WEB_PORT ?? "18084";

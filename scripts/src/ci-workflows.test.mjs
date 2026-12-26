@@ -370,6 +370,7 @@ test("Playwright local server commands remain portable across operating systems"
     "../../artifacts/run-calculator/playwright.release-servers.ts", import.meta.url,
   ), "utf8");
   assert.match(source, /command: "pnpm run build && node --enable-source-maps \.\/dist\/index\.mjs"/);
+  assert.match(source, /const calculatorRoot = process\.cwd\(\)/);
   assert.match(source, /cwd: apiRoot/);
   assert.match(source, /NODE_ENV: "development"/);
   assert.match(source, /PORT: releaseApiPort/);
