@@ -53,20 +53,6 @@ jobs:
         run: pnpm audit --audit-level=high
         shell: bash
 
-  dependency-review:
-    name: Review pull request dependencies
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - name: Review changed dependencies
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-severity: high
-
   codeql:
     name: CodeQL security analysis
     runs-on: ubuntu-latest

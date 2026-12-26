@@ -95,6 +95,31 @@ test("Windows installer CI installs the checked revision and starts PostgreSQL b
   assert.ok(setup.indexOf("Ensure-PostgresService -Bin $bin") < setup.indexOf("$pwFile"));
 });
 
+test("pull requests automatically review dependencies and run Windows installer acceptance", () => {
+  const dependencyReview = read("dependency-review.yml");
+  const installerAcceptance = read("windows-installer-acceptance.yml");
+  const reusableCi = read("ci.yml");
+  const reusableSecurity = read("security.yml");
+  const autoMerge = read("auto-merge.yml");
+
+  assert.match(dependencyReview, /pull_request:\s*\n\s+branches: \["main"\]/);
+  assert.match(dependencyReview, /actions\/dependency-review-action@[a-f0-9]{40}/);
+  assert.match(dependencyReview, /fail-on-severity: high/);
+  assert.match(dependencyReview, /cancel-in-progress: true/);
+
+  assert.match(installerAcceptance, /pull_request:\s*\n\s+branches: \["main"\]/);
+  assert.match(installerAcceptance, /types: \[opened, synchronize, reopened, ready_for_review\]/);
+  assert.match(installerAcceptance, /timeout-minutes: 180/);
+  assert.match(installerAcceptance, /scripts\/legacy\/test-real-installer\.ps1/);
+  assert.match(installerAcceptance, /cancel-in-progress: true/);
+  assert.match(autoMerge, /timeout-minutes: 210/);
+  assert.match(autoMerge, /for _ in \{1\.\.800\}; do/);
+
+  assert.doesNotMatch(reusableCi, /run_windows_installer_acceptance/);
+  assert.doesNotMatch(reusableCi, /Real Windows installer rollback, reinstall, and uninstall/);
+  assert.doesNotMatch(reusableSecurity, /Review pull request dependencies/);
+});
+
 test("the app runtime and shared Node types stay aligned at Node 26", () => {
   const packageJson = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   const workspace = readFileSync(new URL("../../pnpm-workspace.yaml", import.meta.url), "utf8");

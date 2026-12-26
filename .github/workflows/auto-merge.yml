@@ -15,6 +15,7 @@ jobs:
   auto-merge:
     if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 210
     steps:
       - name: Merge the pull request that just passed readiness
         env:
@@ -39,7 +40,7 @@ jobs:
           fi
           echo "Readiness passed for $pr_url at $HEAD_SHA"
           pending=1
-          for _ in {1..90}; do
+          for _ in {1..800}; do
             pending=$(gh pr checks "$pr_url" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state == "PENDING" or .state == "QUEUED" or .state == "IN_PROGRESS")] | length' 2>/dev/null || echo 1)
             if [ "$pending" = "0" ]; then
               break
