@@ -27,16 +27,18 @@ being prepared. No production data or credentials belong in the repository.
   GitHub Actions workflow rather than treating the missing infrastructure as a
   test failure or substituting a weaker local check.
 - Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) for the
-  complete repository result. It coordinates CI, security, browser, mobile-web,
-  and API-load workflows and reports one fail-closed summary. It runs for pull
-  requests, pushes to `main`, weekday schedules, and manual dispatch.
+  complete repository result. It coordinates all required checks into one
+  fail-closed summary. It runs for branch pushes, weekday schedules, and manual
+  dispatch. A successful run can trigger auto-merge for an open pull request
+  when its other checks are green.
 - Use the focused `CI`, `Playwright`, `Security and dependencies`, `Mobile
   browser coverage`, or `API load workload` workflows for diagnosis. They
   support manual dispatch, but a focused run is not a complete readiness result.
   Playwright accepts the `suite` input. CI's default manual run includes its
   normal Linux and Windows lanes; setting
   `run_windows_installer_acceptance` to true runs the real installer lane
-  instead of the normal lanes.
+  instead of the normal lanes. The separate Windows installer workflow
+  exercises the public download and installation path.
 - Before reporting hosted verification, inspect the completed run and its
   attempt. For a push or manual dispatch, confirm the run's commit SHA is the
   intended revision. For a pull request, confirm the run belongs to that PR and

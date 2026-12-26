@@ -35,9 +35,9 @@ engine, physical-device endpoint, or hosted-runner resources, use GitHub Actions
 instead of weakening the check or claiming a substitute proves the same thing.
 
 Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) when the
-complete repository result is needed. Its summary covers CI, security, browser,
-mobile-web, and API-load workflows for the same workflow revision and attempt.
-It also supports manual dispatch.
+complete repository result is needed. It checks the 12 required workflows
+listed above for the same workflow revision and attempt, and it supports manual
+dispatch.
 Use the focused workflows for diagnosis:
 
 - `CI` (`.github/workflows/ci.yml`) runs its normal Linux and Windows lanes when
