@@ -23,7 +23,7 @@ being prepared. No production data or credentials belong in the repository.
   it as an environment limitation.
 - Identify required checks that this environment cannot run, such as checks
   requiring a different operating system, disposable PostgreSQL service, browser
-  engine, physical device, or hosted-runner resources. Use the matching
+  engine, or hosted-runner resources. Use the matching
   GitHub Actions workflow rather than treating the missing infrastructure as a
   test failure or substituting a weaker local check.
 - Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) for the

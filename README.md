@@ -91,7 +91,7 @@ reporter. The legacy release command is still serial and its complete-inventory
 contract is unchanged; GitHub test results are not production-release approval.
 The Docker/Caddy browser harness cannot run in this standalone Replit archive
 because those deployment files were deliberately not imported. Private source
-workbook and physical-device cases retain their existing opt-in gates; no real
+workbook cases retain their existing opt-in gates; no real
 production workbooks or production data are used by CI.
 Importer unit suites that require the omitted private workbook/source library
 are explicitly reported as skipped when those fixtures are absent. Restoring

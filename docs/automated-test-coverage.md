@@ -31,7 +31,7 @@ Run local checks that are supported in the current environment. A test,
 type-check, or build that runs and fails is a failure to investigate, not an
 infrastructure limitation. If a required check cannot run because the local
 environment lacks its operating system, disposable database service, browser
-engine, physical-device endpoint, or hosted-runner resources, use GitHub Actions
+engine, or hosted-runner resources, use GitHub Actions
 instead of weakening the check or claiming a substitute proves the same thing.
 
 Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) when the
@@ -47,8 +47,7 @@ Use the focused workflows for diagnosis:
 - `Playwright` (`.github/workflows/playwright.yml`) accepts the `suite` input
   for a focused browser run.
 - `Security and dependencies`
-  (`.github/workflows/security.yml`), `Mobile browser coverage`
-  (`.github/workflows/mobile-platforms.yml`), and `API load workload`
+  (`.github/workflows/security.yml`) and `API load workload`
   (`.github/workflows/api-load-workload.yml`) can each be manually dispatched
   for their own checks.
 
@@ -91,7 +90,7 @@ baseline, including restored shared-builder and tooling tests.
 | Sync and data loss | Dedicated server convergence tests plus browser recovery, lifecycle and authority lanes | Both CI and Playwright |
 | Browser engines | Full 241-case Chromium and WebKit contracts; focused authenticated WebKit journeys; Firefox desktop/narrow lifecycle and reconnect journeys | `playwright.yml` |
 | Responsive/accessibility | Phone/tablet emulation, keyboard/axe, calendar, reduced-motion, recipe-picker and related browser tests | `playwright.yml` |
-| PWA and mobile web | Offline/update/account handoff and WebKit PWA emulation; no physical-device lane | `playwright.yml` |
+| PWA and mobile web | Offline/update/account handoff and WebKit PWA emulation; no physical-device checks | `playwright.yml` |
 | Security | Credential-pattern tests/scan, dependency audit/review, extended CodeQL, production CSP browser checks | `security.yml`, Playwright |
 | Portable behavior | Linux database-backed full workspace and Windows portable units/build/type checks | `ci.yml` |
 | Gate integrity | **New** missing/cancelled/failed/malformed-result regression tests, safe reporting and orchestrator wiring guards | `pnpm test:readiness`, final summary |
@@ -175,12 +174,9 @@ evidence.
 The workspace summaries classify known private-workbook, source-library,
 opt-in workbook-audit and omitted Docker/Caddy cases. Browser shard summaries
 include skipped counts and Playwright skip annotations; any skipped assigned
-case still makes full-shard coverage incomplete. The macOS WebKit PWA summary
-reports its skipped count and annotations, and identifies a skipped case when
-the test did not provide an annotation. Physical-device checks are opt-in:
-when their endpoints or isolated test URL are missing, the step says `NOT RUN`
-with the missing requirement instead of treating the unavailable check as a
-test pass. Failures to run required jobs or tests remain workflow failures;
+case still makes full-shard coverage incomplete. There are no physical-device
+checks; phone coverage is browser emulation only. Failures to run required jobs
+or tests remain workflow failures;
 these reporting steps do not change the readiness gate.
 - The Docker/Caddy deployment harness and optional mockup sandbox require files
   intentionally omitted from the archive.

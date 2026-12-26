@@ -387,16 +387,6 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   ), "utf8");
   assert.match(baseConfig, /screenshot: "only-on-failure"/);
   assert.match(baseConfig, /trace: "retain-on-failure"/);
-  const calculatorFiles = readdirSync(new URL("../../artifacts/run-calculator/", import.meta.url));
-  const browserSpecs = readdirSync(new URL("../../artifacts/run-calculator/e2e/", import.meta.url));
-  for (const name of [
-    "playwright.android-chrome-device.config.ts",
-    "playwright.ios-safari-pwa.config.ts",
-  ]) assert.ok(calculatorFiles.includes(name), `${name}: manual device config must remain available`);
-  for (const name of [
-    "android-chrome-device.spec.ts",
-    "ios-safari-pwa-device.spec.ts",
-  ]) assert.ok(browserSpecs.includes(name), `${name}: manual device spec must remain available`);
   const mixPlan = readFileSync(new URL(
     "../../artifacts/run-calculator/e2e/mix-plan.spec.ts", import.meta.url,
   ), "utf8");
@@ -668,17 +658,6 @@ test("the release Home-opening lane runs the guarded matrix-selected measurement
   assert.match(command, /--reporter=list,html --trace=retain-on-failure/);
   assert.match(config, /Home opening measurement requires the isolated runner's disposable local database/);
   assert.match(config, /testMatch: \["home-opening-measurement\.spec\.ts", "home-deferred-panels\.spec\.ts"\]/);
-});
-
-test("physical-device checks stay manual and outside automatic readiness", () => {
-  const mobile = read("mobile-platforms.yml");
-  assert.match(mobile, /workflow_dispatch:/);
-  assert.match(mobile, /physical-devices:[\s\S]*?if: github\.event_name == 'workflow_dispatch'/);
-  assert.match(mobile, /secrets\.PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT/);
-  assert.match(mobile, /secrets\.PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT/);
-  const readiness = read("readiness.yml");
-  assert.doesNotMatch(readiness, /\bmobile:/);
-  assert.doesNotMatch(readiness, /PLAYWRIGHT_REAL_(?:MOBILE|IOS_SAFARI)_WS_ENDPOINT/);
 });
 
 test("multi-device browsers and API helpers share their configured local ports", () => {
