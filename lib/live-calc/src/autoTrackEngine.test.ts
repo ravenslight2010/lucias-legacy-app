@@ -2,8 +2,61 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   advanceCaseDueAtAfterTick,
+  clampWebPeriodMs,
   dueCaseIntervals,
 } from "./autoTrackEngine";
+
+describe("web timer period clamping", () => {
+  it("keeps every valid positive finite period within the documented bounds", () => {
+    const validPeriodMs = fc.double({
+      min: Number.MIN_VALUE,
+      max: Number.MAX_VALUE,
+      noNaN: true,
+      noDefaultInfinity: true,
+    });
+
+    fc.assert(
+      fc.property(validPeriodMs, (periodMs) => {
+        const clampedPeriodMs = clampWebPeriodMs(periodMs);
+        expect(clampedPeriodMs).toBeGreaterThanOrEqual(1_000);
+        expect(clampedPeriodMs).toBeLessThanOrEqual(60 * 60 * 1_000);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it("uses the one-hour fallback for invalid periods", () => {
+    const invalidPeriodMs = fc.oneof(
+      fc.constantFrom(Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY),
+      fc.double({
+        min: -Number.MAX_VALUE,
+        max: 0,
+        noNaN: true,
+        noDefaultInfinity: true,
+      }),
+    );
+
+    fc.assert(
+      fc.property(invalidPeriodMs, (periodMs) => {
+        expect(clampWebPeriodMs(periodMs)).toBe(60 * 60 * 1_000);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it("clamps exact and neighboring bounds explicitly", () => {
+    expect(clampWebPeriodMs(0)).toBe(60 * 60 * 1_000);
+    expect(clampWebPeriodMs(1)).toBe(1_000);
+    expect(clampWebPeriodMs(999)).toBe(1_000);
+    expect(clampWebPeriodMs(1_000)).toBe(1_000);
+    expect(clampWebPeriodMs(1_001)).toBe(1_001);
+    expect(clampWebPeriodMs(60 * 60 * 1_000)).toBe(60 * 60 * 1_000);
+    expect(clampWebPeriodMs(60 * 60 * 1_000 + 1)).toBe(60 * 60 * 1_000);
+    expect(clampWebPeriodMs(Number.NaN)).toBe(60 * 60 * 1_000);
+    expect(clampWebPeriodMs(Number.POSITIVE_INFINITY)).toBe(60 * 60 * 1_000);
+    expect(clampWebPeriodMs(Number.NEGATIVE_INFINITY)).toBe(60 * 60 * 1_000);
+  });
+});
 
 describe("case due interval arithmetic", () => {
   it("advances to the earliest phase-aligned deadline after any elapsed intervals", () => {
