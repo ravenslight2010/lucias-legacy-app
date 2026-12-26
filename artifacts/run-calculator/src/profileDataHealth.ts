@@ -160,25 +160,11 @@ export async function undoProfileDataHealthRepair(batchId: string): Promise<{ ba
   if (!res.ok) throw await responseError(res, "Failed to undo profile data repairs");
   return await res.json();
 }
-export async function fetchProfileDataHealth(): Promise<ProfileDataHealthReport> {
-  const res = await fetch("/api/profile-data/health-check", { headers: { "x-client-id": inventoryClientId() } });
-  if (!res.ok) throw await responseError(res, "Failed to check profile data health");
-  return ((await res.json()) as { report: ProfileDataHealthReport }).report;
-}
 
 export async function fetchDataHealthWorkspace(): Promise<DataHealthWorkspace> {
   const res = await fetch("/api/profile-data/health-workspace", { headers: { "x-client-id": inventoryClientId() } });
   if (!res.ok) throw await responseError(res, "Failed to load data health workspace");
   return ((await res.json()) as { workspace: DataHealthWorkspace }).workspace;
-}
-export async function applyProfileDataHealthRepairs(findingIds: string[]): Promise<ProfileDataHealthApplyResult> {
-  const res = await fetch("/api/profile-data/health-check/apply", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-client-id": inventoryClientId() },
-    body: JSON.stringify({ findingIds }),
-  });
-  if (!res.ok) throw await responseError(res, "Failed to apply profile data repairs");
-  return await res.json() as ProfileDataHealthApplyResult;
 }
 
 export async function applyDataHealthRepairs(findingIds: string[]): Promise<ProfileDataHealthApplyResult> {

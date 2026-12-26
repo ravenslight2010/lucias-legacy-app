@@ -263,7 +263,7 @@ export const FULL_BROWSER_CI_EXPECTED_CASE_IDENTITIES: readonly string[] = [
 ];
 
 export const FULL_BROWSER_EXCLUDED_CASE_PATTERN = new RegExp(
-  /@focused-only|reload preserves a started Run while its Sauce chunk is held in desktop WebKit|PWA update handoff (?!auto-reloads when Home was already safe before update discovery$|preserves unsafe work, then auto-reloads after safe inactivity$|recovers an old HTML-served Home chunk onto the current build once$)/.source,
+  /@focused-only|@real-mobile-browser|This regression is excluded from routine runs|reload preserves a started Run while its Sauce chunk is held in desktop WebKit|PWA update handoff (?!auto-reloads when Home was already safe before update discovery$|preserves unsafe work, then auto-reloads after safe inactivity$|recovers an old HTML-served Home chunk onto the current build once$)/.source,
 );
 
 export function assertFullBrowserCaseContract(discoveredCases: number): void {
