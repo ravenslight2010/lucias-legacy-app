@@ -128,6 +128,13 @@ test("pull requests automatically review dependencies and run Windows installer 
     /Join-Path \$sourcePath "scripts\\legacy\\commit-source-revision\.ps1"/,
     "The previous app archive may predate the revision-commit helper",
   );
+  assert.match(acceptanceScript, /controlled-schema-push-unreachable-database/);
+  assert.match(
+    acceptanceScript,
+    /schemaPushOutput -match "Pulling schema from database"/,
+    "Drizzle Kit reports progress but may not print its low-level connection error",
+  );
+  assert.doesNotMatch(acceptanceScript, /schemaPushOutput -match "ECONNREFUSED\|connect"/);
 
   assert.doesNotMatch(reusableCi, /run_windows_installer_acceptance/);
   assert.doesNotMatch(reusableCi, /Real Windows installer rollback, reinstall, and uninstall/);

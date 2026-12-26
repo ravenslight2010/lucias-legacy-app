@@ -697,8 +697,8 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
   $schemaPushOutput = Get-Content -LiteralPath $schemaPushLogPath -Raw
   Assert ($schemaPushOutput -match "controlled-schema-push-unreachable-database") `
     "The real schema-push command did not use the controlled synthetic database target."
-  Assert ($schemaPushOutput -match "ECONNREFUSED|connect") `
-    "The schema push did not fail while connecting to the controlled loopback database."
+  Assert ($schemaPushOutput -match "Pulling schema from database") `
+    "The schema push did not reach database introspection with the controlled loopback target."
   Assert-Revision $installedRevisionPath $updateRevision
   Assert ((Get-Content -LiteralPath $pendingRevisionPath -Raw).Trim().ToLowerInvariant() -eq $schemaFailureRevision) `
     "The failed schema revision was not left pending."
