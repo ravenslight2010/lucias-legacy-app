@@ -144,9 +144,10 @@ Database backups do **not** preserve unsynchronized/offline browser-local data.
 
 ## Agent guidance
 
-The tracked V1 browser and sync-invariant guides are in `.agents/skills/`;
-the audit at [`docs/agent-skills-audit.md`](docs/agent-skills-audit.md)
-records their scope and the current workspace-only skill limitations. The
+The tracked V1 browser, sync-invariant, and importer guides are in
+`.agents/skills/`; the audit at
+[`docs/agent-skills-audit.md`](docs/agent-skills-audit.md) records their scope,
+related skill candidates, and current workspace-only skill limitations. The
 `.local/` directory is Git-ignored, so its custom skills are not part of this
 repository snapshot.
 

@@ -1,16 +1,19 @@
 ---
 name: sync-invariant-check
 description: >-
-  Use when changing client/server synchronization defaults, blank-run
-  protection, canonical sync payloads, or tests that compare sync invariants.
+  Use when changing the V1 blank-run default/protection contract or checking
+  that client defaults match server blank-run values. This guide does not cover
+  general sync transport, reset, replay, or run-lifecycle behavior.
 ---
 
 # Sync invariant checks
 
-Use this guide for V1 calculator sync contracts that must remain aligned across
-the browser, API, and shared packages. Start with the invariant named by the
-test; do not turn a failed check into a looser expectation without confirming
-the intended contract.
+Use this guide for the V1 blank-run value template contract shared by the
+browser and API. It is intentionally narrower than general sync behavior.
+For other sync transport, reset, replay, or lifecycle changes, run the owning
+client/API tests and use the browser-suite guidance linked below. Start with
+the invariant named by the test; do not turn a failed check into a looser
+expectation without confirming the intended contract.
 
 ## Blank-run template contract
 
