@@ -35,7 +35,8 @@ test("report labels limits and never prints arbitrary result payloads", () => {
   const markdown = renderReadiness(result);
   assert.match(markdown, /Legacy automated readiness: PASS/);
   assert.match(markdown, /not production approval/);
-  assert.match(markdown, /Native-device behavior is not claimed/);
+  assert.match(markdown, /Branded Google Chrome and native macOS Safari are reported separately/);
+  assert.match(markdown, /physical Android\/iOS behavior and native mobile apps are outside/);
   assert.match(markdown, /Private workbook corpus qualification remains outside automated coverage/);
   assert.match(markdown, /Unexpected skipped cases fail the full Chromium and WebKit browser lanes/);
   assert.doesNotMatch(markdown, /sensitive-fixture-value/);

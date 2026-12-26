@@ -1,6 +1,7 @@
 name: Legacy automated readiness
 
 on:
+  pull_request:
   push:
     branches: ["**"]
   workflow_dispatch:
@@ -11,8 +12,6 @@ on:
 # Scope CodeQL writes to its reusable-workflow callers; other jobs stay read-only.
 permissions:
   contents: read
-  actions: read
-  pull-requests: read
 
 concurrency:
   group: legacy-readiness-${{ github.ref }}
@@ -24,10 +23,10 @@ jobs:
   security:
     uses: ./.github/workflows/security.yml
     permissions:
+      contents: read
       security-events: write
       actions: read
       pull-requests: read
-      contents: read
   browser:
     uses: ./.github/workflows/playwright.yml
   api-load:
@@ -38,6 +37,8 @@ jobs:
     uses: ./.github/workflows/codegen.yml
   pwa:
     uses: ./.github/workflows/pwa-checks.yml
+  mobile:
+    uses: ./.github/workflows/mobile-platforms.yml
   codeql:
     uses: ./.github/workflows/codeql.yml
     permissions:
@@ -56,7 +57,7 @@ jobs:
   summary:
     name: Legacy automated readiness result
     if: always()
-    needs: [workspace, security, browser, api-load, lockfile, codegen, pwa, codeql, installer, actionlint, schema, api-coverage]
+    needs: [workspace, security, browser, api-load, lockfile, codegen, pwa, mobile, codeql, installer, actionlint, schema, api-coverage]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -67,7 +68,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
       - name: Test readiness reporting
         run: node --test scripts/src/automated-readiness.test.mjs
       - name: Report every required result

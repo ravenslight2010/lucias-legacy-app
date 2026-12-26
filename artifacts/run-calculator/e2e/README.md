@@ -6,6 +6,18 @@ the current browser-test guidance.
 For skip classifications, focused-lane assignments, and readiness boundaries,
 see [Automated V1 test coverage](../../../docs/automated-test-coverage.md).
 
+## Automatic browser platforms
+
+Pull requests and branch pushes run the fail-closed readiness workflow. The
+full shared Playwright regression matrix covers Linux and Windows using
+Chromium, Firefox, and Playwright WebKit; branded Google Chrome runs separately
+on Linux. macOS runs the WebKit PWA-emulation suite and a native Safari
+WebDriver smoke. Playwright WebKit is not Safari, and no physical Android/iOS
+device endpoint or native mobile app is part of automatic coverage.
+
+The disposable system-CA CSP test is Linux-only because it installs a temporary
+certificate in Ubuntu's trust store. The lane remains required in readiness.
+
 ## Suite boundaries
 
 | Suite/config | Classification | Database behavior |
@@ -23,8 +35,9 @@ see [Automated V1 test coverage](../../../docs/automated-test-coverage.md).
 | `playwright.pwa.config.ts` | read-only filesystem fixture | builds two temporary sites, serves them on a temporary localhost port, and removes the directory and server in `finally` |
 | `playwright.pwa-morning.config.ts` | isolated account, disposable database | tablet-sized stale-day → one sign-in → mount-time rollover smoke; attaches request and browser-log evidence |
 | `playwright.smoke.config.ts` | cross-device release signal | runs the compact sign-in → start/pause/resume → reload → one failed sync pull → online recovery journey at desktop and phone sizes |
-| `playwright.webkit.config.ts` | bounded cross-browser release signal | runs only `release-webkit-smoke.spec.ts` in Desktop Safari/WebKit: authentication/current-run lifecycle, failed sync pull recovery, and manager report preview; retains revision-bound JSON evidence |
-| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 241-case CI inventory as Chromium (240 reviewed release identities plus one CI-only archive test), with independent shards, database services, HTML/JSON reports, and failure artifacts; this is not physical iOS Safari evidence |
+| `playwright.webkit.config.ts` | bounded Playwright WebKit release signal | runs authenticated lifecycle, failed sync recovery, and manager report preview in Playwright WebKit; this is not native Safari |
+| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 241-case CI inventory as Chromium (240 reviewed release identities plus one CI-only archive test), with independent shards, isolated databases, HTML/JSON reports, and failure artifacts; this is not native Safari |
+| `playwright.chrome-ci.config.ts` | branded Google Chrome browser check | records Chrome Stable version and runner identity separately from bundled Playwright Chromium |
 
 The phone and PWA configs intentionally do not extend the main config. This
 prevents destructive live-day setup from being inherited by independent layout
@@ -41,8 +54,8 @@ E2E_TEST_DB=1 E2E_APPROVED_DESTRUCTIVE_MODE=1 \
 The smoke captures the single sign-in, authenticated Home result, relevant
 auth/sync responses, and browser errors in
 `pwa-morning-login-evidence.json`. PWA and WebKit coverage uses browser
-emulation; it does not claim verification on physical iOS devices or native
-operating-system behavior.
+emulation. A separate macOS job verifies native Safari; neither check claims
+physical iPhone/iPad behavior or native mobile application coverage.
 
 ## Database safety
 
@@ -216,8 +229,8 @@ verification; completing the test still requires a local PostgreSQL service
 and a disposable database. A browser-launch check alone is not a passing
 application test. On other Nix containers, an unavailable EGL platform may
 still prevent launch even after the browser and shared libraries are installed.
-A passing Playwright WebKit run is browser-engine evidence, not physical
-iPhone/iPad Safari or device testing.
+A passing Playwright WebKit run is browser-engine evidence, not native Safari
+or physical iPhone/iPad testing.
 
 Run the focused Safari-emulated recipe-picker journey across desktop, phone,
 tablet portrait, and tablet landscape:

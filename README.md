@@ -59,9 +59,11 @@ runbook](docs/postgresql-backup-restore.md) and rehearse restore and rollback on
 an isolated database.
 
 The **Legacy automated readiness** workflow coordinates the workspace, security,
-browser and mobile-web jobs into one fail-closed result for PRs, `main` and
-weekday schedules. Focused Firefox desktop and narrow-screen journeys complement
-the existing Chromium/WebKit coverage. See
+browser and mobile-web jobs into one fail-closed result for pull requests,
+branch pushes, weekday schedules, and manual dispatch. The full shared Playwright
+regression matrix runs on Linux and Windows across Chromium, Firefox, and WebKit.
+Separate lanes identify branded Google Chrome on Linux and native Safari on
+macOS. See
 [automatic test coverage](docs/automated-test-coverage.md) for the suite map,
 maintenance rules and explicit limits. This is automated regression evidence,
 not production release approval.
@@ -74,19 +76,24 @@ all tests were copied or every historical assertion is equivalent.
 
 The Playwright workflow splits ordinary Chromium regressions into four shards,
 each with its own disposable PostgreSQL service, API, web process, and one
-browser worker. Independent matrix jobs run the phone, accessibility,
-sync-recovery, WebKit, PWA handoff, calendar, reduced-motion, recipe-picker,
-audited import, authority recovery, CSP, and measured-opening
-harnesses. Jobs do not cancel the remaining lanes when one fails. HTML reports,
-failure traces, and screenshots are retained for 14 days.
+browser worker. Windows runs the shared Chromium, Firefox, and WebKit regression
+lanes against a job-local PostgreSQL cluster. Supporting phone, accessibility,
+sync-recovery, PWA handoff, calendar, reduced-motion, recipe-picker, audited
+import, authority recovery, and measured-opening lanes remain explicit.
+The system-CA CSP harness runs on Linux because it installs a temporary CA in
+Ubuntu's trust store. Branded Chrome has a separate Linux channel lane. Jobs do
+not cancel remaining lanes when one fails. Reports and screenshots are retained
+without uploading raw session-bearing Playwright traces. Running the shared
+matrix on Windows adds hosted runner minutes; the focused Chrome/Safari checks
+verify browser identity without rerunning every full suite on those platforms.
 
 `playwright.ci.config.ts` deliberately does not load the archived release-evidence
 reporter. The legacy release command is still serial and its complete-inventory
 contract is unchanged; GitHub test results are not production-release approval.
 The Docker/Caddy browser harness cannot run in this standalone Replit archive
 because those deployment files were deliberately not imported. Private source
-workbook and physical-device cases retain their existing opt-in gates; no real
-production workbooks or production data are used by CI.
+workbook cases retain their existing opt-in gates; no real production workbooks
+or production data are used by CI.
 Importer unit suites that require the omitted private workbook/source library
 are explicitly reported as skipped when those fixtures are absent. Restoring
 the fixtures re-enables those suites; synthetic importer and alias unit tests
@@ -102,10 +109,10 @@ not applied to shared GitHub runners. API integration tests use disposable
 databases on Linux; Windows runs portable API/library/web unit tests, type
 checks, and the production build without requiring PostgreSQL.
 
-Mobile checks are browser/PWA tests, not native app builds or physical-device
-verification. Playwright CI uses device emulation in Chromium and WebKit; WebKit
-coverage does not claim to be physical iOS Safari. Native Android/iOS behavior
-is outside automated readiness.
+Mobile checks are browser/PWA tests, not native Android/iOS app builds or
+physical-device validation. Playwright WebKit PWA emulation and a separate
+native macOS Safari WebDriver smoke report their actual environments.
+Playwright WebKit is not Safari, and no physical Android/iOS behavior is claimed.
 
 Security automation audits the complete pnpm dependency graph, reviews changed
 dependencies on pull requests, and runs CodeQL's extended JavaScript/TypeScript

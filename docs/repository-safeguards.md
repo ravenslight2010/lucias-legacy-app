@@ -9,8 +9,10 @@ Reviewed on 2026-12-06 for
 - The latest successful
   [Legacy automated readiness run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47683114359)
   passed its aggregate result after the workspace, security, browser, mobile, and
-  API-load groups completed. Optional physical-device and pull-request-only
-  dependency checks were skipped as designed.
+  API-load groups completed. At that time, the configured optional device-service
+  lane and pull-request-only dependency check were skipped. The current workflow
+  calibration removes physical-device-dependent jobs; it does not change branch
+  protection or dependency-review behavior.
 - CodeRabbit was present as a check provider on PR #21. Its check was skipped,
   so it is not treated as a required status check.
 - GitHub lists `ravenslight2010` as the only collaborator with admin access.

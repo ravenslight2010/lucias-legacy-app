@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { reducedMotionHarness } from "../../artifacts/run-calculator/e2e/reduced-motion-harness.mjs";
 import {
@@ -7,7 +16,13 @@ import {
   planChromiumShardTests,
 } from "../../artifacts/run-calculator/scripts/chromium-shard-selection.mjs";
 import { REQUIRED_GATES } from "./automated-readiness.mjs";
-import { BROWSER_CI_LANES, browserCiMatrix } from "./browser-ci-matrix.mjs";
+import {
+  BROWSER_CI_LANES,
+  browserCiMatrix,
+  browserCiWindowsMatrix,
+} from "./browser-ci-matrix.mjs";
+import { renderBrandedChromeSummary } from "./report-branded-chrome.mjs";
+import { renderPlaywrightMobileSummary } from "./report-playwright-mobile.mjs";
 
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
@@ -98,7 +113,15 @@ test("the app runtime and shared Node types stay aligned at Node 26", () => {
   assert.match(repl, /nodejs-26/);
   assert.match(nvmrc, /^26\./);
 
-  for (const name of ["ci.yml", "playwright.yml", "security.yml", "production-backup.yml"]) {
+  for (const name of [
+    "ci.yml",
+    "playwright.yml",
+    "security.yml",
+    "production-backup.yml",
+    "readiness.yml",
+    "mobile-platforms.yml",
+    "api-load-workload.yml",
+  ]) {
     const source = read(name);
     assert.match(source, /node-version: 26/, `${name}: Node.js setup must use 26`);
     assert.doesNotMatch(source, /node-version: 24/, `${name}: stale Node.js 24 setup`);
@@ -106,12 +129,12 @@ test("the app runtime and shared Node types stay aligned at Node 26", () => {
   assert.match(read("playwright.yml"), /ubuntu24\.04-node26-/);
 });
 
-test("one automatic orchestrator runs all gates on branch pushes", () => {
+test("one automatic orchestrator runs all gates on pull requests and branch pushes", () => {
   const source = read("readiness.yml");
   assert.match(source, /push:\s*\n\s+branches: \["\*\*"\]/);
+  assert.match(source, /^  pull_request:\s*$/m);
   assert.match(source, /workflow_dispatch:/);
   assert.match(source, /schedule:/);
-  assert.doesNotMatch(source, /^\s+pull_request:/m);
   const autoMerge = read("auto-merge.yml");
   assert.match(autoMerge, /workflows:\s*\["Legacy automated readiness"\]/);
   assert.match(autoMerge, /gh pr checks/);
@@ -121,14 +144,20 @@ test("one automatic orchestrator runs all gates on branch pushes", () => {
   const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());
   assert.deepEqual(needs?.sort(), [...REQUIRED_GATES].sort(),
     "The summary evaluator must require every workflow dependency");
-  assert.match(source, /  security:\n    uses: \.\/\.github\/workflows\/security\.yml\n    permissions:\n      security-events: write\n      actions: read\n      pull-requests: read\n      contents: read/);
+  assert.match(source, /  security:\n    uses: \.\/\.github\/workflows\/security\.yml\n    permissions:\n      contents: read\n      security-events: write\n      actions: read\n      pull-requests: read/);
   assert.match(source, /  codeql:\n    uses: \.\/\.github\/workflows\/codeql\.yml\n    permissions:\n      security-events: write\n      packages: read/);
   assert.doesNotMatch(source.split("jobs:")[0], /security-events: write/,
     "CodeQL write permission must not be granted to every readiness job");
   assert.match(source, /if: always\(\)/);
   assert.match(source, /READINESS_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
   assert.match(source, /run: node scripts\/src\/automated-readiness\.mjs/);
-  for (const name of ["ci.yml", "security.yml", "playwright.yml", "api-load-workload.yml"]) {
+  for (const name of [
+    "ci.yml",
+    "security.yml",
+    "playwright.yml",
+    "api-load-workload.yml",
+    "mobile-platforms.yml",
+  ]) {
     assert.ok(source.includes(`uses: ./.github/workflows/${name}`));
     assert.match(read(name), /workflow_call:/);
     assert.doesNotMatch(read(name), /^  (?:pull_request|push|schedule):/m, "Do not duplicate expensive automatic runs");
@@ -241,6 +270,15 @@ test("mixed-engine configs cannot apply the Chromium executable to WebKit", () =
   }
 });
 
+test("WebKit CI can load its config without resolving a Chromium executable", () => {
+  const calculatorRoot = new URL("../../artifacts/run-calculator/", import.meta.url);
+  const ciConfig = readFileSync(new URL("playwright.ci.config.ts", calculatorRoot), "utf8");
+  const sharedConfig = readFileSync(new URL("playwright.base.config.ts", calculatorRoot), "utf8");
+  assert.match(ciConfig, /playwrightBaseConfig/);
+  assert.doesNotMatch(ciConfig, /resolveChromiumExecutable|from "\.\/playwright\.config"/);
+  assert.match(sharedConfig, /validateBrowserSpecSyntaxDirectory/);
+});
+
 test("bounded workload coverage owns an isolated database and retains only synthetic metrics", () => {
   const source = read("ci.yml");
   assert.match(source, /pg_config --bindir/);
@@ -299,7 +337,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /^\s+if sudo grep -q "packages\.microsoft\.com" "\$source"; then$/m);
   assert.match(source, /hashFiles\('pnpm-lock\.yaml'\)/);
   assert.match(source, /Build publish assets required by full-browser startup coverage/);
-  assert.match(source, /if: matrix\.config == 'ci' \|\| matrix\.config == 'webkit-ci'/);
+  assert.match(source, /if: matrix\.config == 'ci' \|\| matrix\.config == 'webkit-ci' \|\| matrix\.config == 'chrome-ci'/);
   assert.match(source, /PLAYWRIGHT_HTML_OUTPUT_DIR: \$\{\{ matrix\.config == 'webkit-ci' && 'playwright-report\/ci-webkit'/);
   assert.match(source, /Install lane browser engines and verify cached revisions/);
   assert.match(source, /matrix\.browsers/);
@@ -310,8 +348,22 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /matrix\.lane == 'chromium-1'/);
   assert.match(source, /Select complete lanes for this run/);
   assert.match(source, /browser-ci-matrix\.mjs/);
-  assert.equal(BROWSER_CI_LANES.length, 37);
-  assert.equal(new Set(BROWSER_CI_LANES.map((lane) => lane.lane)).size, 37);
+  assert.equal(BROWSER_CI_LANES.length, 38);
+  assert.equal(new Set(BROWSER_CI_LANES.map((lane) => lane.lane)).size, 38);
+  const windowsLanes = browserCiWindowsMatrix("all").include;
+  assert.equal(windowsLanes.length, 36);
+  assert.ok(windowsLanes.some((lane) => lane.config === "ci"));
+  assert.ok(windowsLanes.some((lane) => lane.config === "webkit-ci"));
+  assert.ok(windowsLanes.some((lane) => lane.config === "firefox"));
+  assert.ok(!windowsLanes.some((lane) => lane.config === "chrome-ci"));
+  assert.ok(!windowsLanes.some((lane) => lane.config === "csp-production"));
+  assert.match(source, /windows_matrix: \$\{\{ steps\.lanes\.outputs\.windows_matrix \}\}/);
+  assert.match(source, /runs-on: windows-latest/);
+  assert.match(source, /matrix: \$\{\{ fromJSON\(needs\.browser-matrix\.outputs\.windows_matrix\) \}\}/);
+  assert.match(source, /Start isolated Windows PostgreSQL cluster/);
+  assert.match(source, /Summarize Windows full-browser coverage/);
+  assert.match(source, /Stop isolated Windows PostgreSQL cluster/);
+  assert.match(source, /Summarize branded Chrome browser and operating system/);
   for (const lane of BROWSER_CI_LANES) {
     assert.ok(lane.browsers, `${lane.lane}: required engines must be explicit`);
     assert.ok(lane.browser_cache, `${lane.lane}: cache grouping must be explicit`);
@@ -322,7 +374,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(config, /workers: 1/);
   assert.match(config, /Keep the CI runner concurrency unchanged/);
   const baseConfig = readFileSync(new URL(
-    "../../artifacts/run-calculator/playwright.config.ts", import.meta.url,
+    "../../artifacts/run-calculator/playwright.base.config.ts", import.meta.url,
   ), "utf8");
   assert.match(baseConfig, /screenshot: "only-on-failure"/);
   assert.match(baseConfig, /trace: "retain-on-failure"/);
@@ -347,11 +399,13 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.equal(packageJson.scripts["check:e2e:ci-shards"], "node scripts/check-ci-shards.mjs");
   assert.equal(
     packageJson.scripts["check:e2e:ci-webkit-shards"],
-    "CI_BROWSER_ENGINE=webkit node scripts/check-ci-shards.mjs",
+    "node scripts/check-ci-shards.mjs --engine=webkit",
   );
   const inventoryScript = readFileSync(new URL(
     "../../artifacts/run-calculator/scripts/check-ci-shards.mjs", import.meta.url,
   ), "utf8");
+  assert.match(inventoryScript, /--engine=chromium/u);
+  assert.match(inventoryScript, /--engine=webkit/u);
   assert.match(inventoryScript, /--list/);
   assert.match(inventoryScript, /ciShardArguments/);
   assert.match(inventoryScript, /buildChromiumShardLists/);
@@ -626,15 +680,151 @@ test("multi-device browsers and API helpers share their configured local ports",
   assert.doesNotMatch(packageJson.scripts["test:e2e:multi-device"], /PLAYWRIGHT_API_BASE_URL=.*8080/);
 });
 
-test("automated readiness has no physical-device workflow or endpoint dependency", () => {
-  assert.ok(!readdirSync(workflowDirectory).includes("mobile-platforms.yml"));
+test("mobile coverage uses browser emulation and native Safari without device endpoints", () => {
+  assert.ok(readdirSync(workflowDirectory).includes("mobile-platforms.yml"));
   const readiness = read("readiness.yml");
-  assert.doesNotMatch(readiness, /\bmobile:/);
+  assert.match(readiness, /\bmobile:\s*\n\s+uses: \.\/\.github\/workflows\/mobile-platforms\.yml/);
+  assert.ok(REQUIRED_GATES.includes("mobile"));
   for (const source of [
     read("playwright.yml"),
     read("readiness.yml"),
+    read("mobile-platforms.yml"),
     readFileSync(new URL("../../artifacts/run-calculator/package.json", import.meta.url), "utf8"),
   ]) assert.doesNotMatch(source, /PLAYWRIGHT_REAL_(?:MOBILE|IOS_SAFARI)_WS_ENDPOINT/);
+  const mobileWorkflow = read("mobile-platforms.yml");
+  assert.match(mobileWorkflow, /name: Native Safari on macOS/);
+  assert.match(mobileWorkflow, /name: macOS Playwright WebKit PWA emulation/);
+  assert.match(mobileWorkflow, /report-playwright-mobile\.mjs/);
+  assert.match(mobileWorkflow, /safaridriver --enable/);
+  assert.match(mobileWorkflow, /native-safari-smoke\.mjs/);
+  assert.doesNotMatch(mobileWorkflow, /physical-devices|DEVICE_WS_ENDPOINT/);
+  const safariScript = readFileSync(new URL("./native-safari-smoke.mjs", import.meta.url), "utf8");
+  assert.match(safariScript, /browserName: "safari"/);
+  assert.match(safariScript, /browserVersion/);
+  assert.match(safariScript, /\["run", "serve", "--port", "4180", "--strictPort"\]/u);
+  assert.doesNotMatch(safariScript, /\["run", "serve", "--", "--port"/u);
+  const pwaConfig = readFileSync(
+    new URL("../../artifacts/run-calculator/playwright.pwa.config.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(pwaConfig, /outputFile: "playwright-report\/pwa-results\.json"/);
+});
+
+test("browser syntax validation launches the TypeScript runner cross-platform", () => {
+  const packageJson = JSON.parse(readFileSync(new URL(
+    "../../artifacts/run-calculator/package.json", import.meta.url,
+  ), "utf8"));
+  assert.equal(
+    packageJson.scripts["check:e2e:syntax"],
+    "node ../../scripts/node_modules/tsx/dist/cli.mjs e2e/validate-browser-spec-syntax.ts",
+  );
+});
+
+test("Windows browser lanes launch Playwright through Node without command shims", () => {
+  const workflow = read("playwright.yml");
+  const windows = workflow.slice(workflow.indexOf("  windows-browser-regressions:"));
+  const lane = windows.slice(
+    windows.indexOf("      - name: Run isolated Windows browser lane"),
+    windows.indexOf("      - name: Summarize Windows full-browser coverage"),
+  );
+  assert.match(
+    lane,
+    /legacy-ci-guards\.mjs -- node node_modules\/@playwright\/test\/cli\.js test/u,
+  );
+  assert.doesNotMatch(lane, /pnpm exec playwright/u);
+});
+
+test("mobile browser summaries separate pass, failure, skips, and unavailable evidence", () => {
+  const runner = { RUNNER_OS: "macOS", ImageOS: "macos15" };
+  const passed = renderPlaywrightMobileSummary({
+    stats: { expected: 8, unexpected: 0, skipped: 0, flaky: 0 },
+    suites: [],
+  }, runner);
+  assert.equal(passed.complete, true);
+  assert.match(passed.markdown, /Result: \*\*PASS\*\*/);
+  assert.match(passed.markdown, /Playwright WebKit with mobile viewport\/device emulation/);
+
+  const skipped = renderPlaywrightMobileSummary({
+    stats: { expected: 8, unexpected: 0, skipped: 1, flaky: 0 },
+    suites: [{
+      title: "PWA",
+      specs: [{
+        title: "handoff",
+        tests: [{
+          title: "retains install prompt",
+          annotations: [{ type: "skip", description: "unsupported browser state" }],
+          results: [{ status: "skipped" }],
+        }],
+      }],
+    }],
+  }, runner);
+  assert.equal(skipped.complete, false);
+  assert.match(skipped.markdown, /Result: \*\*INCOMPLETE\*\*/);
+  assert.match(skipped.markdown, /unsupported browser state/);
+
+  const allSkipped = renderPlaywrightMobileSummary({
+    stats: { expected: 0, unexpected: 0, skipped: 2, flaky: 0 },
+    suites: [],
+  }, runner);
+  assert.equal(allSkipped.complete, false);
+  assert.match(allSkipped.markdown, /Result: \*\*INCOMPLETE\*\*/);
+
+  const failed = renderPlaywrightMobileSummary({
+    stats: { expected: 8, unexpected: 1, skipped: 0, flaky: 0 },
+    suites: [],
+  }, runner);
+  assert.match(failed.markdown, /Result: \*\*FAIL\*\*/);
+
+  const unavailable = renderPlaywrightMobileSummary(null, runner);
+  assert.equal(unavailable.complete, false);
+  assert.match(unavailable.markdown, /Result: \*\*UNAVAILABLE\*\*/);
+
+  const flakyOnly = renderPlaywrightMobileSummary({
+    stats: { expected: 0, unexpected: 0, skipped: 0, flaky: 1 },
+    suites: [],
+  }, runner);
+  assert.equal(flakyOnly.complete, false);
+  assert.match(flakyOnly.markdown, /Result: \*\*INCOMPLETE\*\*/);
+});
+
+test("branded Chrome reporting fails unless results and browser identity are verified", () => {
+  const directory = mkdtempSync(join(tmpdir(), "branded-chrome-report-"));
+  const evidenceDirectory = join(directory, "evidence");
+  const reportPath = join(directory, "results.json");
+  try {
+    mkdirSync(evidenceDirectory);
+    writeFileSync(reportPath, JSON.stringify({
+      stats: { expected: 2, unexpected: 0, skipped: 0, flaky: 0 },
+    }));
+    const runtimePath = join(evidenceDirectory, "runtime.json");
+    const runtime = {
+      browser: "Google Chrome",
+      channel: "chrome",
+      version: "145.0.0.0",
+      userAgent: "Mozilla/5.0 Chrome/145.0.0.0",
+      vendor: "Google Inc.",
+      appRootRendered: true,
+    };
+    writeFileSync(runtimePath, JSON.stringify(runtime));
+    const good = renderBrandedChromeSummary(reportPath, evidenceDirectory, {
+      RUNNER_OS: "Linux",
+      ImageOS: "ubuntu24",
+    });
+    assert.equal(good.complete, true);
+    assert.match(good.markdown, /Google Chrome on Linux \(ubuntu24\)/);
+    assert.match(good.markdown, /145\.0\.0\.0/);
+    assert.match(good.markdown, /2 passed, 0 failed/);
+
+    writeFileSync(runtimePath, JSON.stringify({ ...runtime, browser: "Chromium" }));
+    const wrongBrowser = renderBrandedChromeSummary(reportPath, evidenceDirectory, {
+      RUNNER_OS: "Linux",
+      ImageOS: "ubuntu24",
+    });
+    assert.equal(wrongBrowser.complete, false);
+    assert.match(wrongBrowser.markdown, /FAIL/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test("CI reporting does not invoke the incomplete legacy evidence infrastructure", () => {

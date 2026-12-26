@@ -16,6 +16,22 @@ being prepared. No production data or credentials belong in the repository.
   `node --experimental-strip-types --test scripts/src/start-api-development.test.mts`.
 - Build both apps: `bash scripts/src/run-project-pnpm.sh build`.
 
+## GitHub browser coverage
+
+- Readiness is fail-closed and runs on pull requests, branch pushes, scheduled
+  runs, and manual dispatch. The full shared Playwright matrix runs on Linux and
+  Windows for Chromium, Firefox, and WebKit.
+- Branded Google Chrome runs as a distinct Linux channel check. Native Safari
+  runs on macOS through Apple WebDriver; Playwright WebKit remains separately
+  labeled and is not claimed as Safari.
+- Mobile viewport, touch, and PWA scenarios use browser emulation. No
+  physical-device endpoint or native Android/iOS application build is required.
+- The system-CA CSP browser lane is Linux-only because it installs a temporary
+  certificate in Ubuntu's trust store.
+- Windows repeats the shared browser matrix and adds runner minutes. Focused
+  Chrome and Safari checks establish browser identity without duplicating every
+  full suite on those platforms; no paid device service is needed.
+
 ## Preview
 
 Start the existing managed workflows:

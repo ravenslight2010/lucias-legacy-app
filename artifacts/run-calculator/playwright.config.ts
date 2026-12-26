@@ -1,35 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 import { resolveChromiumExecutable } from "./e2e/chromium";
-import {
-  releaseBrowserBaseUrl,
-  releaseBrowserWebServers,
-} from "./playwright.release-servers";
-import {
-  PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES,
-  validateBrowserSpecSyntaxDirectory,
-} from "./e2e/validate-browser-spec-syntax";
-import { FULL_BROWSER_EXCLUDED_CASE_PATTERN } from "../../scripts/src/full-browser-case-contract.mjs";
-
-const baseURL = releaseBrowserBaseUrl(
-  process.env.PLAYWRIGHT_BASE_URL ?? `https://${process.env.REPLIT_DEV_DOMAIN}`,
-);
-// The main suite's global setup deletes shared disposable-day data before
-// Playwright collects specs. Validate the complete suite first so malformed
-// TypeScript cannot be masked by that database setup.
-validateBrowserSpecSyntaxDirectory(
-  new URL("./e2e/", import.meta.url),
-  PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES,
-);
+import { playwrightBaseConfig } from "./playwright.base.config";
 
 export default defineConfig({
-  webServer: releaseBrowserWebServers(),
-  testDir: "./e2e",
-  // Node/Vitest helper tests in this directory are not browser specifications.
-  testMatch: "**/*.spec.ts",
-  globalSetup: "./e2e/global-setup.ts",
-  timeout: 60_000,
-  retries: 0,
-  workers: 1,
+  ...playwrightBaseConfig,
   outputDir: "test-results/full",
   reporter: [
     ["list"],
@@ -37,51 +11,11 @@ export default defineConfig({
     ["./e2e/release-duration-reporter.ts"],
   ],
   use: {
-    baseURL,
-    headless: true,
-    trace: "retain-on-failure",
-    screenshot: "only-on-failure",
-    // Keep failure screenshots and traces without requiring Playwright's
-    // separately-installed ffmpeg package in the release environment.
-    video: "off",
+    ...(playwrightBaseConfig.use ?? {}),
     launchOptions: {
       executablePath: resolveChromiumExecutable(),
     },
   },
-  // WebKit and the desktop/phone calendar matrix have isolated standard-release
-  // configs. Keep them out of the destructive full suite so that suite retains
-  // its existing case/runtime budget instead of duplicating focused coverage.
-  testIgnore: [
-    // Focused importer safety matrix has its own Chromium/WebKit config.
-    "**/task3494-audited-import.spec.ts",
-    // Synthetic immutable-history read/reload journey has its own debug lane.
-    "**/completed-history-archive.spec.ts",
-    // Authority continuity has explicit remaining-only Chromium/WebKit lanes.
-    // Do not duplicate it or alter the reviewed full-suite case inventory.
-    "live-authority.spec.ts",
-    "live-authority-continuation.spec.ts",
-    "calendar.spec.ts",
-    "release-webkit-smoke.spec.ts",
-    // Owner-reviewed dedicated harnesses; see docs/automated-test-coverage.md.
-    // These require different servers, opt-in capture, engines, or build setup.
-    "csp-production.spec.ts",
-    "docker-caddy-browser-smoke.spec.ts",
-    "home-opening-measurement.spec.ts",
-    "reduced-motion.spec.ts",
-    "webkit-https.spec.ts",
-    "recipe-picker-webkit.spec.ts",
-  ],
-  // Physical Android checks run through the dedicated device lane. Keep the
-  // phone-layout checks, Android-only sync checks, and other focused regressions
-  // outside the fixed full-browser contract; their selected automated lanes are
-  // listed in the browser matrix rather than relying on CLI grep flags. Three
-  // previously reviewed PWA sentinels remain included; other handoff cases
-  // belong to playwright.pwa.config.ts.
-  // The reviewed 240-case release contract includes the
-  // Summary-card live-timer focus regression. Narrow-landscape sign-in checks remain
-  // included. Native keyboard and background-suspension behavior is not
-  // claimed by browser emulation.
-  grepInvert: FULL_BROWSER_EXCLUDED_CASE_PATTERN,
   projects: [
     {
       name: "chromium",

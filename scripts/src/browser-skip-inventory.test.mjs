@@ -105,7 +105,7 @@ test("focused regressions have explicit automated lane assignments", () => {
 });
 
 test("full-suite file exclusions are assigned to another lane or documented as optional infrastructure", () => {
-  const config = readFileSync(path.join(calculatorRoot, "playwright.config.ts"), "utf8");
+  const config = readFileSync(path.join(calculatorRoot, "playwright.base.config.ts"), "utf8");
   const ignoredBlock = config.match(/testIgnore:\s*\[([\s\S]*?)\],/u)?.[1];
   assert.ok(ignoredBlock, "could not find the full-suite file exclusion list");
   const ignoredFiles = [...ignoredBlock.matchAll(/"([^"]+\.spec\.ts)"/gu)]
@@ -117,6 +117,7 @@ test("full-suite file exclusions are assigned to another lane or documented as o
     "live-authority-continuation.spec.ts",
     "calendar.spec.ts",
     "release-webkit-smoke.spec.ts",
+    "branded-browser-runtime.spec.ts",
     "csp-production.spec.ts",
     "docker-caddy-browser-smoke.spec.ts",
     "home-opening-measurement.spec.ts",
@@ -131,6 +132,7 @@ test("full-suite file exclusions are assigned to another lane or documented as o
     ["live-authority-continuation.spec.ts", "authority-desktop"],
     ["calendar.spec.ts", "calendar"],
     ["release-webkit-smoke.spec.ts", "webkit"],
+    ["branded-browser-runtime.spec.ts", "google-chrome"],
     ["csp-production.spec.ts", "csp-security"],
     ["home-opening-measurement.spec.ts", "home-opening"],
     ["reduced-motion.spec.ts", "reduced-motion"],
