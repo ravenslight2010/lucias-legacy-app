@@ -697,6 +697,16 @@ test("mobile coverage uses browser emulation and native Safari without device en
   assert.match(pwaConfig, /outputFile: "playwright-report\/pwa-results\.json"/);
 });
 
+test("browser syntax validation launches the TypeScript runner cross-platform", () => {
+  const packageJson = JSON.parse(readFileSync(new URL(
+    "../../artifacts/run-calculator/package.json", import.meta.url,
+  ), "utf8"));
+  assert.equal(
+    packageJson.scripts["check:e2e:syntax"],
+    "node ../../scripts/node_modules/tsx/dist/cli.mjs e2e/validate-browser-spec-syntax.ts",
+  );
+});
+
 test("mobile browser summaries separate pass, failure, skips, and unavailable evidence", () => {
   const runner = { RUNNER_OS: "macOS", ImageOS: "macos15" };
   const passed = renderPlaywrightMobileSummary({
