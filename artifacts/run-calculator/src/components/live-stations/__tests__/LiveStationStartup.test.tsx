@@ -759,6 +759,80 @@ describe("live station startup", () => {
     expect(hopperCountdown?.textContent).toBe(formatted(hopperPeriodSec - 1));
   });
 
+  it.each([
+    { label: "below the one-hour limit", mixerLowSec: 200, mixerHighSec: 300, hopperSec: 700 },
+    { label: "above the one-hour limit", mixerLowSec: 2_700, mixerHighSec: 2_700, hopperSec: 4_500 },
+  ])("keeps dough countdowns paused and restarts bounded periods after resume $label", async (measured) => {
+    vi.useFakeTimers();
+    const mountedAtMs = new Date("2026-12-26T12:00:00.000Z").getTime();
+    vi.setSystemTime(mountedAtMs);
+    const values = {
+      ...STATION_VALUES,
+      mixerLowSec: measured.mixerLowSec,
+      mixerHighSec: measured.mixerHighSec,
+      hopperSec: measured.hopperSec,
+    };
+
+    render(
+      <StationProviders status="running" values={values}>
+        <LiveDoughTabContent />
+        <DoughTimerScheduleObserver />
+      </StationProviders>,
+    );
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+
+    const initialSchedule = JSON.parse(
+      screen.getByTestId("dough-timer-schedule").textContent ?? "{}",
+    ) as {
+      ppm: number;
+      perTray: number;
+      perBatch: number;
+    };
+    const timing = getAutoTrackTiming(
+      initialSchedule.ppm,
+      values.pizzasPerCase,
+      initialSchedule.perTray,
+      initialSchedule.perBatch,
+      {
+        spinSec: measured.mixerLowSec + measured.mixerHighSec,
+        hopperSec: measured.hopperSec,
+      },
+    );
+    const formatted = (seconds: number) =>
+      `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}`;
+    const mixerCountdown = () => screen.getByText("2 · Spinning").parentElement?.children[1];
+    const hopperCountdown = () => screen.getByText("3 · In Hopper").parentElement?.children[1];
+
+    fireEvent.click(screen.getByTestId("btn-pause-dough-timers"));
+    expect(screen.getByTestId("dough-timers-paused-banner").textContent).toContain("Timers paused");
+    expect(mixerCountdown()?.textContent).toBe("—:—");
+    expect(hopperCountdown()?.textContent).toBe("—:—");
+    expect(screen.getAllByText("timers paused")).toHaveLength(2);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60_000); });
+    expect(mixerCountdown()?.textContent).toBe("—:—");
+    expect(hopperCountdown()?.textContent).toBe("—:—");
+
+    const resumedAtMs = Date.now();
+    fireEvent.click(screen.getByTestId("btn-resume-dough-timers"));
+    const schedule = JSON.parse(screen.getByTestId("dough-timer-schedule").textContent ?? "{}") as {
+      mixerDueAtMs: number;
+      hopperDueAtMs: number;
+    };
+    expect(schedule.mixerDueAtMs).toBe(resumedAtMs + timing.batchProductionMs);
+    expect(schedule.hopperDueAtMs).toBe(resumedAtMs + timing.hopperMs);
+    expect(mixerCountdown()?.textContent).toBe(formatted(timing.batchProductionMs / 1_000));
+    expect(hopperCountdown()?.textContent).toBe(formatted(timing.hopperMs / 1_000));
+    if (measured.mixerLowSec + measured.mixerHighSec > 3_600) {
+      expect(timing.batchProductionMs).toBe(3_600_000);
+      expect(mixerCountdown()?.textContent).toBe("60:00");
+    }
+    if (measured.hopperSec > 3_600) {
+      expect(timing.hopperMs).toBe(3_600_000);
+      expect(hopperCountdown()?.textContent).toBe("60:00");
+    }
+  });
+
   it("reports a clear HomeTabCtx wiring error", () => {
     expect(() => render(<LiveFrontlineTabContent />)).toThrow(
       "useHomeTabCtx must be used within HomeTabCtx.Provider",

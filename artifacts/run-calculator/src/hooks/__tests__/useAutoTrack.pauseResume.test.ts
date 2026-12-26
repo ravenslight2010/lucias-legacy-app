@@ -767,6 +767,64 @@ describe("useAutoTrack — pause/resume counter correctness", () => {
     expect(store.batchesReady).toBeGreaterThanOrEqual(0);
   });
 
+  it.each([
+    { label: "below the one-hour limit", machine: { spinSec: 500, hopperSec: 700 } },
+    { label: "above the one-hour limit", machine: { spinSec: 5_400, hopperSec: 4_500 } },
+  ])("re-arms mixer and hopper deadlines from bounded periods after dough pause $label", ({ machine }) => {
+    const { form } = makeFakeForm();
+    type Props = Parameters<typeof useAutoTrack>[0];
+    const props = (nowMs: number): Props => ({
+      runId: "dough-timer-bounded-resume",
+      runStatus: "running",
+      nowTime: ms(nowMs),
+      elapsedBatchSec: ELAPSED_SEC,
+      calc: BASE_CALC,
+      v: BASE_V,
+      form,
+      machine,
+    });
+    const { result, rerender } = renderHook(
+      (p: Props) => useAutoTrack(p),
+      { initialProps: props(T0) },
+    );
+    const timing = getAutoTrackTiming(
+      BASE_CALC.ppm,
+      BASE_V.pizzasPerCase,
+      BASE_CALC.perTray,
+      BASE_CALC.perBatch,
+      machine,
+    );
+
+    const pausedAtMs = T0 + 1_000;
+    act(() => {
+      vi.setSystemTime(pausedAtMs);
+      result.current.pauseDoughTimers();
+      rerender(props(pausedAtMs));
+    });
+    expect(result.current.isDoughTimerPaused).toBe(true);
+
+    const resumedAtMs = pausedAtMs + 90 * 60_000;
+    act(() => {
+      vi.setSystemTime(resumedAtMs);
+      result.current.resumeDoughTimers();
+      rerender(props(resumedAtMs));
+    });
+
+    expect(result.current.isDoughTimerPaused).toBe(false);
+    expect(result.current.tickDueRefs.batchProd.current).toBe(
+      resumedAtMs + timing.batchProductionMs,
+    );
+    expect(result.current.tickDueRefs.hopperProd.current).toBe(
+      resumedAtMs + timing.hopperMs,
+    );
+    if (machine.spinSec > 3_600) {
+      expect(timing.batchProductionMs).toBe(3_600_000);
+    }
+    if (machine.hopperSec > 3_600) {
+      expect(timing.hopperMs).toBe(3_600_000);
+    }
+  });
+
   it("keeps an indefinite dough pause when a manual correction changes timer inputs", () => {
     const { form } = makeFakeForm();
     type Props = Parameters<typeof useAutoTrack>[0];
