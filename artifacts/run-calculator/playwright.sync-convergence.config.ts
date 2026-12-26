@@ -9,8 +9,6 @@ import { webkitLaunchOptions } from "./e2e/webkit-runtime";
 const baseURL = releaseBrowserBaseUrl(
   process.env.PLAYWRIGHT_BASE_URL ?? `https://${process.env.REPLIT_DEV_DOMAIN}`,
 );
-const realMobileBrowserWsEndpoint =
-  process.env.PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT;
 const frontlineMatrix = process.env.FRONTLINE_BROWSER_MATRIX === "1";
 const baselineBrowserMatrix = process.env.SYNC_BASELINE_BROWSER_MATRIX === "1";
 const matrixWebkitOptions =
@@ -76,17 +74,5 @@ export default defineConfig({
       { name: "desktop-webkit", use: { ...devices["Desktop Safari"], launchOptions: matrixWebkitOptions ?? {} } },
       { name: "phone-webkit", use: { ...devices["iPhone 13"], launchOptions: matrixWebkitOptions ?? {} } },
     ] : []),
-    ...(realMobileBrowserWsEndpoint
-      ? [
-          {
-            name: "real-mobile-chromium",
-            use: {
-              connectOptions: {
-                wsEndpoint: realMobileBrowserWsEndpoint,
-              },
-            },
-          },
-        ]
-      : []),
   ],
 });

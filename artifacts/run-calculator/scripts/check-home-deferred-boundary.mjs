@@ -37,6 +37,7 @@ export const DEFERRED_HOME_MODULE_SUFFIXES = [
   "/src/components/ImportHistoryPanel.tsx",
   "/src/components/MixReconcilePanel.tsx",
   "/src/components/SpecReconcilePanel.tsx",
+  "/src/components/MixedImportReviewQueue.tsx",
   "/src/pages/homeDeferredActions.tsx",
 ];
 

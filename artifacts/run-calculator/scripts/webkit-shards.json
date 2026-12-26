@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "engine": "webkit",
-  "playwrightVersion": "1.66.0",
+  "playwrightVersion": "1.66.1",
   "runner": {
     "image": "ubuntu-24.04",
     "architecture": "x64",

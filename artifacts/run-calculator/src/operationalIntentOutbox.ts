@@ -504,6 +504,11 @@ async function submitManualSectionNow(input: {
   const identityIsCurrent = () => capturedOwner === activeOwner && capturedGeneration === identityGeneration;
   if (!capturedOwner || (input.owner && input.owner !== activeOwner)) return "identity-mismatch";
   const pendingRecord = { ...input, id, date: input.date ?? todayStr(), resetEpoch: immutableResetEpoch, owner: capturedOwner };
+  let terminalRejection: {
+    record: typeof pendingRecord & { deliveryState: "rejected"; failure?: ManualSectionRejectionCode };
+    code?: ManualSectionRejectionCode;
+    result: "conflicted" | "validation-rejected";
+  } | undefined;
   let keepManualFence = false;
   const activeToken = `${capturedOwner}:${id}:${input.runId}:${input.section}`;
   activeManualSections.set(activeToken, { owner: capturedOwner, runId: input.runId, section: input.section, values: input.values });
@@ -624,6 +629,25 @@ async function submitManualSectionNow(input: {
       // The retained record preserves the attempted entry for review. The
       // working form must show confirmed totals, not a rejected optimistic
       // baseline that could be mistaken for production already accepted.
+      const code: ManualSectionRejectionCode | undefined =
+        isManualSectionRejectionCode(body.code) ? body.code : undefined;
+      const rejectedRecord = {
+        ...pendingRecord,
+        deliveryState: "rejected" as const,
+        ...(code ? { failure: code } : {}),
+      };
+      terminalRejection = {
+        record: rejectedRecord,
+        ...(code ? { code } : {}),
+        result: response.status === 409 ? "conflicted" : "validation-rejected",
+      };
+      // Persist the terminal server decision before asynchronous canonical
+      // adoption. If adoption fails, the rejected command must not fall into
+      // the generic network-retry path.
+      localStorage.setItem(
+        `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`,
+        JSON.stringify(rejectedRecord),
+      );
       const canonical = response.status === 409
         ? parseManualSectionCanonical(body.data, input.runId, input.section) : null;
       if (canonical && Number.isSafeInteger(body.canonicalRevision)
@@ -641,13 +665,6 @@ async function submitManualSectionNow(input: {
         }, "conflicted");
         if (!identityIsCurrent()) return "identity-mismatch";
       }
-      const code: ManualSectionRejectionCode | undefined =
-        isManualSectionRejectionCode(body.code) ? body.code : undefined;
-      localStorage.setItem(`${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`, JSON.stringify({
-        ...pendingRecord,
-        deliveryState: "rejected",
-        ...(code ? { failure: code } : {}),
-      }));
       emitManualSectionError({
         runId: input.runId,
         section: input.section,
@@ -685,6 +702,21 @@ async function submitManualSectionNow(input: {
     });
     return "offline";
   } catch {
+    if (terminalRejection) {
+      try {
+        localStorage.setItem(
+          `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`,
+          JSON.stringify(terminalRejection.record),
+        );
+      } catch {}
+      emitManualSectionError({
+        runId: input.runId,
+        section: input.section,
+        ...(terminalRejection.code ? { failure: terminalRejection.code } : {}),
+        message: `${manualSectionRejectionMessage(terminalRejection.code)} The current server values could not be refreshed in this tab; reload before retrying.`,
+      });
+      return terminalRejection.result;
+    }
     if (!identityIsCurrent()) return "identity-mismatch";
     try {
       if (capturedOwner === activeOwner) localStorage.setItem(`${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`, JSON.stringify(pendingRecord));

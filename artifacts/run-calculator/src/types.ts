@@ -566,6 +566,8 @@ export type SyncPayload = {
   // change vanished" lost-update). Only used to BLOCK overwriting strictly-newer
   // local values; absent/equal entries fall back to the prior accept behavior.
   runValuesUpdatedAt?: Record<string, number>;
+  /** Server-owned per-run, per-field edit revisions for offline conflict checks. */
+  runValueFieldVersions?: Record<string, Partial<Record<keyof FormValues, number>>>;
   // Cases on skid + completed skids form one independently merged progress
   // register. Manual corrections advance correctionGeneration; automatic
   // tracking may only advance the generation it has already adopted.

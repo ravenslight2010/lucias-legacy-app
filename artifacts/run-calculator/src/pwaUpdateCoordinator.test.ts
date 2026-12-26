@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { confirmUpdateStartup, createUpdateCoordinator, prepareUpdatedWorker, UPDATE_STAGE_TIMEOUT_MS, WORKER_ACTIVATION_SETTLE_MS } from "./pwaUpdateCoordinator";
+import { confirmUpdateStartup, createUpdateCoordinator, prepareUpdatedWorker, PUBLISHED_BUILD_RETRY_DELAY_MS, UPDATE_STAGE_TIMEOUT_MS, WORKER_ACTIVATION_SETTLE_MS } from "./pwaUpdateCoordinator";
 import { updateAndReload } from "./pwaUpdateRecovery";
 
 beforeEach(() => vi.useFakeTimers());
@@ -21,13 +21,31 @@ describe("data-safe update coordinator", () => {
     }, vi.fn().mockResolvedValue(undefined), reload);
     expect(reload).not.toHaveBeenCalled();
   });
-  it("does not call an unavailable identity current and supports retry", async () => {
-    const identity = vi.fn().mockRejectedValueOnce(new Error("unavailable")).mockResolvedValue("old-build");
+  it("recovers when the published identity check fails once", async () => {
+    const identity = vi.fn()
+      .mockRejectedValueOnce(new Error("temporarily unavailable"))
+      .mockResolvedValue("new-build");
     const c = setup({ identity });
-    await c.check();
+    const checking = c.check();
+    await vi.advanceTimersByTimeAsync(PUBLISHED_BUILD_RETRY_DELAY_MS);
+    await checking;
+    expect(c.snapshot()).toMatchObject({ phase: "ready", target: "new-build" });
+    expect(identity).toHaveBeenCalledTimes(2);
+  });
+  it("does not call an unavailable identity current and supports retry", async () => {
+    const identity = vi.fn()
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockRejectedValueOnce(new Error("still unavailable"))
+      .mockResolvedValue("old-build");
+    const c = setup({ identity });
+    const checking = c.check();
+    await vi.advanceTimersByTimeAsync(PUBLISHED_BUILD_RETRY_DELAY_MS);
+    await checking;
     expect(c.snapshot()).toMatchObject({ phase: "failed", stage: "identity" });
+    expect(identity).toHaveBeenCalledTimes(2);
     await c.check();
     expect(c.snapshot().phase).toBe("current");
+    expect(identity).toHaveBeenCalledTimes(3);
   });
   it("requires the intended next-page identity before reporting completion", async () => {
     const c = setup();
@@ -177,8 +195,12 @@ describe("data-safe update coordinator", () => {
     const identity = vi.fn().mockResolvedValueOnce("new-build").mockRejectedValue(new Error());
     const c = setup({ identity });
     await c.check();
-    await c.check();
-    await c.update();
+    const failedCheck = c.check();
+    await vi.advanceTimersByTimeAsync(PUBLISHED_BUILD_RETRY_DELAY_MS);
+    await failedCheck;
+    const failedUpdate = c.update();
+    await vi.advanceTimersByTimeAsync(PUBLISHED_BUILD_RETRY_DELAY_MS);
+    await failedUpdate;
     expect(c.reload).not.toHaveBeenCalled();
   });
   it("waits for actual activation without relying on controlling, and times out retryably", async () => {

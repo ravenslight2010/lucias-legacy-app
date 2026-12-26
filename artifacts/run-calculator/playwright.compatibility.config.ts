@@ -19,8 +19,7 @@ const baseURL = releaseBrowserBaseUrl(
  * global setup and runs every project serially.
  *
  * These are responsive browser emulations. They do not represent physical
- * Android Chrome or iOS Safari/PWA evidence; those checks stay in the
- * environment-dependent device lanes.
+ * Android Chrome or iOS Safari/PWA evidence.
  */
 export default defineConfig({
   webServer: releaseBrowserWebServers(),

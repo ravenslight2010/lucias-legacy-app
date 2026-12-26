@@ -57,6 +57,21 @@ describe("run sync policy", () => {
       302,
     )).toBe(false);
   });
+  it("keeps a recent local edit when its stamp is only slightly ahead of server time", () => {
+    const serverNow = 1_700_000_000_000;
+    const localEditAt = serverNow + 250;
+    const local = { ...DEFAULT_VALUES, cycleSpeed: 31 };
+    const remote = { ...DEFAULT_VALUES, cycleSpeed: 30 };
+
+    expect(isRunValueStampAheadOfServerTime(localEditAt, serverNow)).toBe(false);
+    expect(acceptRemoteRunValueOnSync(
+      remote,
+      local,
+      serverNow - 500,
+      localEditAt,
+      serverNow,
+    )).toBe(false);
+  });
   it("retains a paused lifecycle when a same-start remote copy regresses it", () => {
     const local = { id: "a", brand: "A", flavor: "", startedAt: 10, pausedAt: 20, metaUpdatedAt: 20 };
     const remote = { id: "a", brand: "A", flavor: "", startedAt: 10, metaUpdatedAt: 30 };

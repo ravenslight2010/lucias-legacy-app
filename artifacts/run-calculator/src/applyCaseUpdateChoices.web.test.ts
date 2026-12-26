@@ -3,8 +3,8 @@
 // APPLY-side coverage for the web re-import case-update Accept/Keep dialog.
 // The offer BUILDER (src/importCaseUpdates.ts) is already tested; this file
 // proves the accepted choices actually REACH the run: home.tsx's
-// applyCaseUpdateChoices must write an accepted target through the normal
-// write paths (live form for the current run, saveRunValues for others),
+// applyCaseUpdateChoices must write an accepted target through the journaled
+// persistence path (live form for the current run, saved values otherwise),
 // leave Keep runs untouched, and advance the per-run LWW edit stamp
 // (markRunValuesUpdated) so the sync merge doesn't revert the new count.
 //
@@ -78,6 +78,8 @@ type Env = {
 type Recorded = {
   setValueCalls: { field: string; value: unknown; opts: unknown }[];
   saveRunValuesCalls: { runId: string; values: FormValues }[];
+  journaledRunValuesCalls: { runId: string; before: FormValues; next: FormValues }[];
+  persistedJournalCalls: { runId: string; pending: unknown }[];
   loadRunValuesCalls: string[];
   markCalls: { runId: string; at: number }[];
   setPromptCalls: unknown[];
@@ -89,11 +91,14 @@ type Recorded = {
 };
 
 let compiledFunction = "";
+let compiledJournalHelper = "";
 
 function runApply(env: Env): Recorded {
   const rec: Recorded = {
     setValueCalls: [],
     saveRunValuesCalls: [],
+    journaledRunValuesCalls: [],
+    persistedJournalCalls: [],
     loadRunValuesCalls: [],
     markCalls: [],
     setPromptCalls: [],
@@ -122,6 +127,17 @@ function runApply(env: Env): Recorded {
       rec.saveRunValuesCalls.push({ runId, values: { ...values } });
       rec.saved[runId] = { ...values };
     },
+    queueRunValueEdits: (runId: string, before: FormValues, next: FormValues) => {
+      rec.journaledRunValuesCalls.push({ runId, before: { ...before }, next: { ...next } });
+      return { runId, before, next };
+    },
+    markPendingRunValueEditsPersisted: (pending: { runId: string }, next: FormValues) => ({
+      ...pending,
+      next,
+      persisted: true,
+    }),
+    saveRunValueLocalEdits: (runId: string, pending: unknown) =>
+      rec.persistedJournalCalls.push({ runId, pending }),
     loadRunValues: (runId: string) => {
       rec.loadRunValuesCalls.push(runId);
       return { ...(rec.saved[runId] ?? {}) };
@@ -146,6 +162,7 @@ function runApply(env: Env): Recorded {
 ${Object.keys(deps)
   .map((k) => `const ${k} = __deps.${JSON.stringify(k).slice(1, -1)};`)
   .join("\n")}
+${compiledJournalHelper}
 ${compiledFunction}
 applyCaseUpdateChoices();
 `;
@@ -187,7 +204,11 @@ beforeAll(async () => {
   // Fail fast (with a clear message) if the real function can't be found.
   const source = fs.readFileSync(HOME_FILE, "utf8");
   const functionText = extractFunctionText(source, "applyCaseUpdateChoices");
+  const journalHelperText = extractFunctionText(source, "saveJournaledRunValues");
   compiledFunction = (await transformWithEsbuild(functionText, HOME_FILE, {
+    target: "es2020",
+  })).code;
+  compiledJournalHelper = (await transformWithEsbuild(journalHelperText, HOME_FILE, {
     target: "es2020",
   })).code;
   extractionOk = true;
@@ -200,7 +221,7 @@ describe("applyCaseUpdateChoices (real home.tsx code) — accepted counts reach 
     expect(extractionOk).toBe(true);
   });
 
-  it("ACCEPT for the CURRENT run goes through the live form, then flushes to saveRunValues", () => {
+  it("ACCEPT for the CURRENT run uses the live form and journals before saving", () => {
     const rec = runApply(baseEnv({ "run-current": true, "run-other": false }));
 
     // The live form was updated (so the on-screen field shows the new target)…
@@ -216,9 +237,15 @@ describe("applyCaseUpdateChoices (real home.tsx code) — accepted counts reach 
       notes: "live form",
     });
     expect(rec.saved["run-current"].casesNeeded).toBe(80);
+    expect(rec.journaledRunValuesCalls).toEqual([{
+      runId: "run-current",
+      before: { casesNeeded: 50, casesPerSkid: 20, notes: "live form" },
+      next: { casesNeeded: 80, casesPerSkid: 20, notes: "live form" },
+    }]);
+    expect(rec.persistedJournalCalls).toHaveLength(1);
   });
 
-  it("ACCEPT for a NON-current run merges casesNeeded into its saved values without touching other fields", () => {
+  it("ACCEPT for a NON-current run journals its saved values without touching other fields", () => {
     const rec = runApply(baseEnv({ "run-current": false, "run-other": true }));
 
     // The live form is NOT touched for another run's update.
@@ -234,6 +261,12 @@ describe("applyCaseUpdateChoices (real home.tsx code) — accepted counts reach 
       casesPerSkid: 25,
       notes: "other run",
     });
+    expect(rec.journaledRunValuesCalls).toEqual([{
+      runId: "run-other",
+      before: { casesNeeded: 40, casesPerSkid: 25, notes: "other run" },
+      next: { casesNeeded: 60, casesPerSkid: 25, notes: "other run" },
+    }]);
+    expect(rec.persistedJournalCalls).toHaveLength(1);
   });
 
   it("KEEP leaves that run completely untouched (no write, no stamp)", () => {
@@ -242,6 +275,7 @@ describe("applyCaseUpdateChoices (real home.tsx code) — accepted counts reach 
     // run-other was kept: never loaded, never saved, never stamped.
     expect(rec.loadRunValuesCalls).not.toContain("run-other");
     expect(rec.saveRunValuesCalls.map((c) => c.runId)).not.toContain("run-other");
+    expect(rec.journaledRunValuesCalls.map((c) => c.runId)).not.toContain("run-other");
     expect(rec.markCalls.map((c) => c.runId)).not.toContain("run-other");
     expect(rec.saved["run-other"].casesNeeded).toBe(40);
   });
@@ -276,6 +310,8 @@ describe("applyCaseUpdateChoices (real home.tsx code) — accepted counts reach 
     // Keep All: no writes, no stamps, no push, no toast.
     expect(rec.setValueCalls).toEqual([]);
     expect(rec.saveRunValuesCalls).toEqual([]);
+    expect(rec.journaledRunValuesCalls).toEqual([]);
+    expect(rec.persistedJournalCalls).toEqual([]);
     expect(rec.markCalls).toEqual([]);
     expect(rec.schedulePushCalls).toEqual([]);
     expect(rec.toasts).toEqual([]);

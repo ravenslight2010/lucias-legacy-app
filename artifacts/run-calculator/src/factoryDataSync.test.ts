@@ -449,6 +449,41 @@ describe("memory directory and scoped durable commands", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(pending()).toHaveLength(2);
   });
+  it("reloads an unavailable directory after reconnect before flushing retained commands", async () => {
+    const retainedValue = ["Retained after reconnect"];
+    const baseline = ["Canonical"];
+    const rejectedWrite = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
+      response({}, init?.method === "PUT" ? 503 : 200));
+    vi.stubGlobal("fetch", rejectedWrite);
+    putFactoryKey(STOP_REASONS_KEY, retainedValue);
+    await flushFactoryQueue();
+    expect(pending()).toHaveLength(1);
+
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    }));
+    await expect(fetchFactoryData()).rejects.toThrow("Failed to fetch");
+    expect(factoryDirectoryState().status).toBe("unavailable");
+
+    const recoveredAt = new Date(Date.now() - 60_000).toISOString();
+    const reconnectFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === "PUT"
+        ? ack(init)
+        : response({
+            data: {
+              [STOP_REASONS_KEY]: { value: baseline, updatedAt: recoveredAt },
+            },
+          }));
+    vi.stubGlobal("fetch", reconnectFetch);
+    window.dispatchEvent(new Event("online"));
+
+    await vi.waitFor(() => {
+      expect(factoryDirectoryState().status).toBe("ready");
+      expect(pending()).toHaveLength(0);
+    });
+    expect(reconnectFetch.mock.calls.map(([, init]) => init?.method ?? "GET"))
+      .toEqual(["GET", "PUT"]);
+  });
   it("does not continue a rejected pass into a different scope", async () => {
     let release!: (res: Response) => void;
     const fetcher = vi.fn(() => new Promise<Response>((resolve) => { release = resolve; }));

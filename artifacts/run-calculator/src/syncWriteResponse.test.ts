@@ -446,6 +446,7 @@ describe("consumeSyncWriteResponse", () => {
     expect(SYNC_DELTA_MAP_SECTIONS).toEqual([
       "runValues",
       "runValuesUpdatedAt",
+      "runValueFieldVersions",
       "packagingProgress",
     ]);
     const base = {
@@ -460,6 +461,10 @@ describe("consumeSyncWriteResponse", () => {
       },
       runValues: { r1: { casesNeeded: 10 }, r2: { casesNeeded: 20 } },
       runValuesUpdatedAt: { r1: 1, r2: 1 },
+      runValueFieldVersions: {
+        r1: { casesNeeded: 1 },
+        r2: { casesNeeded: 1 },
+      },
       packagingProgress: { r1: { skidsCompleted: 1 }, r2: { skidsCompleted: 2 } },
       history: [{ message: "preserved" }],
     };
@@ -467,6 +472,7 @@ describe("consumeSyncWriteResponse", () => {
       ...base,
       runValues: { r1: { casesNeeded: 11 } },
       runValuesUpdatedAt: { r1: 2 },
+      runValueFieldVersions: { r1: { casesNeeded: 2 } },
       packagingProgress: { r1: { skidsCompleted: 3 } },
     };
     const baseId = await syncPayloadSnapshotId(base as any);
@@ -481,6 +487,10 @@ describe("consumeSyncWriteResponse", () => {
       data: {
         runValues: { r1: { casesNeeded: 11 }, r2: null },
         runValuesUpdatedAt: { r1: 2, r2: null },
+        runValueFieldVersions: {
+          r1: { casesNeeded: 2 },
+          r2: null,
+        },
         packagingProgress: { r1: { skidsCompleted: 3 }, r2: null },
       },
     })).resolves.toEqual(target);

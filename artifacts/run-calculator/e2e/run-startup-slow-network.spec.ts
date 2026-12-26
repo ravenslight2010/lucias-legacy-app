@@ -886,16 +886,36 @@ test("reload preserves a started Run while its Sauce chunk is held in desktop We
     await expect(pauseRun).toBeEnabled({ timeout: 20_000 });
     await expect(targetCases).toHaveValue("30");
     await expect(completedCases).toHaveText("12");
-    const startedAtBeforeRelease = await readRunStartedAt(page, runOne);
-    expect(startedAtBeforeRelease).toEqual(expect.any(Number));
-    const runStateBeforeRelease = {
-      ...startedRunCanonicalState,
-      startedAt: startedAtBeforeRelease,
-    };
+    // Resume applies a server-owned lifecycle timestamp. The page first shows
+    // an optimistic local timestamp, which can precede the server's accepted
+    // effective time by a few milliseconds. Wait for the canonical lifecycle
+    // receipt, then require the page to adopt that exact frame.
     await expect.poll(
-      () => readCanonicalRunState(page, fixtureDate!, runOne),
+      async () => {
+        const canonical = await readCanonicalRunState(page, fixtureDate!, runOne);
+        return typeof canonical?.startedAt === "number"
+          && canonical.startedAt !== startedAtBeforeReload
+          && canonical.casesNeeded === startedRunCanonicalState.casesNeeded
+          && canonical.skidsCompleted === startedRunCanonicalState.skidsCompleted
+          && canonical.casesOnCurrentSkid === startedRunCanonicalState.casesOnCurrentSkid
+          ? canonical.startedAt
+          : null;
+      },
       { timeout: 20_000, intervals: [250, 500, 1_000] },
-    ).toEqual(runStateBeforeRelease);
+    ).not.toBeNull();
+    const runStateBeforeRelease = await readCanonicalRunState(page, fixtureDate!, runOne);
+    expect(runStateBeforeRelease).toEqual({
+      ...startedRunCanonicalState,
+      startedAt: expect.any(Number),
+    });
+    if (!runStateBeforeRelease) {
+      throw new Error("The resumed run had no canonical state after its lifecycle acknowledgement.");
+    }
+    expect(runStateBeforeRelease.startedAt).not.toBe(startedAtBeforeReload);
+    await expect.poll(
+      () => readRunStartedAt(page, runOne),
+      { timeout: 20_000, intervals: [250, 500, 1_000] },
+    ).toBe(runStateBeforeRelease.startedAt);
 
     releaseChunk();
     await page.getByTestId("tab-sauce").click();
@@ -908,7 +928,7 @@ test("reload preserves a started Run while its Sauce chunk is held in desktop We
     await expect(targetCases).toHaveValue("30");
     await expect(completedCases).toHaveText("12");
     expect(await readSelectedRunId(page)).toBe(runOne);
-    expect(await readRunStartedAt(page, runOne)).toBe(startedAtBeforeRelease);
+    expect(await readRunStartedAt(page, runOne)).toBe(runStateBeforeRelease.startedAt);
     await expect.poll(
       () => readCanonicalRunState(page, fixtureDate!, runOne),
       { timeout: 20_000, intervals: [250, 500, 1_000] },
@@ -940,7 +960,7 @@ test("reload preserves a started Run while its Sauce chunk is held in desktop We
         },
         beforeOptionalPanelRelease: {
           selectedRunId: runOne,
-          startedAt: startedAtBeforeRelease,
+          startedAt: runStateBeforeRelease.startedAt,
           casesNeeded: 30,
           casesCompleted: 12,
         },

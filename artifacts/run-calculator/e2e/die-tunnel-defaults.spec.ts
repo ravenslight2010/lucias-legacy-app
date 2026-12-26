@@ -73,22 +73,53 @@ async function signUpAndDismissOnboarding(
 }
 
 async function openRunForm(page: Page): Promise<void> {
-  // Line settings are supervisor-gated. Fresh test users can unlock the
-  // local supervisor mode with the documented default PIN.
+  // The first account in an isolated lane is a manager and already has access
+  // to line settings. Later accounts use the normal supervisor PIN flow.
+  // A reload can render the default operator control before /api/me finishes,
+  // so wait for the authenticated shell to settle before choosing a role path.
+  await expect(page.getByTestId("app-loading")).toBeHidden();
+  const managerAccount = page.getByRole("button", { name: "Manager account", exact: true });
   const mode = page.getByRole("button", { name: "Enter supervisor mode", exact: true });
-  await expect(mode).toBeVisible();
-  await mode.click();
-  await page.getByRole("heading", { name: "Supervisor Access" }).waitFor({ state: "visible" });
-  await page.locator('input[type="password"]').fill("1234");
-  await page.getByRole("button", { name: "Unlock", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Exit supervisor mode", exact: true }))
-    .toBeVisible();
+  await expect(managerAccount.or(mode)).toBeVisible();
+  if (!(await managerAccount.isVisible())) {
+    await mode.click();
+    await page.getByRole("heading", { name: "Supervisor Access" }).waitFor({ state: "visible" });
+    await page.locator('input[type="password"]').fill("1234");
+    await page.getByRole("button", { name: "Unlock", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Exit supervisor mode", exact: true }))
+      .toBeVisible();
+  }
 
   // Die selection and the line-setting inputs are part of the Run tab's
   // collapsed Line Setup section.
   await page.locator('[data-testid="tab-run"]').click();
   await page.locator("summary", { hasText: "Line Setup" }).click();
   await page.getByText("Die Type", { exact: true }).waitFor({ state: "visible" });
+}
+
+async function waitForCanonicalRunValues(
+  page: Page,
+  runId: string,
+  expected: Record<string, number>,
+): Promise<void> {
+  await expect.poll(async () => {
+    const response = await page.request.get(
+      `/api/sync/today?today=${localDate()}`,
+      { headers: { "cache-control": "no-cache" } },
+    );
+    if (!response.ok()) return false;
+    const canonical = await response.json() as {
+      dayState?: { runs?: Array<{ id?: string }> };
+      runValues?: Record<string, Record<string, unknown>>;
+    };
+    return canonical.dayState?.runs?.some((run) => run.id === runId) === true
+      && Object.entries(expected).every(([field, value]) =>
+        canonical.runValues?.[runId]?.[field] === value,
+      );
+  }, {
+    timeout: 25_000,
+    message: "the selected run did not adopt its first canonical form values",
+  }).toBe(true);
 }
 
 async function seedDieTypes(): Promise<void> {
@@ -172,6 +203,11 @@ test.describe("run-form die defaults and split timer", () => {
     // behind a connected client can leave a different blank run selected.
     await page.getByRole("button", { name: "Dough", exact: true }).click();
     await page.getByTestId("input-casesNeeded").fill("50");
+    const runId = await page.getByTestId("run-identity").getAttribute("data-run-id");
+    if (!runId) throw new Error("Selected run identity is missing");
+    // The first edit creates the server record for a fresh blank run. Wait for
+    // that receipt before the remaining setup edits can see a stale seed frame.
+    await waitForCanonicalRunValues(page, runId, { casesNeeded: 50 });
     await page.getByRole("spinbutton", { name: "Crusts Per Cycle", exact: true }).fill("2");
     await page.getByRole("spinbutton", { name: "Cycle Speed (cyc/min)", exact: true }).fill("10");
     await page.getByRole("spinbutton", { name: "Speed Adjustment", exact: true }).fill("1");
@@ -183,10 +219,10 @@ test.describe("run-form die defaults and split timer", () => {
     const pressOven = page.getByLabel("Press / Oven transit (min)");
     const frontline = page.getByLabel("Frontline transit (min)");
     await pressOven.fill("0.1");
+    await expect(pressOven).toHaveValue("0.1");
     await frontline.fill("0.1");
+    await expect(frontline).toHaveValue("0.1");
     await frontline.blur();
-    const runId = (await page.getByTestId("run-identity").getAttribute("data-run-id"))!;
-    expect(runId).toBeTruthy();
     let lastServerEvidence: Record<string, unknown> | null = null;
     try {
       await expect.poll(async () => {
@@ -247,6 +283,22 @@ test.describe("run-form die defaults and split timer", () => {
           requestedRunId: id,
           selectedRunId: selected?.id,
           localValues: pick(values),
+          localStamp: read("run-calc-runvalues-updated")[id],
+          fieldVersions: (() => {
+            const versions = read("run-calc-runvalues-field-versions")[id] as
+              Record<string, unknown> | undefined;
+            return versions ? {
+              pressOvenMin: versions.pressOvenMin,
+              frontlineMin: versions.frontlineMin,
+            } : null;
+          })(),
+          pendingFields: (() => {
+            const edits = read(`run-calc-runvalues-local-edits:${id}`);
+            return {
+              pressOvenMin: edits.pressOvenMin ?? null,
+              frontlineMin: edits.frontlineMin ?? null,
+            };
+          })(),
           syncStatus: document.querySelector('[data-testid="sync-status-button"]')
             ?.getAttribute("aria-label"),
         };

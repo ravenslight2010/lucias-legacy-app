@@ -299,12 +299,16 @@ test.afterAll(async () => {
   }
 });
 
-test("manager gets Mauro's three products in review; source audit calls are read-only", async ({
+/**
+ * Optional private-corpus qualification helper. Routine regression coverage
+ * uses the synthetic equivalent below and never reads private source files.
+ */
+export async function runPrivateMauroWorkbookQualification({
   page,
   browserName,
-}) => {
-  // Preserved as blocked real-source coverage, not a synthetic/provider pass.
-  // Fail closed even if a different config accidentally selects this case.
+}: { page: Page; browserName: BrowserName }): Promise<void> {
+  // Keep this optional qualification fail-closed against unapproved source
+  // audits and provider calls.
   blockUnapprovedRealSourceAudit();
   test.setTimeout(60 * 60 * 1_000);
   const engine = browserName as BrowserName;
@@ -767,7 +771,7 @@ test("manager gets Mauro's three products in review; source audit calls are read
     (entry.status === "AI_EMPTY" &&
       Array.isArray(entry.failureCodes) && entry.failureCodes.includes("AI_EMPTY_OUTPUT")),
   )).toBe(true);
-});
+}
 
 test("manager gets three synthetic products in review; cancel is read-only", async ({
   page,

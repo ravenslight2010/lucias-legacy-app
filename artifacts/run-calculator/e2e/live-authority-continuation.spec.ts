@@ -290,15 +290,20 @@ async function readPendingManual(
   runId: string,
   section: string,
   scope: "live" | "sandbox" = "live",
+  id?: string,
 ): Promise<ManualPending | null> {
-  return await page.evaluate(({ owner, targetRun, targetSection }) => {
+  return await page.evaluate(({ owner, targetRun, targetSection, targetId }) => {
     const prefix = `run-calculator:manual-section-pending:v1:${owner}:`;
     for (let index = 0; index < localStorage.length; index++) {
       const key = localStorage.key(index);
       if (!key?.startsWith(prefix)) continue;
       try {
         const record = JSON.parse(localStorage.getItem(key) ?? "null");
-        if (record?.runId === targetRun && record?.section === targetSection) {
+        if (
+          record?.runId === targetRun
+          && record?.section === targetSection
+          && (!targetId || record?.id === targetId)
+        ) {
           return {
             id: String(record.id ?? ""),
             owner: String(record.owner ?? ""),
@@ -312,7 +317,7 @@ async function readPendingManual(
       } catch {}
     }
     return null;
-  }, { owner: `${scope}:${ownerId}`, targetRun: runId, targetSection: section });
+  }, { owner: `${scope}:${ownerId}`, targetRun: runId, targetSection: section, targetId: id });
 }
 
 async function close(fixture?: FixturePage): Promise<void> {
@@ -487,17 +492,43 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
       expect(heldResult.response?.status).toBe(409);
       expect((heldResult.response?.json as { code?: string } | undefined)?.code)
         .toBe("section_changed");
-      const selectedRun = await canonical(b.page, date);
-      expect(selectedRun.runValues[runIds[0]]?.casesOnCurrentSkid).toBe(2);
-      await expect(b.page.getByTestId("input-casesNeeded")).toHaveValue("220");
-      const retained = await readPendingManual(b.page, b.userId, runIds[0], "packaging");
-      expect(retained).toMatchObject({
+      const retainedExpectation = {
         owner: `live:${b.userId}`,
         runId: runIds[0],
         section: "packaging",
         values: { casesOnCurrentSkid: 1 },
         deliveryState: "rejected",
-      });
+      };
+      const observedDeliveryStates = new Set<string>();
+      const readTrackedPendingManual = async () => {
+        const record = await readPendingManual(
+          b.page, b.userId, runIds[0], "packaging", "live", held.body.id,
+        );
+        observedDeliveryStates.add(record?.deliveryState ?? "unset");
+        return record;
+      };
+      const expectRejectedManualToRemainVisible = async () => {
+        try {
+          await expect.poll(readTrackedPendingManual, { timeout: API_TIMEOUT })
+            .toMatchObject(retainedExpectation);
+        } catch (error) {
+          throw new Error(
+            `Rejected Packaging correction was not retained; observed delivery states: ${[...observedDeliveryStates].join(", ")}`,
+            { cause: error },
+          );
+        }
+      };
+      // Check the rejection before the canonical refresh and again afterward:
+      // the server conflict must remain reviewable across the run handoff.
+      await expectRejectedManualToRemainVisible();
+      const selectedRun = await canonical(b.page, date);
+      expect(selectedRun.runValues[runIds[0]]?.casesOnCurrentSkid).toBe(2);
+      await expect(b.page.getByTestId("input-casesNeeded")).toHaveValue("220");
+      await expectRejectedManualToRemainVisible();
+      const retained = await readPendingManual(
+        b.page, b.userId, runIds[0], "packaging", "live", held.body.id,
+      );
+      expect(retained).toMatchObject(retainedExpectation);
       await b.page.getByTestId("sync-status-button").click({ timeout: ACTION_TIMEOUT });
       await expect(b.page.getByText(/Saved manual corrections|Review required/i).first())
         .toBeVisible({ timeout: ACTION_TIMEOUT });

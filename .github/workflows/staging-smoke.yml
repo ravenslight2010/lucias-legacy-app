@@ -1,0 +1,32 @@
+name: Staging smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Hosted app URL
+        required: true
+        type: string
+  schedule:
+    - cron: "15 8 * * 1-5"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Hosted app answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe the hosted app
+        env:
+          BASE_URL: ${{ inputs.base_url || 'http://127.0.0.1:5173' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BASE_URL" ] || [ "$BASE_URL" = "http://127.0.0.1:5173" ]; then
+            echo "No hosted URL configured. Set base_url when dispatching."
+            exit 0
+          fi
+          curl -fsS "$BASE_URL/" -o /dev/null
+          curl -fsS "$BASE_URL/api/readyz" -o /dev/null || curl -fsS "${BASE_URL%:*}:8080/api/readyz" -o /dev/null

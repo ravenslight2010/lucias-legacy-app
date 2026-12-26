@@ -228,7 +228,7 @@ async function seedFivePendingRuns(
     ...DEFAULT_VALUES,
     casesNeeded: 1_000,
     // Avoid landing on a full-skid boundary before the early progress sample.
-    casesPerSkid: 4,
+    casesPerSkid: 5,
     skidsCompleted: 0,
     casesOnCurrentSkid: 0,
     pizzasPerCase: 1,

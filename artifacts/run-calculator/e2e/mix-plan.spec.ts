@@ -266,6 +266,7 @@ async function seedLiveRunBeforeAppLoad(
  * the blank remote run.
  */
 async function stampLocalFixtureForReload(page: Page): Promise<void> {
+  const appliedMarker = `run-calc-fixture-applied-${uid()}`;
   const fixture = await page.evaluate(() => {
     const keys = Object.keys(localStorage).filter((key) =>
       key === "run-calc-day" ||
@@ -298,9 +299,13 @@ async function stampLocalFixtureForReload(page: Page): Promise<void> {
   // snapshot, not the browser's localStorage. Persist the same stamped fixture
   // before a reload or a live Mixes assertion can ask for a fresh snapshot.
   await dbSeedCanonicalDayFromPage(page);
-  await page.addInitScript((saved) => {
+  await page.addInitScript(({ saved, marker }) => {
     // Seed before React/auth/sync boot. Startup may reconcile and clear an
     // authenticated blank baseline before a normal evaluate() can win.
+    // This fixture belongs to the next reload only. Replaying it on later
+    // reloads can restore pre-lifecycle run metadata over canonical state.
+    if (sessionStorage.getItem(marker) === "applied") return;
+    sessionStorage.setItem(marker, "applied");
     const now = Date.now() + 60_000;
     try {
       for (const [key, value] of Object.entries(saved)) {
@@ -322,7 +327,7 @@ async function stampLocalFixtureForReload(page: Page): Promise<void> {
         localStorage.setItem("run-calc-runvalues-updated", JSON.stringify(updated));
       }
     } catch {}
-  }, fixture);
+  }, { saved: fixture, marker: appliedMarker });
 }
 
 async function waitForLocalRunEnded(page: Page, runId: string): Promise<void> {
@@ -1218,6 +1223,10 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         runCount: 2,
       });
       await waitForCurrentRun(page, secondRunId!);
+      await expect(page.getByTestId("run-identity")).toHaveAttribute(
+        "data-run-id",
+        secondRunId!,
+      );
 
       const brandInput = page.locator('input[placeholder="Brand…"]').first();
       await brandInput.waitFor({ state: "visible", timeout: 10_000 });
@@ -1230,6 +1239,32 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await expect(addBrandOption).toBeVisible();
       await addBrandOption.click();
       await expect(brandInput).toHaveValue(brand2);
+
+      await expect.poll(async () => page.evaluate((runId) => {
+        const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
+          currentIndex?: number;
+          runs?: Array<{ id?: string; brand?: string }>;
+        };
+        const values = JSON.parse(localStorage.getItem(`run-calc-run-${runId}`) ?? "{}") as
+          Record<string, unknown>;
+        return {
+          selectedRunId: day.runs?.[day.currentIndex ?? 0]?.id,
+          runBrand: day.runs?.find((run) => run.id === runId)?.brand,
+          values: {
+            pep1Type: values.pep1Type,
+            pep1OzPerPizza: values.pep1OzPerPizza,
+            pizzasPerCase: values.pizzasPerCase,
+          },
+        };
+      }, secondRunId), { timeout: 20_000 }).toMatchObject({
+        selectedRunId: secondRunId,
+        runBrand: brand2,
+        values: {
+          pep1Type: ingredient,
+          pep1OzPerPizza: 1,
+          pizzasPerCase: 8,
+        },
+      });
 
       // Let the selected profile's run values reach the canonical snapshot
       // before editing cases, so a delayed profile application cannot reset

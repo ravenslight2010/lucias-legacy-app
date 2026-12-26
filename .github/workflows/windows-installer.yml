@@ -1,0 +1,82 @@
+name: Windows installer
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "Get-Legacy.cmd"
+      - "scripts/legacy/**"
+      - ".github/workflows/windows-installer.yml"
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install-and-run:
+    name: Install checked revision and confirm it serves any login
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the installer
+        shell: cmd
+        env:
+          CI: "1"
+          LEGACY_INSTALLER_REF: "${{ github.event.pull_request.head.sha || github.sha }}"
+          LEGACY_INSTALLER_REPOSITORY: "${{ github.event.pull_request.head.repo.full_name || github.repository }}"
+        run: Get-Legacy.cmd
+      - name: Confirm dependencies, SYSTEM task, and that the app answers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw "node was not installed" }
+          if (-not (Test-Path "C:\runcalc\legacy\app\package.json")) { throw "app payload missing" }
+          $task = Get-ScheduledTask -TaskName "LuciaLegacyApp"
+          $user = $task.Principal.UserId
+          if ($user -ne "SYSTEM" -and $user -ne "NT AUTHORITY\SYSTEM") {
+            throw "LuciaLegacyApp runs as $user, not SYSTEM. It will not start for every login."
+          }
+          Write-Host "Task principal: $user"
+          $web = Invoke-WebRequest http://127.0.0.1:5173/ -UseBasicParsing -TimeoutSec 20
+          if ($web.StatusCode -ne 200) { throw "web returned $($web.StatusCode)" }
+          $api = Invoke-WebRequest http://127.0.0.1:8080/api/livez -UseBasicParsing -TimeoutSec 20
+          if ($api.StatusCode -ne 200) { throw "livez returned $($api.StatusCode)" }
+          Write-Host "Installer served the app under the SYSTEM task."
+          $envFile = Get-Content "C:\runcalc\legacy\config\.env"
+          $code = ($envFile | Where-Object { $_ -match '^STAFF_SIGNUP_CODE=' } | Select-Object -First 1)
+          if (-not $code) { throw "Installer did not write STAFF_SIGNUP_CODE" }
+          $accessCode = $code.Split('=', 2)[1].Trim()
+          $managerName = ($envFile | Where-Object { $_ -match '^INITIAL_MANAGER_USERNAME=' } | Select-Object -First 1)
+          $managerCode = ($envFile | Where-Object { $_ -match '^INITIAL_MANAGER_ACCESS_CODE=' } | Select-Object -First 1)
+          if (-not $managerName -or -not $managerCode) { throw "Installer did not write the initial manager username and code" }
+          $body = @{
+            username = $managerName.Split('=', 2)[1].Trim()
+            password = "first-manager-pass"
+            accessCode = $managerCode.Split('=', 2)[1].Trim()
+          } | ConvertTo-Json
+          try {
+            $signup = Invoke-WebRequest http://127.0.0.1:8080/api/auth/sign-up -Method POST -Body $body -ContentType "application/json" -UseBasicParsing -TimeoutSec 30
+          } catch {
+            $detail = $_.Exception.Message
+            if ($_.ErrorDetails.Message) { $detail = $_.ErrorDetails.Message }
+            throw "First user sign-up failed: $detail"
+          }
+          if ($signup.StatusCode -ne 201) { throw "Sign-up returned $($signup.StatusCode)" }
+          $signupResult = $signup.Content | ConvertFrom-Json
+          if (-not $signupResult.token) { throw "Sign-up response did not include a session token" }
+          if ($signupResult.user.role -ne "manager") { throw "First user was not manager: $($signupResult.user.role)" }
+          $me = Invoke-WebRequest http://127.0.0.1:8080/api/me -Headers @{ Authorization = "Bearer $($signupResult.token)" } -UseBasicParsing -TimeoutSec 20
+          $meResult = $me.Content | ConvertFrom-Json
+          if ($meResult.role -ne "manager") { throw "Authenticated user was not manager: $($meResult.role)" }
+          Write-Host "First user signed up and authenticated as manager."
+      - name: Upload installer logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-logs
+          path: C:\runcalc\legacy\logs
+          if-no-files-found: ignore

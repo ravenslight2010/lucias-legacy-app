@@ -142,7 +142,5 @@ export default defineConfig({
       "tablet-portrait-webkit",
       "tablet-landscape-webkit",
     ],
-    physicalAndroidChrome: "not applicable",
-    physicalIosSafariPwa: "not applicable",
   },
 });

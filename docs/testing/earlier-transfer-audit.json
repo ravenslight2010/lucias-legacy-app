@@ -96,7 +96,7 @@
       "evidence": [
         {
           "path": "scripts/src/ci-workflows.test.mjs",
-          "title": "one automatic orchestrator runs all gates on pull requests and main"
+          "title": "one automatic orchestrator runs all gates on branch pushes"
         }
       ]
     },

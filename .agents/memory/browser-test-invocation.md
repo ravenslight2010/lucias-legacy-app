@@ -83,3 +83,8 @@ workspace dependencies and can fail before the runner writes a report.
 
 **How to apply:** Create a uniquely named temporary directory inside the
 package root, point the runner at it, and remove it in a `finally` block.
+Every `@focused-only` browser case needs a named automated lane.
+
+**Why:** Full Chromium/WebKit inventory contracts intentionally exclude focused cases, so a tagged test can disappear from the default suite unless a focused CI lane selects it.
+
+**How to apply:** When adding or converting a focused regression, assign its Playwright config and grep/project selection in the CI matrix and keep the skip/lane inventory test aligned.

@@ -5,8 +5,6 @@ import { webkitLaunchOptions } from "./e2e/webkit-runtime";
 const baseURL =
   process.env.PLAYWRIGHT_BASE_URL ?? `https://${process.env.REPLIT_DEV_DOMAIN}`;
 const webkitOptions = webkitLaunchOptions();
-const realMobileBrowserWsEndpoint =
-  process.env.PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT;
 
 /**
  * Phone layout checks must never reuse the main Playwright configuration:
@@ -38,7 +36,8 @@ export default defineConfig({
       name: "chromium",
       testMatch: ["live-sauce-dough-phone.spec.ts", "phone-layout.spec.ts"],
       use: {
-        ...devices["Desktop Chrome"],
+        ...devices["Pixel 5"],
+        viewport: { width: 390, height: 844 },
         launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
       },
     },
@@ -69,23 +68,5 @@ export default defineConfig({
         launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
       },
     },
-    // A device service supplies a Playwright/CDP endpoint connected to Android
-    // Chrome on a physical device. Do not replace this with a Playwright device
-    // descriptor: desktop Chromium emulation cannot open a software keyboard.
-    // Physical iOS Safari/PWA evidence uses playwright.ios-safari-pwa.config.ts
-    // and its separate endpoint/output directory.
-    ...(realMobileBrowserWsEndpoint
-      ? [
-          {
-            name: "real-mobile-chromium",
-            testMatch: ["phone-layout.spec.ts", "sync-convergence.spec.ts"],
-            use: {
-              connectOptions: {
-                wsEndpoint: realMobileBrowserWsEndpoint,
-              },
-            },
-          },
-        ]
-      : []),
   ],
 });

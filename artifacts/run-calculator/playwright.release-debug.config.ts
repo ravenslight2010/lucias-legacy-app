@@ -4,7 +4,6 @@ import {
   PLAYWRIGHT_PREFLIGHT_IGNORED_SPEC_FILES,
   validateBrowserSpecSyntaxDirectory,
 } from "./e2e/validate-browser-spec-syntax";
-import { BLOCKED_REAL_SOURCE_WORKBOOK_CASE_PATTERN } from "../../scripts/src/full-browser-case-contract.mjs";
 import {
   releaseBrowserBaseUrl,
   releaseBrowserWebServers,
@@ -51,10 +50,6 @@ export default defineConfig({
     },
   },
   testIgnore: ["calendar.spec.ts", "release-webkit-smoke.spec.ts"],
-  grepInvert: new RegExp(
-    `${BLOCKED_REAL_SOURCE_WORKBOOK_CASE_PATTERN.source}|` +
-    /@real-mobile-browser (?:physical Android Chrome|queued Target Cases edit survives an Android Chrome process restart)/.source,
-  ),
   projects: [
     {
       name: "chromium",

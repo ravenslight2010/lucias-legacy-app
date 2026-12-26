@@ -27,21 +27,19 @@ PostgreSQL, connect to a database, or run synthetic load.
 
 ## Remaining risks, ranked by impact and evidence
 
-1. **Physical device and operating-system lifecycle behavior — high impact,
-   unavailable evidence.** CI runs browser emulation and selected WebKit/PWA
-   projects. Physical Android Chrome and iOS Safari/PWA jobs are optional and
-   report `NOT RUN` when device services are not configured. Emulation does not
-   prove real device sleep, background suspension, storage pressure, or
-   installed-PWA behavior. No native mobile app is present in this V1 suite.
+1. **Native device and operating-system lifecycle behavior — not part of the
+   automated V1 contract.** The optional physical-device workflow and endpoint
+   checks were removed. CI runs browser emulation only; it does not claim real
+   device sleep, background suspension, storage pressure, or installed-PWA
+   behavior. No native mobile app is present in this V1 suite.
 2. **Production capacity and real infrastructure — high impact, intentionally
    unproven.** `load-tests/OVERLOAD-TEST-REPORT.md` labels its measurements as
    local synthetic evidence and explicitly excludes production capacity,
    deployed machine size, remote database/network latency, and service-level
    guarantees. Do not use those timings as a production guarantee.
-3. **Cross-browser breadth — medium impact, known boundary.** Chromium receives
-   the broadest browser inventory; WebKit runs selected release and PWA flows,
-   not the complete Chromium suite. Expanding WebKit CI coverage is already
-   tracked separately, so this audit does not add overlapping lanes.
+3. **Cross-browser behavior — medium impact, known boundary.** Chromium and
+   WebKit both run the reviewed 241-case browser contract. This does not imply
+   identical behavior in every browser version or native operating system.
 4. **Server-computed warehouse and mix-plan snapshot assembly — medium-high
    impact, limited evidence.** Pure calculator tests cover the math, while the
    reviewed inventory has no direct API integration test for assembling the

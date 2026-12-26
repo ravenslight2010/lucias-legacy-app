@@ -5,6 +5,7 @@ import type {
   Route,
   TestInfo,
 } from "@playwright/test";
+import { releaseBrowserBaseUrl } from "../playwright.release-servers";
 
 export type DeviceName = "device-a" | "device-b";
 
@@ -41,10 +42,11 @@ const DEFAULT_DEVICES: DeviceDefinition[] = [
 ];
 
 function baseURL(): string {
-  return process.env.PLAYWRIGHT_BASE_URL ??
+  const fallback = process.env.PLAYWRIGHT_BASE_URL ??
     (process.env.REPLIT_DEV_DOMAIN
       ? `https://${process.env.REPLIT_DEV_DOMAIN}`
       : "http://127.0.0.1:5173");
+  return releaseBrowserBaseUrl(fallback);
 }
 
 function syncPath(url: string): boolean {

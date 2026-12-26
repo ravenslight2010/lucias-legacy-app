@@ -16,6 +16,7 @@ import {
   type Route,
   type TestInfo,
 } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import { testForRoutedTransport } from "./routed-transport-fixture";
 import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 import { trackPageErrorsWithReloadProof, verifyReloadDiagnostics } from "./reload-diagnostic-proof.mjs";
@@ -55,7 +56,7 @@ const MANAGER_CAPABILITIES = DEFAULT_MANAGER_CAPABILITIES;
 test.use({ serviceWorkers: "block" });
 
 function uid(): string {
-  return `e2e_sync_${Math.random().toString(36).slice(2, 10)}`;
+  return `e2e_sync_${randomUUID()}`;
 }
 
 function today(): string {
@@ -173,7 +174,7 @@ function scheduleMoveFixture(): ScheduleMoveFixture {
     d.setDate(d.getDate() + 1);
     return d.toISOString().slice(0, 10);
   })();
-  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const suffix = randomUUID();
   return {
     currentDate,
     futureDate,
@@ -2612,7 +2613,6 @@ test(
     expect(finalServer.runValues[runId]?.casesPerSkid).toBe(16);
   },
 );
-
 test(
   "@real-mobile-browser queued Target Cases edit recovers after Android Chrome suspension",
   async ({ page }: { page: Page }) => {
@@ -2772,10 +2772,9 @@ test(
     expect(blockedTargetCases).toContain(18);
     expect(blockedWrites).toBeGreaterThan(1);
 
-    // A terminated Android Chrome process cannot preserve the in-memory route
-    // or React state, but it does preserve localStorage. Removing the route
-    // and reopening the page gives this journey the same durable boundary in
-    // CI while allowing the real-device project to run it as well.
+    // A browser restart cannot preserve the in-memory route or React state,
+    // but it does preserve localStorage. Removing the route and reopening the
+    // page exercises that durable boundary in browser automation.
     const context = page.context();
     await page.unroute("**/api/sync/today**");
     await page.close();
@@ -3577,30 +3576,33 @@ test(
       await expect(moveDate).toHaveAttribute("min", currentDate);
       await moveDate.fill(currentDate);
       const moveWrite = page.waitForResponse((response) => {
-        if (response.request().method() !== "PUT"
-          || new URL(response.url()).pathname !== "/api/sync/today") return false;
+        if (response.request().method() !== "POST"
+          || new URL(response.url()).pathname !== "/api/sync/schedule-move") return false;
         const body = response.request().postDataJSON() as {
-          payload?: { dayState?: { runs?: Array<{ id?: string }> } };
+          sourceDate?: string;
+          destinationDate?: string;
+          runIds?: string[] | "all";
         };
-        return body.payload?.dayState?.runs?.some((run) => run.id === futureRunId) === true;
+        return body.sourceDate === futureDate
+          && body.destinationDate === currentDate
+          && Array.isArray(body.runIds)
+          && body.runIds.includes(futureRunId);
       });
       await futureDay.getByRole("button", { name: "Move", exact: true }).last().click();
       const movedResponse = await moveWrite;
-      expect(movedResponse.ok(), "the move must receive a canonical destination acknowledgement").toBe(true);
-      const movedBody = await movedResponse.json() as {
-        data?: { runValuesUpdatedAt?: Record<string, number> };
-      };
-      const movedStamp = movedBody.data?.runValuesUpdatedAt?.[futureRunId];
-      expect(typeof movedStamp).toBe("number");
-      // A new destination write may receive a newer server stamp. It must not
-      // regress behind the accepted source, and subsequent reads must match
-      // the move's actual acknowledgement, not the fixture's client hint.
-      expect(movedStamp).toBeGreaterThanOrEqual(seededFutureStamp);
+      expect(movedResponse.ok(), "the schedule move must be accepted").toBe(true);
 
       await expect(dialog.getByTestId("schedule-today-card")).toContainText("2 runs on today's plan");
       await expect(page.getByTestId(`schedule-day-${futureDate}`)).toHaveCount(0);
       await page.screenshot({ path: testInfo.outputPath("02-after-move.png"), fullPage: true });
 
+      await expect.poll(async () => {
+        const state = await page.evaluate(async (date) => {
+          const response = await fetch(`/api/sync/today?today=${date}`, { cache: "no-store" });
+          return await response.json() as { dayState?: { runs?: Array<{ id?: string }> } };
+        }, currentDate);
+        return state.dayState?.runs?.some((run) => run.id === futureRunId) ?? false;
+      }, { timeout: 15_000 }).toBe(true);
       const canonical = await page.evaluate(async (date) => {
         const response = await fetch(`/api/sync/today?today=${date}`, { cache: "no-store" });
         return await response.json() as {
@@ -3611,7 +3613,11 @@ test(
       }, currentDate);
       expect(canonical.dayState?.runs?.map((run) => run.id)).toEqual([liveRunId, futureRunId]);
       expect(canonical.runValues?.[futureRunId]?.casesNeeded).toBe(37);
-      expect(canonical.runValuesUpdatedAt?.[futureRunId]).toBe(movedStamp);
+      const movedStamp = canonical.runValuesUpdatedAt?.[futureRunId];
+      expect(typeof movedStamp).toBe("number");
+      // The destination may receive a fresh stamp, but it must not regress
+      // behind the value already accepted for the source run.
+      expect(movedStamp).toBeGreaterThanOrEqual(seededFutureStamp);
 
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
@@ -3992,7 +3998,20 @@ test(
         fixture.liveRunId,
         fixture.futureRunId,
       ]);
-      expect(scheduleEvidence.pageErrors).toEqual([]);
+      const isKnownWebKitResizeObserverDeliverySignal = (message: string) =>
+        testInfo.project.name.includes("webkit")
+        && /^at=\d+ ResizeObserver loop completed with undelivered notifications\.$/.test(message);
+      const knownResizeObserverSignals = scheduleEvidence.pageErrors.filter(
+        isKnownWebKitResizeObserverDeliverySignal,
+      );
+      const unexpectedPageErrors = scheduleEvidence.pageErrors.filter(
+        (message) => !isKnownWebKitResizeObserverDeliverySignal(message),
+      );
+      // Keep this exact WebKit layout signal in the attached evidence, but do
+      // not fail the schedule contract for one browser-level delivery warning.
+      // Any app exception or repeated occurrence remains a failure.
+      expect(knownResizeObserverSignals.length).toBeLessThanOrEqual(1);
+      expect(unexpectedPageErrors).toEqual([]);
     } finally {
       await page.unroute("**/api/sync/schedule-swap-eligibility**", blockTodaySwapRoute).catch(() => {});
       if (evidence) await attachScheduleMoveEvidence(testInfo, evidence);

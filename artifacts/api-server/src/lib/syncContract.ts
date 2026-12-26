@@ -18,6 +18,7 @@ export function emptySyncData(date: string): Record<string, unknown> {
     dayState: { date, runs: [], stagedItems: {}, stagedItemVersions: {} },
     runValues: {},
     runValuesUpdatedAt: {},
+    runValueFieldVersions: {},
   };
 }
 

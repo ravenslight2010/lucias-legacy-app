@@ -118,6 +118,34 @@ describe("operational intent outbox", () => {
     expect(evidence?.values.traysOnLine).toBe(7);
   });
 
+  it("keeps a terminal rejection when canonical adoption throws instead of retrying it", async () => {
+    setOperationalIntentCanonicalAdopter(vi.fn().mockRejectedValue(new Error("adoption failed")));
+    const data = canonicalData({ runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } } });
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      ...confirmed("conflicted", data), code: "section_changed",
+    }), { status: 409 }));
+    vi.stubGlobal("fetch", fetcher);
+
+    expect(await submitManualSection({
+      runId: "run-1", section: "dough", observedGeneration: "run-1:100",
+      baseRevision: 2, values: { traysOnLine: 7, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    })).toBe("conflicted");
+
+    const evidence = Object.keys(localStorage).map((key) => {
+      try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; }
+    }).find((record) => record?.deliveryState === "rejected");
+    expect(evidence).toMatchObject({
+      runId: "run-1",
+      section: "dough",
+      values: { traysOnLine: 7, batchesReady: 0 },
+      deliveryState: "rejected",
+      failure: "section_changed",
+    });
+    await flushOperationalIntentOutbox();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("fences a manual-section reply across leaving and returning to the same account", async () => {
     const adopt = vi.fn(); setOperationalIntentCanonicalAdopter(adopt);
     let release!: (response: Response) => void;
