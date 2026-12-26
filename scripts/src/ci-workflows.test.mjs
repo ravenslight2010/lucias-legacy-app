@@ -700,7 +700,7 @@ test("mobile coverage uses browser emulation and native Safari without device en
 test("mobile browser summaries separate pass, failure, skips, and unavailable evidence", () => {
   const runner = { RUNNER_OS: "macOS", ImageOS: "macos15" };
   const passed = renderPlaywrightMobileSummary({
-    stats: { expected: 8, unexpected: 0, skipped: 0, flaky: 1 },
+    stats: { expected: 8, unexpected: 0, skipped: 0, flaky: 0 },
     suites: [],
   }, runner);
   assert.equal(passed.complete, true);
@@ -725,6 +725,13 @@ test("mobile browser summaries separate pass, failure, skips, and unavailable ev
   assert.match(skipped.markdown, /Result: \*\*INCOMPLETE\*\*/);
   assert.match(skipped.markdown, /unsupported browser state/);
 
+  const allSkipped = renderPlaywrightMobileSummary({
+    stats: { expected: 0, unexpected: 0, skipped: 2, flaky: 0 },
+    suites: [],
+  }, runner);
+  assert.equal(allSkipped.complete, false);
+  assert.match(allSkipped.markdown, /Result: \*\*INCOMPLETE\*\*/);
+
   const failed = renderPlaywrightMobileSummary({
     stats: { expected: 8, unexpected: 1, skipped: 0, flaky: 0 },
     suites: [],
@@ -734,6 +741,13 @@ test("mobile browser summaries separate pass, failure, skips, and unavailable ev
   const unavailable = renderPlaywrightMobileSummary(null, runner);
   assert.equal(unavailable.complete, false);
   assert.match(unavailable.markdown, /Result: \*\*UNAVAILABLE\*\*/);
+
+  const flakyOnly = renderPlaywrightMobileSummary({
+    stats: { expected: 0, unexpected: 0, skipped: 0, flaky: 1 },
+    suites: [],
+  }, runner);
+  assert.equal(flakyOnly.complete, false);
+  assert.match(flakyOnly.markdown, /Result: \*\*INCOMPLETE\*\*/);
 });
 
 test("branded Chrome reporting fails unless results and browser identity are verified", () => {
