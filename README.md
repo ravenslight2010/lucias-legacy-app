@@ -149,6 +149,9 @@ The tracked V1 browser, sync-invariant, importer, and Fast-check guides are in
 [`docs/agent-skills-audit.md`](docs/agent-skills-audit.md) records their scope,
 related skill candidates, and current workspace-only skill limitations. The
 `.local/` directory is Git-ignored, so its custom skills are not part of this
-repository snapshot.
+repository snapshot. Run `pnpm run check:agent-guide-references` to check only
+the tracked skill guides, or `pnpm run check:project-guide-references` to check
+the tracked root guides and Markdown files in `docs/`. Both checks also run
+through `pnpm test`.
 
 See [SOURCE.md](SOURCE.md) for the pinned source revision and application baseline.

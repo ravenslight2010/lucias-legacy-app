@@ -7,7 +7,9 @@ const packageCommandPattern =
   /(?:^|[\s`])(?:bash\s+)?scripts\/src\/run-project-pnpm\.sh\s+(?:--filter\s+([^\s`"'\\]+)\s+)?(?:run\s+)?([A-Za-z0-9][A-Za-z0-9:_-]*)|(?:^|[\s`])(?:pnpm|npm|yarn)\s+(?:--filter\s+([^\s`"'\\]+)\s+)?(?:(run)\s+)?([A-Za-z0-9][A-Za-z0-9:_-]*)/g;
 const packageManagerCommands = new Set([
   "add",
+  "audit",
   "config",
+  "create",
   "deploy",
   "dlx",
   "env",
@@ -19,6 +21,7 @@ const packageManagerCommands = new Set([
   "install",
   "list",
   "node",
+  "outdated",
   "patch",
   "prune",
   "publish",
@@ -51,6 +54,37 @@ function markdownWithoutCode(markdown) {
       return line.replace(/(`+)(.*?)\1/g, "");
     })
     .join("\n");
+}
+
+function markdownCode(markdown) {
+  const code = [];
+  let fencedCode = [];
+  let fence = null;
+
+  for (const line of markdown.split(/\r?\n/)) {
+    const fenceStart = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+    if (fence) {
+      const fenceEnd = new RegExp(
+        `^\\s{0,3}${fence.character}{${fence.length},}\\s*$`,
+      );
+      if (fenceEnd.test(line)) {
+        code.push(fencedCode.join("\n"));
+        fencedCode = [];
+        fence = null;
+      } else {
+        fencedCode.push(line);
+      }
+      continue;
+    }
+    if (fenceStart) {
+      fence = { character: fenceStart[1][0], length: fenceStart[1].length };
+      continue;
+    }
+    for (const match of line.matchAll(/(`+)(.*?)\1/g)) code.push(match[2]);
+  }
+
+  if (fence) code.push(fencedCode.join("\n"));
+  return code;
 }
 
 function markdownLinkTargets(markdown) {
@@ -150,42 +184,44 @@ function validateLinks(rootDir, guidePath, markdown, errors) {
 }
 
 function validatePackageScripts(guidePath, markdown, packages, errors) {
-  const normalizedMarkdown = markdown.replace(/\\\r?\n/g, " ");
-  for (const match of normalizedMarkdown.matchAll(packageCommandPattern)) {
-    const wrapperCommand = match[2] !== undefined;
-    const filter = wrapperCommand ? match[1] : match[3];
-    const explicitRun = wrapperCommand ? false : match[4] === "run";
-    const scriptName = wrapperCommand ? match[2] : match[5];
-    const packageRecord = filter
-      ? packages.packages.get(filter)
-      : packages.rootPackage;
+  for (const code of markdownCode(markdown)) {
+    const normalizedCode = code.replace(/\\\r?\n/g, " ");
+    for (const match of normalizedCode.matchAll(packageCommandPattern)) {
+      const wrapperCommand = match[2] !== undefined;
+      const filter = wrapperCommand ? match[1] : match[3];
+      const explicitRun = wrapperCommand ? false : match[4] === "run";
+      const scriptName = wrapperCommand ? match[2] : match[5];
+      const packageRecord = filter
+        ? packages.packages.get(filter)
+        : packages.rootPackage;
 
-    if (filter && !packageRecord && !packageManagerCommands.has(scriptName)) {
-      errors.push({
-        guidePath,
-        message: `references package script "${scriptName}" for unknown package "${filter}"`,
-      });
-      continue;
-    }
-    if (filter && !packageRecord) {
-      errors.push({
-        guidePath,
-        message: `references unknown workspace package filter "${filter}"`,
-      });
-      continue;
-    }
-    if (!explicitRun && packageManagerCommands.has(scriptName)) continue;
+      if (filter && !packageRecord && !packageManagerCommands.has(scriptName)) {
+        errors.push({
+          guidePath,
+          message: `references package script "${scriptName}" for unknown package "${filter}"`,
+        });
+        continue;
+      }
+      if (filter && !packageRecord) {
+        errors.push({
+          guidePath,
+          message: `references unknown workspace package filter "${filter}"`,
+        });
+        continue;
+      }
+      if (!explicitRun && packageManagerCommands.has(scriptName)) continue;
 
-    if (!packageRecord) {
-      errors.push({
-        guidePath,
-        message: `references package script "${scriptName}" for unknown package`,
-      });
-    } else if (!packageRecord.scripts.has(scriptName)) {
-      errors.push({
-        guidePath,
-        message: `references missing package script "${scriptName}" in ${packageRecord.file}`,
-      });
+      if (!packageRecord) {
+        errors.push({
+          guidePath,
+          message: `references package script "${scriptName}" for unknown package`,
+        });
+      } else if (!packageRecord.scripts.has(scriptName)) {
+        errors.push({
+          guidePath,
+          message: `references missing package script "${scriptName}" in ${packageRecord.file}`,
+        });
+      }
     }
   }
 }
@@ -209,8 +245,29 @@ export function validateGuideReferences({ rootDir, guidePaths, packageFiles }) {
   return errors;
 }
 
-function trackedFiles(rootDir, pathspec) {
-  return execFileSync("git", ["ls-files", "-z", "--", pathspec], {
+const ignoredProjectGuideDirectories = new Set([
+  "generated",
+  "generated-artifacts",
+  "node_modules",
+  "vendor",
+  "vendors",
+]);
+
+export function selectProjectGuidePaths(trackedPaths) {
+  return trackedPaths.filter((file) => {
+    if (["README.md", "SOURCE.md", "replit.md"].includes(file)) return true;
+    if (!file.startsWith("docs/") || !file.endsWith(".md")) return false;
+
+    return !file
+      .split("/")
+      .some((segment) =>
+        ignoredProjectGuideDirectories.has(segment.toLowerCase()),
+      );
+  });
+}
+
+function trackedFiles(rootDir, ...pathspecs) {
+  return execFileSync("git", ["ls-files", "-z", "--", ...pathspecs], {
     cwd: rootDir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
@@ -219,18 +276,35 @@ function trackedFiles(rootDir, pathspec) {
     .filter(Boolean);
 }
 
-function run() {
+function run(args = process.argv.slice(2)) {
   const rootDir = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     "../..",
   );
-  const guidePaths = trackedFiles(rootDir, ".agents/skills").filter((file) =>
-    /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(file),
+  const supportedArguments = new Set(["--project-guides"]);
+  const unknownArguments = args.filter(
+    (argument) => !supportedArguments.has(argument),
   );
+  if (unknownArguments.length > 0)
+    throw new Error(`Unknown argument(s): ${unknownArguments.join(", ")}`);
+
+  const projectGuides = args.includes("--project-guides");
+  const guidePaths = projectGuides
+    ? selectProjectGuidePaths(
+        trackedFiles(rootDir, "README.md", "SOURCE.md", "replit.md", "docs"),
+      )
+    : trackedFiles(rootDir, ".agents/skills").filter((file) =>
+        /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(file),
+      );
   const packageFiles = trackedFiles(rootDir, ":(glob)**/package.json");
 
-  if (guidePaths.length === 0)
-    throw new Error("No tracked .agents/skills/*/SKILL.md guides were found.");
+  if (guidePaths.length === 0) {
+    throw new Error(
+      projectGuides
+        ? "No tracked project Markdown guides were found."
+        : "No tracked .agents/skills/*/SKILL.md guides were found.",
+    );
+  }
 
   const errors = validateGuideReferences({ rootDir, guidePaths, packageFiles });
   if (errors.length > 0) {
@@ -241,7 +315,7 @@ function run() {
   }
 
   console.log(
-    `Validated local links and package scripts in ${guidePaths.length} tracked skill guides.`,
+    `Validated local links and package scripts in ${guidePaths.length} tracked ${projectGuides ? "project" : "skill"} guides.`,
   );
 }
 

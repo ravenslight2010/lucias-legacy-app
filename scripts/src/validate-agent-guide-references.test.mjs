@@ -3,7 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { validateGuideReferences } from "./validate-agent-guide-references.mjs";
+import {
+  selectProjectGuidePaths,
+  validateGuideReferences,
+} from "./validate-agent-guide-references.mjs";
 
 function fixture(t) {
   const rootDir = fs.mkdtempSync(
@@ -31,21 +34,79 @@ function fixture(t) {
       scripts: { test: "node --test" },
     }),
   );
+  fs.writeFileSync(path.join(rootDir, guidePath), "# Example skill guide\n");
   fs.writeFileSync(path.join(rootDir, "docs/guide.md"), "# Guide\n");
   return { rootDir, guidePath, packageFiles };
 }
 
 function validate(fixtureData, markdown) {
-  fs.writeFileSync(
-    path.join(fixtureData.rootDir, fixtureData.guidePath),
-    markdown,
-  );
+  return validatePath(fixtureData, fixtureData.guidePath, markdown);
+}
+
+function validatePath(fixtureData, guidePath, markdown) {
+  fs.writeFileSync(path.join(fixtureData.rootDir, guidePath), markdown);
   return validateGuideReferences({
     rootDir: fixtureData.rootDir,
-    guidePaths: [fixtureData.guidePath],
+    guidePaths: [guidePath],
     packageFiles: fixtureData.packageFiles,
   });
 }
+
+test("selects tracked project guides without generated or vendored Markdown", () => {
+  assert.deepEqual(
+    selectProjectGuidePaths([
+      "README.md",
+      "SOURCE.md",
+      "replit.md",
+      "docs/guide.md",
+      "docs/testing/review.md",
+      "docs/generated/report.md",
+      "docs/generated-artifacts/report.md",
+      "docs/vendor/reference.md",
+      "docs/node_modules/package/README.md",
+      "packages/example/README.md",
+      ".agents/skills/example/SKILL.md",
+      "docs/guide.json",
+    ]),
+    [
+      "README.md",
+      "SOURCE.md",
+      "replit.md",
+      "docs/guide.md",
+      "docs/testing/review.md",
+    ],
+  );
+});
+
+test("validates existing local links and package scripts from a project guide", (t) => {
+  const data = fixture(t);
+  const errors = validatePath(
+    data,
+    "docs/guide.md",
+    [
+      "# Guide",
+      "Read [the skill guide](../.agents/skills/example/SKILL.md).",
+      "The pnpm workspace uses version 10.26.1.",
+      "Run `pnpm --filter @workspace/example run test`.",
+    ].join("\n"),
+  );
+  assert.deepEqual(errors, []);
+});
+
+test("reports missing local paths and package scripts from a project guide", (t) => {
+  const data = fixture(t);
+  const errors = validatePath(
+    data,
+    "docs/guide.md",
+    [
+      "See [the old guide](missing.md).",
+      "Run `pnpm --filter @workspace/example run test:gone`.",
+    ].join("\n"),
+  );
+  assert.equal(errors.length, 2);
+  assert.match(errors[0].message, /missing path/);
+  assert.match(errors[1].message, /missing package script "test:gone"/);
+});
 
 test("accepts existing local Markdown links and scripts in the selected workspace package", (t) => {
   const data = fixture(t);
