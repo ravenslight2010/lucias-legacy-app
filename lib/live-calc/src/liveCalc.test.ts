@@ -214,6 +214,20 @@ describe("shared live calculation boundary", () => {
     expect(capCaseExpectedRawByDueIntervals({ ...base, nowMs: 11_999 })).toBe(46);
   });
 
+  it("falls back to the floored raw estimate for invalid cap inputs", () => {
+    const base = {
+      previousExpected: 46,
+      expectedRaw: 56.8,
+      nextDueAtMs: 12_000,
+      nowMs: 62_800,
+      periodMs: 6_000,
+    };
+    expect(capCaseExpectedRawByDueIntervals({ ...base, previousExpected: -1 })).toBe(56);
+    expect(capCaseExpectedRawByDueIntervals({ ...base, nextDueAtMs: 0 })).toBe(56);
+    expect(capCaseExpectedRawByDueIntervals({ ...base, nowMs: Number.NaN })).toBe(56);
+    expect(capCaseExpectedRawByDueIntervals({ ...base, periodMs: 0 })).toBe(56);
+  });
+
   it("applies persisted temporary overrides to server calculations", () => {
     const result = computeServerCalc({
       dayState: { runs: [{ id: "run-override", startedAt: 1000 }], currentIndex: 0 },

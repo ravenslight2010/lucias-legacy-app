@@ -4,6 +4,7 @@ import {
   advanceCaseDueAtAfterTick,
   clampWebPeriodMs,
   dueCaseIntervals,
+  capCaseExpectedRawByDueIntervals,
 } from "./autoTrackEngine";
 
 describe("web timer period clamping", () => {
@@ -118,5 +119,57 @@ describe("case due interval arithmetic", () => {
     expect(advanceCaseDueAtAfterTick(Number.NaN, 10_000, 2_000)).toBe(12_000);
     expect(advanceCaseDueAtAfterTick(1_000, 10_000, 0)).toBe(1_000);
     expect(dueCaseIntervals(0, 10_000, 2_000)).toBe(0);
+  });
+});
+
+describe("case projection due-interval cap", () => {
+  it("never exceeds the raw estimate or the due-interval allowance", () => {
+    const inputArbitrary = fc.integer({ min: 1, max: 60_000 }).chain((periodMs) =>
+      fc.tuple(
+        fc.integer({ min: 1, max: 1_000_000_000 }),
+        fc.integer({ min: 0, max: 10_000 }),
+        fc.integer({ min: 0, max: periodMs - 1 }),
+        fc.integer({ min: 0, max: 100_000 }),
+        fc.integer({ min: 0, max: 100_000 }),
+      ).map(([
+        nextDueAtMs,
+        elapsedIntervals,
+        remainderMs,
+        previousExpected,
+        expectedRaw,
+      ]) => ({
+        periodMs,
+        nextDueAtMs,
+        nowMs: nextDueAtMs + elapsedIntervals * periodMs + remainderMs,
+        previousExpected,
+        expectedRaw,
+        elapsedIntervals,
+      })),
+    );
+
+    fc.assert(
+      fc.property(inputArbitrary, ({
+        periodMs,
+        nextDueAtMs,
+        nowMs,
+        previousExpected,
+        expectedRaw,
+        elapsedIntervals,
+      }) => {
+        const projected = capCaseExpectedRawByDueIntervals({
+          previousExpected,
+          expectedRaw,
+          nextDueAtMs,
+          nowMs,
+          periodMs,
+        });
+
+        expect(projected).toBeLessThanOrEqual(expectedRaw);
+        expect(projected).toBeLessThanOrEqual(
+          previousExpected + elapsedIntervals + 1,
+        );
+      }),
+      { numRuns: 500 },
+    );
   });
 });
