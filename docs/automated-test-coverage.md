@@ -90,7 +90,7 @@ baseline, including restored shared-builder and tooling tests.
 | Sync and data loss | Dedicated server convergence tests plus browser recovery, lifecycle and authority lanes | Both CI and Playwright |
 | Browser engines | Full 241-case Chromium and WebKit contracts; focused authenticated WebKit journeys; Firefox desktop/narrow lifecycle and reconnect journeys | `playwright.yml` |
 | Responsive/accessibility | Phone/tablet emulation, keyboard/axe, calendar, reduced-motion, recipe-picker and related browser tests | `playwright.yml` |
-| PWA and mobile web | Offline/update/account handoff and WebKit PWA emulation; no physical-device checks | `playwright.yml` |
+| PWA and mobile web | Offline/update/account handoff and WebKit PWA emulation, including the offline handoff on a macOS runner; no physical-device checks | `playwright.yml`; macOS WebKit in `pwa-checks.yml` |
 | Security | Credential-pattern tests/scan, dependency audit/review, extended CodeQL, production CSP browser checks | `security.yml`, Playwright |
 | Portable behavior | Linux database-backed full workspace and Windows portable units/build/type checks | `ci.yml` |
 | Gate integrity | **New** missing/cancelled/failed/malformed-result regression tests, safe reporting and orchestrator wiring guards | `pnpm test:readiness`, final summary |

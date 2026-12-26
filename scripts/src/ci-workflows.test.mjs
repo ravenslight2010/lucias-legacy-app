@@ -684,6 +684,24 @@ test("automated readiness has no physical-device endpoint dependency", () => {
   }
 });
 
+test("readiness runs the WebKit offline handoff on macOS without a manual start", () => {
+  assert.match(read("readiness.yml"), /^  pwa:\n    uses: \.\/\.github\/workflows\/pwa-checks\.yml$/m);
+  const source = read("pwa-checks.yml");
+  const start = source.indexOf("  macos-webkit-offline:");
+  assert.notEqual(start, -1, "the macOS offline job is missing");
+  const job = source.slice(start);
+  assert.match(job, /runs-on: macos-\d+/);
+  assert.doesNotMatch(job, /^    (?:if|needs):/m, "the job must not be gated behind a manual or optional condition");
+  assert.match(job, /playwright install webkit/);
+  assert.match(job, /legacy-ci-guards\.mjs -- pnpm exec playwright test --config playwright\.pwa\.config\.ts/);
+  for (const project of ["webkit", "phone-landscape-webkit", "phone-webkit"]) {
+    assert.ok(job.includes(`--project=${project} `), `missing ${project}`);
+  }
+  assert.match(job, /--trace=off/);
+  assert.doesNotMatch(job, /--reporter/, "a CLI reporter would drop the JSON report");
+  assert.match(job, /--report playwright-report\/pwa-results\.json/);
+});
+
 test("fresh installer pins the bootstrap and app archive to one revision", () => {
   const launcher = readFileSync(new URL("../../Get-Legacy.cmd", import.meta.url), "utf8");
   const bootstrap = readFileSync(

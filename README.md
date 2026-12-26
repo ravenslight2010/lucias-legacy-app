@@ -110,7 +110,8 @@ checks, and the production build without requiring PostgreSQL.
 
 Mobile checks are browser/PWA tests, not native app builds or physical-device
 verification. Playwright CI uses device emulation in Chromium and WebKit; WebKit
-coverage does not claim to be physical iOS Safari. Native Android/iOS behavior
+coverage does not claim to be physical iOS Safari. Readiness also runs the
+WebKit offline handoff on a macOS runner. Native Android/iOS behavior
 is outside automated readiness.
 
 Security automation audits the complete pnpm dependency graph, reviews changed
