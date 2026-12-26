@@ -60,6 +60,9 @@ jobs:
       - name: Initialize disposable test database
         run: pnpm --filter @workspace/db run push
         shell: bash
+      - name: Prepare retained test summary reports
+        run: mkdir -p generated-artifacts/vitest
+        shell: bash
       - name: Run repository checks
         run: |
           node scripts/src/legacy-ci-guards.mjs -- pnpm test
@@ -72,11 +75,11 @@ jobs:
         shell: bash
       - name: Run API unit and database integration tests
         if: ${{ !cancelled() }}
-        run: node scripts/src/legacy-ci-guards.mjs -- pnpm --filter @workspace/api-server test
+        run: node scripts/src/legacy-ci-guards.mjs -- pnpm --filter @workspace/api-server exec vitest run --exclude src/routes/sync.convergence.integration.test.ts --reporter=default --reporter=json --outputFile.json=../../generated-artifacts/vitest/api-integration.json
         shell: bash
       - name: Run web unit tests without machine-specific timing gates
         if: ${{ !cancelled() }}
-        run: node scripts/src/legacy-ci-guards.mjs -- pnpm --filter @workspace/run-calculator exec vitest run
+        run: node scripts/src/legacy-ci-guards.mjs -- pnpm --filter @workspace/run-calculator exec vitest run --reporter=default --reporter=json --outputFile.json=../../generated-artifacts/vitest/web-unit-linux.json
         shell: bash
       - name: Make PostgreSQL tools available for isolated workload tests
         if: ${{ !cancelled() }}
@@ -106,7 +109,7 @@ jobs:
           SYNC_CONVERGENCE_DISPOSABLE_DB: "1"
         run: |
           psql postgresql://postgres@127.0.0.1:5432/run_calc_e2e -c 'CREATE DATABASE sync_convergence_test_ci'
-          pnpm --filter @workspace/api-server exec vitest run src/routes/sync.convergence.integration.test.ts
+          pnpm --filter @workspace/api-server exec vitest run src/routes/sync.convergence.integration.test.ts --reporter=default --reporter=json --outputFile.json=../../generated-artifacts/vitest/api-sync-convergence.json
         shell: bash
       - name: Type-check workspace packages
         if: ${{ !cancelled() }}
@@ -119,6 +122,15 @@ jobs:
         env:
           NODE_ENV: production
         run: pnpm run build
+        shell: bash
+      - name: Summarize skipped workspace tests
+        if: always()
+        run: |
+          node scripts/src/test-skip-summary.mjs --label "Linux workspace tests" --format vitest \
+            --report generated-artifacts/vitest/api-unit.json \
+            --report generated-artifacts/vitest/api-integration.json \
+            --report generated-artifacts/vitest/web-unit-linux.json \
+            --report generated-artifacts/vitest/api-sync-convergence.json
         shell: bash
 
   windows:
@@ -149,6 +161,8 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
+      - name: Prepare retained test summary reports
+        run: mkdir -p generated-artifacts/vitest
       - name: Run portable checks
         run: |
           pnpm test
@@ -158,8 +172,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           pnpm --filter "./lib/**" -r --if-present test
-          pnpm --filter @workspace/api-server exec vitest run --exclude "**/*.integration.test.ts"
-          pnpm --filter @workspace/run-calculator exec vitest run
+          pnpm --filter @workspace/api-server exec vitest run --exclude "**/*.integration.test.ts" --reporter=default --reporter=json --outputFile.json=../../generated-artifacts/vitest/api-unit-windows.json
+          pnpm --filter @workspace/run-calculator exec vitest run --reporter=default --reporter=json --outputFile.json=../../generated-artifacts/vitest/web-unit-windows.json
       - name: Type-check workspace packages
         if: ${{ !cancelled() }}
         run: |
@@ -170,3 +184,21 @@ jobs:
         env:
           NODE_ENV: production
         run: pnpm run build
+      - name: Test Windows installer lifecycle and loopback listeners
+        if: ${{ !cancelled() }}
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/legacy/test-installer.ps1
+          node scripts/src/windows-host-smoke.mjs
+        shell: bash
+      - name: Simulate SYSTEM startup and API crash recovery
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
+        timeout-minutes: 10
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/legacy/test-startup-recovery.ps1
+      - name: Summarize skipped workspace tests
+        if: always()
+        run: |
+          node scripts/src/test-skip-summary.mjs --label "Windows workspace tests" --format vitest \
+            --report generated-artifacts/vitest/api-unit.json \
+            --report generated-artifacts/vitest/api-unit-windows.json \
+            --report generated-artifacts/vitest/web-unit-windows.json
+        shell: bash

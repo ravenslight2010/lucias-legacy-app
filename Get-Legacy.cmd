@@ -2,7 +2,11 @@
 setlocal EnableExtensions
 title Get Lucia Legacy App
 echo Lucia Legacy App installer/updater
-echo Source: main by default; CI may pin a revision
+if defined LUCIA_LEGACY_ACCEPTANCE_SHA (
+  echo Source: isolated acceptance revision
+) else (
+  echo Source: main (latest)
+)
 set "ROOT=C:\runcalc\legacy"
 set "SOURCE=%ROOT%\source\main"
 
@@ -28,38 +32,36 @@ if exist "%ROOT%\app\package.json" set "MODE=Updating"
 echo %MODE% Lucia Legacy App...
 echo Config and secrets are kept.
 
-echo Downloading installer source...
-rem CI ref and repository values are validated before use in URLs and file paths.
-powershell -NoProfile -Command ^
+if defined LUCIA_LEGACY_ACCEPTANCE_SHA (
+  echo Downloading isolated acceptance revision...
+) else (
+  echo Downloading installer for the latest main revision...
+)
+set "BOOTSTRAP=%TEMP%\legacy-bootstrap-%RANDOM%-%RANDOM%.ps1"
+rem Resolve once so the bootstrapper and app archive come from the same commit.
+powershell -NoProfile -ExecutionPolicy RemoteSigned -Command ^
   "$ErrorActionPreference='Stop';" ^
+  "function DownloadBootstrap([string]$Uri,[string]$Path) { for ($attempt=1; $attempt -le 5; $attempt++) { try { Invoke-WebRequest -Uri $Uri -OutFile $Path -UseBasicParsing -TimeoutSec 30; return } catch { $status=0; if ($_.Exception.Response) { try { $status=[int]$_.Exception.Response.StatusCode } catch {} }; if ($attempt -ge 5 -or ($status -gt 0 -and $status -lt 500)) { throw }; Start-Sleep -Seconds ([int][Math]::Min(30,[Math]::Pow(2,$attempt))) } } };" ^
   "$repo='ravenslight2010/lucias-legacy-app';" ^
   "if ($env:CI -eq '1' -and $env:LEGACY_INSTALLER_REPOSITORY) { if ($env:LEGACY_INSTALLER_REPOSITORY -notmatch '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$') { throw 'CI installer repository must be a valid owner/repository' }; $repo=$env:LEGACY_INSTALLER_REPOSITORY };" ^
-  "$commit='';" ^
-  "if ($env:CI -eq '1' -and $env:LEGACY_INSTALLER_REF) { if ($env:LEGACY_INSTALLER_REF -notmatch '^[0-9a-fA-F]{40}$') { throw 'CI installer ref must be a full commit SHA' }; $commit=$env:LEGACY_INSTALLER_REF.ToLowerInvariant() } else { $commit=(Invoke-RestMethod -Uri ('https://api.github.com/repos/'+$repo+'/commits/main') -Headers @{'User-Agent'='lucia-legacy-installer'}).sha };" ^
-  "if ($commit -notmatch '^[0-9a-fA-F]{40}$') { throw 'GitHub returned an invalid commit SHA' };" ^
-  "$repoName=($repo -split '/')[1];" ^
-  "$archive=Join-Path $env:TEMP ('lucia-legacy-'+$commit+'.zip');" ^
-  "$extract=Join-Path $env:TEMP ('lucia-legacy-'+[Guid]::NewGuid().ToString());" ^
-  "Invoke-WebRequest -Uri ('https://codeload.github.com/'+$repo+'/zip/'+$commit) -OutFile $archive -UseBasicParsing;" ^
-  "New-Item -ItemType Directory -Path $extract -Force | Out-Null;" ^
-  "& tar.exe -xf $archive -C $extract;" ^
-  "if ($LASTEXITCODE -ne 0) { throw 'Could not extract source archive' };" ^
-  "$staged=Join-Path $extract ($repoName+'-'+$commit);" ^
-  "if (-not (Test-Path -LiteralPath (Join-Path $staged 'package.json'))) { throw 'Downloaded source did not contain package.json' };" ^
-  "$stagedTarget='%SOURCE%.new'; if (Test-Path -LiteralPath $stagedTarget) { Remove-Item -LiteralPath $stagedTarget -Recurse -Force }; Move-Item -LiteralPath $staged -Destination $stagedTarget;" ^
-  "if (Test-Path -LiteralPath '%SOURCE%') { Remove-Item -LiteralPath '%SOURCE%' -Recurse -Force }; Move-Item -LiteralPath $stagedTarget -Destination '%SOURCE%';" ^
-  "Set-Content -LiteralPath (Join-Path '%ROOT%' 'config\source-sha.pending.txt') -Value $commit -Encoding ASCII;" ^
-  "Remove-Item -LiteralPath $archive,$extract -Recurse -Force -ErrorAction SilentlyContinue;"
+  "$commit=''; $acceptance=$env:LUCIA_LEGACY_ACCEPTANCE_SHA;" ^
+  "if ($acceptance) { if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or $acceptance -notmatch '^[0-9a-fA-F]{40}$' -or '%ROOT%' -ne 'C:\runcalc\legacy') { throw 'Invalid isolated acceptance revision.' }; $commit=$acceptance.ToLowerInvariant() } elseif ($env:CI -eq '1' -and $env:LEGACY_INSTALLER_REF) { if ($env:LEGACY_INSTALLER_REF -notmatch '^[0-9a-fA-F]{40}$') { throw 'CI installer ref must be a full commit SHA' }; $commit=$env:LEGACY_INSTALLER_REF.ToLowerInvariant() } else { $commit=(Invoke-RestMethod -Uri ('https://api.github.com/repos/'+$repo+'/commits/main') -Headers @{'User-Agent'='lucia-legacy-installer'}).sha };" ^
+  "if ($commit -notmatch '^[0-9a-fA-F]{40}$') { throw 'GitHub returned an invalid source revision' };" ^
+  "$uri='https://raw.githubusercontent.com/'+$repo+'/'+$commit+'/scripts/legacy/bootstrap-source.ps1';" ^
+  "try { DownloadBootstrap $uri $env:BOOTSTRAP; & $env:BOOTSTRAP -InstallRoot '%ROOT%' -Repository $repo -Revision $commit } finally { Remove-Item -LiteralPath $env:BOOTSTRAP -Force -ErrorAction SilentlyContinue }"
 if errorlevel 1 (
-  echo Download or extract failed. Check internet access and try again.
-  if not defined CI pause
+  echo Could not download the installer bootstrapper. Check internet access and try again.
+  if /i not "%LUCIA_LEGACY_NONINTERACTIVE%"=="1" if not defined CI pause
   exit /b 1
 )
 
-powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%SOURCE%\scripts\legacy\setup.ps1" -RepoRoot "%SOURCE%" -InstallRoot "%ROOT%"
+set "UPDATE_MODE_ARGS="
+if /i "%LUCIA_LEGACY_UPDATE_MODE%"=="1" set "UPDATE_MODE_ARGS=-UpdateMode"
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%SOURCE%\scripts\legacy\setup.ps1" -RepoRoot "%SOURCE%" -InstallRoot "%ROOT%" %UPDATE_MODE_ARGS%
 set "EC=%ERRORLEVEL%"
+if %EC%==0 powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%SOURCE%\scripts\legacy\commit-source-revision.ps1" -InstallRoot "%ROOT%"
+if %EC%==0 if errorlevel 1 set "EC=1"
 echo.
 if %EC%==0 (echo %MODE% OK - app is starting) else (echo %MODE% FAILED - see %ROOT%\logs)
-if %EC%==0 move /Y "%ROOT%\config\source-sha.pending.txt" "%ROOT%\config\source-sha.txt" >nul
-if not defined CI pause
+if /i not "%LUCIA_LEGACY_NONINTERACTIVE%"=="1" if not defined CI pause
 exit /b %EC%

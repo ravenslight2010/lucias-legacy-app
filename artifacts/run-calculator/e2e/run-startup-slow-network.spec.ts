@@ -771,7 +771,7 @@ test("reload preserves a started Run while its Sauce chunk is held in desktop We
 }, testInfo) => {
   test.skip(
     browserName !== "webkit" || testInfo.project.name !== "desktop-webkit",
-    "Reload coverage is isolated to the desktop WebKit project.",
+    "[skip condition: browserName !== \"webkit\" || testInfo.project.name !== \"desktop-webkit\"] Reload coverage is isolated to the desktop WebKit project.",
   );
 
   requireIsolatedTestDatabase("Run startup reload e2e");

@@ -63,6 +63,26 @@ overwrite a later tab click and make unrelated dialog interactions flaky.
 destination, then wait on content that appears only after the deferred
 navigation finishes before proceeding.
 
+Isolated Git worktrees may not have their own `node_modules`, even when the
+primary checkout has the needed tools installed.
+
+**Why:** A focused syntax command failed from a fresh worktree because its
+package-local `tsx` path was absent; invoking the shell wrapper with the
+primary checkout's executable succeeded.
+
+**How to apply:** Check which checkout owns the installed executable before
+installing packages. If using a shared `.bin` wrapper, run it as a shell
+command rather than passing the shell script to `node`.
+
+Temporary test files for real package runners should live under the owning
+workspace package, even when their output is disposable.
+
+**Why:** Vitest and Playwright resolve their package dependencies from the test
+file's location. Fixtures in the operating-system temp directory may not see
+workspace dependencies and can fail before the runner writes a report.
+
+**How to apply:** Create a uniquely named temporary directory inside the
+package root, point the runner at it, and remove it in a `finally` block.
 Every `@focused-only` browser case needs a named automated lane.
 
 **Why:** Full Chromium/WebKit inventory contracts intentionally exclude focused cases, so a tagged test can disappear from the default suite unless a focused CI lane selects it.

@@ -67,14 +67,15 @@ export default defineConfig({
     "csp-production.spec.ts",
     "docker-caddy-browser-smoke.spec.ts",
     "home-opening-measurement.spec.ts",
+    "**/android-chrome-device.spec.ts",
+    "**/ios-safari-pwa-device.spec.ts",
     "reduced-motion.spec.ts",
     "webkit-https.spec.ts",
     "recipe-picker-webkit.spec.ts",
   ],
-  // Physical Android checks run through the dedicated device lane. Keep the
-  // phone-layout checks, Android-only sync checks, and other focused regressions
-  // outside the fixed full-browser contract; their selected automated lanes are
-  // listed in the browser matrix rather than relying on CLI grep flags. Three
+  // Keep focused phone-layout and other focused regressions outside the fixed
+  // full-browser contract. Their selected automated lanes are listed in the
+  // browser matrix, rather than relying on operator CLI grep flags. Three
   // previously reviewed PWA sentinels remain included; other handoff cases
   // belong to playwright.pwa.config.ts.
   // The reviewed 240-case release contract includes the

@@ -19,6 +19,7 @@ import {
 } from "../adapters/browserRunPersistence";
 import {
   markPendingRunValueEditsPersisted,
+  mergeDirtyFormRunValueEdits,
   mergePendingRunValueEdits,
   reconcilePendingRunValueEdits,
   type PersistedFieldSnapshot,
@@ -283,6 +284,43 @@ export function useHomeFormLifecycle({
   const observedFormRef = useRef<ObservedHomeForm | null>(null);
   const formState = form.formState;
   const dirtyFields = formState.dirtyFields;
+  useEffect(() => {
+    if (readOnly) return;
+    // RHF invokes watch observers synchronously from a native change event.
+    // Record user intent and its pending field journal before a sync response
+    // can adopt a canonical frame. The value-diff effect still owns durable writes.
+    const subscription = form.watch((_values, event) => {
+      if (event.type !== "change") return;
+      lastLocalEditRef.current = Date.now();
+      if (
+        !currentRunId
+        || fences.lastFormRunIdRef.current !== currentRunId
+      ) return;
+      const fieldName = event.name?.split(".")[0] as keyof FormValues | undefined;
+      if (
+        !fieldName
+        || COMMAND_OWNED_FORM_METADATA.has(fieldName)
+      ) return;
+      const stored = loadRunValues(currentRunId);
+      const pending = mergeDirtyFormRunValueEdits(
+        loadRunValueLocalEdits(currentRunId),
+        stored,
+        form.getValues(),
+        [fieldName],
+        loadRunValueFieldVersions()[currentRunId] ?? {},
+      );
+      saveRunValueLocalEdits(currentRunId, pending);
+    });
+    return () => subscription.unsubscribe();
+  }, [
+    currentRunId,
+    fences.lastFormRunIdRef,
+    form.getValues,
+    form.watch,
+    lastLocalEditRef,
+    readOnly,
+  ]);
+
   useEffect(() => {
     // The previous run/scope's delayed callback captured its immutable identity.
     // Persist it before settling the visible form for a different identity.

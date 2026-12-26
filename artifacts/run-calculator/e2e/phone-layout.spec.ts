@@ -2157,6 +2157,92 @@ test.describe("phone layout smoke", () => {
     await assertPhoneLayout(page, "emulated phone first sign-up");
   });
 
+  test("@real-mobile-browser physical Android Chrome keeps sign-in fields above the real keyboard", async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== "real-mobile-chromium",
+      "[skip condition: testInfo.project.name !== \"real-mobile-chromium\"] This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
+    );
+
+    await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
+    await page.locator("#username").waitFor({ state: "visible", timeout: 20_000 });
+
+    const preKeyboardViewportHeight = await page.evaluate(
+      () => window.visualViewport?.height ?? null,
+    );
+    expect(
+      preKeyboardViewportHeight,
+      "the physical mobile browser should expose visualViewport",
+    ).not.toBeNull();
+    if (!preKeyboardViewportHeight) return;
+
+    const username = page.locator("#username");
+    await username.focus();
+    await expect(username, "Username should retain focus").toBeFocused();
+    await page.waitForFunction(
+      (initialHeight) =>
+        Boolean(
+          window.visualViewport &&
+            window.visualViewport.height < initialHeight - 80,
+        ),
+      preKeyboardViewportHeight,
+      { timeout: 15_000 },
+    );
+    const postKeyboardViewportHeight = await page.evaluate(
+      () => window.visualViewport?.height ?? null,
+    );
+    expect(
+      postKeyboardViewportHeight,
+      "opening the real software keyboard should shrink visualViewport",
+    ).not.toBeNull();
+    if (!postKeyboardViewportHeight) return;
+    expect(postKeyboardViewportHeight).toBeLessThan(preKeyboardViewportHeight - 80);
+
+    const usernameGeometry = await assertMobileViewportAndSafeArea(
+      page,
+      username,
+      "Username",
+    );
+    await assertFocusedFieldIsKeyboardSafe(
+      page,
+      username,
+      "Username",
+    );
+    await testInfo.attach("real-mobile-keyboard-viewport", {
+      body: JSON.stringify({
+        preKeyboardViewportHeight,
+        postKeyboardViewportHeight,
+        usernameGeometry,
+      }),
+      contentType: "application/json",
+    });
+
+    const password = page.getByRole("textbox", { name: "Password" });
+    await password.focus();
+    await expect(password, "Password should retain focus").toBeFocused();
+    await page.waitForFunction(
+      (keyboardViewportHeight) =>
+        Boolean(
+          window.visualViewport &&
+            window.visualViewport.height <= keyboardViewportHeight + 1,
+        ),
+      postKeyboardViewportHeight,
+      { timeout: 5_000 },
+    );
+    await assertMobileViewportAndSafeArea(
+      page,
+      password,
+      "Password",
+    );
+    await assertFocusedFieldIsKeyboardSafe(
+      page,
+      password,
+      "Password",
+    );
+    await assertPhoneLayout(page, "real mobile browser sign-in");
+  });
+
   test("phone emulation exercises disposable floor controls @focused-only", async ({
     page,
   }, testInfo) => {

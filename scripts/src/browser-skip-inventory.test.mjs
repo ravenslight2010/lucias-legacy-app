@@ -51,9 +51,17 @@ test("all browser and importer skip gates remain explicitly inventoried", () => 
 
   assert.deepEqual(actual, {
     "e2e/home-opening-measurement.spec.ts": 1,
+    "e2e/phone-layout.spec.ts": 1,
+    "e2e/recipe-refresh-start-freeze.spec.ts": 2,
     "e2e/run-live-status-recovery.spec.ts": 2,
     "e2e/run-startup-slow-network.spec.ts": 1,
+    "e2e/sync-convergence.spec.ts": 1,
     "e2e/task3494-audited-import.spec.ts": 1,
+    "src/brandRenameReimportRealWorkbooks.test.ts": 2,
+    "src/mergeReimportRealWorkbooks.test.ts": 2,
+    "src/specImportBlendTypeAliasSkip.test.ts": 1,
+    "src/specImportCheeseDuplication.test.ts": 2,
+    "src/specReimportRenameMemory.test.ts": 1,
     "src/workbookPreparationAudit.test.ts": 1,
   });
 });
@@ -120,6 +128,8 @@ test("full-suite file exclusions are assigned to another lane or documented as o
     "csp-production.spec.ts",
     "docker-caddy-browser-smoke.spec.ts",
     "home-opening-measurement.spec.ts",
+    "**/android-chrome-device.spec.ts",
+    "**/ios-safari-pwa-device.spec.ts",
     "reduced-motion.spec.ts",
     "webkit-https.spec.ts",
     "recipe-picker-webkit.spec.ts",

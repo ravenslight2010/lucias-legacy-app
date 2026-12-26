@@ -158,3 +158,5 @@ describe("prepare — blend-name aliases rename recipe + slots in lockstep", () 
     expect(prepared.aliasLinkSuggestions?.[BLEND_NAME.toLowerCase()]).toBe(LINKED_NAME);
   });
 });
+describe.skip("prepare — blend-name aliases rename recipe + slots in lockstep [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+});

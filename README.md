@@ -38,7 +38,11 @@ the production process.
 
 `pnpm test` is the quick local check. GitHub Actions adds the full workspace
 tests, type checks, build, and a disposable PostgreSQL database on Linux; it
-also builds and runs the portable checks on Windows.
+also builds and runs the portable checks on Windows. When a required check
+cannot run in the local environment, use the matching hosted workflow and
+verify its completed result against the intended revision. See
+[automatic test coverage](docs/automated-test-coverage.md) for the complete
+readiness result, focused diagnostics, and evidence limits.
 
 ## Self-hosting
 
@@ -58,10 +62,12 @@ Before moving production data, follow the [PostgreSQL backup and isolated-restor
 runbook](docs/postgresql-backup-restore.md) and rehearse restore and rollback on
 an isolated database.
 
-The **Legacy automated readiness** workflow coordinates the workspace, security,
-browser and mobile-web jobs into one fail-closed result for PRs, `main` and
-weekday schedules. Focused Firefox desktop and narrow-screen journeys complement
-the existing Chromium/WebKit coverage. See
+The **Legacy automated readiness** workflow coordinates the required CI,
+security, browser, load, and repository checks into one fail-closed result for
+branch pushes, weekday schedules, and manual dispatch. A passing readiness run
+can trigger the separate auto-merge workflow for an open pull request when its
+other checks are green. Focused Firefox desktop and narrow-screen journeys
+complement the existing Chromium/WebKit coverage. See
 [automatic test coverage](docs/automated-test-coverage.md) for the suite map,
 maintenance rules and explicit limits. This is automated regression evidence,
 not production release approval.

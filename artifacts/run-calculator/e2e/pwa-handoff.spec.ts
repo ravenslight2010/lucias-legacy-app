@@ -437,7 +437,13 @@ async function startVersionedServer(
     observations: unknown[];
     acceptedMeResponsesAtReceipt: number;
   }> = [];
+  const acceptedFieldCheckObservationIds = new Set<string>();
   const fieldCheckRequests: Array<{ userId: string; sandbox: boolean; status: number }> = [];
+  const buildIdentityRequests: Array<{
+    version: Version;
+    status: number;
+    buildId: string | null;
+  }> = [];
   let fieldCheckFailuresRemaining = 0;
   const intentRequestIds: string[] = [];
   const intentRequestUsers: string[] = [];
@@ -508,6 +514,13 @@ async function startVersionedServer(
       }
       if ((failWorkerChecks && requestPath === "service-worker.js")
         || (failIdentityChecks && requestPath === "app-build.json")) {
+        if (requestPath === "app-build.json") {
+          buildIdentityRequests.push({
+            version: reportedBuildIdentity ?? currentVersion,
+            status: 503,
+            buildId: null,
+          });
+        }
         response.writeHead(503, { "cache-control": "no-store" }).end("Fixture unavailable");
         return;
       }
@@ -693,15 +706,31 @@ async function startVersionedServer(
           sandbox: sessionUsers.get(activeSessionUserId)?.sandbox ?? false,
           status: 202,
         });
+        const sessionUser = sessionUsers.get(activeSessionUserId);
+        const observationScope = `${sessionUser?.sandbox ? "sandbox" : "live"}:${activeSessionUserId}`;
+        const submittedObservations = Array.isArray(payload.observations) ? payload.observations : [];
+        let duplicateCount = 0;
+        const acceptedObservations = submittedObservations.filter((observation) => {
+          if (!observation || typeof observation !== "object" || Array.isArray(observation)) return true;
+          const observationId = (observation as Record<string, unknown>).observationId;
+          if (typeof observationId !== "string") return true;
+          const key = `${observationScope}:${observationId}`;
+          if (acceptedFieldCheckObservationIds.has(key)) {
+            duplicateCount += 1;
+            return false;
+          }
+          acceptedFieldCheckObservationIds.add(key);
+          return true;
+        });
         fieldCheckObservations.push({
-          observations: Array.isArray(payload.observations) ? payload.observations : [],
+          observations: acceptedObservations,
           acceptedMeResponsesAtReceipt: sessionRecoveryRequests.acceptedMeResponses,
         });
         response.writeHead(202, {
           "content-type": "application/json; charset=utf-8",
         }).end(JSON.stringify({
-          accepted: fieldCheckObservations.at(-1)?.observations.length ?? 0,
-          duplicate: 0,
+          accepted: acceptedObservations.length,
+          duplicate: duplicateCount,
         }));
         return;
       }
@@ -1081,9 +1110,9 @@ async function startVersionedServer(
         await staleAssetResponsePause;
       }
 
-      const root = versionDirs[
-        requestPath === "app-build.json" && reportedBuildIdentity ? reportedBuildIdentity : currentVersion
-      ];
+      const servedVersion =
+        requestPath === "app-build.json" && reportedBuildIdentity ? reportedBuildIdentity : currentVersion;
+      const root = versionDirs[servedVersion];
       const candidate = path.join(root, requestPath);
       const withinRoot =
         candidate === root || candidate.startsWith(`${root}${path.sep}`);
@@ -1102,6 +1131,17 @@ async function startVersionedServer(
             ? oldCandidate
             : path.join(root, "index.html");
       const content = await readFile(target);
+      if (requestPath === "app-build.json") {
+        let buildId: string | null = null;
+        try {
+          const identity: unknown = JSON.parse(content.toString("utf8"));
+          if (identity && typeof identity === "object" && !Array.isArray(identity)) {
+            const value = (identity as Record<string, unknown>).buildId;
+            if (typeof value === "string") buildId = value;
+          }
+        } catch { /* The failing page assertion captures an invalid identity. */ }
+        buildIdentityRequests.push({ version: servedVersion, status: 200, buildId });
+      }
       if (
         staleAssetFailureArmed
         && !staleAssetFailureTriggered
@@ -1149,9 +1189,13 @@ async function startVersionedServer(
       if (target.endsWith("service-worker.js")) headers["service-worker-allowed"] = "/";
       response.writeHead(200, headers).end(bodyContent);
     } catch (error) {
-      fixtureErrors.push(error instanceof Error ? error.message : String(error));
-      response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-      response.end(error instanceof Error ? error.message : "Fixture server failed");
+      const message = error instanceof Error ? error.message : String(error);
+      const expectedClientAbort = request.aborted && message === "aborted";
+      if (!expectedClientAbort) fixtureErrors.push(message);
+      if (!response.destroyed && !response.headersSent) {
+        response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+        response.end(expectedClientAbort ? "" : "PWA fixture request failed");
+      }
     }
   });
 
@@ -1261,6 +1305,9 @@ async function startVersionedServer(
         observations: [...batch.observations],
         acceptedMeResponsesAtReceipt: batch.acceptedMeResponsesAtReceipt,
       }));
+    },
+    buildIdentityRequests() {
+      return buildIdentityRequests.map((request) => ({ ...request }));
     },
     fieldCheckRequests() {
       return fieldCheckRequests.map((request) => ({ ...request }));
@@ -3567,6 +3614,27 @@ test.describe("PWA update handoff", () => {
       completeHomeFixture: true,
       initialUserId: "pwa-session-manager",
     });
+    const browserBuildIdentityResponses: Array<{ status: number; buildId: string | null }> = [];
+    const browserBuildIdentityReadPromises: Promise<void>[] = [];
+    const browserBuildIdentityFailures: string[] = [];
+    page.on("response", (response) => {
+      if (new URL(response.url()).pathname !== "/app-build.json") return;
+      browserBuildIdentityReadPromises.push((async () => {
+        let buildId: string | null = null;
+        try {
+          const body: unknown = await response.json();
+          if (body && typeof body === "object" && !Array.isArray(body)) {
+            const value = (body as Record<string, unknown>).buildId;
+            if (typeof value === "string") buildId = value;
+          }
+        } catch { /* Keep status-only evidence for invalid response bodies. */ }
+        browserBuildIdentityResponses.push({ status: response.status(), buildId });
+      })());
+    });
+    page.on("requestfailed", (request) => {
+      if (new URL(request.url()).pathname !== "/app-build.json") return;
+      browserBuildIdentityFailures.push(request.failure()?.errorText ?? "unknown");
+    });
 
     try {
       await page.context().addCookies([{
@@ -3649,6 +3717,7 @@ test.describe("PWA update handoff", () => {
           { timeout: 20_000 },
         );
       } catch (error) {
+        await Promise.all(browserBuildIdentityReadPromises);
         const handoffState = await page.evaluate(async () => {
           const rawEvents = sessionStorage.getItem("run-calc:pwa-update-diagnostics:v1");
           let events: Array<Record<string, unknown>> = [];
@@ -3698,6 +3767,9 @@ test.describe("PWA update handoff", () => {
         throw new Error(
           `App did not auto-reload into the published build: ${JSON.stringify({
             handoffState,
+            serverBuildIdentityRequests: server.buildIdentityRequests(),
+            browserBuildIdentityResponses,
+            browserBuildIdentityFailures,
             recoveryRequests: {
               syncReads: recoveryRequests.syncReads,
               syncWrites: recoveryRequests.syncWrites,

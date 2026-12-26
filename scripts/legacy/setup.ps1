@@ -1,9 +1,54 @@
 #Requires -Version 5.1
 param(
   [string]$RepoRoot,
-  [string]$InstallRoot = "C:\runcalc\legacy"
+  [string]$InstallRoot = "C:\runcalc\legacy",
+  [switch]$TestMode,
+  [switch]$AcceptanceTestFailDependencyInstall,
+  [switch]$AcceptanceTestFailRollbackRestore,
+  [switch]$UpdateMode,
+  [switch]$AcceptanceTestFailAppRemoval,
+  [ValidateSet("none", "build", "schema", "recovery")]
+  [string]$TestFailureStage = "none"
 )
 $ErrorActionPreference = "Stop"
+if ($UpdateMode -and ($TestMode -or $env:LUCIA_LEGACY_UPDATE_MODE -ne "1")) {
+  throw "Update mode is reserved for the scheduled host updater."
+}
+if ($TestFailureStage -ne "none" -and -not $TestMode) {
+  throw "Installer failure injection is available only in test mode."
+}
+if ($AcceptanceTestFailDependencyInstall) {
+  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+  $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+  if ($env:GITHUB_ACTIONS -ne "true" -or
+      -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+      $TestMode) {
+    throw "Dependency-install failure injection is restricted to elevated GitHub Actions acceptance."
+  }
+}
+if ($AcceptanceTestFailRollbackRestore) {
+  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+  $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+  if ($env:GITHUB_ACTIONS -ne "true" -or
+      -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+      $TestMode) {
+    throw "Backup-restore failure injection is restricted to elevated GitHub Actions acceptance."
+  }
+}
+if ($AcceptanceTestFailAppRemoval) {
+  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+  $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+  if ($env:GITHUB_ACTIONS -ne "true" -or
+      -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+      $TestMode) {
+    throw "Failed-app removal injection is restricted to elevated GitHub Actions acceptance."
+  }
+}
+if ($TestMode) {
+  . (Join-Path $PSScriptRoot "assert-test-install-root.ps1")
+  Assert-TestInstallRoot $InstallRoot
+}
+. (Join-Path $PSScriptRoot "register-legacy-startup-task.ps1")
 $NodeVersion = "26.15.1"
 $LogDir = Join-Path $InstallRoot "logs"
 $EnvFile = Join-Path $InstallRoot "config\.env"
@@ -15,7 +60,6 @@ function Ensure-Dir([string]$Path) {
 }
 Ensure-Dir $LogDir
 Ensure-Dir (Join-Path $InstallRoot "config")
-Ensure-Dir (Join-Path $InstallRoot "app")
 
 function Log([string]$Message) {
   $line = "[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $Message
@@ -26,6 +70,86 @@ function Step([string]$Message) { Write-Host ""; Log "==> $Message" }
 function Info([string]$Message) { Log "    $Message" }
 function Fail([string]$Message) { Log "FAIL: $Message"; throw $Message }
 function HasCmd([string]$Name) { return [bool](Get-Command $Name -ErrorAction SilentlyContinue) }
+function Test-PreservedAppBackup([string]$Path) {
+  $manifestPath = Join-Path $Path "package.json"
+  if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { return $false }
+  try {
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    return $null -ne $manifest -and $manifest -is [System.Management.Automation.PSCustomObject]
+  } catch {
+    return $false
+  }
+}
+function Restore-PreservedAppIfMissing {
+  $appDest = Join-Path $InstallRoot "app"
+  if (Test-Path -LiteralPath $appDest) { return }
+
+  $backups = @(Get-ChildItem -LiteralPath $InstallRoot -Directory -Filter "app.bak-*" -ErrorAction SilentlyContinue)
+  if ($backups.Count -eq 0) { return }
+
+  $rankedBackups = @(
+    foreach ($backup in $backups) {
+      $createdUtc = $backup.LastWriteTimeUtc
+      if ($backup.Name -match '^app\.bak-(\d{8}-\d{6})-') {
+        try {
+          $created = [datetime]::ParseExact(
+            $matches[1],
+            "yyyyMMdd-HHmmss",
+            [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::AssumeLocal
+          )
+          $createdUtc = $created.ToUniversalTime()
+        } catch {}
+      }
+      [pscustomobject]@{ Directory = $backup; CreatedUtc = $createdUtc }
+    }
+  )
+  $validBackups = @(
+    $rankedBackups |
+      Where-Object { Test-PreservedAppBackup $_.Directory.FullName } |
+      Sort-Object @{ Expression = { $_.CreatedUtc }; Descending = $true },
+                  @{ Expression = { $_.Directory.Name }; Descending = $true }
+  )
+
+  if ($validBackups.Count -eq 0) {
+    $backupList = ($backups | ForEach-Object { $_.FullName }) -join "; "
+    Fail "The app folder is missing and no preserved backup contains a valid package.json. Backups were left untouched at: $backupList. Inspect a backup and restore it to $appDest, or move the invalid backup folders elsewhere, then run setup again."
+  }
+
+  $backupPath = $validBackups[0].Directory.FullName
+  $stagingPath = Join-Path $InstallRoot ("app.recovery-" + [Guid]::NewGuid().ToString("N"))
+  try {
+    Copy-Item -LiteralPath $backupPath -Destination $stagingPath -Recurse -Force -ErrorAction Stop
+    if ($TestFailureStage -eq "recovery") {
+      Info "Test mode forced preserved-app recovery failure"
+      throw "Simulated app backup recovery failure"
+    }
+    if (-not (Test-PreservedAppBackup $stagingPath)) {
+      throw "The copied backup does not contain a valid package.json"
+    }
+    if (Test-Path -LiteralPath $appDest) {
+      throw "The app folder appeared during recovery; refusing to replace it"
+    }
+    Move-Item -LiteralPath $stagingPath -Destination $appDest -ErrorAction Stop
+    Info "Recovered missing app from preserved backup $backupPath"
+  } catch {
+    $recoveryFailure = [string]$_.Exception.Message
+    $stagingStatus = ""
+    if (Test-Path -LiteralPath $stagingPath) {
+      try {
+        Remove-Item -LiteralPath $stagingPath -Recurse -Force -ErrorAction Stop
+      } catch {
+        $stagingStatus = " Partial recovery files remain at $stagingPath."
+      }
+    }
+    $backupStatus = if (Test-Path -LiteralPath $backupPath -PathType Container) {
+      "The preserved backup remains at $backupPath."
+    } else {
+      "The preserved backup is no longer at $backupPath."
+    }
+    Fail "Could not recover the missing app from ${backupPath}: $recoveryFailure. $backupStatus$stagingStatus Ensure $appDest is absent and writable, inspect the backup, then run setup again. If recovery still fails, manually copy the backup contents to $appDest."
+  }
+}
 function Progress([string]$Activity, [int]$Percent, [string]$Status = "", [string]$Current = "") {
   $params = @{ Activity = $Activity; PercentComplete = $Percent }
   if ($Status) { $params.Status = $Status }
@@ -49,6 +173,7 @@ function Refresh-Path {
 
 function Ensure-Node {
   Step "Node.js $NodeVersion"
+  if ($TestMode) { Info "Test mode substituted Node.js setup"; return }
   Refresh-Path
   $node = Get-Command node -ErrorAction SilentlyContinue
   if ($node) {
@@ -200,6 +325,7 @@ function Ensure-PostgresService([string]$Bin) {
 
 function Ensure-Pnpm {
   Step "pnpm 10.26.1"
+  if ($TestMode) { Info "Test mode substituted pnpm setup"; return }
   Remove-BrokenPnpmShim
   if (Test-Pnpm) { Info "pnpm already works"; return }
   Info "Installing pnpm with npm"
@@ -216,6 +342,13 @@ function Ensure-Pnpm {
 
 function Ensure-Postgres {
   Step "PostgreSQL"
+  if ($TestMode) {
+    if (-not (Test-Path -LiteralPath $EnvFile)) {
+      Set-Content -LiteralPath $EnvFile -Value "TEST_INSTALLER_CONFIG=fixture-only" -Encoding ASCII
+    }
+    Info "Test mode substituted PostgreSQL and configuration setup"
+    return
+  }
   $ids = @("PostgreSQL.PostgreSQL.17", "PostgreSQL.PostgreSQL.16")
   $bin = $null
   foreach ($root in @("C:\Program Files\PostgreSQL")) {
@@ -324,9 +457,39 @@ AUTH_TOKEN_SECRET=$authSecret
   Set-Content -LiteralPath (Join-Path $InstallRoot "config\initial-manager.txt") -Value "username=manager`nfacility-code=$code" -Encoding ASCII
 }
 
+function Verify-UpdatePrerequisites {
+  Step "Checking installed tools and database"
+  Refresh-Path
+  $node = Get-Command node -ErrorAction SilentlyContinue
+  if (-not $node) { Fail "Installed Node.js is not available to the scheduled updater" }
+  $nodeVersion = (& node -v).TrimStart("v")
+  if ($nodeVersion -notlike "26.*") { Fail "Installed Node.js version is not supported by this update" }
+  if (-not (Test-Pnpm)) { Fail "Installed pnpm is not available to the scheduled updater" }
+
+  $postgresRoot = "C:\Program Files\PostgreSQL"
+  $postgresBin = $null
+  if (Test-Path -LiteralPath $postgresRoot) {
+    $postgresBin = Get-ChildItem -LiteralPath $postgresRoot -Directory -ErrorAction SilentlyContinue |
+      ForEach-Object { Join-Path $_.FullName "bin" } |
+      Where-Object { Test-Path -LiteralPath (Join-Path $_ "psql.exe") } |
+      Select-Object -First 1
+  }
+  if (-not $postgresBin) { Fail "Installed PostgreSQL is not available to the scheduled updater" }
+  $env:Path = "$postgresBin;$env:Path"
+
+  $passwordFile = Join-Path $InstallRoot "config\postgres-password.txt"
+  if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) { Fail "Existing application configuration is missing" }
+  if (-not (Test-Path -LiteralPath $passwordFile -PathType Leaf)) { Fail "Existing PostgreSQL configuration is missing" }
+  $env:PGPASSWORD = (Get-Content -LiteralPath $passwordFile -Raw).Trim()
+  & (Join-Path $postgresBin "psql.exe") -X -w -U legacy -h 127.0.0.1 -d legacy -c "SELECT 1" 1>$null 2>$null
+  if ($LASTEXITCODE -ne 0) { Fail "The existing PostgreSQL database is not available to the scheduled updater" }
+  Info "Existing Node.js, pnpm, PostgreSQL, configuration, and database are ready"
+}
+
 
 function Ensure-Ollama {
   Step "Ollama"
+  if ($TestMode) { Info "Test mode substituted Ollama setup"; return }
   Refresh-Path
   if (HasCmd "ollama") { Info "Ollama already present"; return }
   Info "Installing Ollama"
@@ -358,6 +521,7 @@ function Get-RecommendedModel {
 
 function Ensure-Model([string]$Model) {
   Step "Local model $Model"
+  if ($TestMode) { Info "Test mode substituted model download"; return }
   try { Invoke-WebRequest http://127.0.0.1:11434/api/tags -UseBasicParsing -TimeoutSec 3 | Out-Null }
   catch { Start-Process ollama -ArgumentList "serve" -WindowStyle Hidden; Start-Sleep 3 }
   & ollama pull $Model
@@ -367,6 +531,7 @@ function Ensure-Model([string]$Model) {
 
 function Write-AiEnv([string]$Model) {
   Step "AI configuration"
+  if ($TestMode) { Info "Test mode preserved the isolated configuration"; return }
   $cloudKey = $env:CLOUD_AI_API_KEY
   if (-not $cloudKey) { $cloudKey = $env:GROQ_API_KEY }
   $cloudBase = if ($env:CLOUD_AI_BASE_URL) { $env:CLOUD_AI_BASE_URL } else { "https://api.groq.com/openai/v1" }
@@ -393,20 +558,54 @@ function Stop-RunningApp {
   Step "Stopping running app"
   Disable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue | Out-Null
   Stop-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue
-  Get-Process node, pnpm, ollama -ErrorAction SilentlyContinue | ForEach-Object {
-    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-    Info "Stopped $($_.ProcessName) PID $($_.Id)"
+  if ($UpdateMode) {
+    $appProcessIds = @(Get-NetTCPConnection -LocalPort $ApiPort, $WebPort -State Listen -ErrorAction SilentlyContinue |
+      Select-Object -ExpandProperty OwningProcess -Unique)
+    foreach ($processId in $appProcessIds) {
+      Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
+      Info "Stopped app listener PID $processId"
+    }
+  } else {
+    Get-Process node, pnpm, ollama -ErrorAction SilentlyContinue | ForEach-Object {
+      Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+      Info "Stopped $($_.ProcessName) PID $($_.Id)"
+    }
   }
   Start-Sleep -Seconds 3
 }
 
+function Install-Dependencies {
+  Info "Installing dependencies with the frozen lockfile"
+  if ($AcceptanceTestFailDependencyInstall) {
+    Info "Acceptance test forced frozen-lockfile dependency install failure"
+    $frozenExitCode = 1
+  } else {
+    & pnpm install --frozen-lockfile
+    $frozenExitCode = $LASTEXITCODE
+  }
+
+  if ($frozenExitCode -ne 0) {
+    Info "Frozen-lockfile dependency install failed (exit $frozenExitCode); retrying without the lockfile"
+    if ($AcceptanceTestFailDependencyInstall) {
+      Info "Acceptance test forced fallback dependency install failure"
+      $fallbackExitCode = 1
+    } else {
+      & pnpm install
+      $fallbackExitCode = $LASTEXITCODE
+    }
+    if ($fallbackExitCode -ne 0) {
+      Fail "Dependency installation failed after both attempts (frozen-lockfile exit $frozenExitCode, fallback exit $fallbackExitCode)"
+    }
+  }
+}
+
 function Install-App {
   Step "Application payload"
-  Stop-RunningApp
+  if (-not $TestMode) { Stop-RunningApp }
   $appDest = Join-Path $InstallRoot "app"
   $backupPath = $null
   if (Test-Path $appDest) {
-    $bak = Join-Path $InstallRoot ("app.bak-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+    $bak = Join-Path $InstallRoot ("app.bak-" + (Get-Date -Format "yyyyMMdd-HHmmss") + "-" + [Guid]::NewGuid().ToString("N"))
     try {
       Rename-Item -LiteralPath $appDest -NewName (Split-Path $bak -Leaf) -ErrorAction Stop
       $backupPath = $bak
@@ -423,10 +622,15 @@ function Install-App {
       if ($LASTEXITCODE -ge 8) { Fail "Could not copy payload over locked folder" }
     }
     Info "Payload copied to $appDest"
+    if ($TestMode) {
+      if ($TestFailureStage -eq "build") { Fail "Simulated application build failure" }
+      if ($TestFailureStage -eq "schema") { Fail "Simulated database setup failure" }
+      Info "Test mode substituted package installation, build, and schema setup"
+      return
+    }
     Push-Location $appDest
     try {
-      & pnpm install --frozen-lockfile
-      if ($LASTEXITCODE -ne 0) { & pnpm install }
+      Install-Dependencies
       & pnpm run build
       if ($LASTEXITCODE -ne 0) { Fail "Build failed" }
       Info "Dependencies installed and build completed"
@@ -460,9 +664,32 @@ function Install-App {
     } finally { Pop-Location }
   } catch {
     if ($backupPath -and (Test-Path $backupPath)) {
-      if (Test-Path $appDest) { Remove-Item -LiteralPath $appDest -Recurse -Force -ErrorAction SilentlyContinue }
-      Move-Item -LiteralPath $backupPath -Destination $appDest -Force
-      Info "Restored previous application after update failure"
+      $updateFailure = [string]$_.Exception.Message
+      try {
+        if (Test-Path $appDest) {
+          if ($AcceptanceTestFailAppRemoval) {
+            Info "Acceptance test forced failed app folder removal failure"
+            throw "Access to the failed app folder was denied during rollback."
+          }
+          Remove-Item -LiteralPath $appDest -Recurse -Force -ErrorAction Stop
+        }
+        if ($AcceptanceTestFailRollbackRestore) {
+          Info "Acceptance test forced backup restore failure"
+          throw "Acceptance test forced backup restore failure"
+        }
+        Move-Item -LiteralPath $backupPath -Destination $appDest -Force -ErrorAction Stop
+        Info "Restored previous application after update failure"
+      } catch {
+        $rollbackFailure = [string]$_.Exception.Message
+        if (Test-Path -LiteralPath $backupPath -PathType Container) {
+          $backupStatus = "Previous application backup preserved at $backupPath."
+        } else {
+          $backupStatus = "The previous application backup is no longer at $backupPath."
+        }
+        $rollbackSummary = "ROLLBACK FAILED: $rollbackFailure. $backupStatus"
+        Info $rollbackSummary
+        throw "Update failed: $updateFailure. $rollbackSummary"
+      }
     }
     throw
   }
@@ -479,6 +706,7 @@ function Install-Launchers {
 
 function New-AppShortcuts {
   Step "Shortcuts"
+  if ($TestMode) { Info "Test mode substituted shortcut creation"; return }
   $shell = New-Object -ComObject WScript.Shell
   $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
   $run = Join-Path $InstallRoot "run.ps1"
@@ -504,14 +732,11 @@ function New-AppShortcuts {
 
 function Register-StartupTask {
   Step "System startup task"
-  $startScript = Join-Path $InstallRoot "start-legacy.ps1"
-  $action = New-ScheduledTaskAction -Execute "powershell.exe" `
-    -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$startScript`""
-  $trigger = New-ScheduledTaskTrigger -AtStartup
-  $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
-  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-  Register-ScheduledTask -TaskName "LuciaLegacyApp" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
-  Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue | Out-Null
+  if ($TestMode) {
+    Info "Test mode substituted LuciaLegacyApp and LuciaLegacyHostUpdate scheduled tasks"
+    return
+  }
+  Register-LegacyAppStartupTask -InstallRoot $InstallRoot
   Info "Registered LuciaLegacyApp scheduled task (AtStartup, SYSTEM)"
   $updater = Join-Path $InstallRoot "update-host.ps1"
   Copy-Item (Join-Path $PSScriptRoot "update-host.ps1") $updater -Force
@@ -525,6 +750,7 @@ function Register-StartupTask {
 
 function Open-Firewall {
   Step "Firewall"
+  if ($TestMode) { Info "Test mode substituted firewall rules"; return }
   foreach ($port in @($ApiPort, $WebPort)) {
     $name = "Lucia Legacy App $port"
     if (Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue) { Info "Rule $name exists"; continue }
@@ -537,9 +763,12 @@ function Open-Firewall {
 
 function Show-LanUrl {
   Step "Network address"
-  $ips = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-    Where-Object { $_.IPAddress -notlike '127.*' -and $_.PrefixOrigin -ne 'WellKnown' } |
-    Select-Object -ExpandProperty IPAddress
+  $ips = @()
+  if (-not $TestMode) {
+    $ips = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+      Where-Object { $_.IPAddress -notlike '127.*' -and $_.PrefixOrigin -ne 'WellKnown' } |
+      Select-Object -ExpandProperty IPAddress
+  }
   $urlFile = Join-Path $InstallRoot "LAN-URL.txt"
   $lines = @("Lucia Legacy App:")
   $lines += "  Local:  http://localhost:$WebPort"
@@ -550,6 +779,12 @@ function Show-LanUrl {
 
 function Verify {
   Step "Verification"
+  if ($TestMode) {
+    if (-not (Test-Path $EnvFile)) { Fail ".env missing" }
+    if (-not (Test-Path (Join-Path $InstallRoot "app\package.json"))) { Fail "app payload missing" }
+    Info "Test mode verified isolated configuration and app payload"
+    return
+  }
   Refresh-Path
   if (-not (HasCmd "node")) { Fail "Node missing" }
   if (-not (HasCmd "pnpm")) { Fail "pnpm missing" }
@@ -563,28 +798,60 @@ function Verify {
 if (-not $RepoRoot) { $RepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\..")) }
 $RepoRoot = [IO.Path]::GetFullPath($RepoRoot)
 if (-not (Test-Path (Join-Path $RepoRoot "package.json"))) { Fail "Invalid source at $RepoRoot" }
+Restore-PreservedAppIfMissing
 
-Progress "Legacy Setup" 5 "Step 1 of 6" "Node.js"
-Ensure-Node
-Progress "Legacy Setup" 20 "Step 2 of 6" "pnpm"
-Ensure-Pnpm
-Progress "Legacy Setup" 30 "Step 3 of 7" "PostgreSQL"
-Ensure-Postgres
-Progress "Legacy Setup" 45 "Step 4 of 7" "Ollama"
-Ensure-Ollama
-$model = Get-RecommendedModel
-Ensure-Model $model
-Write-AiEnv $model
-Progress "Legacy Setup" 60 "Step 5 of 7" "Application"
-Install-App
-Progress "Legacy Setup" 80 "Step 6 of 7" "Startup task"
-Install-Launchers
-New-AppShortcuts
-Register-StartupTask
-Progress "Legacy Setup" 95 "Step 7 of 7" "Verification"
-Verify
-Open-Firewall
-Show-LanUrl
+if ($TestMode) {
+  Ensure-Node
+  Ensure-Pnpm
+  Ensure-Postgres
+  Ensure-Ollama
+  $model = "test-only-model"
+  Ensure-Model $model
+  Write-AiEnv $model
+  Install-App
+  Install-Launchers
+  New-AppShortcuts
+  Register-StartupTask
+  Verify
+  Open-Firewall
+  Show-LanUrl
+  exit 0
+}
+
+if ($UpdateMode) {
+  Progress "Legacy Update" 10 "Step 1 of 4" "Checking installed tools"
+  Verify-UpdatePrerequisites
+  Progress "Legacy Update" 35 "Step 2 of 4" "Updating application"
+  Install-App
+  Install-Launchers
+  Progress "Legacy Update" 80 "Step 3 of 4" "Verifying installation"
+  Register-StartupTask
+  Verify
+  Open-Firewall
+  Show-LanUrl
+} else {
+  Progress "Legacy Setup" 5 "Step 1 of 6" "Node.js"
+  Ensure-Node
+  Progress "Legacy Setup" 20 "Step 2 of 6" "pnpm"
+  Ensure-Pnpm
+  Progress "Legacy Setup" 30 "Step 3 of 7" "PostgreSQL"
+  Ensure-Postgres
+  Progress "Legacy Setup" 45 "Step 4 of 7" "Ollama"
+  Ensure-Ollama
+  $model = Get-RecommendedModel
+  Ensure-Model $model
+  Write-AiEnv $model
+  Progress "Legacy Setup" 60 "Step 5 of 7" "Application"
+  Install-App
+  Progress "Legacy Setup" 80 "Step 6 of 7" "Startup task"
+  Install-Launchers
+  New-AppShortcuts
+  Register-StartupTask
+  Progress "Legacy Setup" 95 "Step 7 of 7" "Verification"
+  Verify
+  Open-Firewall
+  Show-LanUrl
+}
 try { Start-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop; Info "Started LuciaLegacyApp task" } catch { Info "Could not start task" }
 
 function Test-Listening([int]$Port) {

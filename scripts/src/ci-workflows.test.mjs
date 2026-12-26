@@ -29,9 +29,17 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
     const source = read(name);
     assert.doesNotMatch(source, /pull_request_target/);
     if (name === "auto-merge.yml") {
-      assert.match(source, /permissions:\s*\n\s+contents: write\s*\n\s+pull-requests: write\s*\n\s+actions: read\s*\n\s+checks: read/);
+      assert.match(
+        source,
+        /permissions:\s*\n\s+contents: write\s*\n\s+pull-requests: write\s*\n\s+actions: read\s*\n\s+checks: read/,
+        "Auto-merge needs write access only for contents and pull requests",
+      );
     } else if (name === "codeql.yml") {
-      assert.match(source, /permissions:\s*\n\s+security-events: write\s*\n\s+packages: read\s*\n\s+actions: read\s*\n\s+contents: read/);
+      assert.match(
+        source,
+        /analyze:[\s\S]*?permissions:\s*\n\s+security-events: write[\s\S]*?contents: read/,
+        "CodeQL write access stays scoped to its analysis job",
+      );
     } else {
       assert.match(source, /permissions:\s*\n\s+contents: read/);
     }
@@ -87,6 +95,52 @@ test("Windows installer CI installs the checked revision and starts PostgreSQL b
   assert.ok(setup.indexOf("Ensure-PostgresService -Bin $bin") < setup.indexOf("$pwFile"));
 });
 
+test("pull requests automatically review dependencies and run Windows installer acceptance", () => {
+  const dependencyReview = read("dependency-review.yml");
+  const installerAcceptance = read("windows-installer-acceptance.yml");
+  const reusableCi = read("ci.yml");
+  const reusableSecurity = read("security.yml");
+  const autoMerge = read("auto-merge.yml");
+  const acceptanceScript = readFileSync(
+    new URL("../../scripts/legacy/test-real-installer.ps1", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(dependencyReview, /pull_request:\s*\n\s+branches: \["main"\]/);
+  assert.match(dependencyReview, /actions\/dependency-review-action@[a-f0-9]{40}/);
+  assert.match(dependencyReview, /fail-on-severity: high/);
+  assert.match(dependencyReview, /cancel-in-progress: true/);
+
+  assert.match(installerAcceptance, /pull_request:\s*\n\s+branches: \["main"\]/);
+  assert.match(installerAcceptance, /types: \[opened, synchronize, reopened, ready_for_review\]/);
+  assert.match(installerAcceptance, /timeout-minutes: 180/);
+  assert.match(installerAcceptance, /scripts\/legacy\/test-real-installer\.ps1/);
+  assert.match(installerAcceptance, /cancel-in-progress: true/);
+  assert.match(autoMerge, /timeout-minutes: 210/);
+  assert.match(autoMerge, /for _ in \{1\.\.800\}; do/);
+  assert.equal(
+    (acceptanceScript.match(/Join-Path \$workspace "scripts\\legacy\\commit-source-revision\.ps1"/g) ?? []).length,
+    2,
+    "Baseline and reinstall revisions must use the current revision-commit helper",
+  );
+  assert.doesNotMatch(
+    acceptanceScript,
+    /Join-Path \$sourcePath "scripts\\legacy\\commit-source-revision\.ps1"/,
+    "The previous app archive may predate the revision-commit helper",
+  );
+  assert.match(acceptanceScript, /controlled-schema-push-unreachable-database/);
+  assert.match(
+    acceptanceScript,
+    /schemaPushOutput -match "Pulling schema from database"/,
+    "Drizzle Kit reports progress but may not print its low-level connection error",
+  );
+  assert.doesNotMatch(acceptanceScript, /schemaPushOutput -match "ECONNREFUSED\|connect"/);
+
+  assert.doesNotMatch(reusableCi, /run_windows_installer_acceptance/);
+  assert.doesNotMatch(reusableCi, /Real Windows installer rollback, reinstall, and uninstall/);
+  assert.doesNotMatch(reusableSecurity, /Review pull request dependencies/);
+});
+
 test("the app runtime and shared Node types stay aligned at Node 26", () => {
   const packageJson = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   const workspace = readFileSync(new URL("../../pnpm-workspace.yaml", import.meta.url), "utf8");
@@ -112,10 +166,14 @@ test("one automatic orchestrator runs all gates on branch pushes", () => {
   assert.match(source, /workflow_dispatch:/);
   assert.match(source, /schedule:/);
   assert.doesNotMatch(source, /^\s+pull_request:/m);
+  assert.match(source, /needs: \[workspace, security, browser, api-load, lockfile, codegen, pwa, codeql, installer, actionlint, schema, api-coverage\]/);
   const autoMerge = read("auto-merge.yml");
   assert.match(autoMerge, /workflows:\s*\["Legacy automated readiness"\]/);
+  assert.match(autoMerge, /workflow_run\.event == 'push'/);
+  assert.match(autoMerge, /headRefOid == \$sha/);
   assert.match(autoMerge, /gh pr checks/);
-  assert.match(autoMerge, /gh pr merge "\$url" --squash --auto/);
+  assert.match(autoMerge, /gh pr merge "\$pr_url" --squash --auto/);
+  assert.doesNotMatch(autoMerge, /--auto\s*\|\|/);
   assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
   assert.match(read("api-load-workload.yml"), /workflow_call:/);
   const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());
@@ -128,7 +186,11 @@ test("one automatic orchestrator runs all gates on branch pushes", () => {
   assert.match(source, /if: always\(\)/);
   assert.match(source, /READINESS_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
   assert.match(source, /run: node scripts\/src\/automated-readiness\.mjs/);
-  for (const name of ["ci.yml", "security.yml", "playwright.yml", "api-load-workload.yml"]) {
+  for (const name of [
+    "ci.yml", "security.yml", "playwright.yml", "api-load-workload.yml",
+    "lockfile.yml", "codegen.yml", "pwa-checks.yml", "codeql.yml",
+    "installer-check.yml", "actionlint.yml", "schema-drift.yml", "api-coverage.yml",
+  ]) {
     assert.ok(source.includes(`uses: ./.github/workflows/${name}`));
     assert.match(read(name), /workflow_call:/);
     assert.doesNotMatch(read(name), /^  (?:pull_request|push|schedule):/m, "Do not duplicate expensive automatic runs");
@@ -305,8 +367,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /matrix\.browsers/);
   assert.match(source, /Verify complete Chromium shard inventory/);
   assert.match(source, /Verify complete Playwright WebKit shard inventory/);
-  assert.match(source, /node scripts\/chromium-shard-selection\.mjs "\$LANE_SHARD"/);
-  assert.doesNotMatch(source, /PWTEST_SHARD_WEIGHTS/);
+  assert.match(source, /CI_WEBKIT_SHARD_STRATEGY: \$\{\{ matrix\.shard_strategy \|\| 'measured' \}\}/);
   assert.match(source, /matrix\.lane == 'chromium-1'/);
   assert.match(source, /Select complete lanes for this run/);
   assert.match(source, /browser-ci-matrix\.mjs/);
@@ -331,11 +392,11 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   for (const name of [
     "playwright.android-chrome-device.config.ts",
     "playwright.ios-safari-pwa.config.ts",
-  ]) assert.ok(!calculatorFiles.includes(name));
+  ]) assert.ok(calculatorFiles.includes(name), `${name}: manual device config must remain available`);
   for (const name of [
     "android-chrome-device.spec.ts",
     "ios-safari-pwa-device.spec.ts",
-  ]) assert.ok(!browserSpecs.includes(name));
+  ]) assert.ok(browserSpecs.includes(name), `${name}: manual device spec must remain available`);
   const mixPlan = readFileSync(new URL(
     "../../artifacts/run-calculator/e2e/mix-plan.spec.ts", import.meta.url,
   ), "utf8");
@@ -609,6 +670,17 @@ test("the release Home-opening lane runs the guarded matrix-selected measurement
   assert.match(config, /testMatch: \["home-opening-measurement\.spec\.ts", "home-deferred-panels\.spec\.ts"\]/);
 });
 
+test("physical-device checks stay manual and outside automatic readiness", () => {
+  const mobile = read("mobile-platforms.yml");
+  assert.match(mobile, /workflow_dispatch:/);
+  assert.match(mobile, /physical-devices:[\s\S]*?if: github\.event_name == 'workflow_dispatch'/);
+  assert.match(mobile, /secrets\.PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT/);
+  assert.match(mobile, /secrets\.PLAYWRIGHT_REAL_IOS_SAFARI_WS_ENDPOINT/);
+  const readiness = read("readiness.yml");
+  assert.doesNotMatch(readiness, /\bmobile:/);
+  assert.doesNotMatch(readiness, /PLAYWRIGHT_REAL_(?:MOBILE|IOS_SAFARI)_WS_ENDPOINT/);
+});
+
 test("multi-device browsers and API helpers share their configured local ports", () => {
   const packageJson = JSON.parse(readFileSync(new URL(
     "../../artifacts/run-calculator/package.json", import.meta.url,
@@ -626,15 +698,35 @@ test("multi-device browsers and API helpers share their configured local ports",
   assert.doesNotMatch(packageJson.scripts["test:e2e:multi-device"], /PLAYWRIGHT_API_BASE_URL=.*8080/);
 });
 
-test("automated readiness has no physical-device workflow or endpoint dependency", () => {
-  assert.ok(!readdirSync(workflowDirectory).includes("mobile-platforms.yml"));
+test("automated readiness has no physical-device endpoint dependency", () => {
   const readiness = read("readiness.yml");
-  assert.doesNotMatch(readiness, /\bmobile:/);
-  for (const source of [
-    read("playwright.yml"),
-    read("readiness.yml"),
-    readFileSync(new URL("../../artifacts/run-calculator/package.json", import.meta.url), "utf8"),
-  ]) assert.doesNotMatch(source, /PLAYWRIGHT_REAL_(?:MOBILE|IOS_SAFARI)_WS_ENDPOINT/);
+  for (const source of [readiness, read("playwright.yml")]) {
+    assert.doesNotMatch(source, /PLAYWRIGHT_REAL_(?:MOBILE|IOS_SAFARI)_WS_ENDPOINT/);
+  }
+});
+
+test("fresh installer pins the bootstrap and app archive to one revision", () => {
+  const launcher = readFileSync(new URL("../../Get-Legacy.cmd", import.meta.url), "utf8");
+  const bootstrap = readFileSync(
+    new URL("../../scripts/legacy/bootstrap-source.ps1", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(
+    launcher,
+    /if \(\$env:CI -eq '1' -and \$env:LEGACY_INSTALLER_REF\)[\s\S]*?\$commit=\$env:LEGACY_INSTALLER_REF\.ToLowerInvariant\(\)/,
+  );
+  assert.match(
+    launcher,
+    /raw\.githubusercontent\.com\/'\+\$repo\+'\/'\+\$commit\+'\/scripts\/legacy\/bootstrap-source\.ps1/,
+  );
+  assert.match(launcher, /& \$env:BOOTSTRAP .* -Repository \$repo -Revision \$commit/);
+  assert.match(launcher, /function DownloadBootstrap[\s\S]*?\$attempt -le 5[\s\S]*?TimeoutSec 30/);
+  assert.match(bootstrap, /\[string\]\$Repository = "ravenslight2010\/lucias-legacy-app"/);
+  assert.match(bootstrap, /\[string\]\$Revision/);
+  assert.match(bootstrap, /\$CommitSha = \$Revision/);
+  assert.match(bootstrap, /codeload\.github\.com\/\$repo\/zip\/\$CommitSha/);
+  assert.match(bootstrap, /LUCIA_LEGACY_ACCEPTANCE_SHA[\s\S]*?GITHUB_ACTIONS[\s\S]*?RUNNER_OS/);
 });
 
 test("CI reporting does not invoke the incomplete legacy evidence infrastructure", () => {
