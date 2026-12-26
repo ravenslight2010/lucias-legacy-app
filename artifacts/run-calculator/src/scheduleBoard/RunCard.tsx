@@ -16,7 +16,6 @@ export interface RunCardProps {
   onShift: (delta: -1 | 1) => void;
   onMoveTo: (toDate: string) => void;
 }
-
 export default function RunCard(props: RunCardProps): ReactElement {
   const { run, date, index, count, canEdit, missing, allergenFlag, moveTargets, onShift, onMoveTo } = props;
   const locked = run.started === true;
@@ -97,4 +96,3 @@ export default function RunCard(props: RunCardProps): ReactElement {
     </li>
   );
 }
-

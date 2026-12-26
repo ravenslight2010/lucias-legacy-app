@@ -32,3 +32,4 @@
 - [Main and Replit branch sync](main-replit-sync.md) — the user created `Replit` as a bridge to keep GitHub `main` and local `main` aligned in both directions.
 - [Playwright cache location](playwright-cache-location.md) — resolve the configured browser-cache path before cleanup; workspace caches may hold multiple engines.
 - [Server values vs unsent edits](unsent-edit-vs-server-values.md) — a newer snapshot does not mean the server has the edit; wait for write acceptance.
+- [TypeScript project-reference outputs](typescript-project-reference-outputs.md) — compare source exports with generated declarations before treating a dependent typecheck error as a source defect.

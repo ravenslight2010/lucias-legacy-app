@@ -316,8 +316,9 @@ discovery with the owner-reviewed case identities and verify that every case is
 assigned exactly once across its engine's four shards. CI job summaries report
 per-shard outcomes, wall time, summed test-attempt time, and whether browser
 setup used a cold cache, a compatible restored cache, or an exact warm hit.
-These are Playwright WebKit results and do not claim native iOS behavior. The
-current reviewed contract contains 241 cases. The checked-in
+These are Playwright WebKit results, not physical iPhone or iPad Safari
+validation, and do not claim native iOS behavior. The current reviewed contract
+contains 241 cases. The checked-in
 WebKit timing manifest was calibrated from the successful four-shard
 [run 50451600724](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/50451600724)
 at revision `031005cc673b210e0e9a56c3345d9765d4817044`. Its built-in shard counts

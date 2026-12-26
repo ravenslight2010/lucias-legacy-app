@@ -30,7 +30,6 @@ jobs:
           set -euo pipefail
           test -f dist/public/manifest.webmanifest
           test -f dist/public/service-worker.js
-
   macos-webkit-offline:
     name: WebKit offline handoff (macOS)
     runs-on: macos-15

@@ -40,6 +40,7 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
         /analyze:[\s\S]*?permissions:\s*\n\s+security-events: write[\s\S]*?contents: read/,
         "CodeQL write access stays scoped to its analysis job",
       );
+      assert.match(source, /security-events: write[\s\S]*?packages: read[\s\S]*?actions: read[\s\S]*?contents: read/);
     } else {
       assert.match(source, /permissions:\s*\n\s+contents: read/);
     }
@@ -193,7 +194,12 @@ test("one automatic orchestrator runs all gates on branch pushes", () => {
   ]) {
     assert.ok(source.includes(`uses: ./.github/workflows/${name}`));
     assert.match(read(name), /workflow_call:/);
-    assert.doesNotMatch(read(name), /^  (?:pull_request|push|schedule):/m, "Do not duplicate expensive automatic runs");
+    assert.doesNotMatch(read(name), /^  (?:pull_request|push):/m, "Do not duplicate automatic runs");
+    if (name === "codeql.yml") {
+      assert.match(read(name), /^  schedule:\n    - cron: "0 6 \* \* 1"$/m);
+    } else {
+      assert.doesNotMatch(read(name), /^  schedule:/m, "Only CodeQL has its own weekly schedule");
+    }
   }
 });
 
@@ -387,6 +393,16 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   ), "utf8");
   assert.match(baseConfig, /screenshot: "only-on-failure"/);
   assert.match(baseConfig, /trace: "retain-on-failure"/);
+  const calculatorFiles = readdirSync(new URL("../../artifacts/run-calculator/", import.meta.url));
+  const browserSpecs = readdirSync(new URL("../../artifacts/run-calculator/e2e/", import.meta.url));
+  for (const name of [
+    "playwright.android-chrome-device.config.ts",
+    "playwright.ios-safari-pwa.config.ts",
+  ]) assert.ok(!calculatorFiles.includes(name));
+  for (const name of [
+    "android-chrome-device.spec.ts",
+    "ios-safari-pwa-device.spec.ts",
+  ]) assert.ok(!browserSpecs.includes(name));
   const mixPlan = readFileSync(new URL(
     "../../artifacts/run-calculator/e2e/mix-plan.spec.ts", import.meta.url,
   ), "utf8");
@@ -677,9 +693,15 @@ test("multi-device browsers and API helpers share their configured local ports",
   assert.doesNotMatch(packageJson.scripts["test:e2e:multi-device"], /PLAYWRIGHT_API_BASE_URL=.*8080/);
 });
 
-test("automated readiness has no physical-device endpoint dependency", () => {
+test("automated readiness has no physical-device workflow or endpoint dependency", () => {
+  assert.ok(!readdirSync(workflowDirectory).includes("mobile-platforms.yml"));
   const readiness = read("readiness.yml");
-  for (const source of [readiness, read("playwright.yml")]) {
+  assert.doesNotMatch(readiness, /\bmobile:/);
+  for (const source of [
+    readiness,
+    read("playwright.yml"),
+    readFileSync(new URL("../../artifacts/run-calculator/package.json", import.meta.url), "utf8"),
+  ]) {
     assert.doesNotMatch(source, /PLAYWRIGHT_REAL_(?:MOBILE|IOS_SAFARI)_WS_ENDPOINT/);
   }
 });
