@@ -144,7 +144,7 @@ Database backups do **not** preserve unsynchronized/offline browser-local data.
 
 ## Agent guidance
 
-The tracked V1 browser, sync-invariant, and importer guides are in
+The tracked V1 browser, sync-invariant, importer, and Fast-check guides are in
 `.agents/skills/`; the audit at
 [`docs/agent-skills-audit.md`](docs/agent-skills-audit.md) records their scope,
 related skill candidates, and current workspace-only skill limitations. The

@@ -14,10 +14,12 @@ identified in `README.md` and `replit.md`, not the separate V2 application.
 - The sync guide's activation wording was narrowed to the blank-run template
   contract it actually documents. It now explicitly routes other sync changes
   to their owning tests and the browser-suite guide.
-- `README.md` now lists all three tracked guides, including the importer guide.
-- No external skill was copied, installed, enabled, or executed. The public
-  candidates below remain research only; a focused property-testing guide is a
-  possible future addition only after review and approval.
+- `README.md` now points readers to the four tracked V1 guides, including the
+  Fast-check guide added after approval.
+- No external skill was installed, enabled, or executed. After user approval,
+  the public V1 property-testing skill informed a short project-owned guide
+  focused on `lib/live-calc`; the upstream file itself was not copied or
+  enabled.
 - Windows installer testing does not currently need a separate project skill:
   its distinct CI, opt-in acceptance, and physical-host limits are already
   documented in the Windows self-hosting runbook and exercised by dedicated
@@ -127,7 +129,7 @@ dependency work, and Windows installer testing. GitHub code search required
 authentication and some later repository searches were rate-limited; those
 results are not treated as exhaustive.
 
-### Worth a later approval review
+### Reviewed and adapted after approval
 
 #### Property-based testing from the V1 upstream repository
 
@@ -148,8 +150,10 @@ results are not treated as exhaustive.
   release process guaranteeing that its current files match this archive.
   Its small public adoption and mutable `main` branch are additional
   provenance limits.
-- **Decision:** do not copy or enable it during this audit. If the user wants
-  a focused V1 `fast-check` guide, review and approve an adaptation first.
+- **Decision:** the user approved a focused adaptation. The tracked guide is
+  `.agents/skills/v1-fast-check-invariants/SKILL.md`; it uses original wording,
+  V1-owned examples, and commands verified against the current package. The
+  upstream skill remains neither installed nor enabled.
 
 ### Reviewed, not recommended for this V1 archive
 
