@@ -1246,8 +1246,26 @@ test.skip("a delayed shared recipe refresh stays with its original run after a r
 
   const originalBefore = await readIngredientDetail(page, originalRunId);
   const switchedBefore = await readIngredientDetail(page, switchedRunId);
-  let refreshGate:
-    { observed: Promise<void>; release: () => Promise<void> } | undefined;
+  let recipeSaveAcknowledged = false;
+  const markRecipeSaveAcknowledged = (
+    response: import("@playwright/test").Response,
+  ) => {
+    if (
+      responseContainsRecipeValue(
+        response,
+        "/api/cheese-recipes",
+        recipeName,
+        "20",
+      )
+    ) {
+      recipeSaveAcknowledged = true;
+    }
+  };
+  page.on("response", markRecipeSaveAcknowledged);
+  const refreshGate = await holdNextProfileRefresh(
+    page,
+    () => recipeSaveAcknowledged,
+  );
 
   try {
     await setRecipeBatchLbs(page, recipeName, "20");
@@ -1262,7 +1280,11 @@ test.skip("a delayed shared recipe refresh stays with its original run after a r
     await expectIngredientDetailChanged(page, originalRunId, originalBefore);
     await expectIngredientDetailStable(page, switchedRunId, switchedBefore);
   } finally {
-    await refreshGate.release();
+    try {
+      await refreshGate.release();
+    } finally {
+      page.off("response", markRecipeSaveAcknowledged);
+    }
   }
 });
 

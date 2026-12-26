@@ -1154,7 +1154,7 @@ async function startVersionedServer(
       if (!expectedClientAbort) fixtureErrors.push(message);
       if (!response.destroyed && !response.headersSent) {
         response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-        response.end(expectedClientAbort ? "" : message);
+        response.end(expectedClientAbort ? "" : "PWA fixture request failed");
       }
     }
   });
