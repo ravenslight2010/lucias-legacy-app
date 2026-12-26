@@ -251,6 +251,8 @@ interface HomeFormLifecycleOptions {
   setDayState: Dispatch<SetStateAction<DayState>>;
   canManageProfiles: boolean;
   readOnly?: boolean;
+  /** A genuine operator edit was recognized, before its durable write. */
+  onLocalEdit?: (runId: string) => void;
   saveProfileForRun: (brand: string, flavor: string, values: FormValues) => boolean;
   propagateProfileToPendingRuns: (brand: string, flavor: string) => Promise<unknown>;
   schedulePush: (dayState: DayState, delay?: number, trigger?: "edit") => void;
@@ -276,6 +278,7 @@ export function useHomeFormLifecycle({
   setDayState,
   canManageProfiles,
   readOnly = false,
+  onLocalEdit,
   saveProfileForRun,
   propagateProfileToPendingRuns,
   schedulePush,
@@ -518,6 +521,9 @@ export function useHomeFormLifecycle({
         currentVersions,
       );
       saveRunValueLocalEdits(runId, pending);
+      // Report before the durable debounce so cached server totals never
+      // outlive the value the operator can already see.
+      onLocalEdit?.(runId);
       capturedFieldVersions = Object.fromEntries([...edits.keys()].map((field) => [
         field,
         pending[field]?.fieldVersion ?? currentVersions[field] ?? 0,

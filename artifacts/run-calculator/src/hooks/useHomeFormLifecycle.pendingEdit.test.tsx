@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllTimers(); vi.useRealTimers(); });
 
-function mount(readOnly = false, extra: Partial<FormValues> = {}) {
+function mount(readOnly = false, extra: Partial<FormValues> = {}, onLocalEdit?: (runId: string) => void) {
   const initial = { ...DEFAULT_VALUES, casesNeeded: 120, app1Type: "Mix", ...extra };
   let stored = structuredClone(initial);
   let journal = {} as Record<string, any>;
@@ -67,7 +67,7 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
         programmaticResetRef.current = { snapshot: structuredClone(values), fields: ["app1CheeseRecipe"] };
       },
       mergeRunDefaults: (values) => ({ ...DEFAULT_VALUES, ...values }),
-      saveDayState: vi.fn(), setDayState: vi.fn(), canManageProfiles: false, readOnly,
+      saveDayState: vi.fn(), setDayState: vi.fn(), canManageProfiles: false, readOnly, onLocalEdit,
       saveProfileForRun: () => false, propagateProfileToPendingRuns: async () => {},
       schedulePush: vi.fn(), flashSaved: vi.fn(),
     });
@@ -88,6 +88,15 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
     },
   };
 }
+
+it("reports a local edit before the durable write so cached server totals can be dropped", () => {
+  const onLocalEdit = vi.fn();
+  const { result } = mount(false, {}, onLocalEdit);
+  expect(onLocalEdit).not.toHaveBeenCalled();
+  act(() => result.current.setValue("casesNeeded", 240, { shouldDirty: true }));
+  expect(onLocalEdit).toHaveBeenCalledWith("run-a");
+  expect(persistence.saveRunValues).not.toHaveBeenCalled();
+});
 
 it("protects a selected recipe from an old acknowledgement before the durable debounce", () => {
   const { result, editRef, initial } = mount();
