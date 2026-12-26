@@ -322,7 +322,7 @@ jobs:
             for case in "${cases[@]}"; do
               echo "=== authority case: $case ==="
               LIVE_AUTHORITY_CASE="$case" node ../../scripts/src/legacy-ci-guards.mjs -- \
-                pnpm exec playwright test --config playwright.live-authority-continuation.config.ts --reporter=list --trace=off
+                node node_modules/@playwright/test/cli.js test --config playwright.live-authority-continuation.config.ts --reporter=list --trace=off
             done
           else
             args=(--config "playwright.${LANE_CONFIG}.config.ts")
@@ -524,7 +524,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$LANE_CONFIG" == "home-opening-measurement" ]]; then
-            node ../../scripts/src/legacy-ci-guards.mjs -- pnpm exec playwright test \
+            node ../../scripts/src/legacy-ci-guards.mjs -- node node_modules/@playwright/test/cli.js test \
               --config playwright.home-opening-measurement.config.ts \
               --project=phone-chromium \
               --grep "measures five cold authenticated Home openings and deferred-panel first use" \
@@ -544,7 +544,7 @@ jobs:
             for case in "${cases[@]}"; do
               echo "=== authority case: $case ==="
               LIVE_AUTHORITY_CASE="$case" node ../../scripts/src/legacy-ci-guards.mjs -- \
-                pnpm exec playwright test --config playwright.live-authority-continuation.config.ts --reporter=list --trace=off
+                node node_modules/@playwright/test/cli.js test --config playwright.live-authority-continuation.config.ts --reporter=list --trace=off
             done
           else
             args=(--config "playwright.${LANE_CONFIG}.config.ts")
@@ -578,7 +578,7 @@ jobs:
             if [[ "$RECORD_VISUAL_BASELINES" == "1" ]]; then
               args+=(e2e/visual-regression.spec.ts --update-snapshots)
             fi
-            node ../../scripts/src/legacy-ci-guards.mjs -- pnpm exec playwright test "${args[@]}" --trace=off
+            node ../../scripts/src/legacy-ci-guards.mjs -- node node_modules/@playwright/test/cli.js test "${args[@]}" --trace=off
           fi
         shell: bash
       - name: Summarize Windows full-browser coverage
