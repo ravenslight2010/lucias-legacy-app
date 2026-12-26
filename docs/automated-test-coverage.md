@@ -88,7 +88,7 @@ baseline, including restored shared-builder and tooling tests.
 | Import review and application | Audited import review/dialogs, authority checks and ordinary importer browser specs | `playwright.yml` |
 | Database and auth | Disposable PostgreSQL API integration tests, role boundaries, session/security tests | `ci.yml` |
 | Sync and data loss | Dedicated server convergence tests plus browser recovery, lifecycle and authority lanes | Both CI and Playwright |
-| Browser engines | Full 241-case Chromium and Playwright WebKit contracts on Linux and Windows; focused authenticated WebKit journeys; Firefox desktop/narrow lifecycle and reconnect journeys | `playwright.yml` |
+| Browser engines | Full 243-case Chromium and Playwright WebKit contracts on Linux and Windows; focused authenticated WebKit journeys; Firefox desktop/narrow lifecycle and reconnect journeys | `playwright.yml` |
 | Responsive/accessibility | Phone/tablet emulation, keyboard/axe, calendar, reduced-motion, recipe-picker and related browser tests | `playwright.yml` |
 | PWA and mobile web | Offline/update/account handoff and WebKit PWA emulation, including the macOS handoff; no physical-device checks | `playwright.yml`, `pwa-checks.yml`, `mobile-platforms.yml` |
 | Branded browser evidence | Separate Google Chrome Stable channel report; native macOS Safari WebDriver version and runner identity | `playwright.yml`, `mobile-platforms.yml` |

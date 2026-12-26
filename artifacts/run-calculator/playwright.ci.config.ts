@@ -13,7 +13,7 @@ export default defineConfig({
   // by the individually parallel-capable, database-isolated test suites.
   workers: 1,
   // This read-only archive journey is excluded from the 240-case retained
-  // release inventory, but belongs in ordinary 241-case GitHub coverage.
+  // release inventory, but belongs in ordinary 243-case GitHub coverage.
   testIgnore: (playwrightBaseConfig.testIgnore ?? []).filter(
     (pattern) => pattern !== "**/completed-history-archive.spec.ts",
   ),

@@ -11,9 +11,12 @@ WebDriver smoke; it is not represented by Playwright WebKit. Consult the
 current run's job summaries and runner artifacts for that platform-specific
 evidence. No physical Android/iOS endpoint is required or covered.
 
-## Current 241-case WebKit calibration
+## Previous 241-case WebKit calibration
 
-The current reviewed contract contains **241 identities**. All four WebKit
+The 241-case contract below is historical calibration evidence, not the current
+browser inventory.
+
+The reviewed contract at the time contained **241 identities**. All four WebKit
 shards passed in the
 [fresh calibration run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/50451600724)
 at revision `031005cc673b210e0e9a56c3345d9765d4817044`. Built-in shard counts
@@ -34,6 +37,15 @@ superseded by the later calibration above.
 
 The 251-case cold- and warm-cache results below are historical evidence for the
 previous contract and should not be used as current-inventory evidence.
+
+## Current branch inventory
+
+The rebased source currently discovers **243 Chromium** and **243 Playwright
+WebKit** identities, with each identity assigned exactly once across four
+shards for its engine. Local discovery and shard-inventory checks pass. This
+confirms selection and assignment only; it does not claim the tests passed on a
+hosted runner. Record the completed readiness run and its platform-specific
+results here after GitHub Actions finishes on the rebased pull-request head.
 
 ## Accepted cold- and warm-cache verification
 
