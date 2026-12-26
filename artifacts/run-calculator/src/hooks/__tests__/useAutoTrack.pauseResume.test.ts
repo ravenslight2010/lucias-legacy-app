@@ -32,7 +32,11 @@ import { renderHook, act } from "@testing-library/react";
 import type { UseFormReturn } from "react-hook-form";
 import { getAutoTrackTiming, useAutoTrack } from "../useAutoTrack";
 import type { FormValues } from "../../types";
-import { adoptDoughTimerControls, setDoughTimerControlOwner } from "../../autoTrackCoordinationClient";
+import {
+  adoptDoughTimerControls,
+  publishAutoTrackCoordination,
+  setDoughTimerControlOwner,
+} from "../../autoTrackCoordinationClient";
 
 // ── Fake form ────────────────────────────────────────────────────────────────
 function makeFakeForm(initial: Partial<Record<string, number>> = {}): {
@@ -380,6 +384,115 @@ describe("useAutoTrack — pause/resume counter correctness", () => {
       batchProd: afterBatchEdit.batchProd,
       hopperProd: afterBatchEdit.hopperProd,
     });
+  });
+
+  it("adopts a peer line-speed edit without early writes or moving unrelated deadlines", () => {
+    const source = makeFakeForm();
+    const peer = makeFakeForm();
+    const runId = "shared-line-speed-edit";
+    const runGeneration = "shared-edit-generation";
+    const machine = { spinSec: 300, hopperSec: 0 };
+    const inputs = { ppm: BASE_CALC.ppm };
+    type Props = Parameters<typeof useAutoTrack>[0];
+    const props = (form: UseFormReturn<FormValues>, nowMs: number): Props => ({
+      runId,
+      runGeneration,
+      runStatus: "running",
+      nowTime: ms(nowMs),
+      elapsedBatchSec: ELAPSED_SEC,
+      calc: { ...BASE_CALC, ppm: inputs.ppm },
+      v: BASE_V,
+      form,
+      machine,
+    });
+    const sourceHook = renderHook((p: Props) => useAutoTrack(p), {
+      initialProps: props(source.form, T0),
+    });
+    const peerHook = renderHook((p: Props) => useAutoTrack(p), {
+      initialProps: props(peer.form, T0),
+    });
+    const readDue = (hook: typeof peerHook) => ({
+      case: hook.result.current.tickDueRefs.case.current,
+      tray: hook.result.current.tickDueRefs.tray.current,
+      trayProd: hook.result.current.tickDueRefs.trayProd.current,
+      batch: hook.result.current.tickDueRefs.batch.current,
+      batchProd: hook.result.current.tickDueRefs.batchProd.current,
+      hopperProd: hook.result.current.tickDueRefs.hopperProd.current,
+    });
+    const initialTiming = getAutoTrackTiming(
+      inputs.ppm, BASE_V.pizzasPerCase, BASE_CALC.perTray, BASE_CALC.perBatch, machine,
+    );
+    const initialDue = {
+      case: T0 + initialTiming.caseMs,
+      tray: T0 + initialTiming.trayMs,
+      trayProd: T0 + initialTiming.trayProductionMs,
+      batch: T0 + initialTiming.batchConsumptionMs,
+      batchProd: T0 + initialTiming.batchProductionMs,
+      hopperProd: 0,
+    };
+    expect(readDue(sourceHook)).toEqual(initialDue);
+    expect(readDue(peerHook)).toEqual(initialDue);
+
+    source.form.setValue.mockClear();
+    peer.form.setValue.mockClear();
+    const editAt = T0 + 1_000;
+    inputs.ppm *= 2;
+    const editedTiming = getAutoTrackTiming(
+      inputs.ppm, BASE_V.pizzasPerCase, BASE_CALC.perTray, BASE_CALC.perBatch, machine,
+    );
+    act(() => {
+      vi.setSystemTime(editAt);
+      sourceHook.rerender(props(source.form, editAt));
+    });
+    const sourceDueAfterEdit = {
+      case: editAt + editedTiming.caseMs,
+      tray: editAt + editedTiming.trayMs,
+      trayProd: editAt + editedTiming.trayProductionMs,
+      batch: editAt + editedTiming.batchConsumptionMs,
+      batchProd: initialDue.batchProd,
+      hopperProd: initialDue.hopperProd,
+    };
+    expect(readDue(sourceHook)).toEqual(sourceDueAfterEdit);
+
+    // Device A's canonical coordination frame is received alongside the shared
+    // line settings on device B, as it is after a sync broadcast.
+    act(() => {
+      publishAutoTrackCoordination({
+        autoTrackCoordination: {
+          version: 1,
+          runs: {
+            [runId]: Object.fromEntries(
+              Object.entries(sourceDueAfterEdit).map(([channel, nextDueAt]) => [
+                channel === "tray" ? "tray-consume"
+                  : channel === "trayProd" ? "tray-produce"
+                    : channel === "batch" ? "batch-consume"
+                      : channel === "batchProd" ? "batch-produce"
+                        : channel === "hopperProd" ? "hopper" : channel,
+                {
+                  generation: `${runId}:${runGeneration}`,
+                  sequence: 0,
+                  nextDueAt,
+                },
+              ]),
+            ),
+          },
+        },
+      });
+      peerHook.rerender(props(peer.form, editAt));
+    });
+    expect(readDue(peerHook)).toEqual(sourceDueAfterEdit);
+
+    // The old case deadline passes, but both devices retain the new full
+    // line-speed cadence and neither writes a counter before it is due.
+    const justBeforeNewDeadline = sourceDueAfterEdit.case - 1;
+    act(() => {
+      vi.setSystemTime(justBeforeNewDeadline);
+      sourceHook.rerender(props(source.form, justBeforeNewDeadline));
+      peerHook.rerender(props(peer.form, justBeforeNewDeadline));
+    });
+    expect(readDue(peerHook)).toEqual(sourceDueAfterEdit);
+    expect(source.form.setValue).not.toHaveBeenCalled();
+    expect(peer.form.setValue).not.toHaveBeenCalled();
   });
 
   // ───────────────────────────────────────────────────────────────────────────
