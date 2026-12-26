@@ -16,7 +16,6 @@
 //      merged/renamed targets — nothing resurrects.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
 import { sanitizeSpecAliases, type ParsedSpecImport, type SpecImportAlias } from "@workspace/spec-import";
 import { syntheticWorkbookBuffer } from "./test/syntheticImportWorkbooks";
 
@@ -426,7 +425,8 @@ describe("spec re-import remembers merges/renames (synthetic workbook)", () => {
     expect(dough.rows.map((r) => lc(r.ingredient))).not.toContain("sea salt (coarse)");
   });
 });
-describe.skipIf(!existsSync(SPEC_PATH))("spec re-import remembers merges/renames (requires private workbook, deterministic parse) [skip condition: !existsSync(SPEC_PATH)] [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+describe.skip("spec re-import remembers merges/renames [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+});
 
 describe("alias builders (unit)", () => {
   it("buildIngredientChangeAliases: all 3 kinds, chain re-point, self-alias drop, dedup", () => {

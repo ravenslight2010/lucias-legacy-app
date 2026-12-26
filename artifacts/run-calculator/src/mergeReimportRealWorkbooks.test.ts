@@ -19,7 +19,6 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as XLSX from "xlsx";
-import { existsSync, readFileSync } from "node:fs";
 import type { Mix } from "@workspace/mixes";
 import type { CheeseRecipe } from "@workspace/cheese-recipes";
 import { redirectPremixCandidate, mergePremixIntoMixes } from "@workspace/premix-import";
@@ -281,10 +280,11 @@ describe("merge → synthetic workbook re-import lands on the survivor (cheese)"
     expect(merged.filter((r) => r.id === target!.id)).toHaveLength(1);
   });
 });
-describe.skipIf(!existsSync(LIB))("merge → workbook re-import lands on the survivor (mixes; requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+describe.skip("merge → workbook re-import lands on the survivor (mixes) [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
 });
 
-describe.skipIf(!existsSync(LIB))("merge → real workbook re-import lands on the survivor (cheese; requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+describe.skip("merge → real workbook re-import lands on the survivor (cheese) [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+});
 
 describe("dough/sauce merge aliases resolve through the spec importer's consult path", () => {
   it("a merge-built recipeName alias resolves the old sheet name to the survivor via pickAlias", () => {

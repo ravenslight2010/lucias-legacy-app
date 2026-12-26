@@ -17,7 +17,6 @@
 // applying to plain topping slots.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import * as fs from "node:fs";
 import type { ParsedSpecImport } from "@workspace/spec-import";
 import type { CheeseRecipe } from "@workspace/cheese-recipes";
 import type { Mix } from "@workspace/mixes";
@@ -159,4 +158,5 @@ describe("prepare — blend-name aliases rename recipe + slots in lockstep", () 
     expect(prepared.aliasLinkSuggestions?.[BLEND_NAME.toLowerCase()]).toBe(LINKED_NAME);
   });
 });
-describe.skipIf(!fs.existsSync(REAL_XLSX))("prepare — blend-name aliases rename recipe + slots in lockstep (requires private workbook) [skip condition: !fs.existsSync(REAL_XLSX)] [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+describe.skip("prepare — blend-name aliases rename recipe + slots in lockstep [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+});

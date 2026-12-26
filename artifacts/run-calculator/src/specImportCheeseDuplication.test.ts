@@ -20,7 +20,6 @@
 //      (cheeseRecipesAdded === 1), never two.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import * as fs from "node:fs";
 import {
   gridsToPromptText,
   type ParsedSpecImport,
@@ -171,7 +170,8 @@ describe("synthetic cheese workbook fixture", () => {
 // Grounding: the fixture reflects the REAL workbook (same mix, two weights).
 // ---------------------------------------------------------------------------
 
-describe.skipIf(!fs.existsSync(ALDO_XLSX))("Aldo workbook — fixture stays honest to the real file (requires private workbook) [skip condition: !fs.existsSync(ALDO_XLSX)] [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+describe.skip("Aldo workbook — fixture stays honest to the real file [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+});
 
 // ---------------------------------------------------------------------------
 // The regression: prepare + commit must produce exactly ONE cheese recipe.
@@ -216,4 +216,5 @@ describe("spec-import pipeline — one named cheese mix does not split into two"
     expect(savedMixes.last ?? []).toHaveLength(0);
   });
 });
-describe.skipIf(!fs.existsSync(ALDO_XLSX))("spec-import pipeline — one named cheese mix does not split into two (requires private workbook) [skip condition: !fs.existsSync(ALDO_XLSX)] [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+describe.skip("spec-import pipeline — one named cheese mix does not split into two [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+});

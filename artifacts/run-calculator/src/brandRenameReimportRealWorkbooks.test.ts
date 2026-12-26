@@ -6,7 +6,6 @@
 // choosing one formula.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
 import type { Mix } from "@workspace/mixes";
 import type { CheeseRecipe } from "@workspace/cheese-recipes";
 import { renameCheeseRecipesBrand } from "@workspace/cheese-recipes";
@@ -205,7 +204,8 @@ describe("conflicting blocks in a synthetic premix workbook", () => {
     expect(aliasStore.rows).toEqual([]);
   });
 });
-describe.skipIf(!existsSync(LIB))("brand rename → real cheese workbook re-import lands on the renamed group (requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+describe.skip("brand rename → real cheese workbook re-import lands on the renamed group [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
 });
 
-describe.skipIf(!existsSync(LIB))("conflicting blocks in the real premix workbook (requires private source-library fixtures) [skip condition: !existsSync(LIB)] [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+describe.skip("conflicting blocks in the real premix workbook [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+});
