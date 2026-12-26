@@ -101,6 +101,10 @@ test("pull requests automatically review dependencies and run Windows installer 
   const reusableCi = read("ci.yml");
   const reusableSecurity = read("security.yml");
   const autoMerge = read("auto-merge.yml");
+  const acceptanceScript = readFileSync(
+    new URL("../../scripts/legacy/test-real-installer.ps1", import.meta.url),
+    "utf8",
+  );
 
   assert.match(dependencyReview, /pull_request:\s*\n\s+branches: \["main"\]/);
   assert.match(dependencyReview, /actions\/dependency-review-action@[a-f0-9]{40}/);
@@ -114,6 +118,16 @@ test("pull requests automatically review dependencies and run Windows installer 
   assert.match(installerAcceptance, /cancel-in-progress: true/);
   assert.match(autoMerge, /timeout-minutes: 210/);
   assert.match(autoMerge, /for _ in \{1\.\.800\}; do/);
+  assert.equal(
+    (acceptanceScript.match(/Join-Path \$workspace "scripts\\legacy\\commit-source-revision\.ps1"/g) ?? []).length,
+    2,
+    "Baseline and reinstall revisions must use the current revision-commit helper",
+  );
+  assert.doesNotMatch(
+    acceptanceScript,
+    /Join-Path \$sourcePath "scripts\\legacy\\commit-source-revision\.ps1"/,
+    "The previous app archive may predate the revision-commit helper",
+  );
 
   assert.doesNotMatch(reusableCi, /run_windows_installer_acceptance/);
   assert.doesNotMatch(reusableCi, /Real Windows installer rollback, reinstall, and uninstall/);

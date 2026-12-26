@@ -452,7 +452,7 @@ try {
   if ($exitCode -ne 0) {
     throw "The real baseline install failed (exit $exitCode): $(Get-SafeSetupFailureSummary)"
   }
-  $exitCode = Invoke-InstallerPowerShell (Join-Path $sourcePath "scripts\legacy\commit-source-revision.ps1") `
+  $exitCode = Invoke-InstallerPowerShell (Join-Path $workspace "scripts\legacy\commit-source-revision.ps1") `
     @("-InstallRoot", $installRoot) (Join-Path $logRoot "baseline-revision.log")
   Assert ($exitCode -eq 0) "The baseline installed revision could not be recorded."
   Assert-Revision $installedRevisionPath $baselineSha
@@ -872,7 +872,7 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
           @("-RepoRoot", $sourcePath, "-InstallRoot", $installRoot) $reinstallLog
         Assert ($reinstallExit -eq 0) "The real reinstall against retained PostgreSQL failed."
         $reinstallRevisionExit = Invoke-InstallerPowerShell `
-          (Join-Path $sourcePath "scripts\legacy\commit-source-revision.ps1") `
+          (Join-Path $workspace "scripts\legacy\commit-source-revision.ps1") `
           @("-InstallRoot", $installRoot) (Join-Path $logRoot "reinstall-revision.log")
         Assert ($reinstallRevisionExit -eq 0) "The reinstalled source revision could not be recorded."
         Assert-Revision $installedRevisionPath $headSha
