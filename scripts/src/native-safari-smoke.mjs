@@ -78,7 +78,7 @@ async function main() {
 
   const preview = spawn(
     "pnpm",
-    ["run", "serve", "--", "--port", "4180", "--strictPort"],
+    ["run", "serve", "--port", "4180", "--strictPort"],
     { cwd: calculatorRoot, stdio: "ignore" },
   );
   const driver = spawn("safaridriver", ["--port", "4444"], { stdio: "ignore" });

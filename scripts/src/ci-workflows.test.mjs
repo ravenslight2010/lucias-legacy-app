@@ -701,6 +701,8 @@ test("mobile coverage uses browser emulation and native Safari without device en
   const safariScript = readFileSync(new URL("./native-safari-smoke.mjs", import.meta.url), "utf8");
   assert.match(safariScript, /browserName: "safari"/);
   assert.match(safariScript, /browserVersion/);
+  assert.match(safariScript, /\["run", "serve", "--port", "4180", "--strictPort"\]/u);
+  assert.doesNotMatch(safariScript, /\["run", "serve", "--", "--port"/u);
   const pwaConfig = readFileSync(
     new URL("../../artifacts/run-calculator/playwright.pwa.config.ts", import.meta.url),
     "utf8",
