@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useFieldArray, useForm, useWatch } from "react-hook-form";
+import { useController, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { DEFAULT_VALUES, type DayState, type FormValues } from "../types";
 import { shouldResetLiveFormForSync } from "../syncStaleBaseRecovery";
+import { reconcilePendingRunValueEdits } from "../domain/runValueLocalEdits";
 import { useHomeFormLifecycle } from "./useHomeFormLifecycle";
 
 const persistence = vi.hoisted(() => ({
@@ -44,9 +45,14 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
     preserveJournal?: boolean;
   } | null };
   const dayStateRef = { current: { runs: [{ id: "run-a", brand: "" }], currentIndex: 0 } as DayState };
+  const frontlineOnChange = { current: null as null | ((value: number) => void) };
   const result = renderHook(() => {
     const form = useForm<FormValues>({ defaultValues: initial });
     useFieldArray({ control: form.control, name: "app1CheeseRecipe" });
+    frontlineOnChange.current = useController({
+      control: form.control,
+      name: "frontlineMin",
+    }).field.onChange;
     const values = useWatch({ control: form.control });
     useHomeFormLifecycle({
       currentRunId: "run-a", persistenceScope: "pending-edit-test", dayStateRef, form,
@@ -70,7 +76,9 @@ function mount(readOnly = false, extra: Partial<FormValues> = {}) {
     editRef,
     initial,
     programmaticResetRef,
+    frontlineOnChange,
     adoptStored: (values: FormValues) => { stored = structuredClone(values); },
+    getJournal: () => structuredClone(journal),
     adoptFieldVersions: (versions: Record<string, Record<string, number>>) => {
       fieldVersions = structuredClone(versions);
     },
@@ -101,20 +109,16 @@ it("protects a selected recipe from an old acknowledgement before the durable de
 });
 
 it("marks a direct field change before a sync acknowledgement can reset the form", () => {
-  const { result, editRef } = mount();
-  const field = result.current.register("frontlineMin", { valueAsNumber: true });
+  const { result, editRef, initial, getJournal, adoptFieldVersions, frontlineOnChange } = mount();
+  adoptFieldVersions({ "run-a": { frontlineMin: 1 } });
+  let watchedName: string | undefined;
+  const probe = result.current.watch((_values, event) => {
+    if (event.type === "change") watchedName = event.name;
+  });
   let resetAllowedBeforeEffects = true;
 
   act(() => {
-    field.onChange({
-      target: {
-        name: "frontlineMin",
-        type: "number",
-        value: "0.1",
-        valueAsNumber: 0.1,
-      },
-      type: "change",
-    });
+    frontlineOnChange.current?.(0.1);
     resetAllowedBeforeEffects = shouldResetLiveFormForSync({
       currentRunId: "run-a",
       hasCurrentRunValues: true,
@@ -131,6 +135,20 @@ it("marks a direct field change before a sync acknowledgement can reset the form
 
   expect(editRef.current).toBe(Date.now());
   expect(resetAllowedBeforeEffects).toBe(false);
+  expect(watchedName).toBe("frontlineMin");
+  expect(result.current.getValues("frontlineMin")).toBe(0.1);
+  const journal = getJournal();
+  expect(journal.frontlineMin).toMatchObject({
+    after: { present: true, value: 0.1 },
+    fieldVersion: 1,
+  });
+  const rebased = reconcilePendingRunValueEdits(
+    initial,
+    journal,
+    { frontlineMin: 1 },
+  );
+  expect(rebased.values.frontlineMin).toBe(0.1);
+  probe.unsubscribe();
 });
 
 it("does not claim an editing window or write for a read-only display", () => {
