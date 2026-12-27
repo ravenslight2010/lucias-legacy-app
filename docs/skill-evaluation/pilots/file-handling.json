@@ -6,6 +6,7 @@
       "id": "reading-uploaded-files",
       "path": ".local/skills/reading-uploaded-files/SKILL.md",
       "sourceAvailability": "installed-local",
+      "sourceDigest": "1f4b590b5dfedc5e98c89123f40f9c895c5e0be28dd1abe9467e1192f39e88a4",
       "baseline": {
         "kind": "no-skill",
         "revision": "not run; no-skill baseline not captured",
@@ -25,6 +26,7 @@
       "id": "pdf-processing",
       "path": ".local/skills/pdf-processing/SKILL.md",
       "sourceAvailability": "installed-local",
+      "sourceDigest": "e7b33dde75ca0d269e406d3931b8ab092d68aed8959210d688fad060447eea2e",
       "baseline": {
         "kind": "no-skill",
         "revision": "not run; no-skill baseline not captured",

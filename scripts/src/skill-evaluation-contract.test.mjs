@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   REQUIRED_CATEGORIES,
+  readAndValidateSkillEvaluation,
   validateSkillEvaluation,
 } from "./skill-evaluation-contract.mjs";
 
@@ -35,6 +36,10 @@ test("browser-regression pilot covers every required category for both guides", 
 
 test("file-handling pilot covers every required category for both guides", () => {
   assert.deepEqual(validateSkillEvaluation(fileHandlingManifest), []);
+  assert.deepEqual(
+    readAndValidateSkillEvaluation("docs/skill-evaluation/pilots/file-handling.json"),
+    [],
+  );
   for (const skill of fileHandlingManifest.skills) {
     const categories = new Set(
       fileHandlingManifest.cases
@@ -43,6 +48,7 @@ test("file-handling pilot covers every required category for both guides", () =>
     );
     assert.deepEqual([...categories].sort(), [...REQUIRED_CATEGORIES].sort(), skill.id);
     assert.equal(skill.sourceAvailability, "installed-local");
+    assert.match(skill.sourceDigest, /^[a-f0-9]{64}$/);
     assert.equal(skill.controlledComparison.status, "not_run");
     assert.equal(skill.controlledComparison.metrics, null);
     assert.ok(skill.controlledComparison.reason.length > 0);
@@ -52,6 +58,38 @@ test("file-handling pilot covers every required category for both guides", () =>
 
 test("copyable template satisfies the manifest contract", () => {
   assert.deepEqual(validateSkillEvaluation(template), []);
+});
+
+test("browser-regression pilot records and verifies exact source digests", () => {
+  assert.deepEqual(
+    readAndValidateSkillEvaluation("docs/skill-evaluation/pilots/browser-regression.json"),
+    [],
+  );
+  for (const skill of manifest.skills) {
+    assert.match(skill.sourceDigest, /^[a-f0-9]{64}$/);
+  }
+});
+
+test("installed-local sources require a digest and reject unavailable or changed sources", () => {
+  const installed = structuredClone(template);
+  const skill = installed.skills[0];
+  skill.sourceAvailability = "installed-local";
+  skill.sourceDigest = "a".repeat(64);
+
+  assert.ok(validateSkillEvaluation(installed, {
+    exists: () => false,
+    readSource: () => undefined,
+  }).some((error) => error.includes("installed-local source is unavailable")));
+
+  assert.ok(validateSkillEvaluation(installed, {
+    exists: () => true,
+    readSource: () => "different installed skill wording",
+  }).some((error) => error.includes("sourceDigest does not match")));
+
+  delete skill.sourceDigest;
+  assert.ok(validateSkillEvaluation(installed).some((error) =>
+    error.includes("installed-local sourceDigest must be a 64-character SHA-256 digest"),
+  ));
 });
 
 test("compared results require recorded evaluator, paired runs, and bounded metrics", () => {

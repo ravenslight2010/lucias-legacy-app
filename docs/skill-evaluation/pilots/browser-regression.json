@@ -6,6 +6,7 @@
       "id": "v1-browser-regression",
       "path": ".agents/skills/v1-browser-regression/SKILL.md",
       "sourceAvailability": "tracked",
+      "sourceDigest": "4a0273bde1b1258170c8782551ffc81df49252361029d3b088e6a291de8cd872",
       "baseline": {
         "kind": "previous-version",
         "revision": "HEAD before this task",
@@ -30,6 +31,7 @@
       "id": "v2-browser-regression",
       "path": ".local/custom_skills/v2-browser-regression/SKILL.md",
       "sourceAvailability": "installed-local",
+      "sourceDigest": "2b8ff756a8df7e347cc9eab2769190174aef02985cae221dc358c251047bf22f",
       "baseline": {
         "kind": "no-skill",
         "revision": "not applicable; adjacent installed guide was not changed",

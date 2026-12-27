@@ -33,6 +33,16 @@ each `prompt`. `expectedSkills` is the set of skills that should be selected:
 Each skill entry records the comparison baseline and the status of model-based
 evaluation. A static review or passing contract check is not a model run and
 must not be reported as evidence that an agent selected or followed a skill.
+`sourceDigest` records the SHA-256 digest of the exact UTF-8 skill file used to
+draft and evaluate the cases. It is optional for tracked examples but required
+for `installed-local` sources. The deterministic validator reads every
+declared source and rejects missing files or digest mismatches. Because
+`.local/` is ignored by Git, CI must provision the installed guides at their
+declared paths; otherwise validation fails instead of silently treating the
+captured digest as proof that the source is available.
+The template's tracked example uses `null`; replace it with a digest when
+recording a real source. When a guide changes, review affected cases and update
+the digest deliberately.
 
 ## Comparison protocol
 
@@ -70,9 +80,10 @@ Evaluator/model versions and run references are unavailable, and the four
 score groups are explicitly unscored in the manifest. Therefore this pilot
 checks the quality and completeness of the test set, not actual model
 selection accuracy or behavior; it supports no comparative-gain claim. The V2
-guide is installed under `.local/` and is not tracked in this repository, so CI
-validates its cases and recorded source path but cannot verify that installed
-guide's current text.
+guide is installed under `.local/` and is not tracked in this repository.
+The manifest records its captured source digest, and validation checks that
+the installed guide is available and still matches that digest.
+
 ## Uploaded-file and PDF pilot
 
 The second pilot covers the boundary between the general uploaded-file router
@@ -84,8 +95,10 @@ instruction-following cases for both skills.
 
 Both skill files are `installed-local` under `.local/`, which is ignored by
 Git. Their current wording was available for case drafting, but no historical
-revision or no-skill model baseline was captured. No approved controlled
-evaluator was available, so model comparisons remain `not_run` with no
-invented scores. Deterministic validation checks manifest structure, declared
-source availability, case coverage, and observable obligations; it cannot
-verify the installed skill text or actual model selection behavior in CI.
+revision or no-skill model baseline was captured. The manifest records each
+file's captured SHA-256 digest; deterministic validation checks that the
+installed source exists and has not changed, as well as manifest structure,
+case coverage, and observable obligations. CI must provision the ignored
+guides for this check to pass. No approved controlled evaluator was available,
+so model comparisons remain `not_run` with no invented scores. These source
+checks do not establish model selection behavior.

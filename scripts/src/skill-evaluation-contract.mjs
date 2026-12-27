@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 export const REQUIRED_CATEGORIES = [
@@ -16,7 +17,10 @@ const ACTION_BY_CATEGORY = {
   instruction_following: "follow_instructions",
 };
 
-export function validateSkillEvaluation(manifest, { exists = () => true } = {}) {
+export function validateSkillEvaluation(
+  manifest,
+  { exists = () => true, readSource = () => undefined } = {},
+) {
   const errors = [];
   const add = (message) => errors.push(message);
   if (manifest?.schemaVersion !== 1) add("schemaVersion must be 1");
@@ -40,8 +44,28 @@ export function validateSkillEvaluation(manifest, { exists = () => true } = {}) 
     if (!["tracked", "installed-local"].includes(skill?.sourceAvailability)) {
       add(`${skill?.id ?? "skill"} sourceAvailability must be tracked or installed-local`);
     }
-    if (skill?.sourceAvailability === "tracked" && !exists(skill.path)) {
-      add(`${skill?.id ?? "skill"} tracked path must point to an existing SKILL.md`);
+    if (skill?.sourceAvailability && !exists(skill.path)) {
+      add(`${skill?.id ?? "skill"} ${skill.sourceAvailability} source is unavailable at ${skill.path}`);
+    }
+    const digest = skill?.sourceDigest;
+    const validDigest = typeof digest === "string" && /^[a-f0-9]{64}$/i.test(digest);
+    if (skill?.sourceAvailability === "installed-local" && !validDigest) {
+      add(`${skill?.id ?? "skill"} installed-local sourceDigest must be a 64-character SHA-256 digest`);
+    } else if (digest !== undefined && digest !== null && !validDigest) {
+      add(`${skill?.id ?? "skill"} sourceDigest must be a 64-character SHA-256 digest or null`);
+    }
+    if (validDigest) {
+      try {
+        const source = readSource(skill.path);
+        if (source !== undefined) {
+          const actualDigest = createHash("sha256").update(source).digest("hex");
+          if (actualDigest !== digest.toLowerCase()) {
+            add(`${skill?.id ?? "skill"} sourceDigest does not match the current source at ${skill.path}`);
+          }
+        }
+      } catch {
+        // The availability check above reports missing or unreadable source files.
+      }
     }
     if (!["previous-version", "no-skill"].includes(skill?.baseline?.kind)) {
       add(`${skill?.id ?? "skill"} baseline.kind must be previous-version or no-skill`);
@@ -147,6 +171,9 @@ export function readAndValidateSkillEvaluation(path) {
         return false;
       }
     },
+    readSource: (relativePath) => readFileSync(
+      new URL(`../../${relativePath}`, import.meta.url),
+    ),
   }).map((error) => `${path}: ${error}`);
 }
 

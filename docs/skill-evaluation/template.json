@@ -6,6 +6,7 @@
       "id": "skill-id",
       "path": ".agents/skills/example/SKILL.md",
       "sourceAvailability": "tracked",
+      "sourceDigest": null,
       "baseline": {
         "kind": "previous-version",
         "revision": "record-the-prior-version-reference",
