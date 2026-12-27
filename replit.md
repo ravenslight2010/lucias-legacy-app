@@ -52,6 +52,9 @@ being prepared. No production data or credentials belong in the repository.
   that as a blocker and name the repository owner action needed to provide
   access or share the matching completed result. Do not imply that a run was
   triggered when it was not.
+- Readiness cancels an older in-progress run when a newer commit arrives on the
+  same ref. Treat that as superseded evidence, not as a pass or test failure;
+  verify the latest revision's own complete run.
 - A successful workflow does not mean every opt-in or private-fixture test ran.
   Inspect test reports and describe only the evidence actually produced. CI is
   not production-release approval or physical-device evidence.
@@ -71,6 +74,10 @@ being prepared. No production data or credentials belong in the repository.
   and 30% Windows. Use it to prioritize simulated coverage; it is an estimate,
   not measured telemetry, and does not reduce full readiness on pull requests
   or main pushes.
+- The uncached Chromium/WebKit installation smoke runs when browser-toolchain
+  files change, on schedule, or by manual dispatch. Its summary explains when it
+  is intentionally omitted; the full browser regression matrix still runs on
+  every pull request and main push.
 - The system-CA CSP browser lane is Linux-only because it installs a temporary
   certificate in Ubuntu's trust store.
 - Windows repeats the shared browser matrix and adds runner minutes. Focused

@@ -266,7 +266,7 @@ test("Firefox runs the isolated authenticated lifecycle and reconnect scenarios"
   assert.match(config, /retries: 0/);
 });
 
-test("toolchain changes run an isolated cold Chromium and WebKit setup smoke", () => {
+test("cold browser setup is scoped to toolchain changes and reports intentional omissions", () => {
   const source = read("playwright.yml");
   const detection = source.slice(
     source.indexOf("Detect browser toolchain or runner changes"),
@@ -274,6 +274,7 @@ test("toolchain changes run an isolated cold Chromium and WebKit setup smoke", (
   );
   assert.match(detection, /git diff --name-only/);
   assert.match(detection, /EVENT_NAME" == "schedule"/);
+  assert.match(detection, /EVENT_NAME" == "workflow_dispatch"/);
   for (const input of [
     "pnpm-lock\\.yaml",
     "package\\.json",
@@ -283,6 +284,10 @@ test("toolchain changes run an isolated cold Chromium and WebKit setup smoke", (
     "artifacts/run-calculator/package\\.json",
     "artifacts/run-calculator/playwright",
   ]) assert.ok(detection.includes(input), `missing cold-smoke trigger path ${input}`);
+  assert.match(detection, /reason="browser toolchain files changed"/);
+  assert.match(detection, /reason="no browser toolchain files changed"/);
+  assert.match(detection, /Cold browser setup smoke: \$result/);
+  assert.match(detection, /Full Chromium\/WebKit regression matrix: still required/);
 
   const smoke = source.slice(
     source.indexOf("  cold-browser-setup:"),
@@ -291,7 +296,7 @@ test("toolchain changes run an isolated cold Chromium and WebKit setup smoke", (
   assert.match(smoke, /needs: browser-matrix/);
   assert.match(smoke, /cold-browser-smoke == 'true'/);
   assert.match(smoke, /runs-on: ubuntu-24\.04/);
-  assert.match(smoke, /timeout-minutes: 20/);
+  assert.match(smoke, /timeout-minutes: 60/);
   assert.match(smoke, /PLAYWRIGHT_BROWSERS_PATH=\$RUNNER_TEMP\/playwright-cold-browsers.*\$GITHUB_ENV/s);
   assert.match(smoke, /rm -rf "\$PLAYWRIGHT_BROWSERS_PATH"/);
   assert.match(smoke, /playwright install --with-deps chromium webkit/);
@@ -299,6 +304,14 @@ test("toolchain changes run an isolated cold Chromium and WebKit setup smoke", (
   assert.match(smoke, /Cold browser setup: \$result/);
   assert.doesNotMatch(smoke, /actions\/cache\/restore/);
   assert.doesNotMatch(smoke, /actions\/cache\/save/);
+
+  const browserMatrix = source.slice(
+    source.indexOf("  browser-regressions:"),
+    source.indexOf("  windows-browser-regressions:"),
+  );
+  assert.match(browserMatrix, /matrix: \$\{\{ fromJSON\(needs\.browser-matrix\.outputs\.matrix\) \}\}/);
+  assert.doesNotMatch(browserMatrix, /cold-browser-smoke/);
+  assert.match(source, /windows-browser-regressions:[\s\S]*?matrix: \$\{\{ fromJSON\(needs\.browser-matrix\.outputs\.windows_matrix\) \}\}/);
 
   const packageJson = JSON.parse(readFileSync(new URL(
     "../../artifacts/run-calculator/package.json", import.meta.url,

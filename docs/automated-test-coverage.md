@@ -70,6 +70,11 @@ ran when it was not triggered. Successful aggregate status also does not mean
 every individual test ran; inspect retained reports and preserve the
 environment-dependent and private-fixture limits below.
 
+Readiness keeps one active run per ref. A newer commit on the same pull request
+ref cancels its superseded run; that cancellation is not a test result for the
+newer commit. Only the completed run for the current PR head or main revision
+counts as evidence.
+
 ## Coverage map
 
 The complete V1/V2 source-file comparison and newly adapted planning scenarios
@@ -89,6 +94,7 @@ baseline, including restored shared-builder and tooling tests.
 | Database and auth | Disposable PostgreSQL API integration tests, role boundaries, session/security tests | `ci.yml` |
 | Sync and data loss | Dedicated server convergence tests plus browser recovery, lifecycle and authority lanes | Both CI and Playwright |
 | Browser engines | Full 243-case Chromium and Playwright WebKit contracts on Linux and Windows; focused authenticated WebKit journeys; Firefox desktop/narrow lifecycle and reconnect journeys | `playwright.yml` |
+| Cold browser setup | Uncached Chromium/WebKit installation and launch smoke on browser-toolchain changes, weekday schedules, or manual dispatch; the job summary states when it is intentionally not run | `playwright.yml` |
 | Responsive/accessibility | Phone/tablet emulation, keyboard/axe, calendar, reduced-motion, recipe-picker and related browser tests | `playwright.yml` |
 | PWA and mobile web | Offline/update/account handoff, iPhone-like WebKit and Pixel-like Chromium emulation, including the macOS WebKit handoff; no physical-device checks | `playwright.yml`, `pwa-checks.yml`, `mobile-platforms.yml` |
 | Branded browser evidence | Separate Google Chrome Stable channel report; native macOS Safari WebDriver version and runner identity | `playwright.yml`, `mobile-platforms.yml` |
@@ -121,6 +127,11 @@ Windows repeats the shared regression matrix on a second hosted operating
 system, adding runner minutes instead of replacing Linux coverage. The focused
 Chrome and Safari checks validate browser identity without duplicating every
 full suite; no paid or physical-device provider is required.
+The clean, uncached browser-install smoke is separate from the full regression
+matrix. It runs when browser-toolchain files change, on scheduled checks, or
+when manually dispatched. Skipping that extra setup smoke does not skip or gate
+the required Chromium/WebKit regression shards on pull requests or main pushes;
+the browser-selection job records the reason.
 
 The CSP harness also explicitly trusts its generated disposable certificate
 authority in Playwright's Node workers and, for the opted-in Linux Actions

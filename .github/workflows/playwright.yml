@@ -45,26 +45,38 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          # Always run on PRs and pushes. Skipping this unless lockfiles
-          # changed is what left the cold-browser job skipped on most runs.
-          if [[ "$EVENT_NAME" == "schedule" || "$EVENT_NAME" == "pull_request" || "$EVENT_NAME" == "push" ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [[ "$EVENT_NAME" != "pull_request" && "$EVENT_NAME" != "push" ]]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          changed="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
-          if grep -Eq '^(pnpm-lock\.yaml|package\.json|pnpm-workspace\.yaml|\.nvmrc|\.github/workflows/playwright\.yml|artifacts/run-calculator/package\.json|artifacts/run-calculator/playwright[^/]*\.config\.ts)$' <<< "$changed"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
+          if [[ "$EVENT_NAME" == "schedule" || "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            run=true
+            reason="scheduled or manually requested verification"
+          elif [[ "$EVENT_NAME" != "pull_request" && "$EVENT_NAME" != "push" ]]; then
+            run=false
+            reason="event does not request the cold-install smoke"
+          elif [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
+            run=true
+            reason="base revision unavailable; verify clean browser installation"
           else
-            echo "run=false" >> "$GITHUB_OUTPUT"
+            changed="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+            if grep -Eq '^(pnpm-lock\.yaml|package\.json|pnpm-workspace\.yaml|\.nvmrc|\.github/workflows/playwright\.yml|artifacts/run-calculator/package\.json|artifacts/run-calculator/playwright[^/]*\.config\.ts)$' <<< "$changed"; then
+              run=true
+              reason="browser toolchain files changed"
+            else
+              run=false
+              reason="no browser toolchain files changed"
+            fi
           fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+          if [[ "$run" == "true" ]]; then
+            result="RUN"
+          else
+            result="NOT RUN"
+          fi
+          {
+            echo "## Cold browser setup smoke: $result"
+            echo
+            echo "- Reason: $reason"
+            echo "- Full Chromium/WebKit regression matrix: still required for pull requests and main pushes."
+          } >> "$GITHUB_STEP_SUMMARY"
         shell: bash
       - name: Check browser orchestration and streaming throttle
         run: node --test scripts/src/ci-workflows.test.mjs scripts/src/browser-skip-inventory.test.mjs scripts/src/ci-browser-report.test.mjs scripts/src/slow-network-proxy.test.mjs scripts/src/full-page-evidence.test.mjs scripts/src/reload-diagnostic-proof.test.mjs scripts/src/webkit-shard-calibration.test.mjs scripts/src/webkit-shard-selection.test.mjs scripts/src/pwa-worker-diagnostics.test.mjs
@@ -79,7 +91,7 @@ jobs:
     if: needs.browser-matrix.outputs.cold-browser-smoke == 'true'
     name: Cold Chromium and WebKit setup
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

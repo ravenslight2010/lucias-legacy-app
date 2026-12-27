@@ -75,6 +75,9 @@ See
 [automatic test coverage](docs/automated-test-coverage.md) for the suite map,
 maintenance rules and explicit limits. This is automated regression evidence,
 not production release approval.
+The additional uncached browser-install smoke runs on browser-toolchain changes,
+scheduled checks, or manual dispatch; its omission on an ordinary PR does not
+skip the required full regression matrix.
 
 The [earlier-test transfer audit](docs/testing/earlier-transfer-audit.md)
 accounts for each of the 82 added/changed declaration sites from the earlier
