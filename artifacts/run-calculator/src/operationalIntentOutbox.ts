@@ -169,10 +169,10 @@ export function setOperationalIntentIdentity(identity: { scope: "live" | "sandbo
   activeOwner = nextOwner;
   setDoughTimerControlOwner(nextOwner);
   if (typeof window !== "undefined" && activeOwner && !(setOperationalIntentIdentity as any)._onlineHook) {
-    window.addEventListener("online", () => { void retryPendingManualSections(); });
+    window.addEventListener("online", () => { void retryPendingManualSections({ skipInFlight: true }); });
     (setOperationalIntentIdentity as any)._onlineHook = true;
   }
-  if (activeOwner) void retryPendingManualSections();
+  if (activeOwner) void retryPendingManualSections({ skipInFlight: true });
   scheduleNextFlush();
   if (typeof window !== "undefined") notify();
 }
@@ -862,7 +862,7 @@ function scheduleManualRetry(record: PendingManualSection & { attempts?: number 
     void submitManualSection({ ...record, attempts: attempt } as any);
   }, delay));
 }
-export async function retryPendingManualSections(): Promise<void> {
+export async function retryPendingManualSections(options: { skipInFlight?: boolean } = {}): Promise<void> {
   const pending: Array<Record<string, any>> = [];
   try {
     if (typeof localStorage === "undefined") return;
@@ -875,7 +875,14 @@ export async function retryPendingManualSections(): Promise<void> {
     noteStorageFailure("unavailable");
     return;
   }
-  for (const item of pending) if (item?.id && !["retry-exhausted", "auth-required", "rejected"].includes(item.deliveryState)) await submitManualSection(item as any);
+  for (const item of pending) {
+    if (!item?.id || ["retry-exhausted", "auth-required", "rejected"].includes(item.deliveryState)) continue;
+    if (options.skipInFlight) {
+      const activeToken = `${activeOwner}:${item.id}:${item.runId}:${item.section}`;
+      if (activeManualSections.has(activeToken)) continue;
+    }
+    await submitManualSection(item as any);
+  }
 }
 /** Re-surface terminal server rejections after the page has reloaded. */
 export function reportRejectedManualSectionErrors(): void {
