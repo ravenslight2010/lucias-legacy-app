@@ -197,7 +197,7 @@ test("one automatic orchestrator runs all gates on pull requests and main pushes
   assert.match(source, /needs: \[workspace, security, browser, api-load, lockfile, codegen, pwa, mobile, codeql, installer, actionlint, schema, api-coverage\]/);
   const autoMerge = read("auto-merge.yml");
   assert.match(autoMerge, /workflows:\s*\["Legacy automated readiness"\]/);
-  assert.match(autoMerge, /workflow_run\.event == 'push'/);
+  assert.match(autoMerge, /workflow_run\.event == 'pull_request'/);
   assert.match(autoMerge, /headRefOid == \$sha/);
   assert.match(autoMerge, /isDraft/);
   assert.match(autoMerge, /Draft pull requests are not auto-merged/);
