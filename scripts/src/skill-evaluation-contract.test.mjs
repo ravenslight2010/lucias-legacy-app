@@ -70,8 +70,9 @@ test("file-handling pilot covers every required category for both guides", () =>
         .map((item) => item.category),
     );
     assert.deepEqual([...categories].sort(), [...REQUIRED_CATEGORIES].sort(), skill.id);
-    assert.equal(skill.sourceAvailability, "installed-local");
+    assert.equal(skill.sourceAvailability, "tracked");
     assert.match(skill.sourceDigest, /^[a-f0-9]{64}$/);
+    assert.match(skill.path, /^docs\/skill-evaluation\/snapshots\//);
     assert.equal(skill.controlledComparison.status, "not_run");
     assert.equal(skill.controlledComparison.metrics, null);
     assert.ok(skill.controlledComparison.reason.length > 0);
@@ -180,8 +181,8 @@ test("skill scopes and instruction-following obligations remain represented in s
   assert.match(v1, /disposable test database/i);
   assert.match(v1, /Do not use V2 application paths/i);
   const v2 = manifest.skills.find((skill) => skill.id === "v2-browser-regression");
-  assert.equal(v2.sourceAvailability, "installed-local");
-  assert.match(v2.path, /^\.local\/custom_skills\/v2-browser-regression\/SKILL\.md$/);
+  assert.equal(v2.sourceAvailability, "tracked");
+  assert.match(v2.path, /^docs\/skill-evaluation\/snapshots\/v2-browser-regression\/SKILL\.md$/);
   for (const item of manifest.cases.filter((entry) => entry.category === "instruction_following")) {
     assert.ok(item.obligations.length >= 3, `${item.id} must have multiple observable obligations`);
   }

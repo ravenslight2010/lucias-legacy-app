@@ -4,13 +4,13 @@
   "skills": [
     {
       "id": "reading-uploaded-files",
-      "path": ".local/skills/reading-uploaded-files/SKILL.md",
-      "sourceAvailability": "installed-local",
+      "path": "docs/skill-evaluation/snapshots/reading-uploaded-files/SKILL.md",
+      "sourceAvailability": "tracked",
       "sourceDigest": "1f4b590b5dfedc5e98c89123f40f9c895c5e0be28dd1abe9467e1192f39e88a4",
       "baseline": {
         "kind": "no-skill",
         "revision": "not run; no-skill baseline not captured",
-        "notes": "The guide is installed locally and ignored by Git. Its current wording was reviewed to draft cases, but no baseline model output or historical skill revision was captured."
+        "notes": "This tracked CI snapshot preserves the installed-local guide wording used to draft cases; it is evaluation evidence, not an active skill installation. No baseline model output or historical skill revision was captured."
       },
       "controlledComparison": {
         "status": "not_run",
@@ -24,13 +24,13 @@
     },
     {
       "id": "pdf-processing",
-      "path": ".local/skills/pdf-processing/SKILL.md",
-      "sourceAvailability": "installed-local",
+      "path": "docs/skill-evaluation/snapshots/pdf-processing/SKILL.md",
+      "sourceAvailability": "tracked",
       "sourceDigest": "e7b33dde75ca0d269e406d3931b8ab092d68aed8959210d688fad060447eea2e",
       "baseline": {
         "kind": "no-skill",
         "revision": "not run; no-skill baseline not captured",
-        "notes": "The guide is installed locally and ignored by Git. Its current wording was reviewed to draft cases, but no baseline model output or historical skill revision was captured."
+        "notes": "This tracked CI snapshot preserves the installed-local guide wording used to draft cases; it is evaluation evidence, not an active skill installation. No baseline model output or historical skill revision was captured."
       },
       "controlledComparison": {
         "status": "not_run",

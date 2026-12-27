@@ -56,6 +56,34 @@ async function webdriver(method, route, body) {
   return result.value;
 }
 
+async function waitForApplicationPage(sessionId, timeoutMs = 15_000) {
+  const endAt = Date.now() + timeoutMs;
+  let pageEvidence;
+  while (Date.now() < endAt) {
+    pageEvidence = await webdriver("POST", `/session/${sessionId}/execute/sync`, {
+      script: `return {
+        readyState: document.readyState,
+        title: document.title,
+        userAgent: navigator.userAgent,
+        vendor: navigator.vendor,
+        platform: navigator.platform,
+        appRootRendered: Boolean(document.querySelector("#root")?.childElementCount),
+        bodyText: document.body.innerText
+      };`,
+      args: [],
+    });
+    if (
+      pageEvidence.appRootRendered &&
+      /Sign in to Run Calculator/i.test(pageEvidence.bodyText)
+    ) {
+      return pageEvidence;
+    }
+    const remaining = endAt - Date.now();
+    if (remaining > 0) await delay(Math.min(250, remaining));
+  }
+  return pageEvidence;
+}
+
 function stopChild(child) {
   if (!child || child.exitCode !== null) return Promise.resolve();
   child.kill("SIGTERM");
@@ -106,18 +134,7 @@ async function main() {
       throw new Error("The macOS WebDriver session did not identify Safari.");
     }
     await webdriver("POST", `/session/${sessionId}/url`, { url: appUrl });
-    const pageEvidence = await webdriver("POST", `/session/${sessionId}/execute/sync`, {
-      script: `return {
-        readyState: document.readyState,
-        title: document.title,
-        userAgent: navigator.userAgent,
-        vendor: navigator.vendor,
-        platform: navigator.platform,
-        appRootRendered: Boolean(document.querySelector("#root")?.childElementCount),
-        bodyText: document.body.innerText
-      };`,
-      args: [],
-    });
+    const pageEvidence = await waitForApplicationPage(sessionId);
     const versionFromUserAgent = /Version\/([\d.]+)/.exec(pageEvidence.userAgent)?.[1];
     const versionText = String(capabilities.browserVersion ?? versionFromUserAgent ?? "");
     const versionParts = versionText.split(".");

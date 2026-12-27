@@ -36,10 +36,13 @@ must not be reported as evidence that an agent selected or followed a skill.
 `sourceDigest` records the SHA-256 digest of the exact UTF-8 skill file used to
 draft and evaluate the cases. It is optional for tracked examples but required
 for `installed-local` sources. The deterministic validator reads every
-declared source and rejects missing files or digest mismatches. Because
-`.local/` is ignored by Git, CI must provision the installed guides at their
-declared paths; otherwise validation fails instead of silently treating the
-captured digest as proof that the source is available.
+declared source and rejects missing files or digest mismatches. Since `.local/`
+is ignored by Git, pilots that use installed-local guides keep exact, tracked
+copies under `snapshots/` and point their manifests at those snapshots. The
+manifest marks the checked-in snapshot as `tracked`, records its digest, and
+explains the original source in `baseline.notes`; the snapshot is evaluation
+evidence, not an active skill installation. Do not treat a captured digest as
+proof that an untracked `.local/` file was available in CI.
 The template's tracked example uses `null`; replace it with a digest when
 recording a real source. When a guide changes, review affected cases and update
 the digest deliberately.
@@ -80,9 +83,12 @@ Evaluator/model versions and run references are unavailable, and the four
 score groups are explicitly unscored in the manifest. Therefore this pilot
 checks the quality and completeness of the test set, not actual model
 selection accuracy or behavior; it supports no comparative-gain claim. The V2
-guide is installed under `.local/` and is not tracked in this repository.
-The manifest records its captured source digest, and validation checks that
-the installed guide is available and still matches that digest.
+guide remains installed under `.local/` for local use. Its exact evaluation
+input is also captured under
+`snapshots/v2-browser-regression/SKILL.md` so fresh GitHub checkouts can verify
+the recorded digest. This snapshot preserves the installed guide's wording for
+evaluation; it does not install or activate the V2 skill. The upstream MIT
+license notice is included beside the snapshot.
 
 ## Uploaded-file and PDF pilot
 
@@ -93,12 +99,12 @@ figures, charts, layout, or embedded images require visual processing. The
 manifest has trigger, non-trigger, ambiguity, coexistence, and
 instruction-following cases for both skills.
 
-Both skill files are `installed-local` under `.local/`, which is ignored by
-Git. Their current wording was available for case drafting, but no historical
-revision or no-skill model baseline was captured. The manifest records each
-file's captured SHA-256 digest; deterministic validation checks that the
-installed source exists and has not changed, as well as manifest structure,
-case coverage, and observable obligations. CI must provision the ignored
-guides for this check to pass. No approved controlled evaluator was available,
-so model comparisons remain `not_run` with no invented scores. These source
+Both original skill files are installed under `.local/`, which is ignored by
+Git. Their exact wording used for case drafting is captured in tracked
+snapshots under `snapshots/`; the manifests point to those snapshots and record
+their SHA-256 digests. No historical revision or no-skill model baseline was
+captured. Deterministic validation checks that the tracked snapshots exist and
+match their digests, as well as manifest structure, case coverage, and
+observable obligations. No approved controlled evaluator was available, so
+model comparisons remain `not_run` with no invented scores. These source
 checks do not establish model selection behavior.

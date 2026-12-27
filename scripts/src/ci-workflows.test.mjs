@@ -869,6 +869,8 @@ test("mobile coverage uses browser emulation and native Safari without device en
   const safariScript = readFileSync(new URL("./native-safari-smoke.mjs", import.meta.url), "utf8");
   assert.match(safariScript, /browserName: "safari"/);
   assert.match(safariScript, /browserVersion/);
+  assert.match(safariScript, /async function waitForApplicationPage\(sessionId, timeoutMs = 15_000\)/);
+  assert.match(safariScript, /pageEvidence\.appRootRendered &&/);
   assert.match(safariScript, /versionParts\.some\(\(part\) => !\/\^\\d\{1,3\}\$\/\.test\(part\)\)/);
   const safariEvidence = /evidence = \{([\s\S]*?)\n    \};/u.exec(safariScript)?.[1] ?? "";
   assert.ok(safariEvidence, "Safari artifact evidence has an explicit allow-listed shape");

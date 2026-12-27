@@ -44,8 +44,58 @@ The rebased source currently discovers **243 Chromium** and **243 Playwright
 WebKit** identities, with each identity assigned exactly once across four
 shards for its engine. Local discovery and shard-inventory checks pass. This
 confirms selection and assignment only; it does not claim the tests passed on a
-hosted runner. Record the completed readiness run and its platform-specific
-results here after GitHub Actions finishes on the rebased pull-request head.
+hosted runner.
+
+## Rebased pull-request run before CI source snapshots
+
+[Readiness run 52062444857](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/52062444857)
+tested pull request head `70f66ee0b797c5ef3567506f3ff17487e5e4cba0` against
+Replit base `2d2b6ea34fee264cd0a45a7a37dfcd947f525a91`. All 94 job records
+completed: **85 succeeded, 9 failed, 0 skipped, and 0 cancelled**. The readiness
+summary correctly failed closed: workspace, browser, and mobile failed; the
+other ten required gates passed. This run predates the tracked CI snapshots and
+bounded native-Safari render wait now on this branch.
+
+The Linux and Windows matrices each selected all **243 Chromium** and
+**243 Playwright WebKit** identities exactly once over four shards. The shard
+assignments were Chromium **78 / 33 / 70 / 62** and WebKit
+**48 / 70 / 66 / 59**. All 16 full-browser summary steps passed their inventory
+and skip checks. Twelve full shards passed; four had browser assertion
+failures:
+
+| Platform and engine | Shard result |
+| --- | --- |
+| Windows Chromium | 4/4 passed |
+| Linux Chromium | 3/4 passed; shard 3 had one failed sauce-recipe Start transition |
+| Windows Playwright WebKit | 2/4 passed; shard 2 had one Mix Plan card timeout and shard 4 had one warehouse-staging convergence failure |
+| Linux Playwright WebKit | 3/4 passed; shard 4 had two freezer/Packaging convergence failures |
+
+Those browser failures did not omit tests or change assertions. A separate
+Windows WebKit tablet-authority lane also failed its delivery-state assertion.
+They are product-flow failures surfaced by the matrix, not skipped or cancelled
+workflow checks.
+
+Other platform evidence from the same run:
+
+- Focused Firefox and phone-touch emulation passed on Linux and Windows.
+- Branded **Google Chrome Stable 159.0.8154.112** passed 4/4 on Linux
+  (`ubuntu24`) with its branded runtime identity verified. It is distinct from
+  Playwright Chromium.
+- Native Safari ran on macOS (`macos-15`) but failed its sign-in-screen
+  assertion after navigation. The script read the page only once immediately
+  after navigation; this branch now waits up to 15 seconds for the same React
+  sign-in assertion, without relaxing it. A later hosted run must verify that
+  change.
+- Linux and Windows workspace gates failed because the latest Replit base added
+  skill-evaluation manifests that referenced ignored `.local/` files absent from
+  GitHub checkouts. This branch now includes exact, digest-checked tracked
+  snapshots of the three installed-local guides; the next hosted run must verify
+  them.
+
+The run is diagnostic rather than a green readiness result. Its complete
+platform matrix and failures are recorded so later runs can be compared without
+mistaking product assertions, browser startup, or missing CI sources for
+cancelled tests.
 
 ## Accepted cold- and warm-cache verification
 

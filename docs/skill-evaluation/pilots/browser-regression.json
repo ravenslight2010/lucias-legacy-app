@@ -29,13 +29,13 @@
     },
     {
       "id": "v2-browser-regression",
-      "path": ".local/custom_skills/v2-browser-regression/SKILL.md",
-      "sourceAvailability": "installed-local",
+      "path": "docs/skill-evaluation/snapshots/v2-browser-regression/SKILL.md",
+      "sourceAvailability": "tracked",
       "sourceDigest": "2b8ff756a8df7e347cc9eab2769190174aef02985cae221dc358c251047bf22f",
       "baseline": {
         "kind": "no-skill",
         "revision": "not applicable; adjacent installed guide was not changed",
-        "notes": "No approved controlled model evaluator was available. V2 is used as the neighboring-skill reference for deterministic scope cases."
+        "notes": "No approved controlled model evaluator was available. V2 is used as the neighboring-skill reference for deterministic scope cases. The tracked source snapshot preserves the installed-local guide used to draft the cases; it is evaluation evidence, not an active skill installation."
       },
       "controlledComparison": {
         "status": "not_run",
