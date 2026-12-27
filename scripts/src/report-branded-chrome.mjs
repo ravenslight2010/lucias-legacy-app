@@ -27,7 +27,9 @@ function render(reportPath, evidenceDirectory, env = process.env) {
   const unexpected = Number(stats.unexpected ?? 0);
   const skipped = Number(stats.skipped ?? 0);
   const flaky = Number(stats.flaky ?? 0);
-  const runtimeValid = evidence.length > 0 && evidence.every((item) =>
+  const runnerErrors = Array.isArray(report.errors) ? report.errors.length : null;
+  const evidenceAvailable = evidence.length > 0;
+  const runtimeValid = evidenceAvailable && evidence.every((item) =>
     item.browser === "Google Chrome"
       && item.channel === "chrome"
       && /^\d+(?:\.\d+)+$/.test(String(item.version))
@@ -35,9 +37,13 @@ function render(reportPath, evidenceDirectory, env = process.env) {
       && item.vendor === "Google Inc."
       && item.appRootRendered === true,
   );
-  const complete = expected > 0 && unexpected === 0 && skipped === 0 && runtimeValid;
-  const result = complete ? "PASS" : "FAIL";
+  const available = expected > 0 && runnerErrors !== null && evidenceAvailable;
+  const complete = available && unexpected === 0 && skipped === 0
+    && runnerErrors === 0 && runtimeValid;
+  const result = !available ? "UNAVAILABLE" : complete ? "PASS" : "FAIL";
   const versions = [...new Set(evidence.map((item) => String(item.version)))];
+  const runnerErrorCount = runnerErrors ?? "unknown";
+  const runnerErrorLabel = `runner error${runnerErrors === 1 ? "" : "s"}`;
   return {
     complete,
     markdown: [
@@ -45,8 +51,8 @@ function render(reportPath, evidenceDirectory, env = process.env) {
       "",
       `- Result: **${result}**`,
       `- Browser: Google Chrome Stable${versions.length ? ` ${versions.join(", ")}` : " (version unavailable)"}`,
-      `- Evidence: ${expected} passed, ${unexpected} failed, ${flaky} flaky, ${skipped} skipped`,
-      `- Runtime identity: ${runtimeValid ? "verified as branded Google Chrome" : "UNAVAILABLE or invalid"}`,
+      `- Evidence: ${expected} passed, ${unexpected} failed, ${flaky} flaky, ${skipped} skipped, ${runnerErrorCount} ${runnerErrorLabel}`,
+      `- Runtime identity: ${runtimeValid ? "verified as branded Google Chrome" : evidenceAvailable ? "invalid branded Chrome evidence" : "UNAVAILABLE"}`,
       "- Coverage type: Chromium-based browser automation using the branded Chrome channel; distinct from Playwright's bundled Chromium",
       "",
     ].join("\n"),

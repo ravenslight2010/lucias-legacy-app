@@ -31,7 +31,9 @@ export function renderPlaywrightMobileSummary(report, env = process.env) {
   const unexpected = Number(stats?.unexpected);
   const skipped = Number(stats?.skipped);
   const flaky = Number(stats?.flaky);
+  const runnerErrors = Array.isArray(report?.errors) ? report.errors.length : null;
   const available = [expected, unexpected, skipped, flaky].every(Number.isFinite)
+    && runnerErrors !== null
     && expected + unexpected + skipped + flaky > 0;
 
   if (!available) {
@@ -41,19 +43,20 @@ export function renderPlaywrightMobileSummary(report, env = process.env) {
     };
   }
 
-  const result = unexpected > 0
+  const result = unexpected > 0 || runnerErrors > 0
     ? "FAIL"
     : skipped > 0 || flaky > 0
       ? "INCOMPLETE"
       : "PASS";
   const skippedCases = collectSkipped(report.suites);
+  const runnerErrorLabel = `runner error${runnerErrors === 1 ? "" : "s"}`;
   return {
     complete: result === "PASS",
     markdown: [
       heading,
       "",
       `- Result: **${result}**`,
-      `- Coverage: ${expected} expected, ${unexpected} failed, ${flaky} flaky, ${skipped} skipped`,
+      `- Coverage: ${expected} expected, ${unexpected} failed, ${flaky} flaky, ${skipped} skipped, ${runnerErrors} ${runnerErrorLabel}`,
       "- Browser evidence: Playwright WebKit with mobile viewport/device emulation; not native iOS Safari",
       ...(skippedCases.length ? ["- Skipped cases:", ...skippedCases] : []),
       "",

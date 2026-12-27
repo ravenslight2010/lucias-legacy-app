@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -23,6 +24,7 @@ import {
 } from "./browser-ci-matrix.mjs";
 import { renderBrandedChromeSummary } from "./report-branded-chrome.mjs";
 import { renderPlaywrightMobileSummary } from "./report-playwright-mobile.mjs";
+import { startWindowsBrowserPostgresCluster } from "./start-windows-browser-postgres.mjs";
 
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
@@ -502,6 +504,11 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.ok(windowsLanes.some((lane) => lane.config === "firefox"));
   assert.ok(!windowsLanes.some((lane) => lane.config === "chrome-ci"));
   assert.ok(!windowsLanes.some((lane) => lane.config === "csp-production"));
+  assert.deepEqual(
+    windowsLanes.find((lane) => lane.lane === "home-opening")?.projects,
+    ["desktop-chromium", "phone-chromium"],
+    "Windows must retain every selected Home-opening browser project",
+  );
   assert.match(source, /windows_matrix: \$\{\{ steps\.lanes\.outputs\.windows_matrix \}\}/);
   assert.match(source, /runs-on: windows-latest/);
   assert.match(source, /matrix: \$\{\{ fromJSON\(needs\.browser-matrix\.outputs\.windows_matrix\) \}\}/);
@@ -949,12 +956,69 @@ test("Windows browser lanes launch Playwright through Node without command shims
     /legacy-ci-guards\.mjs -- node node_modules\/@playwright\/test\/cli\.js test/u,
   );
   assert.doesNotMatch(lane, /pnpm exec playwright/u);
+  assert.match(lane, /if \[\[ -n "\$LANE_TEST_PROJECTS" \]\]; then/);
+  assert.match(lane, /IFS=',' read -r -a selected_projects <<< "\$LANE_TEST_PROJECTS"/);
+  assert.match(lane, /project_args\+=\(--project="\$project"\)/);
+  assert.match(lane, /"\$\{project_args\[@\]\}"/);
+});
+
+test("phone-touch emulation selects tagged layout coverage", () => {
+  const config = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.phone.config.ts", import.meta.url,
+  ), "utf8");
+  const spec = readFileSync(new URL(
+    "../../artifacts/run-calculator/e2e/phone-layout.spec.ts", import.meta.url,
+  ), "utf8");
+  assert.match(config, /name: "phone-touch-emulation"[\s\S]*?grep: \/@mobile-emulation\//);
+  assert.match(config, /name: "chromium"[\s\S]*?grepInvert: \/@mobile-emulation\//);
+  assert.match(spec, /test\.describe\("phone layout smoke @mobile-emulation"/);
+});
+
+test("Windows PostgreSQL startup registers cleanup and removes a server after createdb fails", () => {
+  const temp = mkdtempSync(join(tmpdir(), "windows-browser-postgres-"));
+  const root = join(temp, "cluster");
+  const environmentFile = join(temp, "github-env");
+  const calls = [];
+  const tools = { initdb: "initdb", pg_ctl: "pg_ctl", createdb: "createdb" };
+  const runCommand = (file, args) => {
+    calls.push({ file, args });
+    if (calls.length === 1) {
+      assert.match(readFileSync(environmentFile, "utf8"), /PGDATA=.*cluster[\\/]data/);
+      assert.match(readFileSync(environmentFile, "utf8"), /DATABASE_URL=postgresql:\/\/postgres@127\.0\.0\.1:5432\/run_calc_e2e/);
+    }
+    const data = args.includes("-D") ? args[args.indexOf("-D") + 1] : null;
+    if (file === "initdb") mkdirSync(data, { recursive: true });
+    if (file === "pg_ctl" && args.at(-1) === "start") {
+      writeFileSync(join(data, "postmaster.pid"), "123\n");
+    } else if (file === "createdb") {
+      throw new Error("synthetic createdb failure");
+    } else if (file === "pg_ctl" && args.at(-1) === "stop") {
+      rmSync(join(data, "postmaster.pid"), { force: true });
+    }
+  };
+
+  try {
+    assert.throws(() => startWindowsBrowserPostgresCluster({
+      tools,
+      root,
+      port: 5432,
+      environmentFile,
+      runCommand,
+    }), /synthetic createdb failure/);
+    assert.deepEqual(calls.map(({ file, args }) =>
+      file === "pg_ctl" ? `${file}:${args.at(-1)}` : file,
+    ), ["initdb", "pg_ctl:start", "createdb", "pg_ctl:stop"]);
+    assert.equal(existsSync(root), false);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 });
 
 test("mobile browser summaries separate pass, failure, skips, and unavailable evidence", () => {
   const runner = { RUNNER_OS: "macOS", ImageOS: "macos15" };
   const passed = renderPlaywrightMobileSummary({
     stats: { expected: 8, unexpected: 0, skipped: 0, flaky: 0 },
+    errors: [],
     suites: [],
   }, runner);
   assert.equal(passed.complete, true);
@@ -963,6 +1027,7 @@ test("mobile browser summaries separate pass, failure, skips, and unavailable ev
 
   const skipped = renderPlaywrightMobileSummary({
     stats: { expected: 8, unexpected: 0, skipped: 1, flaky: 0 },
+    errors: [],
     suites: [{
       title: "PWA",
       specs: [{
@@ -981,6 +1046,7 @@ test("mobile browser summaries separate pass, failure, skips, and unavailable ev
 
   const allSkipped = renderPlaywrightMobileSummary({
     stats: { expected: 0, unexpected: 0, skipped: 2, flaky: 0 },
+    errors: [],
     suites: [],
   }, runner);
   assert.equal(allSkipped.complete, false);
@@ -988,6 +1054,7 @@ test("mobile browser summaries separate pass, failure, skips, and unavailable ev
 
   const failed = renderPlaywrightMobileSummary({
     stats: { expected: 8, unexpected: 1, skipped: 0, flaky: 0 },
+    errors: [],
     suites: [],
   }, runner);
   assert.match(failed.markdown, /Result: \*\*FAIL\*\*/);
@@ -998,10 +1065,27 @@ test("mobile browser summaries separate pass, failure, skips, and unavailable ev
 
   const flakyOnly = renderPlaywrightMobileSummary({
     stats: { expected: 0, unexpected: 0, skipped: 0, flaky: 1 },
+    errors: [],
     suites: [],
   }, runner);
   assert.equal(flakyOnly.complete, false);
   assert.match(flakyOnly.markdown, /Result: \*\*INCOMPLETE\*\*/);
+
+  const runnerError = renderPlaywrightMobileSummary({
+    stats: { expected: 8, unexpected: 0, skipped: 0, flaky: 0 },
+    errors: [{ message: "synthetic runner failure" }],
+    suites: [],
+  }, runner);
+  assert.equal(runnerError.complete, false);
+  assert.match(runnerError.markdown, /Result: \*\*FAIL\*\*/);
+  assert.match(runnerError.markdown, /1 runner error\b/);
+
+  const missingRunnerErrors = renderPlaywrightMobileSummary({
+    stats: { expected: 8, unexpected: 0, skipped: 0, flaky: 0 },
+    suites: [],
+  }, runner);
+  assert.equal(missingRunnerErrors.complete, false);
+  assert.match(missingRunnerErrors.markdown, /Result: \*\*UNAVAILABLE\*\*/);
 });
 
 test("branded Chrome reporting fails unless results and browser identity are verified", () => {
@@ -1012,6 +1096,7 @@ test("branded Chrome reporting fails unless results and browser identity are ver
     mkdirSync(evidenceDirectory);
     writeFileSync(reportPath, JSON.stringify({
       stats: { expected: 2, unexpected: 0, skipped: 0, flaky: 0 },
+      errors: [],
     }));
     const runtimePath = join(evidenceDirectory, "runtime.json");
     const runtime = {
@@ -1039,6 +1124,31 @@ test("branded Chrome reporting fails unless results and browser identity are ver
     });
     assert.equal(wrongBrowser.complete, false);
     assert.match(wrongBrowser.markdown, /FAIL/);
+
+    writeFileSync(runtimePath, JSON.stringify(runtime));
+    writeFileSync(reportPath, JSON.stringify({
+      stats: { expected: 2, unexpected: 0, skipped: 0, flaky: 0 },
+      errors: [{ message: "synthetic runner failure" }],
+    }));
+    const runnerError = renderBrandedChromeSummary(reportPath, evidenceDirectory, {
+      RUNNER_OS: "Linux",
+      ImageOS: "ubuntu24",
+    });
+    assert.equal(runnerError.complete, false);
+    assert.match(runnerError.markdown, /Result: \*\*FAIL\*\*/);
+    assert.match(runnerError.markdown, /1 runner error\b/);
+
+    writeFileSync(reportPath, JSON.stringify({
+      stats: { expected: 2, unexpected: 0, skipped: 0, flaky: 0 },
+      errors: [],
+    }));
+    rmSync(runtimePath);
+    const unavailable = renderBrandedChromeSummary(reportPath, evidenceDirectory, {
+      RUNNER_OS: "Linux",
+      ImageOS: "ubuntu24",
+    });
+    assert.equal(unavailable.complete, false);
+    assert.match(unavailable.markdown, /Result: \*\*UNAVAILABLE\*\*/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

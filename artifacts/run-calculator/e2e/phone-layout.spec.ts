@@ -601,7 +601,7 @@ function workbookFixture(sheetName: string, rows: unknown[][]): Buffer {
   return Buffer.from(XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }));
 }
 
-test.describe("phone layout smoke", () => {
+test.describe("phone layout smoke @mobile-emulation", () => {
   test.describe.configure({ mode: "serial" });
   // This suite controls API responses with page.route. Keep the service worker
   // from bypassing those fixtures; worker lifecycle behavior has its own tests.
