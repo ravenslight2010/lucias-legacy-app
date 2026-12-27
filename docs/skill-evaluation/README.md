@@ -41,8 +41,11 @@ is ignored by Git, pilots that use installed-local guides keep exact, tracked
 copies under `snapshots/` and point their manifests at those snapshots. The
 manifest marks the checked-in snapshot as `tracked`, records its digest, and
 explains the original source in `baseline.notes`; the snapshot is evaluation
-evidence, not an active skill installation. Do not treat a captured digest as
-proof that an untracked `.local/` file was available in CI.
+evidence, not an active skill installation. The project-guide reference
+validator excludes these snapshots because their commands can target other
+applications; the manifest contract still checks each snapshot's digest.
+Do not treat a captured digest as proof that an untracked `.local/` file was
+available in CI.
 The template's tracked example uses `null`; replace it with a digest when
 recording a real source. When a guide changes, review affected cases and update
 the digest deliberately.

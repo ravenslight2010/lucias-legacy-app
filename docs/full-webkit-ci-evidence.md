@@ -97,6 +97,58 @@ platform matrix and failures are recorded so later runs can be compared without
 mistaking product assertions, browser startup, or missing CI sources for
 cancelled tests.
 
+## Rebased pull-request run with tracked snapshots
+
+[Readiness run 52071146469](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/52071146469)
+tested pull request head `9d24d31daa7c9b0666897b545857cc2ec909e37f` against the
+same Replit base `2d2b6ea34fee264cd0a45a7a37dfcd947f525a91`. It completed in
+about **80m 40s** from workflow creation through the final gate. The 94 job
+records ended with **87 succeeded, 6 failed, 1 cancelled, and 0 skipped**.
+Readiness correctly failed closed.
+
+The full matrix selected all **243 Chromium** and **243 Playwright WebKit**
+identities exactly once across four shards on each of Linux and Windows. All
+16 shard reports confirmed complete assignments with **zero skipped cases**.
+Thirteen full shards passed; the three failures were unchanged application
+assertions:
+
+| Platform and engine | Shard result |
+| --- | --- |
+| Windows Chromium | 4/4 passed |
+| Linux Chromium | 3/4 passed; shard 4 found a dough-calculation mismatch after a speed change and screen wake |
+| Windows Playwright WebKit | 3/4 passed; shard 4 did not converge after a warehouse staging item was unchecked |
+| Linux Playwright WebKit | 3/4 passed; shard 4 did not confirm run-bound freezer receipts across five runs |
+
+The two workspace failures came from the reference checker treating tracked
+evaluation snapshots as active project guides. The snapshots themselves passed
+their source-digest checks. The checker now excludes only
+`docs/skill-evaluation/snapshots/` from project-guide reference validation;
+active guides remain validated, and the snapshot digest contract remains
+enabled. The updated local readiness suite passes **120/120** tests; the next
+hosted run must verify this correction on both operating systems.
+
+Other completed evidence:
+
+- Focused Firefox and phone-touch emulation passed on Linux and Windows.
+- Branded **Google Chrome Stable 159.0.8154.112** passed 4/4 on Linux
+  (`ubuntu24`), with the runtime verified as branded Chrome rather than
+  Playwright Chromium.
+- Native **Safari on macOS 15** passed its sign-in smoke and verified its
+  Safari/WebDriver identity. The bounded wait now lets the same sign-in
+  assertion observe the rendered React page.
+- The macOS Playwright WebKit PWA emulation job was cancelled before a runner
+  was assigned and produced no step logs. The separate macOS WebKit offline
+  handoff passed 43 cases; the Linux and Windows Playwright PWA lanes also
+  passed. The cancelled job remains unavailable evidence, not a pass.
+
+The three browser failures are product/test-flow assertions, not missing shard
+assignments or workflow cancellations. No assertions were weakened. This run
+also verifies the added Windows full-browser lanes, but it is not a green
+readiness result: the snapshot-reference fix and the cancelled macOS PWA job
+still need hosted verification on a later revision. The complete
+platform-specific run remains diagnostic evidence rather than acceptance of
+the application failures.
+
 ## Accepted cold- and warm-cache verification
 
 Both final runs used commit `e2cb64d5a889a009481ec3465f3ad6035bbdd3f1` and the

@@ -269,6 +269,9 @@ const ignoredProjectGuideDirectories = new Set([
 export function selectProjectGuidePaths(trackedPaths) {
   return trackedPaths.filter((file) => {
     if (["README.md", "SOURCE.md", "replit.md"].includes(file)) return true;
+    // These exact upstream skill snapshots exist only as digest-checked
+    // evaluation inputs; their package commands are not guidance for this repo.
+    if (file.startsWith("docs/skill-evaluation/snapshots/")) return false;
 
     const pathSegments = file.split("/");
     const isDocumentedProjectFile =
