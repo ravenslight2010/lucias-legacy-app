@@ -13,12 +13,17 @@
       },
       "controlledComparison": {
         "status": "not_run",
-        "reason": "No approved controlled model evaluator was available in this task.",
+        "reason": "No approved controlled model evaluator was connected or authorized for this run. Evaluator/model versions and run references are unavailable; all four score groups are unscored. Deterministic contract checks are not model evidence.",
         "evaluator": null,
         "model": null,
         "baselineRunRef": null,
         "candidateRunRef": null,
-        "metrics": null
+        "metrics": {
+          "selectionAccuracy": null,
+          "clarificationAccuracy": null,
+          "coexistenceAccuracy": null,
+          "instructionCompliance": null
+        }
       }
     },
     {
@@ -32,12 +37,17 @@
       },
       "controlledComparison": {
         "status": "not_run",
-        "reason": "No approved controlled model evaluator was available in this task.",
+        "reason": "No approved controlled model evaluator was connected or authorized for this run. Evaluator/model versions and run references are unavailable; all four score groups are unscored. Deterministic contract checks are not model evidence.",
         "evaluator": null,
         "model": null,
         "baselineRunRef": null,
         "candidateRunRef": null,
-        "metrics": null
+        "metrics": {
+          "selectionAccuracy": null,
+          "clarificationAccuracy": null,
+          "coexistenceAccuracy": null,
+          "instructionCompliance": null
+        }
       }
     }
   ],

@@ -88,8 +88,22 @@ test("manifest validator rejects missing coverage and unsafe ambiguous expectati
   assert.ok(errors.some((error) => error.includes("must ask for clarification")));
 });
 
-test("pilot reports model comparison as unavailable rather than inventing scores", () => {
+test("pilot reports unavailable model comparison with unscored metric groups", () => {
   assert.ok(manifest.skills.every((skill) => skill.controlledComparison.status === "not_run"));
-  assert.ok(manifest.skills.every((skill) => skill.controlledComparison.metrics === null));
+  const metricNames = [
+    "selectionAccuracy",
+    "clarificationAccuracy",
+    "coexistenceAccuracy",
+    "instructionCompliance",
+  ];
+  assert.ok(manifest.skills.every((skill) => metricNames.every(
+    (name) => skill.controlledComparison.metrics[name] === null,
+  )));
+  assert.ok(manifest.skills.every((skill) =>
+    skill.controlledComparison.evaluator === null &&
+    skill.controlledComparison.model === null &&
+    skill.controlledComparison.baselineRunRef === null &&
+    skill.controlledComparison.candidateRunRef === null,
+  ));
   assert.ok(manifest.skills.every((skill) => skill.baseline.notes.length > 0));
 });

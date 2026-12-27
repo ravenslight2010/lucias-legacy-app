@@ -62,9 +62,12 @@ The pilot applies the deterministic contract checks to both browser guides and
 compares the V1 guide's current wording with its pre-change version. The V1
 guide now names V2 as an explicit non-trigger; the V2 guide remains the
 adjacent-skill reference. All five case types are present for both guides.
-The model-based no-skill/previous-version runs were not performed because no
-approved controlled evaluator was available in this task. Therefore this
-pilot checks the quality and completeness of the test set, not actual model
-selection accuracy or behavior. The V2 guide is installed under `.local/` and
-is not tracked in this repository, so CI validates its cases and recorded
-source path but cannot verify that installed guide's current text.
+The model-based no-skill/previous-version runs remain `not_run` because no
+approved controlled evaluator was connected or authorized for this run.
+Evaluator/model versions and run references are unavailable, and the four
+score groups are explicitly unscored in the manifest. Therefore this pilot
+checks the quality and completeness of the test set, not actual model
+selection accuracy or behavior; it supports no comparative-gain claim. The V2
+guide is installed under `.local/` and is not tracked in this repository, so CI
+validates its cases and recorded source path but cannot verify that installed
+guide's current text.
