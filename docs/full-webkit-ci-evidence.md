@@ -228,9 +228,47 @@ Chrome Stable, and focused Firefox on Linux and Windows also passed.
 The separate macOS Playwright WebKit PWA emulation job was cancelled after
 waiting 15 minutes without a runner; it had no runner name or steps. Native
 Safari and the offline handoff both obtained macOS runners and passed. This is
-unavailable PWA-emulation evidence, not a pass. The next workflow revision
+unavailable PWA-emulation evidence, not a pass. The follow-up revision
 sequences PWA emulation after native Safari, while keeping it runnable if Safari
-fails, to reduce simultaneous macOS runner contention.
+fails, to reduce simultaneous macOS runner contention; the next run verifies
+that sequence.
+
+## Hosted run after macOS PWA scheduling correction
+
+[Readiness run 52099464382](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/52099464382)
+tested head `a5d6b7d800e749fd20c041c9927ba9625e70cbfb` against Replit base
+`2d2b6ea34fee264cd0a45a7a37dfcd947f525a91`. It ran for about **79m 07s**.
+All 94 job records completed: **88 succeeded, 6 failed, 0 cancelled, and 0
+skipped**. Readiness failed closed on five browser lanes plus its aggregate
+result.
+
+Fourteen of the 16 full-browser shard jobs passed. All 16 completed their
+coverage summaries; 15 summaries succeeded, while Linux Chromium shard 4's
+summary failed closed because its report contained test-level skips:
+
+| Platform and engine | Shard result |
+| --- | --- |
+| Windows Chromium | 4/4 passed |
+| Linux Chromium | 3/4 passed; shard 4 reported 62 assigned, 60 attempted, 59 passed, 1 failed, 2 skipped, and 0 runner errors |
+| Windows Playwright WebKit | 3/4 passed; shard 4 again failed the warehouse staging check/uncheck convergence assertion |
+| Linux Playwright WebKit | 4/4 passed |
+
+The Linux Chromium failure was a visual snapshot mismatch in the desktop
+production-state comparison (243 differing pixels, about 1%). That test runs in
+a serial group, so its later `phone compact presentation and stop dialog` and
+`tablet portrait and landscape compact presentation` cases were skipped. The
+summary reported those skips and failed the shard; it did not present partial
+coverage as a pass.
+
+Three additional focused Windows lanes failed assertions in sync recovery and
+WebKit authority flows. No application assertion or visual baseline was
+changed to make the new operating-system lanes pass.
+
+The cold browser setup smoke passed again. Native Safari on macOS, the macOS
+WebKit offline handoff, and branded Chrome passed; Firefox passed on Linux and
+Windows. Most importantly, the macOS Playwright WebKit PWA emulation started
+three seconds after native Safari completed, obtained a runner, and passed.
+There were no cancelled jobs in this run.
 
 ## Accepted cold- and warm-cache verification
 
