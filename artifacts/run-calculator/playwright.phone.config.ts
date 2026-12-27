@@ -34,8 +34,7 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      testMatch: ["live-sauce-dough-phone.spec.ts", "phone-layout.spec.ts"],
-      grepInvert: /@mobile-emulation/,
+      testMatch: "live-sauce-dough-phone.spec.ts",
       use: {
         ...devices["Pixel 5"],
         viewport: { width: 390, height: 844 },
@@ -45,7 +44,6 @@ export default defineConfig({
     {
       name: "phone-touch-emulation",
       testMatch: "phone-layout.spec.ts",
-      grep: /@mobile-emulation/,
       use: { ...devices["Pixel 5"] },
     },
     {

@@ -509,6 +509,12 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     ["desktop-chromium", "phone-chromium"],
     "Windows must retain every selected Home-opening browser project",
   );
+  const browserGuide = readFileSync(new URL(
+    "../../artifacts/run-calculator/e2e/README.md", import.meta.url,
+  ), "utf8");
+  assert.match(browserGuide, /current 243-case CI inventory/);
+  assert.match(browserGuide, /Routine CI retains\s+all 38 lanes/);
+  assert.doesNotMatch(browserGuide, /same 241-case CI inventory|all 37 lanes/);
   assert.match(source, /windows_matrix: \$\{\{ steps\.lanes\.outputs\.windows_matrix \}\}/);
   assert.match(source, /runs-on: windows-latest/);
   assert.match(source, /matrix: \$\{\{ fromJSON\(needs\.browser-matrix\.outputs\.windows_matrix\) \}\}/);
@@ -962,16 +968,25 @@ test("Windows browser lanes launch Playwright through Node without command shims
   assert.match(lane, /"\$\{project_args\[@\]\}"/);
 });
 
-test("phone-touch emulation selects tagged layout coverage", () => {
+test("phone-touch emulation selects layout coverage without changing full-suite identities", () => {
   const config = readFileSync(new URL(
     "../../artifacts/run-calculator/playwright.phone.config.ts", import.meta.url,
   ), "utf8");
   const spec = readFileSync(new URL(
     "../../artifacts/run-calculator/e2e/phone-layout.spec.ts", import.meta.url,
   ), "utf8");
-  assert.match(config, /name: "phone-touch-emulation"[\s\S]*?grep: \/@mobile-emulation\//);
-  assert.match(config, /name: "chromium"[\s\S]*?grepInvert: \/@mobile-emulation\//);
-  assert.match(spec, /test\.describe\("phone layout smoke @mobile-emulation"/);
+  const chromiumProject = config.slice(
+    config.indexOf('name: "chromium"'),
+    config.indexOf('name: "phone-touch-emulation"'),
+  );
+  const phoneProject = config.slice(
+    config.indexOf('name: "phone-touch-emulation"'),
+    config.indexOf('name: "webkit-update-layout"'),
+  );
+  assert.match(chromiumProject, /testMatch: "live-sauce-dough-phone\.spec\.ts"/);
+  assert.match(phoneProject, /testMatch: "phone-layout\.spec\.ts"/);
+  assert.doesNotMatch(phoneProject, /grep:/);
+  assert.doesNotMatch(spec, /@mobile-emulation/);
 });
 
 test("Windows PostgreSQL startup registers cleanup and removes a server after createdb fails", () => {
