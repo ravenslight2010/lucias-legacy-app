@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   REQUIRED_CATEGORIES,
@@ -8,6 +8,11 @@ import {
 } from "./skill-evaluation-contract.mjs";
 
 const root = new URL("../../", import.meta.url);
+const pilotsDirectory = new URL("docs/skill-evaluation/pilots/", root);
+const pilotPaths = readdirSync(pilotsDirectory, { withFileTypes: true })
+  .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
+  .map((entry) => `docs/skill-evaluation/pilots/${entry.name}`)
+  .sort();
 const template = JSON.parse(readFileSync(
   new URL("docs/skill-evaluation/template.json", root),
   "utf8",
@@ -21,6 +26,24 @@ const fileHandlingManifest = JSON.parse(readFileSync(
   "utf8",
 ));
 const read = (path) => readFileSync(new URL(path, root), "utf8");
+
+test("every pilot manifest has valid structure, available sources, and matching digests", async (t) => {
+  assert.ok(pilotPaths.length > 0, "expected at least one JSON pilot manifest");
+  for (const path of pilotPaths) {
+    await t.test(path, () => {
+      const manifest = JSON.parse(read(path));
+      assert.deepEqual(validateSkillEvaluation(manifest), []);
+      assert.deepEqual(readAndValidateSkillEvaluation(path), []);
+      for (const skill of manifest.skills) {
+        assert.match(
+          skill.sourceDigest,
+          /^[a-f0-9]{64}$/,
+          `${skill.id} must record a lowercase SHA-256 source digest`,
+        );
+      }
+    });
+  }
+});
 
 test("browser-regression pilot covers every required category for both guides", () => {
   assert.deepEqual(validateSkillEvaluation(manifest), []);
