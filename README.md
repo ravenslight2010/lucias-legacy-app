@@ -64,7 +64,7 @@ an isolated database.
 
 The **Legacy automated readiness** workflow coordinates workspace, security,
 browser, load, and repository checks into one fail-closed result for pull
-requests, branch pushes, weekday schedules, and manual dispatch. The full
+requests, main pushes, weekday schedules, and manual dispatch. The full
 four-shard Playwright Chromium and WebKit suites run on Linux and Windows; the
 existing Firefox desktop and narrow-screen lifecycle/reconnect lanes run there
 as well. Separate lanes identify branded Google Chrome on Linux and native

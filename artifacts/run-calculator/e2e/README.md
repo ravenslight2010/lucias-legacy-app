@@ -8,7 +8,7 @@ see [Automated V1 test coverage](../../../docs/automated-test-coverage.md).
 
 ## Automatic browser platforms
 
-Pull requests and branch pushes run the fail-closed readiness workflow. The
+Pull requests and pushes to `main` run the fail-closed readiness workflow. The
 full shared Playwright regression matrix covers Linux and Windows using
 Chromium, Firefox, and Playwright WebKit; branded Google Chrome runs separately
 on Linux. macOS runs the WebKit PWA-emulation suite and a native Safari

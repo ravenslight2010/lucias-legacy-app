@@ -186,9 +186,11 @@ test("the app runtime and shared Node types stay aligned at Node 26", () => {
   assert.match(read("playwright.yml"), /ubuntu24\.04-node26-/);
 });
 
-test("one automatic orchestrator runs all gates on pull requests and branch pushes", () => {
+test("one automatic orchestrator runs all gates on pull requests and main pushes", () => {
   const source = read("readiness.yml");
-  assert.match(source, /push:\s*\n\s+branches: \["\*\*"\]/);
+  assert.match(source, /push:\s*\n\s+branches: \["main"\]/);
+  assert.doesNotMatch(source, /branches: \["\*\*"\]/,
+    "feature-branch pushes must not duplicate a pull request's full readiness matrix");
   assert.match(source, /^  pull_request:\s*$/m);
   assert.match(source, /workflow_dispatch:/);
   assert.match(source, /schedule:/);

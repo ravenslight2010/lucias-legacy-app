@@ -28,7 +28,7 @@ being prepared. No production data or credentials belong in the repository.
   test failure or substituting a weaker local check.
 - Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) for the
   complete repository result. It coordinates all required checks into one
-  fail-closed summary. It runs on pull requests, branch pushes, weekday schedules,
+  fail-closed summary. It runs on pull requests, main pushes, weekday schedules,
   and manual dispatch. A successful run can trigger auto-merge for an open pull
   request when its other checks are green.
 - Use the focused `CI`, `Playwright`, `Security and dependencies`, `Mobile
@@ -58,7 +58,7 @@ being prepared. No production data or credentials belong in the repository.
 
 ## GitHub browser coverage
 
-- Readiness is fail-closed and runs on pull requests, branch pushes, scheduled
+- Readiness is fail-closed and runs on pull requests, main pushes, scheduled
   runs, and manual dispatch. The full four-shard Playwright Chromium and WebKit
   suites run on Linux and Windows. The existing Firefox desktop and narrow-screen
   lifecycle/reconnect lanes run on both operating systems as well.
