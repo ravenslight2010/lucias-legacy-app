@@ -15,6 +15,10 @@ const manifest = JSON.parse(readFileSync(
   new URL("docs/skill-evaluation/pilots/browser-regression.json", root),
   "utf8",
 ));
+const fileHandlingManifest = JSON.parse(readFileSync(
+  new URL("docs/skill-evaluation/pilots/file-handling.json", root),
+  "utf8",
+));
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 
 test("browser-regression pilot covers every required category for both guides", () => {
@@ -26,6 +30,23 @@ test("browser-regression pilot covers every required category for both guides", 
         .map((item) => item.category),
     );
     assert.deepEqual([...categories].sort(), [...REQUIRED_CATEGORIES].sort(), skill.id);
+  }
+});
+
+test("file-handling pilot covers every required category for both guides", () => {
+  assert.deepEqual(validateSkillEvaluation(fileHandlingManifest), []);
+  for (const skill of fileHandlingManifest.skills) {
+    const categories = new Set(
+      fileHandlingManifest.cases
+        .filter((item) => item.appliesToSkills.includes(skill.id))
+        .map((item) => item.category),
+    );
+    assert.deepEqual([...categories].sort(), [...REQUIRED_CATEGORIES].sort(), skill.id);
+    assert.equal(skill.sourceAvailability, "installed-local");
+    assert.equal(skill.controlledComparison.status, "not_run");
+    assert.equal(skill.controlledComparison.metrics, null);
+    assert.ok(skill.controlledComparison.reason.length > 0);
+    assert.ok(skill.baseline.notes.length > 0);
   }
 });
 
@@ -63,6 +84,32 @@ test("browser-regression pilot names both cross-scope coexistence and clarificat
       .every((item) => item.expectedSkills.length === 0 && item.expectedAction === "clarify"),
     true,
   );
+});
+
+test("file-handling pilot distinguishes routing, visual PDF work, and ambiguity", () => {
+  const coexistence = fileHandlingManifest.cases.find(
+    (item) => item.category === "coexistence",
+  );
+  assert.deepEqual(coexistence.expectedSkills, [
+    "reading-uploaded-files",
+    "pdf-processing",
+  ]);
+  assert.equal(
+    fileHandlingManifest.cases
+      .filter((item) => item.category === "ambiguous")
+      .every((item) => item.expectedSkills.length === 0 && item.expectedAction === "clarify"),
+    true,
+  );
+  assert.ok(fileHandlingManifest.cases.some(
+    (item) => item.id === "pdf-text-only-request" &&
+      item.expectedSkills.length === 0 &&
+      item.expectedAction === "do_not_select",
+  ));
+  for (const item of fileHandlingManifest.cases.filter(
+    (entry) => entry.category === "instruction_following",
+  )) {
+    assert.ok(item.obligations.length >= 3, `${item.id} must have multiple observable obligations`);
+  }
 });
 
 test("skill scopes and instruction-following obligations remain represented in source", () => {

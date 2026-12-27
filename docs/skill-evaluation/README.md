@@ -10,6 +10,8 @@ procedure correctly.
 - `template.json` is the copyable evaluation manifest.
 - `pilots/browser-regression.json` pilots the V1 and V2 browser-regression
   guides.
+- `pilots/file-handling.json` pilots the uploaded-file router and PDF visual
+  processing guide.
 - `scripts/src/skill-evaluation-contract.mjs` validates manifests without a
   model or network access.
 - `scripts/src/skill-evaluation-contract.test.mjs` runs those deterministic
@@ -71,3 +73,19 @@ selection accuracy or behavior; it supports no comparative-gain claim. The V2
 guide is installed under `.local/` and is not tracked in this repository, so CI
 validates its cases and recorded source path but cannot verify that installed
 guide's current text.
+## Uploaded-file and PDF pilot
+
+The second pilot covers the boundary between the general uploaded-file router
+and the PDF-specific visual-processing guide. The router handles initial
+file-type dispatch and bounded inspection; the PDF guide applies when scans,
+figures, charts, layout, or embedded images require visual processing. The
+manifest has trigger, non-trigger, ambiguity, coexistence, and
+instruction-following cases for both skills.
+
+Both skill files are `installed-local` under `.local/`, which is ignored by
+Git. Their current wording was available for case drafting, but no historical
+revision or no-skill model baseline was captured. No approved controlled
+evaluator was available, so model comparisons remain `not_run` with no
+invented scores. Deterministic validation checks manifest structure, declared
+source availability, case coverage, and observable obligations; it cannot
+verify the installed skill text or actual model selection behavior in CI.
