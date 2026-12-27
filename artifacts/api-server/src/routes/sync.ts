@@ -2067,7 +2067,17 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
   const merged = result.data;
   // Broadcast the merged result (not the raw push) so peers converge on the same
   // protected state the row was written with.
-  if (result.wrote) await broadcast(merged, senderId, scope, today, result);
+  // The database write above is the acknowledgement boundary. Do not hold the
+  // writer's HTTP response open while fanning out the SSE projection: broadcast
+  // computes station activity from a second set of database reads and can be
+  // delayed behind another concurrent sync writer. The sender already receives
+  // the canonical payload below, and peers can consume the broadcast when it
+  // completes.
+  if (result.wrote) {
+    void broadcast(merged, senderId, scope, today, result).catch((error) => {
+      req.log.warn({ err: error, event: "sync_broadcast" }, "Sync peer broadcast failed");
+    });
+  }
   if (result.inventoryChanged) broadcastInventoryChange(senderId, scope);
   const snapshotId = merged === null ? undefined : syncSnapshotId(merged);
   res.setHeader("X-Sync-Response", !result.partialFallback && snapshotId !== undefined && requestedId === snapshotId
@@ -2107,10 +2117,12 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
     durationMs: performance.now() - telemetryStartedAt,
   });
   if (legacyUnversionedComplete) recordLegacySyncWrite("accepted");
+  // Keep the write response independent of the optional station-activity
+  // evidence lookup. That evidence enriches peer frames; it is not required to
+  // acknowledge the canonical day-state write and must not make a client wait
+  // on a contended pool checkout.
   const liveState = merged
-    ? await computeServerLiveStateWithStationActivity(
-        merged, result.serverTime, result.canonicalRevision, scope, today,
-      )
+    ? computeServerLiveState(merged, result.serverTime, result.canonicalRevision)
     : null;
   // Fixed names, numeric durations, no document identities or payload values.
   // acquisition includes BEGIN; lock-read includes its SQL round trips.
