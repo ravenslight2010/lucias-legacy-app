@@ -2293,6 +2293,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       // daysEarly=0 means same-day-only; du=1 > 0 → the filter skips this mix.
       // The seeded placeholder run has no brand/ingredient, so buildMixPlan
       // returns [] → empty-state.
+      // Blur explicitly instead of tabbing: conditional card removal can make
+      // the next tab stop the auto-activating Run tab.
       await expect(
         page.locator('[data-testid="mix-plan-empty"]'),
       ).toBeVisible({ timeout: 5_000 });
@@ -2302,7 +2304,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       // ── Step 7: Switch make-day to tomorrow (du=0) ───────────────────────────
       const makeDayPicker = page.locator('[data-testid="mix-make-day"]');
       await makeDayPicker.fill(tomorrowStr);
-      await makeDayPicker.press("Tab");
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       // ── Step 8: Verify the group card for tomorrow IS present ────────────────
@@ -2332,8 +2334,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       expect(rowText).not.toContain(((MIX_CARD_OZ / 16) * totalPizzas).toFixed(2)); // not "25.00"
 
       // ── Step 9: Switch back to today → absent again ───────────────────────────
-      await makeDayPicker.fill(todayStr());
-      await makeDayPicker.press("Tab");
+      await makeDayPicker.fill(today);
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       await expect(
@@ -3390,7 +3392,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       // ── Scenario B: make-day = day+1 (one day early) → du=1 ≤ 1 → shown ─────
       const makeDayPicker = page.locator('[data-testid="mix-make-day"]');
       await makeDayPicker.fill(oneDayEarlyStr);
-      await makeDayPicker.press("Tab");
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       const oneDayEarlyCard = page.locator(`[data-testid="mix-plan-${runDateStr}"]`);
@@ -3410,7 +3412,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       // ── Scenario C: make-day = day+2 (run day) → du=0 ≤ 1 → shown ───────────
       await makeDayPicker.fill(runDateStr);
-      await makeDayPicker.press("Tab");
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       const runDayCard = page.locator(`[data-testid="mix-plan-${runDateStr}"]`);
@@ -3424,7 +3426,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       // ── Scenario D: switch back to today → absent again ───────────────────────
       await makeDayPicker.fill(today);
-      await makeDayPicker.press("Tab");
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       await expect(
