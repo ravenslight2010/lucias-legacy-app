@@ -809,6 +809,16 @@ test("mobile coverage uses browser emulation and native Safari without device en
   const safariScript = readFileSync(new URL("./native-safari-smoke.mjs", import.meta.url), "utf8");
   assert.match(safariScript, /browserName: "safari"/);
   assert.match(safariScript, /browserVersion/);
+  assert.match(safariScript, /versionParts\.some\(\(part\) => !\/\^\\d\{1,3\}\$\/\.test\(part\)\)/);
+  const safariEvidence = /evidence = \{([\s\S]*?)\n    \};/u.exec(safariScript)?.[1] ?? "";
+  assert.ok(safariEvidence, "Safari artifact evidence has an explicit allow-listed shape");
+  assert.doesNotMatch(
+    safariEvidence,
+    /pageEvidence|versionText|versionParts|capabilities|userAgent|vendor|platform|title|bodyText/u,
+  );
+  assert.doesNotMatch(safariScript, /(?:title|userAgent|vendor|platform): pageEvidence/);
+  assert.doesNotMatch(safariScript, /Diagnostic: \$\{message\}/);
+  assert.match(safariScript, /Diagnostic: See the step log for the specific failure/);
   assert.match(safariScript, /\["run", "serve", "--port", "4180", "--strictPort"\]/u);
   assert.doesNotMatch(safariScript, /\["run", "serve", "--", "--port"/u);
   const pwaConfig = readFileSync(

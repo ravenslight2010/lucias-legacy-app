@@ -119,13 +119,17 @@ async function main() {
       args: [],
     });
     const versionFromUserAgent = /Version\/([\d.]+)/.exec(pageEvidence.userAgent)?.[1];
-    const safariVersion = String(capabilities.browserVersion ?? versionFromUserAgent ?? "");
-
+    const versionText = String(capabilities.browserVersion ?? versionFromUserAgent ?? "");
+    const versionParts = versionText.split(".");
+    if (
+      versionParts.length < 2 ||
+      versionParts.length > 4 ||
+      versionParts.some((part) => !/^\d{1,3}$/.test(part))
+    ) {
+      throw new Error("Native Safari did not report a valid browser version.");
+    }
     if (!/Safari\//.test(pageEvidence.userAgent) || !/Apple/i.test(pageEvidence.vendor)) {
       throw new Error("The browser runtime did not identify native Safari.");
-    }
-    if (!/^\d+(?:\.\d+)+$/.test(safariVersion)) {
-      throw new Error("Native Safari did not report a browser version.");
     }
     if (!/Sign in to Run Calculator/i.test(pageEvidence.bodyText)) {
       throw new Error("Native Safari did not render the calculator's sign-in screen.");
@@ -136,17 +140,12 @@ async function main() {
 
     evidence = {
       browser: "Safari",
-      version: safariVersion,
       operatingSystem: "macOS",
-      runnerImage: process.env.ImageOS ?? "unknown",
+      runnerImage: "macos-15",
       webdriver: "Apple safaridriver",
       appUrl,
-      documentReadyState: pageEvidence.readyState,
-      title: pageEvidence.title,
-      userAgent: pageEvidence.userAgent,
-      vendor: pageEvidence.vendor,
-      platform: pageEvidence.platform,
-      appRootRendered: pageEvidence.appRootRendered,
+      browserIdentityVerified: true,
+      applicationRendered: true,
       signInScreenVisible: true,
     };
     mkdirSync(path.dirname(evidencePath), { recursive: true });
@@ -156,7 +155,7 @@ async function main() {
       const summary = [
         "## Native Safari browser smoke: PASS",
         "",
-        `- Browser: Safari ${evidence.version}`,
+        "- Browser: native Safari (browser version validated)",
         `- Operating system: macOS (${evidence.runnerImage})`,
         "- Automation: Apple safaridriver (native Safari, not Playwright WebKit)",
         "- Evidence: calculator sign-in page rendered in the React app",
@@ -180,7 +179,7 @@ try {
     const fs = await import("node:fs/promises");
     await fs.appendFile(
       process.env.GITHUB_STEP_SUMMARY,
-      `\n## Native Safari browser smoke: FAIL\n\n- Operating system: macOS (${process.env.ImageOS ?? "unknown"})\n- Diagnostic: ${message}\n`,
+      "\n## Native Safari browser smoke: FAIL\n\n- Operating system: macOS (macos-15)\n- Diagnostic: See the step log for the specific failure.\n",
     );
   }
   process.exitCode = 1;
