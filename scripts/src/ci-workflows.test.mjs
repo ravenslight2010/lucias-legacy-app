@@ -875,6 +875,13 @@ test("mobile coverage uses browser emulation and native Safari without device en
   const mobileWorkflow = read("mobile-platforms.yml");
   assert.match(mobileWorkflow, /name: Native Safari on macOS/);
   assert.match(mobileWorkflow, /name: macOS Playwright WebKit PWA emulation/);
+  const pwaStart = mobileWorkflow.indexOf("  macos-webkit-pwa:");
+  const safariStart = mobileWorkflow.indexOf("  macos-native-safari:");
+  assert.ok(pwaStart >= 0 && safariStart > pwaStart, "the PWA job precedes the Safari job");
+  const pwaJob = mobileWorkflow.slice(pwaStart, safariStart);
+  assert.ok(pwaJob, "the macOS PWA emulation job is present");
+  assert.match(pwaJob, /needs: \[macos-native-safari\]/);
+  assert.match(pwaJob, /if: \$\{\{ always\(\) && !cancelled\(\) \}\}/);
   assert.match(mobileWorkflow, /report-playwright-mobile\.mjs/);
   assert.match(mobileWorkflow, /safaridriver --enable/);
   assert.match(mobileWorkflow, /native-safari-smoke\.mjs/);

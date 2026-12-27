@@ -121,8 +121,10 @@ The Windows browser matrix runs the complete shared Playwright lane inventory
 for Chromium, Firefox, and WebKit against an isolated local PostgreSQL cluster.
 Google Chrome Stable stays in its own Linux-only channel lane. Native Safari
 runs on macOS through Apple's WebDriver; Playwright WebKit is reported separately
-and is not called Safari. The system-CA CSP lane stays Linux-only because it
-installs a disposable certificate in Ubuntu's trust store.
+and is not called Safari. The macOS PWA-emulation job runs after the native
+Safari check to reduce runner contention, and still runs if that check fails.
+The system-CA CSP lane stays Linux-only because it installs a disposable
+certificate in Ubuntu's trust store.
 Windows repeats the shared regression matrix on a second hosted operating
 system, adding runner minutes instead of replacing Linux coverage. The focused
 Chrome and Safari checks validate browser identity without duplicating every

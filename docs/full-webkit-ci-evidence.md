@@ -195,6 +195,43 @@ toolchain changes, scheduled checks, and manual dispatch, reports intentional
 omissions, and gives a selected smoke a longer timeout. The required full
 browser regression matrix remains on every pull request and main push.
 
+## Full hosted run with cold-install and macOS runner evidence
+
+[Readiness run 52089063195](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/52089063195)
+tested pull request head `31992f8501e5fa5e8eafb2a4e683ae1b9abd9f0c` against
+Replit base `2d2b6ea34fee264cd0a45a7a37dfcd947f525a91`. It ran for about
+**90m 13s**. The 94 job records ended with **83 succeeded, 10 failed, 1
+cancelled, and 0 skipped**; the readiness result failed closed. Both Linux
+and Windows workspace gates passed.
+
+All 16 full-browser summaries completed successfully and reported no skipped
+cases across the 243-identity Chromium and WebKit inventories on Linux and
+Windows. Thirteen full shards passed:
+
+| Platform and engine | Shard result |
+| --- | --- |
+| Windows Chromium | 4/4 passed |
+| Linux Chromium | 4/4 passed |
+| Windows Playwright WebKit | 2/4 passed; shard 3 timed out waiting for the guarded Undo receipt, and shard 4 did not converge after a warehouse staging check/uncheck |
+| Linux Playwright WebKit | 3/4 passed; shard 4 did not preserve the expected split-timer state through a paired run |
+
+Six additional focused browser lanes had application assertions fail, including
+schedule-save, recipe-picker, live-authority, and authority viewport flows.
+Assertions were not weakened. These failures and the three full-shard failures
+are separate from missing assignments or skipped test cases.
+
+The cold browser setup smoke ran on an empty Playwright browser directory and
+passed: Chromium 161.0.8219.4 and WebKit 27.2 both launched successfully.
+Native Safari on macOS 15, the macOS WebKit offline handoff, branded Google
+Chrome Stable, and focused Firefox on Linux and Windows also passed.
+
+The separate macOS Playwright WebKit PWA emulation job was cancelled after
+waiting 15 minutes without a runner; it had no runner name or steps. Native
+Safari and the offline handoff both obtained macOS runners and passed. This is
+unavailable PWA-emulation evidence, not a pass. The next workflow revision
+sequences PWA emulation after native Safari, while keeping it runnable if Safari
+fails, to reduce simultaneous macOS runner contention.
+
 ## Accepted cold- and warm-cache verification
 
 Both final runs used commit `e2cb64d5a889a009481ec3465f3ad6035bbdd3f1` and the

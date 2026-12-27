@@ -67,7 +67,8 @@ being prepared. No production data or credentials belong in the repository.
   lifecycle/reconnect lanes run on both operating systems as well.
 - Branded Google Chrome runs as a distinct Linux channel check. Native Safari
   runs on macOS through Apple WebDriver; Playwright WebKit remains separately
-  labeled and is not claimed as Safari.
+  labeled and is not claimed as Safari. macOS PWA emulation follows the Safari
+  check to reduce runner contention and still runs when Safari fails.
 - Mobile viewport, touch, and PWA scenarios use browser emulation. No
   physical-device endpoint or native Android/iOS application build is required.
 - The current planning estimate for app device usage is 40% iOS, 30% Android,
