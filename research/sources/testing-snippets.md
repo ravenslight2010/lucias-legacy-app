@@ -1,6 +1,6 @@
 # Search-only evidence snippets: testing workflows and emulator coverage
 
-Captured from four webSearch queries on 2026-12-27. These are search-result
+Captured from four webSearch queries on 2026-12-26 (America/Chicago). These are search-result
 excerpts, not independently fetched full-text evidence; snippets may be
 incomplete. “Date not shown” means the search result did not expose a
 publication/update date.
@@ -89,7 +89,7 @@ publication/update date.
 
 ## Gap-fill — automated emulator coverage versus physical devices
 
-Fetched 2026-12-27. These short excerpts support the distinction between browser
+Fetched 2026-12-26 (America/Chicago). These short excerpts support the distinction between browser
 viewport emulation, OS-level simulators/emulators, and hardware-dependent tests.
 Full fetched pages and provenance are saved at the paths listed.
 

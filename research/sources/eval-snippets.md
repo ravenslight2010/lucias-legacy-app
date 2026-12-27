@@ -1,6 +1,6 @@
 # Search-only evidence snippets
 
-Captured from webSearch results for this research task. These are excerpts, not independently fetched full-page text. Search date: 2026-06-15 (workspace research date).
+Captured during this review on 2026-12-26 (America/Chicago). These are excerpts, not independently fetched full-page text; source publication dates were not exposed by search.
 
 ## OpenAI / agent skill evaluation
 
