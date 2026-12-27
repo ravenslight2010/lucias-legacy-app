@@ -2098,8 +2098,9 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       // ── Step 7: Switch make-day to tomorrow ──────────────────────────────────
       const makeDayPicker = page.locator('[data-testid="mix-make-day"]');
       await makeDayPicker.fill(tomorrowStr);
-      // Tab away to trigger onChange (the date input fires on blur/change).
-      await makeDayPicker.press("Tab");
+      // Blur explicitly: tabbing can auto-activate the Run tab when conditional
+      // Mix Plan content changes.
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       // ── Step 8: Verify the group card for tomorrow is present ────────────────
@@ -2140,7 +2141,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       // ── Step 10: Switch back to today → empty-state is restored ─────────────
       await makeDayPicker.fill(today);
-      await makeDayPicker.press("Tab");
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       await expect(
@@ -2293,8 +2294,6 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       // daysEarly=0 means same-day-only; du=1 > 0 → the filter skips this mix.
       // The seeded placeholder run has no brand/ingredient, so buildMixPlan
       // returns [] → empty-state.
-      // Blur explicitly instead of tabbing: conditional card removal can make
-      // the next tab stop the auto-activating Run tab.
       await expect(
         page.locator('[data-testid="mix-plan-empty"]'),
       ).toBeVisible({ timeout: 5_000 });
@@ -2303,6 +2302,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       // ── Step 7: Switch make-day to tomorrow (du=0) ───────────────────────────
       const makeDayPicker = page.locator('[data-testid="mix-make-day"]');
+      // Blur explicitly instead of tabbing: conditional card removal can make
+      // the next tab stop the auto-activating Run tab.
       await makeDayPicker.fill(tomorrowStr);
       await makeDayPicker.blur();
       await page.waitForTimeout(800);

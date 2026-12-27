@@ -195,6 +195,8 @@ test("one automatic orchestrator runs all gates on pull requests and branch push
   assert.match(autoMerge, /workflows:\s*\["Legacy automated readiness"\]/);
   assert.match(autoMerge, /workflow_run\.event == 'push'/);
   assert.match(autoMerge, /headRefOid == \$sha/);
+  assert.match(autoMerge, /isDraft/);
+  assert.match(autoMerge, /Draft pull requests are not auto-merged/);
   assert.match(autoMerge, /gh pr checks/);
   assert.match(autoMerge, /gh pr merge "\$pr_url" --squash --auto/);
   assert.doesNotMatch(autoMerge, /--auto\s*\|\|/);
@@ -340,6 +342,49 @@ test("mixed-engine configs cannot apply the Chromium executable to WebKit", () =
     assert.match(config.slice(config.indexOf("  projects: [")), /PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH/);
     assert.match(config, /webkitLaunchOptions\(\)/);
   }
+});
+
+test("WebKit-only lanes do not resolve Chromium during config loading", () => {
+  const config = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.live-authority-continuation.config.ts",
+    import.meta.url,
+  ), "utf8");
+  assert.match(config, /const selectedBrowser = casePlan\.project\.startsWith\("webkit-"\)/);
+  assert.match(config, /const selectedViewport = viewports\.find/);
+  assert.match(config, /selectedBrowser === "chromium"\s*\?\s*\{\s*executablePath: resolveChromiumExecutable\(\)/);
+  assert.doesNotMatch(config, /const allProjects =/,
+    "Do not construct unselected Chromium projects for WebKit-only jobs");
+
+  const startupConfig = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.run-startup.config.ts",
+    import.meta.url,
+  ), "utf8");
+  assert.match(startupConfig, /LANE_TEST_PROJECTS\?\.split\(","\)/);
+  assert.match(startupConfig, /const chromiumRequested = requestedProjectNames\.length === 0/);
+  assert.doesNotMatch(
+    startupConfig.slice(startupConfig.indexOf("  use: {"), startupConfig.indexOf("  projects: [")),
+    /resolveChromiumExecutable/,
+    "A selected WebKit project must not inherit a Chromium executable lookup",
+  );
+});
+
+test("Windows browser web servers receive environment values without POSIX shell syntax", () => {
+  const calendar = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.calendar.config.ts",
+    import.meta.url,
+  ), "utf8");
+  const homeOpening = readFileSync(new URL(
+    "../../artifacts/run-calculator/playwright.home-opening-measurement.config.ts",
+    import.meta.url,
+  ), "utf8");
+
+  assert.match(calendar, /command: "node \.\/node_modules\/vite\/bin\/vite\.js/);
+  assert.match(calendar, /env: \{ PORT: String\(port\) \}/);
+  assert.doesNotMatch(calendar, /PORT=\$\{port\} exec/);
+  assert.match(homeOpening, /cwd: apiRoot/);
+  assert.match(homeOpening, /NODE_ENV: "development"/);
+  assert.match(homeOpening, /VITE_API_PROXY_TARGET: apiUrl/);
+  assert.doesNotMatch(homeOpening, /NODE_ENV=development PORT=|VITE_API_PROXY_TARGET=\$\{/);
 });
 
 test("WebKit CI can load its config without resolving a Chromium executable", () => {

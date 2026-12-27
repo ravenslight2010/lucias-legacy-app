@@ -125,7 +125,7 @@ test("Saved Schedule date, brand, and cases survive a reload @focused-only", asy
         .getByRole("option", { name: brand, exact: true }).click({ timeout: 25_000 });
     }
     // The editor has one run; break controls are time inputs, not spinbuttons.
-    const casesInput = dialog.getByRole("spinbutton");
+    const casesInput = dialog.getByTestId("schedule-cases-needed");
     await casesInput.fill(String(cases));
     const [saved] = await Promise.all([
       page.waitForResponse((response) =>
