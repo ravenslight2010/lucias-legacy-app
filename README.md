@@ -118,8 +118,9 @@ databases on Linux; Windows runs portable API/library/web unit tests, type
 checks, and the production build without requiring PostgreSQL.
 
 Mobile checks are browser/PWA tests, not native app builds or physical-device
-verification. Playwright uses device emulation for mobile layouts and PWA
-handoff; a separate macOS WebDriver check identifies actual native Safari.
+verification. Playwright uses iPhone-like WebKit and Pixel-like Chromium
+emulation for mobile layouts and PWA handoff; a separate macOS WebDriver check
+identifies actual native Safari.
 Playwright WebKit is not Safari, and native Android/iOS behavior is outside this
 web/PWA readiness result.
 

@@ -67,6 +67,10 @@ being prepared. No production data or credentials belong in the repository.
   labeled and is not claimed as Safari.
 - Mobile viewport, touch, and PWA scenarios use browser emulation. No
   physical-device endpoint or native Android/iOS application build is required.
+- The current planning estimate for app device usage is 40% iOS, 30% Android,
+  and 30% Windows. Use it to prioritize simulated coverage; it is an estimate,
+  not measured telemetry, and does not reduce full readiness on pull requests
+  or main pushes.
 - The system-CA CSP browser lane is Linux-only because it installs a temporary
   certificate in Ubuntu's trust store.
 - Windows repeats the shared browser matrix and adds runner minutes. Focused

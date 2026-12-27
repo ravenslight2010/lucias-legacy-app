@@ -816,6 +816,18 @@ test("mobile coverage uses browser emulation and native Safari without device en
     "utf8",
   );
   assert.match(pwaConfig, /outputFile: "playwright-report\/pwa-results\.json"/);
+  for (const [project, device] of [
+    ["phone-landscape-chromium", "Pixel 7"],
+    ["phone-chromium", "Pixel 7"],
+    ["phone-landscape-webkit", "iPhone 13"],
+    ["phone-webkit", "iPhone 13"],
+  ]) {
+    assert.match(
+      pwaConfig,
+      new RegExp(`name: "${project}"[\\s\\S]{0,350}devices\\["${device}"\\]`),
+      `${project} must use the matching simulated device profile`,
+    );
+  }
 });
 
 test("readiness runs the WebKit offline handoff on macOS without a manual start", () => {
