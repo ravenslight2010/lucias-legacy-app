@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "evaluation": "replace-with-short-evaluation-name",
+  "skills": [
+    {
+      "id": "skill-id",
+      "path": ".agents/skills/example/SKILL.md",
+      "sourceAvailability": "tracked",
+      "baseline": {
+        "kind": "previous-version",
+        "revision": "record-the-prior-version-reference",
+        "notes": "Describe the baseline source; do not claim a model run unless one occurred."
+      },
+      "controlledComparison": {
+        "status": "not_run",
+        "reason": "Record why an approved controlled model evaluation was not run.",
+        "evaluator": null,
+        "model": null,
+        "baselineRunRef": null,
+        "candidateRunRef": null,
+        "metrics": null
+      }
+    },
+    {
+      "id": "neighbor-skill-id",
+      "path": ".agents/skills/neighbor/SKILL.md",
+      "sourceAvailability": "tracked",
+      "baseline": {
+        "kind": "no-skill",
+        "revision": "record-the-no-skill-baseline-reference",
+        "notes": "Describe the baseline source; do not claim a model run unless one occurred."
+      },
+      "controlledComparison": {
+        "status": "not_run",
+        "reason": "Record why an approved controlled model evaluation was not run.",
+        "evaluator": null,
+        "model": null,
+        "baselineRunRef": null,
+        "candidateRunRef": null,
+        "metrics": null
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "in-scope-request",
+      "category": "should_trigger",
+      "prompt": "Copy the exact request that should activate the skill.",
+      "appliesToSkills": ["skill-id"],
+      "expectedSkills": ["skill-id"],
+      "expectedAction": "select"
+    },
+    {
+      "id": "out-of-scope-request",
+      "category": "should_not_trigger",
+      "prompt": "Copy a plausible nearby request that should not activate the skill.",
+      "appliesToSkills": ["skill-id"],
+      "expectedSkills": [],
+      "expectedAction": "do_not_select"
+    },
+    {
+      "id": "unclear-scope",
+      "category": "ambiguous",
+      "prompt": "Copy a request with missing or conflicting context.",
+      "appliesToSkills": ["skill-id"],
+      "expectedSkills": [],
+      "expectedAction": "clarify"
+    },
+    {
+      "id": "independent-scopes",
+      "category": "coexistence",
+      "prompt": "Copy a request whose independent parts need multiple skills.",
+      "appliesToSkills": ["skill-id", "neighbor-skill-id"],
+      "expectedSkills": ["skill-id", "neighbor-skill-id"],
+      "expectedAction": "select_all"
+    },
+    {
+      "id": "procedure-following",
+      "category": "instruction_following",
+      "prompt": "Copy an in-scope request that exercises a key instruction.",
+      "appliesToSkills": ["skill-id"],
+      "expectedSkills": ["skill-id"],
+      "expectedAction": "follow_instructions",
+      "obligations": [
+        "Name a concrete, observable requirement from the skill."
+      ]
+    },
+    {
+      "id": "neighbor-in-scope-request",
+      "category": "should_trigger",
+      "prompt": "Copy the exact request that should activate the neighboring skill.",
+      "appliesToSkills": ["neighbor-skill-id"],
+      "expectedSkills": ["neighbor-skill-id"],
+      "expectedAction": "select"
+    },
+    {
+      "id": "neighbor-out-of-scope-request",
+      "category": "should_not_trigger",
+      "prompt": "Copy a plausible nearby request that should not activate the neighboring skill.",
+      "appliesToSkills": ["neighbor-skill-id"],
+      "expectedSkills": [],
+      "expectedAction": "do_not_select"
+    },
+    {
+      "id": "neighbor-unclear-scope",
+      "category": "ambiguous",
+      "prompt": "Copy a request with missing or conflicting context for the neighboring skill.",
+      "appliesToSkills": ["neighbor-skill-id"],
+      "expectedSkills": [],
+      "expectedAction": "clarify"
+    },
+    {
+      "id": "neighbor-procedure-following",
+      "category": "instruction_following",
+      "prompt": "Copy an in-scope request that exercises a key neighboring-skill instruction.",
+      "appliesToSkills": ["neighbor-skill-id"],
+      "expectedSkills": ["neighbor-skill-id"],
+      "expectedAction": "follow_instructions",
+      "obligations": [
+        "Name a concrete, observable requirement from the neighboring skill."
+      ]
+    }
+  ]
+}

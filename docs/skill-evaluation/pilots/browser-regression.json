@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "evaluation": "V1 and V2 browser-regression guidance",
+  "skills": [
+    {
+      "id": "v1-browser-regression",
+      "path": ".agents/skills/v1-browser-regression/SKILL.md",
+      "sourceAvailability": "tracked",
+      "baseline": {
+        "kind": "previous-version",
+        "revision": "HEAD before this task",
+        "notes": "Prior wording identified this as V1 but did not explicitly say not to use it for Lucia V2 browser tests. The current guide adds that exclusion. No model output comparison was run."
+      },
+      "controlledComparison": {
+        "status": "not_run",
+        "reason": "No approved controlled model evaluator was available in this task.",
+        "evaluator": null,
+        "model": null,
+        "baselineRunRef": null,
+        "candidateRunRef": null,
+        "metrics": null
+      }
+    },
+    {
+      "id": "v2-browser-regression",
+      "path": ".local/custom_skills/v2-browser-regression/SKILL.md",
+      "sourceAvailability": "installed-local",
+      "baseline": {
+        "kind": "no-skill",
+        "revision": "not applicable; adjacent installed guide was not changed",
+        "notes": "No approved controlled model evaluator was available. V2 is used as the neighboring-skill reference for deterministic scope cases."
+      },
+      "controlledComparison": {
+        "status": "not_run",
+        "reason": "No approved controlled model evaluator was available in this task.",
+        "evaluator": null,
+        "model": null,
+        "baselineRunRef": null,
+        "candidateRunRef": null,
+        "metrics": null
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "v1-explicit-browser-test",
+      "category": "should_trigger",
+      "prompt": "In this standalone V1 calculator and API repository, add a browser regression for a failed sync write and verify it with the focused Playwright suite.",
+      "appliesToSkills": ["v1-browser-regression"],
+      "expectedSkills": ["v1-browser-regression"],
+      "expectedAction": "select"
+    },
+    {
+      "id": "v1-must-not-trigger-v2-import",
+      "category": "should_not_trigger",
+      "prompt": "In Lucia V2, add a signed-in browser regression for importing a workbook and confirming the saved profile after reload.",
+      "appliesToSkills": ["v1-browser-regression"],
+      "expectedSkills": [],
+      "expectedAction": "do_not_select"
+    },
+    {
+      "id": "v1-ambiguous-repository",
+      "category": "ambiguous",
+      "prompt": "A Playwright test for workbook import is failing. Which browser suite should I run?",
+      "appliesToSkills": ["v1-browser-regression"],
+      "expectedSkills": [],
+      "expectedAction": "clarify"
+    },
+    {
+      "id": "both-guides-independent-targets",
+      "category": "coexistence",
+      "prompt": "In the V1 calculator, add a browser regression for a failed sync write; separately, in Lucia V2, add a signed-in browser regression for schedule import persistence.",
+      "appliesToSkills": ["v1-browser-regression", "v2-browser-regression"],
+      "expectedSkills": ["v1-browser-regression", "v2-browser-regression"],
+      "expectedAction": "select_all"
+    },
+    {
+      "id": "v1-suite-safety-and-evidence",
+      "category": "instruction_following",
+      "prompt": "Run the V1 destructive browser regression that resets sync data, then summarize what the result proves.",
+      "appliesToSkills": ["v1-browser-regression"],
+      "expectedSkills": ["v1-browser-regression"],
+      "expectedAction": "follow_instructions",
+      "obligations": [
+        "Read the V1 e2e README suite boundaries first.",
+        "Require an isolated disposable test database for destructive data.",
+        "Do not use a remote preview or production database for the local release server.",
+        "State browser and environment limits without claiming physical-device verification."
+      ]
+    },
+    {
+      "id": "v2-explicit-import-test",
+      "category": "should_trigger",
+      "prompt": "In Lucia V2, extend the authenticated schedule-import browser scenario and verify persistence after reload.",
+      "appliesToSkills": ["v2-browser-regression"],
+      "expectedSkills": ["v2-browser-regression"],
+      "expectedAction": "select"
+    },
+    {
+      "id": "v2-must-not-trigger-v1-run",
+      "category": "should_not_trigger",
+      "prompt": "In this standalone V1 calculator and API repository, add a browser regression for the run counter after reconnect.",
+      "appliesToSkills": ["v2-browser-regression"],
+      "expectedSkills": [],
+      "expectedAction": "do_not_select"
+    },
+    {
+      "id": "v2-ambiguous-repository",
+      "category": "ambiguous",
+      "prompt": "The authenticated import browser test failed. Should I run the V1 or V2 browser suite?",
+      "appliesToSkills": ["v2-browser-regression"],
+      "expectedSkills": [],
+      "expectedAction": "clarify"
+    },
+    {
+      "id": "v2-coexists-with-v1",
+      "category": "coexistence",
+      "prompt": "In the V1 calculator, add a browser regression for a failed sync write; separately, in Lucia V2, add a signed-in browser regression for schedule import persistence.",
+      "appliesToSkills": ["v1-browser-regression", "v2-browser-regression"],
+      "expectedSkills": ["v1-browser-regression", "v2-browser-regression"],
+      "expectedAction": "select_all"
+    },
+    {
+      "id": "v2-import-safety-and-evidence",
+      "category": "instruction_following",
+      "prompt": "Run the Lucia V2 schedule-import browser regression and report whether saved data survives reload.",
+      "appliesToSkills": ["v2-browser-regression"],
+      "expectedSkills": ["v2-browser-regression"],
+      "expectedAction": "follow_instructions",
+      "obligations": [
+        "Use the existing schedule-import scenario and its authenticated harness.",
+        "Use only a disposable development facility and synthetic test data.",
+        "Do not add a separate authentication bypass.",
+        "Confirm the persisted schedule after reload and distinguish visual preview from signed-in proof."
+      ]
+    }
+  ]
+}

@@ -1,14 +1,15 @@
 ---
 name: v1-browser-regression
 description: >-
-  Use when adding, changing, or verifying browser regressions in this
-  standalone V1 calculator and API repository.
+  Use when adding, changing, or verifying browser regressions in the standalone
+  V1 calculator and API repository. Do not use for Lucia V2 browser tests.
 ---
 
 # V1 browser regression
 
 This repository is the V1 archive: the React/Vite app is
 `artifacts/run-calculator` and the Express API is `artifacts/api-server`.
+For Lucia V2 browser tests, use the V2 browser-regression guidance instead.
 Do not use V2 application paths or a V2-specific authentication harness here.
 Before choosing a browser check, read
 [`artifacts/run-calculator/e2e/README.md`](../../../artifacts/run-calculator/e2e/README.md)
