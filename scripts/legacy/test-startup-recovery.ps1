@@ -15,11 +15,13 @@ $initdbLog = Join-Path $env:RUNNER_TEMP "legacy-startup-initdb.log"
 $databaseLog = Join-Path $env:RUNNER_TEMP "legacy-startup-postgres.log"
 $createdbLog = Join-Path $env:RUNNER_TEMP "legacy-startup-createdb.log"
 $schemaLog = Join-Path $env:RUNNER_TEMP "legacy-startup-schema.log"
+$hostConfigLog = Join-Path $env:RUNNER_TEMP "legacy-startup-host-config.log"
 $databasePort = 0
 $postgresBin = $null
 $postgresStarted = $false
 $installRootCreated = $false
 $startupTaskCreated = $false
+$hostRootThumbprint = $null
 $databaseUrl = $null
 $apiStartupRetrySeconds = 45
 $lateDatabaseDelaySeconds = 55
@@ -57,6 +59,32 @@ function Get-ListenerProcessId([int]$Port) {
   return [int]$processIds[0]
 }
 
+function Install-LocalRootTrust {
+  $root = Join-Path $env:ProgramData "LuciasLegacy"
+  $source = Join-Path $root "caddy-data\caddy\pki\authorities\local\root.crt"
+  $publicCopy = Join-Path $root "public\local-root-ca.crt"
+  $deadline = (Get-Date).AddSeconds(45)
+  while ((Get-Date) -lt $deadline -and -not (Test-Path -LiteralPath $source -PathType Leaf)) {
+    Start-Sleep -Milliseconds 500
+  }
+  Assert (Test-Path -LiteralPath $source -PathType Leaf) "Caddy did not create its local root certificate."
+  Copy-Item -LiteralPath $source -Destination $publicCopy -Force
+  $certificateText = Get-Content -LiteralPath $publicCopy -Raw
+  $base64 = $certificateText -replace '-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s', ''
+  $certificateBytes = [Convert]::FromBase64String($base64)
+  $derPath = Join-Path $env:RUNNER_TEMP "legacy-startup-local-root.der"
+  try {
+    [IO.File]::WriteAllBytes($derPath, $certificateBytes)
+    $certificate = Import-Certificate -FilePath $derPath `
+      -CertStoreLocation "Cert:\LocalMachine\Root" -ErrorAction Stop
+    $script:hostRootThumbprint = [string]$certificate.Thumbprint
+  } finally {
+    [Array]::Clear($certificateBytes, 0, $certificateBytes.Length)
+    Remove-Item -LiteralPath $derPath -Force -ErrorAction SilentlyContinue
+  }
+  Assert ($hostRootThumbprint -match "^[A-Fa-f0-9]{40}$") "The local root trust could not be recorded."
+}
+
 # Never pipe or redirect pg_ctl from PowerShell: the database server inherits the
 # pipe, and PowerShell then waits for as long as the server keeps running.
 function Invoke-PgCtl([string]$Arguments) {
@@ -72,7 +100,7 @@ function Invoke-PgCtl([string]$Arguments) {
 
 function Stop-AppListeners {
   if (-not $startupTaskCreated) { return }
-  foreach ($port in @(5173, 8080)) {
+  foreach ($port in @(443, 8080)) {
     foreach ($connection in (Get-ListeningConnections $port)) {
       $processId = [int]$connection.OwningProcess
       if ($processId -gt 4 -and $processId -ne $PID) {
@@ -89,20 +117,20 @@ function Wait-ForAppReady([int]$TimeoutSeconds) {
     $liveReady = $false
     $databaseReady = $false
     try {
-      $web = Invoke-WebRequest -Uri "http://127.0.0.1:5173/" -UseBasicParsing -TimeoutSec 3
+      $web = Invoke-WebRequest -Uri "https://localhost/" -UseBasicParsing -TimeoutSec 3
       $webReady = $web.StatusCode -eq 200
     } catch { }
     try {
-      $live = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/livez" -UseBasicParsing -TimeoutSec 3
+      $live = Invoke-WebRequest -Uri "https://localhost/api/livez" -UseBasicParsing -TimeoutSec 3
       $liveReady = $live.StatusCode -eq 200
     } catch { }
     try {
-      $ready = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/readyz" -TimeoutSec 3
+      $ready = Invoke-RestMethod -Uri "https://localhost/api/readyz" -TimeoutSec 3
       $databaseReady = $ready.status -eq "ok" -and
         $ready.checks.database -eq "ok" -and $ready.checks.auditProtection -eq "ok"
     } catch { }
 
-    $webListening = @(Get-ListeningConnections 5173).Count -gt 0
+    $webListening = @(Get-ListeningConnections 443).Count -gt 0
     $apiListening = @(Get-ListeningConnections 8080).Count -gt 0
     $taskRunning = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -eq "Running"
     if ($webListening -and $apiListening -and $webReady -and $liveReady -and $databaseReady -and $taskRunning) {
@@ -121,7 +149,7 @@ function Wait-ForApiCrashRecovery([int]$CrashedApiProcessId, [int]$ExpectedWebPr
     if (-not $taskRunning) {
       throw "The SYSTEM startup task stopped during API crash recovery."
     }
-    $webProcessId = Get-ListenerProcessId 5173
+    $webProcessId = Get-ListenerProcessId 443
     if ($webProcessId -ne $ExpectedWebProcessId) {
       throw "The web listener stopped or changed process during API crash recovery."
     }
@@ -130,15 +158,15 @@ function Wait-ForApiCrashRecovery([int]$CrashedApiProcessId, [int]$ExpectedWebPr
     $liveReady = $false
     $databaseReady = $false
     try {
-      $web = Invoke-WebRequest -Uri "http://127.0.0.1:5173/" -UseBasicParsing -TimeoutSec 3
+      $web = Invoke-WebRequest -Uri "https://localhost/" -UseBasicParsing -TimeoutSec 3
       $webReady = $web.StatusCode -eq 200
     } catch { }
     try {
-      $live = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/livez" -UseBasicParsing -TimeoutSec 3
+      $live = Invoke-WebRequest -Uri "https://localhost/api/livez" -UseBasicParsing -TimeoutSec 3
       $liveReady = $live.StatusCode -eq 200
     } catch { }
     try {
-      $ready = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/readyz" -TimeoutSec 3
+      $ready = Invoke-RestMethod -Uri "https://localhost/api/readyz" -TimeoutSec 3
       $databaseReady = $ready.status -eq "ok" -and
         $ready.checks.database -eq "ok" -and $ready.checks.auditProtection -eq "ok"
     } catch { }
@@ -163,22 +191,22 @@ function Wait-ForAppUnavailable([int]$TimeoutSeconds) {
   while ((Get-Date) -lt $deadline) {
     $ready = $false
     try {
-      $web = Invoke-WebRequest -Uri "http://127.0.0.1:5173/" -UseBasicParsing -TimeoutSec 3
+      $web = Invoke-WebRequest -Uri "https://localhost/" -UseBasicParsing -TimeoutSec 3
       $webReady = $web.StatusCode -eq 200
     } catch { $webReady = $false }
     try {
-      $live = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/livez" -UseBasicParsing -TimeoutSec 3
+      $live = Invoke-WebRequest -Uri "https://localhost/api/livez" -UseBasicParsing -TimeoutSec 3
       $liveReady = $live.StatusCode -eq 200
     } catch { $liveReady = $false }
     try {
-      $response = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/readyz" -UseBasicParsing -TimeoutSec 3
+      $response = Invoke-WebRequest -Uri "https://localhost/api/readyz" -UseBasicParsing -TimeoutSec 3
       $ready = $response.StatusCode -eq 200
     } catch { $ready = $false }
 
     if ($ready) {
       throw "The app reported database-backed readiness while the disposable database was stopped."
     }
-    $webListening = @(Get-ListeningConnections 5173).Count -gt 0
+    $webListening = @(Get-ListeningConnections 443).Count -gt 0
     $apiListening = @(Get-ListeningConnections 8080).Count -gt 0
     $taskRunning = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -eq "Running"
     Start-Sleep -Seconds 1
@@ -200,8 +228,10 @@ function Wait-ForTaskStopped([int]$TimeoutSeconds) {
 try {
   Assert (-not (Test-Path -LiteralPath $installRoot)) "The disposable runner already has the legacy install path; refusing to overwrite it."
   Assert (-not (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) "The disposable runner already has the LuciaLegacyApp task."
-  Assert (@(Get-ListeningConnections 5173).Count -eq 0 -and @(Get-ListeningConnections 8080).Count -eq 0) `
+  Assert (@(Get-ListeningConnections 443).Count -eq 0 -and @(Get-ListeningConnections 8080).Count -eq 0) `
     "The expected application ports are already in use."
+  Assert (-not (Test-Path -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy"))) `
+    "The disposable runner already has Lucia Legacy host data."
 
   $nodeCommand = Get-Command node.exe -ErrorAction Stop
   $nodePath = $nodeCommand.Source
@@ -266,6 +296,13 @@ try {
     "SESSION_SECRET=$sessionSecret"
     "LEGACY_NODE_EXE=$nodePath"
   ) | Set-Content -LiteralPath (Join-Path $installRoot "config\.env") -Encoding ASCII
+  Set-Content -LiteralPath (Join-Path $installRoot "config\postgres-service-name.txt") `
+    -Value "startup-test-no-service" -Encoding ASCII
+  $env:CI = "1"
+  $hostConfigurator = Join-Path $repoRoot "scripts\legacy\configure-host-https.ps1"
+  & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile `
+    -NonInteractive -ExecutionPolicy Bypass -File $hostConfigurator -InstallRoot $installRoot *> $hostConfigLog
+  Assert ($LASTEXITCODE -eq 0) "Could not configure the disposable local HTTPS proxy."
 
   . (Join-Path $PSScriptRoot "register-legacy-startup-task.ps1")
   $startupTaskCreated = $true
@@ -278,11 +315,17 @@ try {
     $_.CimClass.CimClassName -eq "MSFT_TaskBootTrigger"
   }).Count -gt 0
   Assert $hasBootTrigger "The startup task does not have an AtStartup trigger."
+  $timeLimit = [string]$task.Settings.ExecutionTimeLimit
+  Assert ($timeLimit -in @("PT0S", "00:00:00", "0.00:00:00")) `
+    "The always-on startup task has an execution time limit."
+  Assert ([int]$task.Settings.RestartCount -ge 999) `
+    "The startup task does not retry supervisor failures persistently."
 
   Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+  Install-LocalRootTrust
   Wait-ForAppReady 90
 
-  $webProcessId = Get-ListenerProcessId 5173
+  $webProcessId = Get-ListenerProcessId 443
   $apiProcessId = Get-ListenerProcessId 8080
   Assert ($webProcessId -and $apiProcessId) "Could not identify the running web and API processes."
   Stop-Process -Id $apiProcessId -Force -ErrorAction Stop
@@ -296,11 +339,11 @@ try {
   Stop-AppListeners
   $stopDeadline = (Get-Date).AddSeconds(15)
   while ((Get-Date) -lt $stopDeadline -and
-      (@(Get-ListeningConnections 5173).Count -gt 0 -or @(Get-ListeningConnections 8080).Count -gt 0)) {
+      (@(Get-ListeningConnections 443).Count -gt 0 -or @(Get-ListeningConnections 8080).Count -gt 0)) {
     Stop-AppListeners
     Start-Sleep -Milliseconds 250
   }
-  Assert (@(Get-ListeningConnections 5173).Count -eq 0 -and @(Get-ListeningConnections 8080).Count -eq 0) `
+  Assert (@(Get-ListeningConnections 443).Count -eq 0 -and @(Get-ListeningConnections 8080).Count -eq 0) `
     "Application listeners remained open after the simulated restart stop."
 
   Assert ((Invoke-PgCtl $pgStop) -eq 0) "Could not stop the disposable PostgreSQL cluster for the late-start simulation."
@@ -319,11 +362,11 @@ try {
   Stop-AppListeners
   $stopDeadline = (Get-Date).AddSeconds(15)
   while ((Get-Date) -lt $stopDeadline -and
-      (@(Get-ListeningConnections 5173).Count -gt 0 -or @(Get-ListeningConnections 8080).Count -gt 0)) {
+      (@(Get-ListeningConnections 443).Count -gt 0 -or @(Get-ListeningConnections 8080).Count -gt 0)) {
     Stop-AppListeners
     Start-Sleep -Milliseconds 250
   }
-  Assert (@(Get-ListeningConnections 5173).Count -eq 0 -and @(Get-ListeningConnections 8080).Count -eq 0) `
+  Assert (@(Get-ListeningConnections 443).Count -eq 0 -and @(Get-ListeningConnections 8080).Count -eq 0) `
     "Application listeners remained open before the no-database timeout check."
   Assert ((Invoke-PgCtl $pgStop) -eq 0) "Could not stop the disposable PostgreSQL cluster for the bounded outage check."
   $postgresStarted = $false
@@ -337,6 +380,10 @@ try {
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
   }
   Stop-AppListeners
+  if ($hostRootThumbprint -match "^[A-Fa-f0-9]{40}$") {
+    Remove-Item -LiteralPath "Cert:\LocalMachine\Root\$hostRootThumbprint" -Force -ErrorAction SilentlyContinue
+  }
+  Remove-Item -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy") -Recurse -Force -ErrorAction SilentlyContinue
   if ($postgresStarted -and $postgresBin) {
     $null = Invoke-PgCtl $pgStop
   }
@@ -356,5 +403,6 @@ try {
   if (Test-Path -LiteralPath $databaseData) {
     Remove-Item -LiteralPath $databaseData -Recurse -Force -ErrorAction SilentlyContinue
   }
-  Remove-Item -LiteralPath $initdbLog, $databaseLog, $createdbLog, $schemaLog -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $initdbLog, $databaseLog, $createdbLog, $schemaLog, $hostConfigLog `
+    -Force -ErrorAction SilentlyContinue
 }

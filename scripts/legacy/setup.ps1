@@ -54,6 +54,7 @@ $LogDir = Join-Path $InstallRoot "logs"
 $EnvFile = Join-Path $InstallRoot "config\.env"
 $ApiPort = 8080
 $WebPort = 5173
+$ProxyPort = 443
 
 function Ensure-Dir([string]$Path) {
   if (-not (Test-Path $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null }
@@ -323,6 +324,48 @@ function Ensure-PostgresService([string]$Bin) {
   Fail "PostgreSQL service $serviceName did not accept connections on 127.0.0.1:5432 within 120 seconds"
 }
 
+function Ensure-PostgresLoopback {
+  Step "PostgreSQL network binding"
+  $serviceNamePath = Join-Path $InstallRoot "config\postgres-service-name.txt"
+  if (-not (Test-Path -LiteralPath $serviceNamePath -PathType Leaf)) {
+    Fail "The PostgreSQL Windows service name is missing."
+  }
+  $serviceName = (Get-Content -LiteralPath $serviceNamePath -Raw).Trim()
+  if ($serviceName -notmatch '^[A-Za-z0-9_.-]+$') {
+    Fail "The PostgreSQL Windows service name is invalid."
+  }
+  $current = [string](& psql -X -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -d postgres -tAc "SHOW listen_addresses")
+  if ($LASTEXITCODE -ne 0) { Fail "Could not inspect PostgreSQL network binding." }
+  if ($current.Trim() -ne "localhost") {
+    $appTask = Get-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue
+    if ($appTask -and $appTask.State -eq "Running") {
+      Stop-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop
+    }
+    & psql -X -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -d postgres `
+      -c "ALTER SYSTEM SET listen_addresses = 'localhost';"
+    if ($LASTEXITCODE -ne 0) { Fail "Could not restrict PostgreSQL to loopback." }
+    Restart-Service -Name $serviceName -ErrorAction Stop
+    $service = Get-Service -Name $serviceName -ErrorAction Stop
+    $service.WaitForStatus(
+      [System.ServiceProcess.ServiceControllerStatus]::Running,
+      [TimeSpan]::FromSeconds(90)
+    )
+    $deadline = (Get-Date).AddSeconds(120)
+    do {
+      & pg_isready -h 127.0.0.1 -p 5432 -U postgres -d postgres -t 1 1>$null 2>$null
+      if ($LASTEXITCODE -eq 0) { break }
+      Start-Sleep -Seconds 1
+    } while ((Get-Date) -lt $deadline)
+    if ($LASTEXITCODE -ne 0) { Fail "PostgreSQL did not restart with loopback-only binding." }
+  }
+  $listeners = @(Get-NetTCPConnection -LocalPort 5432 -State Listen -ErrorAction SilentlyContinue)
+  if ($listeners.Count -eq 0 -or
+      @($listeners | Where-Object { $_.LocalAddress -notin @("127.0.0.1", "::1") }).Count -gt 0) {
+    Fail "PostgreSQL is listening beyond loopback; refusing to expose the LAN host."
+  }
+  Info "PostgreSQL listens only on IPv4 and IPv6 loopback."
+}
+
 function Ensure-Pnpm {
   Step "pnpm 10.26.1"
   if ($TestMode) { Info "Test mode substituted pnpm setup"; return }
@@ -404,6 +447,7 @@ function Ensure-Postgres {
   if (-not $authed) {
     Fail "Cannot log in as postgres. Put the PostgreSQL superuser password in $superFile and run the installer again."
   }
+  Ensure-PostgresLoopback
   $roleSql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'legacy') THEN CREATE ROLE legacy LOGIN PASSWORD '$pw'; END IF; END `$`$;"
   & psql -U postgres -h 127.0.0.1 -d postgres -c $roleSql
   if ($LASTEXITCODE -ne 0) { Fail "Could not create role legacy" }
@@ -559,7 +603,7 @@ function Stop-RunningApp {
   Disable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue | Out-Null
   Stop-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue
   if ($UpdateMode) {
-    $appProcessIds = @(Get-NetTCPConnection -LocalPort $ApiPort, $WebPort -State Listen -ErrorAction SilentlyContinue |
+    $appProcessIds = @(Get-NetTCPConnection -LocalPort $ApiPort, $WebPort, $ProxyPort -State Listen -ErrorAction SilentlyContinue |
       Select-Object -ExpandProperty OwningProcess -Unique)
     foreach ($processId in $appProcessIds) {
       Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
@@ -697,11 +741,99 @@ function Install-App {
 
 function Install-Launchers {
   Step "Launchers"
-  foreach ($name in @("open-app.ps1", "run.ps1", "start-legacy.ps1")) {
+  foreach ($name in @(
+    "open-app.ps1",
+    "run.ps1",
+    "start-legacy.ps1",
+    "configure-host-https.ps1",
+    "renew-host-certificate.ps1",
+    "configure-host-backups.ps1",
+    "run-host-backup.ps1",
+    "restart-host.ps1",
+    "tray.ps1"
+  )) {
     $src = Join-Path $RepoRoot "scripts\legacy\$name"
     if (Test-Path $src) { Copy-Item $src (Join-Path $InstallRoot $name) -Force }
   }
   Info "Launchers installed"
+}
+
+function Configure-HostHttps {
+  Step "HTTPS host"
+  $configurator = Join-Path $InstallRoot "configure-host-https.ps1"
+  if (-not (Test-Path -LiteralPath $configurator -PathType Leaf)) {
+    Fail "The HTTPS configuration script was not installed."
+  }
+  & $configurator -InstallRoot $InstallRoot
+  if ($LASTEXITCODE -ne 0) { Fail "HTTPS host configuration failed." }
+}
+
+function Configure-HostBackups {
+  Step "Nightly encrypted database backup"
+  $configurator = Join-Path $InstallRoot "configure-host-backups.ps1"
+  if (-not (Test-Path -LiteralPath $configurator -PathType Leaf)) {
+    Fail "The encrypted backup configuration script was not installed."
+  }
+  & $configurator -InstallRoot $InstallRoot
+  if ($LASTEXITCODE -ne 0) { Fail "Nightly backup configuration failed." }
+}
+
+function Install-LocalRootTrust {
+  $modePath = Join-Path $InstallRoot "config\host-certificate-mode.txt"
+  if (-not (Test-Path -LiteralPath $modePath -PathType Leaf)) { return }
+  if ((Get-Content -LiteralPath $modePath -Raw).Trim() -ne "local") { return }
+
+  $programDataRoot = Join-Path $env:ProgramData "LuciasLegacy"
+  $source = Join-Path $programDataRoot "caddy-data\caddy\pki\authorities\local\root.crt"
+  $publicCopy = Join-Path $programDataRoot "public\local-root-ca.crt"
+  $deadline = (Get-Date).AddSeconds(30)
+  while ((Get-Date) -lt $deadline -and -not (Test-Path -LiteralPath $source -PathType Leaf)) {
+    Start-Sleep -Milliseconds 500
+  }
+  if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+    Fail "Caddy did not create its local root certificate. See $LogDir."
+  }
+
+  Copy-Item -LiteralPath $source -Destination $publicCopy -Force
+  $certificateText = Get-Content -LiteralPath $publicCopy -Raw
+  $base64 = $certificateText -replace '-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s', ''
+  $certificateBytes = [Convert]::FromBase64String($base64)
+  $derPath = Join-Path (Join-Path $programDataRoot "private") "local-root-ca.der"
+  [IO.File]::WriteAllBytes($derPath, $certificateBytes)
+  [Array]::Clear($certificateBytes, 0, $certificateBytes.Length)
+  $certificate = Import-Certificate -FilePath $derPath -CertStoreLocation "Cert:\LocalMachine\Root" -ErrorAction Stop
+  Remove-Item -LiteralPath $derPath -Force -ErrorAction SilentlyContinue
+  $statePath = Join-Path $programDataRoot "private\host.json"
+  $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+  $thumbprint = [string]$certificate.Thumbprint
+  if (-not $thumbprint -and $certificate.PSObject.Properties["Thumbprint"]) {
+    $thumbprint = [string]$certificate.Thumbprint
+  }
+  if ($thumbprint -notmatch "^[A-Fa-f0-9]{40}$") {
+    Fail "The local certificate thumbprint could not be recorded for uninstall."
+  }
+  $state | Add-Member -NotePropertyName rootThumbprint -NotePropertyValue $thumbprint -Force
+  Set-Content -LiteralPath $statePath -Value ($state | ConvertTo-Json) -Encoding UTF8
+  Info "Installed the local certificate authority for this host account; the public root certificate is available for client setup."
+}
+
+function Protect-InstallFiles {
+  $markerPath = Join-Path $InstallRoot "config\permissions-secured.txt"
+  if (Test-Path -LiteralPath $markerPath -PathType Leaf) { return }
+  Step "Protecting host files and secrets"
+  $rules = @(
+    "*S-1-5-18:(OI)(CI)F",
+    "*S-1-5-32-544:(OI)(CI)F",
+    "*S-1-5-32-545:(OI)(CI)RX"
+  )
+  & icacls.exe $InstallRoot /inheritance:r /grant:r $rules /T /C 1>$null
+  if ($LASTEXITCODE -ne 0) { Fail "Could not restrict write access to the host installation." }
+  $configRoot = Join-Path $InstallRoot "config"
+  & icacls.exe $configRoot /inheritance:r /grant:r `
+    "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /T /C 1>$null
+  if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to server secrets." }
+  Set-Content -LiteralPath $markerPath -Value "SYSTEM and Administrators full; standard Users read/execute only." -Encoding ASCII
+  Info "Standard users can run the app and read logs, but cannot alter host files or read server secrets."
 }
 
 function New-AppShortcuts {
@@ -730,6 +862,51 @@ function New-AppShortcuts {
   }
 }
 
+function Register-HostRestartTask {
+  Step "Standard-user restart control"
+  if ($TestMode) { Info "Test mode substituted the restart task"; return }
+  $modePath = Join-Path $InstallRoot "config\host-certificate-mode.txt"
+  if (-not (Test-Path -LiteralPath $modePath -PathType Leaf)) { return }
+  $restartScript = Join-Path $InstallRoot "restart-host.ps1"
+  if (-not (Test-Path -LiteralPath $restartScript -PathType Leaf)) {
+    Fail "The controlled host restart script is missing."
+  }
+  $action = New-ScheduledTaskAction -Execute "powershell.exe" `
+    -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$restartScript`" -InstallRoot `"$InstallRoot`""
+  $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+  $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+  Register-ScheduledTask -TaskName "LuciaLegacyRestart" -Action $action `
+    -Principal $principal -Settings $settings -Force | Out-Null
+
+  $taskService = New-Object -ComObject Schedule.Service
+  $taskService.Connect()
+  $registeredTask = $taskService.GetFolder("\").GetTask("LuciaLegacyRestart")
+  $registeredTask.SetSecurityDescriptor("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGX;;;BU)", 0)
+  Info "Registered the fixed SYSTEM restart task for standard-user tray control."
+}
+
+function Register-HostTray {
+  Step "Host status tray app"
+  if ($TestMode) { Info "Test mode substituted the tray shortcut"; return }
+  $trayScript = Join-Path $InstallRoot "tray.ps1"
+  if (-not (Test-Path -LiteralPath $trayScript -PathType Leaf)) {
+    Fail "The host tray app script is missing."
+  }
+  $startup = Join-Path ([Environment]::GetFolderPath("CommonStartMenu")) "Programs\Startup"
+  if (-not (Test-Path -LiteralPath $startup -PathType Container)) {
+    New-Item -ItemType Directory -Path $startup -Force | Out-Null
+  }
+  $linkPath = Join-Path $startup "Lucia Legacy Tray.lnk"
+  $shell = New-Object -ComObject WScript.Shell
+  $shortcut = $shell.CreateShortcut($linkPath)
+  $shortcut.TargetPath = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+  $shortcut.Arguments = "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File `"$trayScript`" -InstallRoot `"$InstallRoot`""
+  $shortcut.WorkingDirectory = $InstallRoot
+  $shortcut.Description = "Lucia Legacy host health and address"
+  $shortcut.Save()
+  Info "Added the tray app to the all-users Startup folder."
+}
+
 function Register-StartupTask {
   Step "System startup task"
   if ($TestMode) {
@@ -751,13 +928,38 @@ function Register-StartupTask {
 function Open-Firewall {
   Step "Firewall"
   if ($TestMode) { Info "Test mode substituted firewall rules"; return }
+  $modePath = Join-Path $InstallRoot "config\host-certificate-mode.txt"
+  $tlsEnabled = Test-Path -LiteralPath $modePath -PathType Leaf
+  $legacyRules = @("Lucia Legacy App 8080", "Lucia Legacy App 5173")
+  if ($tlsEnabled) {
+    $certificateMode = (Get-Content -LiteralPath $modePath -Raw).Trim()
+    foreach ($ruleName in $legacyRules) {
+      Remove-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue
+    }
+    Remove-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" -ErrorAction SilentlyContinue
+    New-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" -Direction Inbound -Protocol TCP `
+      -LocalPort $ProxyPort -Profile Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
+    Info "Allowed HTTPS only from private network addresses on TCP 443."
+    Remove-NetFirewallRule -DisplayName "Lucia Legacy mDNS 5353" -ErrorAction SilentlyContinue
+    if ($certificateMode -eq "local") {
+      New-NetFirewallRule -DisplayName "Lucia Legacy mDNS 5353" -Direction Inbound -Protocol UDP `
+        -LocalPort 5353 -Profile Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
+      Info "Allowed local HTTPS name discovery only from private network addresses on UDP 5353."
+    }
+    return
+  }
+
+  Remove-NetFirewallRule -DisplayName "Lucia Legacy mDNS 5353" -ErrorAction SilentlyContinue
   foreach ($port in @($ApiPort, $WebPort)) {
     $name = "Lucia Legacy App $port"
-    if (Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue) { Info "Rule $name exists"; continue }
-    try {
-      New-NetFirewallRule -DisplayName $name -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow -ErrorAction Stop | Out-Null
-      Info "Opened inbound TCP $port"
-    } catch { Info "Could not open $port" }
+    $rule = Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue
+    if ($rule) {
+      $rule | Set-NetFirewallRule -Profile Private -RemoteAddress LocalSubnet -ErrorAction Stop
+    } else {
+      New-NetFirewallRule -DisplayName $name -Direction Inbound -Protocol TCP -LocalPort $port `
+        -Profile Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
+    }
+    Info "Kept the existing HTTP listener on private network TCP $port until an administrator switches this host to HTTPS."
   }
 }
 
@@ -770,9 +972,27 @@ function Show-LanUrl {
       Select-Object -ExpandProperty IPAddress
   }
   $urlFile = Join-Path $InstallRoot "LAN-URL.txt"
+  $modePath = Join-Path $InstallRoot "config\host-certificate-mode.txt"
   $lines = @("Lucia Legacy App:")
-  $lines += "  Local:  http://localhost:$WebPort"
-  foreach ($ip in $ips) { $lines += "  LAN:    http://${ip}:$WebPort"; Info "LAN URL: http://${ip}:$WebPort" }
+  if (Test-Path -LiteralPath $modePath -PathType Leaf) {
+    $programDataRoot = Join-Path $env:ProgramData "LuciasLegacy"
+    $addressPath = Join-Path $programDataRoot "public\host-address.txt"
+    $address = if (Test-Path -LiteralPath $addressPath) { (Get-Content -LiteralPath $addressPath -Raw).Trim() } else { "" }
+    if (-not $address) { Fail "The HTTPS host address is missing." }
+    $addressesPath = Join-Path $programDataRoot "public\host-addresses.json"
+    $addresses = if (Test-Path -LiteralPath $addressesPath) {
+      @(Get-Content -LiteralPath $addressesPath -Raw | ConvertFrom-Json)
+    } else {
+      @($address)
+    }
+    foreach ($clientAddress in $addresses) {
+      $lines += "  HTTPS:  $clientAddress"
+      Info "HTTPS address: $clientAddress"
+    }
+  } else {
+    $lines += "  Local:  http://localhost:$WebPort"
+    foreach ($ip in $ips) { $lines += "  LAN:    http://${ip}:$WebPort"; Info "LAN URL: http://${ip}:$WebPort" }
+  }
   Set-Content -LiteralPath $urlFile -Value ($lines -join "`r`n") -Encoding UTF8
   Info "Wrote $urlFile"
 }
@@ -824,6 +1044,7 @@ if ($UpdateMode) {
   Progress "Legacy Update" 35 "Step 2 of 4" "Updating application"
   Install-App
   Install-Launchers
+  Protect-InstallFiles
   Progress "Legacy Update" 80 "Step 3 of 4" "Verifying installation"
   Register-StartupTask
   Verify
@@ -846,7 +1067,12 @@ if ($UpdateMode) {
   Progress "Legacy Setup" 80 "Step 6 of 7" "Startup task"
   Install-Launchers
   New-AppShortcuts
+  Configure-HostHttps
+  Configure-HostBackups
+  Protect-InstallFiles
   Register-StartupTask
+  Register-HostRestartTask
+  Register-HostTray
   Progress "Legacy Setup" 95 "Step 7 of 7" "Verification"
   Verify
   Open-Firewall
@@ -858,17 +1084,20 @@ function Test-Listening([int]$Port) {
   return [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
 }
 $deadline = (Get-Date).AddSeconds(25)
-while ((Get-Date) -lt $deadline -and -not ((Test-Listening 5173) -and (Test-Listening 8080))) { Start-Sleep 1 }
-if (-not ((Test-Listening 5173) -and (Test-Listening 8080))) {
+  $tlsEnabled = Test-Path -LiteralPath (Join-Path $InstallRoot "config\host-certificate-mode.txt")
+  $frontPort = if ($tlsEnabled) { $ProxyPort } else { $WebPort }
+  while ((Get-Date) -lt $deadline -and -not ((Test-Listening $frontPort) -and (Test-Listening $ApiPort))) { Start-Sleep 1 }
+  if (-not ((Test-Listening $frontPort) -and (Test-Listening $ApiPort))) {
   Info "Scheduled task did not open the ports. Starting the app directly."
   $startScript = Join-Path $InstallRoot "start-legacy.ps1"
   Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$startScript`"" -WindowStyle Hidden
   $deadline = (Get-Date).AddSeconds(25)
-  while ((Get-Date) -lt $deadline -and -not ((Test-Listening 5173) -and (Test-Listening 8080))) { Start-Sleep 1 }
+    while ((Get-Date) -lt $deadline -and -not ((Test-Listening $frontPort) -and (Test-Listening $ApiPort))) { Start-Sleep 1 }
 }
-if (-not (Test-Listening 5173)) { Fail "Web server is not listening on 5173. See $LogDir" }
-if (-not (Test-Listening 8080)) { Fail "API is not listening on 8080. See $LogDir" }
-Info "Web and API are listening"
+  if (-not (Test-Listening $frontPort)) { Fail "The app front end is not listening on $frontPort. See $LogDir" }
+  if (-not (Test-Listening $ApiPort)) { Fail "API is not listening on $ApiPort. See $LogDir" }
+  if ($tlsEnabled) { Install-LocalRootTrust }
+  Info "App front end and API are listening"
 
 $run = Join-Path $InstallRoot "run.ps1"
 if (Test-Path $run) { Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$run`""; Info "Launched run.ps1" }

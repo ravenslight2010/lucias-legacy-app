@@ -1,166 +1,205 @@
-# Windows self-hosting verification
+# Windows LAN host
 
-This checklist covers the Windows installer and scheduled-task path. It should
-be completed on an isolated Windows host before moving a live facility to the
-host.
+This guide covers the Windows installer and the checks required before a
+facility relies on the host. Do not install it on the real facility computer,
+move production data, buy a domain, or change router/DHCP settings as part of
+development verification. The app is for a private facility network; this setup
+does not expose it to the public internet.
 
-## What CI verifies
+## Choose an HTTPS certificate mode
 
-The Windows CI lane builds the production API and web app, then starts both
-processes on temporary loopback ports. Its basic smoke check verifies the web
-page, API liveness, and readiness response shape. A separate Windows startup
-simulation below verifies database-backed readiness against its own disposable
-PostgreSQL cluster.
+The installer offers two options. **Domain mode is the preferred option when
+the facility already owns a domain**: clients use a publicly trusted
+certificate, so no device needs a manually installed certificate. **Local mode
+works without a domain**, but every phone, tablet, and PC must trust the
+host's local certificate authority.
 
-The ordinary Windows installer lifecycle test builds local source archives and
-uses a temporary installation root. It verifies fresh setup, updates that keep
-configuration, source revision recording, and restoration of the previous app
-after an injected build failure. Its setup path does not elevate, use
-`C:\runcalc`, install tools, download a model, create tasks, open firewall rules,
-or retain its temporary files. That lifecycle test does not prove Windows UAC,
-firewall setup, PostgreSQL service configuration, or a full machine-wide
-installer run.
+Windows Server can host internal DNS with its DNS Server role, but it does not
+replace the registrar or public DNS provider for a domain you own. Domain mode
+currently uses Cloudflare DNS validation. Create a Cloudflare API token limited
+to Zone Read and DNS Edit for the one selected zone; the installer collects it
+securely and stores it with SYSTEM/Administrators-only permissions. DNS
+validation proves domain control without opening an internet-facing web port.
+The installer does not change internal DNS records, the router, or the public
+DNS zone for you.
 
-The opt-in Windows installer acceptance job runs on a disposable elevated
-GitHub-hosted Windows runner and must be dispatched from the current `main`
-revision. It installs the previous source revision, seeds a unique synthetic
-record in the installation database, and starts the registered daily updater
-task as `SYSTEM`. A temporary runner-only wrapper pins the simulated update to
-the dispatched revision; normal scheduled updates still read `main`. The task
-must launch the installed `update-host.ps1`, which must run `Get-Legacy.cmd` in
-scheduled-update mode, reuse the existing tools and configuration, and
-preserve the record through application readiness. The test also adds the
-marker to the application's operational brand data and creates a disposable
-staff session so it can verify the saved record through the authenticated API.
+For domain mode, arrange for the facility's DNS to resolve the chosen hostname
+to the host's private LAN address. A public DNS-01 certificate does not mean the
+app should be internet-accessible. Do not create public port forwards. If the
+facility DNS cannot return the private address, ask the network administrator
+about an internal DNS record; changing router/DHCP configuration is outside
+this installer.
 
-The test injects a failing build, failures in both dependency-install attempts,
-a schema-push failure, and a backup-restore failure. It verifies rollback and
-retained configuration/revision after each failure and confirms restored app
-readiness. The dependency failures are injected directly and do not depend on
-registry availability. After uninstall, it reads the marker directly through
-the retained PostgreSQL service, reinstalls the app with a temporary copy of
-its original configuration, signs the staff account in again, and reads the
-marker through the authenticated API. The test restores any prior brand data,
-deletes its synthetic database row and staff account, and uninstalls the app
-again before discarding the runner. It verifies shared tools remain, makes
-machine-wide changes only on that ephemeral runner, uses only runner-generated
-configuration and database, and does not upload installer logs or
-configuration contents.
+For local mode, Caddy creates a local certificate authority on the host and
+the installer adds its root to the host's Windows trusted-root store. The
+optional address `https://lucia.local` is advertised with mDNS. The same
+certificate also covers the selected private LAN IPv4 address. The tray lets
+you select either address and updates the QR code; use the direct IP if a
+device does not resolve `.local`.
 
-On main-branch and manually dispatched Windows CI runs, a startup-recovery
-simulation uses a disposable GitHub-hosted Windows runner. It builds a
-temporary PostgreSQL cluster, registers the same SYSTEM/AtStartup task used by
-setup, starts the task, stops it and its app processes, then starts that task
-again and requires the web page, API liveness, and database-backed readiness to
-return HTTP 200. This exercises the real Windows scheduler and startup script,
-but it is not a machine reboot. After the first successful run, the test stops
-the app task and its processes, restarts the disposable database, and manually
-launches the same SYSTEM task again. This does not verify Windows PostgreSQL
-service autostart, machine boot ordering, or full `Get-Legacy.cmd` setup, which
-still need the isolated elevated-host procedure below. The SYSTEM-task
-simulation is limited to GitHub-hosted runners and does not run on untrusted
-pull-request code.
+### Trust the local certificate on client devices
 
-## Isolated elevated-host acceptance
+Copy `C:\ProgramData\LuciasLegacy\public\local-root-ca.crt` to each client
+through a trusted method. Do not share the private Caddy data directory or
+private key.
 
-Use a disposable Windows VM with a snapshot, administrator access, and no
-facility data. Do not use a production or facility host. Record hashes rather
-than copying configuration contents into test notes.
+- **Windows:** open the `.crt` file, choose Install Certificate, select Current
+  User, and place it in Trusted Root Certification Authorities. Restart the
+  browser and open the tray app's HTTPS address.
+- **Android:** in Settings, use the security or credential settings to install
+  the file as a CA certificate. Android may warn that the user certificate can
+  be used to inspect network traffic. Browser trust behavior depends on the
+  Android version; test Chrome on the actual device.
+- **iPhone/iPad:** install the certificate profile, then enable full trust for
+  it under Settings → General → About → Certificate Trust Settings. Test Safari
+  on the actual device.
 
-1. Run `Get-Legacy.cmd` as Administrator and complete the first install.
-2. Confirm `config\.env`, `auth-token-secret.txt`, `postgres-password.txt`, and
-   `source-sha.txt` exist. Check the installed revision without exposing other
-   configuration:
+The local CA is trusted by the host and is only for this app. Do not install it
+on devices that should not use the facility app. Remove the certificate from
+client devices if the facility switches to domain mode or uninstalls the host.
 
-   ```powershell
-   (Get-Content C:\runcalc\legacy\config\source-sha.txt -Raw).Trim() -match '^[0-9a-f]{40}$'
-   Get-FileHash C:\runcalc\legacy\config\.env
-   ```
+## Host setup
 
-3. Confirm `LuciaLegacyApp` runs as `SYSTEM` at startup and the daily updater
-   task `LuciaLegacyHostUpdate` exists:
+Use a dedicated, administrator-managed Windows PC on the facility's **Private**
+network profile. Connect it by Ethernet where possible, prevent sleep and
+hibernation while plugged in, and arrange a reserved LAN address with the
+network administrator before clients depend on it. Router/DHCP changes are
+owner-managed and are not made by the installer. Keep Windows and the facility
+network physically secured.
 
-   ```powershell
-   Get-ScheduledTask -TaskName LuciaLegacyApp,LuciaLegacyHostUpdate |
-     Select-Object TaskName,State,Principal
-   ```
+Run `Get-Legacy.cmd` as Administrator and choose a certificate mode. Domain
+mode also asks for the hostname, certificate notification email, and scoped
+Cloudflare token. Local mode asks for the host's private LAN IPv4 address; have
+the network administrator reserve it so the certificate and direct address
+remain valid. The installer keeps the existing `C:\runcalc\legacy` layout,
+registers the SYSTEM startup and update tasks, and keeps application secrets
+out of standard-user access. Existing installs keep their database, secrets,
+and accounts when the unattended daily updater runs. That updater never asks
+for certificate settings; an administrator switches an existing host to HTTPS
+by rerunning the installer interactively.
 
-4. Confirm the expected listeners and HTTP probes:
+After setup, the host serves the app and API through Caddy on TCP 443. The API
+binds to loopback on TCP 8080; PostgreSQL stays local. The firewall removes the
+old web/API inbound rules and allows HTTPS from the local subnet on a Private
+network. Local certificate mode also allows mDNS discovery on UDP 5353 from
+that private subnet; it does not carry app or API traffic. Do not manually open
+8080, 5173, PostgreSQL, or port 80.
 
-   ```powershell
-   Get-NetTCPConnection -LocalPort 5173,8080 -State Listen
-   Invoke-WebRequest http://127.0.0.1:5173/ -UseBasicParsing
-   Invoke-WebRequest http://127.0.0.1:8080/api/livez -UseBasicParsing
-   Invoke-WebRequest http://127.0.0.1:8080/api/readyz -UseBasicParsing
-   ```
+The all-users startup folder launches a small native PowerShell tray app when a
+user signs in. It displays Healthy / Starting / Stopped, the HTTPS address and
+QR code, Open, Restart, and Open Logs. Closing its window only hides it; exiting
+the tray app does not stop the server. Standard users can request a controlled
+restart through a fixed SYSTEM task and cannot read server secrets.
 
-   The API readiness response must be HTTP 200 before the host is considered
-   usable.
+## Encrypted nightly backup and restore
 
-5. Restart the machine. Confirm the SYSTEM startup task starts both listeners,
-   `/api/livez` returns 200, and `/api/readyz` returns 200 after PostgreSQL and
-   the app finish starting.
-6. Record hashes for `.env`, `auth-token-secret.txt`, and
-   `postgres-password.txt`. Run `Get-Legacy.cmd` again. Confirm the app updates,
-   `source-sha.txt` advances, configuration hashes stay unchanged, and the
-   web/API probes still pass.
-7. On this disposable VM only, make a temporary source copy and change its
-   root `package.json` `build` script to `node -e "process.exit(1)"`. Run
-   `scripts\legacy\setup.ps1` as Administrator with `-RepoRoot` set to that
-   copy and `-InstallRoot C:\runcalc\legacy`. Confirm setup exits unsuccessfully,
-   the previous `app` payload is restored, and the installed revision and
-   configuration hashes do not change. Remove the temporary source copy.
-8. Run `Uninstall-Legacy.cmd` as Administrator and confirm both scheduled tasks,
-   the two firewall rules, shortcuts, and `C:\runcalc\legacy` are removed.
-   Confirm Node.js, pnpm, and PostgreSQL remain installed.
+The installer asks for an encryption passphrase twice. Keep the original
+passphrase in an approved password manager **off the host**; it is required to
+restore after this Windows computer is lost. The host keeps only a
+machine-protected copy for the SYSTEM task. Do not save the original passphrase
+with the backups.
 
-## Fresh install
+The SYSTEM task runs nightly at 2:00 AM, whether or not anyone is logged in.
+It uses the installed PostgreSQL client tools and the backup program's actual
+command (`backup --output <file>`), encrypts the archive, verifies it, retains
+30 days, and writes a redacted status log outside the install folder:
 
-The isolated-host acceptance steps above cover this real elevated install. CI's
-temporary-root lifecycle test is a separate mock-backed check, while the
-startup-recovery simulation stages the built payload without running the full
-installer or downloading machine tools and models.
+```powershell
+Get-ScheduledTask -TaskName LuciaLegacyDailyBackup |
+  Select-Object TaskName,State,Principal
+Get-ScheduledTaskInfo -TaskName LuciaLegacyDailyBackup |
+  Select-Object LastRunTime,LastTaskResult
+Get-Content "$env:ProgramData\LuciasLegacy\logs\database-backup.log"
+Get-ChildItem "$env:ProgramData\LuciasLegacy\backups"
+```
 
-## Restart recovery
+`LastTaskResult` should be `0` after a successful run. Archives live in
+`C:\ProgramData\LuciasLegacy\backups`, outside `C:\runcalc\legacy`. They are
+encrypted and are not an offsite backup. Copy them to an approved separate
+failure domain using a separately reviewed process; offsite storage is not
+configured by this installer.
 
-CI automatically simulates a second launch of the SYSTEM startup task and
-checks both listeners plus database-backed readiness. It does not prove a real
-Windows reboot or PostgreSQL boot ordering. For that stronger claim, restart
-Windows on the disposable VM and confirm the SYSTEM task restores the listeners
-and readiness as described above. Do not copy raw host logs into CI artifacts or
-test reports.
+For recovery, provision a fresh isolated PostgreSQL database on a trusted
+computer, install matching PostgreSQL client tools, and use the original
+passphrase through `BACKUP_ENCRYPTION_PASSPHRASE_FILE`. Verify the archive,
+restore only to a newly created empty database with the explicit
+`RESTORE_TARGET_DATABASE_URL` and matching `--confirm-target-db`, then run
+`verify-restore`. Do not restore over the live `legacy` database. Follow the
+complete role, extension, isolation, and review steps in
+[`postgresql-backup-restore.md`](postgresql-backup-restore.md). A restore has
+not been rehearsed on the facility host until the owner completes this procedure
+with a real encrypted host backup.
 
-Latest simulated result (2026-12-25, GitHub-hosted Windows runner,
-[run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/51836603485)):
+Uninstall asks whether to delete encrypted backups. If they are kept, the
+installer removes its local machine-protected passphrase copy and other host
+configuration; the off-host passphrase is still needed to recover the saved
+archives. It leaves the existing PostgreSQL service and live database in place,
+matching the previous uninstaller behavior. Do not use uninstall/reinstall as
+an update; use the unattended updater or the administrator setup flow.
 
-| Check after relaunching the SYSTEM task | Result |
-| --- | --- |
-| SYSTEM principal and AtStartup trigger | Pass |
-| Listeners on 5173 and 8080 | Pass |
-| Web page and `/api/livez` | Pass |
-| Database-backed `/api/readyz` | Pass |
-| Real Windows reboot | Not run |
-| PostgreSQL Windows service autostart | Not run |
+## What automated checks cover
+
+The Windows production smoke check builds and starts the single API production
+server, confirms that it serves the built web app, and checks liveness and
+readiness. The mock-backed installer lifecycle test still checks rollback and
+preservation using a temporary installation path.
+
+The real installer acceptance job runs on a disposable elevated GitHub-hosted
+Windows runner. It exercises local HTTPS setup, Secure sign-in cookies,
+authenticated session reuse and a synchronized run, the existing-install
+unattended update and rollback, the SYSTEM encrypted backup task and isolated
+restore, and uninstall cleanup while preserving the synthetic PostgreSQL data.
+The startup recovery simulation exercises the SYSTEM task and PostgreSQL
+readiness on a disposable runner. These jobs do not use facility data, do not
+perform a real computer reboot, and do not test real phones.
+
+## Required real-host and device checks
+
+Do these checks on a disposable Windows VM first. Only after they pass should
+the owner separately approve any facility-host installation.
+
+1. Confirm the Windows network profile is Private, the machine does not sleep,
+   the LAN address is reserved, and its host firewall has no public-profile
+   Lucia rule. Do not add router port forwarding.
+2. Install each chosen certificate mode. For domain mode, confirm the hostname
+   resolves to the private host address on the facility network and the
+   automatic renewal task succeeds. For local mode, trust the published root
+   certificate on every intended client.
+3. Restart Windows with no user logged in. From another device, open the HTTPS
+   address, sign in, close/reopen the browser, and confirm the session remains.
+4. Start a synthetic run on one device. Confirm another signed-in device sees
+   the update, edit a value on the second device, and confirm it synchronizes
+   back. Confirm live sync streaming stays connected.
+5. Test `lucia.local` on the actual Windows, Android, and iOS devices. If it
+   fails, select the direct LAN IP in the tray, scan its updated QR code, and
+   arrange internal DNS through the network administrator if desired.
+6. Confirm TCP 443 works from the facility subnet, while TCP 8080, 5173, 5432,
+   and 80 are not reachable from a second device.
+7. Trigger a backup while logged out, confirm the task result and encrypted
+   archive, restore it into a separate isolated database, and verify the
+   recovered app data. Confirm the passphrase is available off the host.
+8. Check tray health, Open, Restart, and Open Logs from a standard-user
+   account. Close and exit the tray app and confirm the server keeps running.
+9. Test uninstall on the disposable VM. Confirm its tasks, tray startup link,
+   firewall rule, local certificate, app files, and host configuration are
+   removed. Verify that choosing to keep backups leaves only the encrypted
+   backup directory.
+
+Real reboot behavior, client certificate trust, cross-device sync, local
+network DNS/mDNS, certificate renewal, backup recovery from a real host archive,
+and the full uninstall prompt have not been independently observed on facility
+hardware and phones. Record the results before relying on the system for
+production work.
 
 ## Update recovery
 
-The successful update, retained configuration, and injected build-failure,
-dependency-install-failure, and schema-push-failure rollbacks are covered
-automatically with disposable data. The dependency test forces both the
-frozen-lockfile and fallback install attempts to fail without contacting a
-package registry.
-The schema failure is triggered only in the temporary update source copy; the
-acceptance test confirms that the prior app payload, installed revision, and
-configuration remain unchanged, verifies that the restored app starts, and
-checks that no application backup files or temporary test files remain.
-Real machine-level recovery is covered only by the disposable-VM update steps
-above. Keep installer logs on the VM; do not attach unredacted logs to CI.
-
-## Uninstall cleanup
-
-The opt-in Windows installer acceptance job verifies cleanup on its disposable
-runner. The isolated-host acceptance procedure above remains necessary before
-using a live facility host.
+The unattended daily updater uses the existing install path and SYSTEM task.
+On an existing HTTP install it preserves the prior behavior and does not prompt;
+HTTPS is enabled only after an administrator interactively configures it. The
+real Windows acceptance job verifies updates preserve configuration and rolls
+back the prior app after controlled build, dependency-install, and schema-push
+failures. Keep detailed host logs private; do not attach unredacted logs or
+configuration contents to CI.
 
 ## Database least privilege
 
