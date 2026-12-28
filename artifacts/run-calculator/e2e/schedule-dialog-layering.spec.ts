@@ -125,7 +125,11 @@ test("Saved Schedule date, brand, and cases survive a reload @focused-only", asy
     const tomorrowButton = calendar.locator(`button[data-day="${date}"]`);
     await expect(tomorrowButton).toBeVisible();
     await expect(tomorrowButton).toBeEnabled();
-    await tomorrowButton.click();
+    if (await usesTouchPicker(page)) {
+      await tomorrowButton.tap();
+    } else {
+      await tomorrowButton.click();
+    }
     await expect(dialog.getByTestId("schedule-date-trigger")).toHaveAttribute("data-date-value", date);
 
     const brandSelect = dialog.locator('select[aria-label="Schedule brand"]');

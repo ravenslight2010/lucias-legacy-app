@@ -36,3 +36,4 @@
 - [Device usage estimate](device-usage-estimate.md) — prioritize iPhone-like WebKit, Pixel-like Chromium, and Windows coverage from the user's 40/30/30 estimate.
 - [Auto-merge gate](auto-merge-gate.md) — automatic merging should happen only when every check is green; skipped checks do not count as passing.
 - [Cross-platform calendar selectors](cross-platform-calendar-selectors.md) — use local ISO date keys for browser selectors, not locale-formatted labels or UTC-shifted dates.
+- [GitHub macOS runner capacity](github-macos-runner-capacity.md) — route Playwright WebKit PWA jobs to Intel macOS when hosted ARM64 capacity cancels queued work.

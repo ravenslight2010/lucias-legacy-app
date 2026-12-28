@@ -96,7 +96,7 @@ baseline, including restored shared-builder and tooling tests.
 | Browser engines | Full 243-case Chromium and Playwright WebKit contracts on Linux and Windows; focused authenticated WebKit journeys; Firefox desktop/narrow lifecycle and reconnect journeys | `playwright.yml` |
 | Cold browser setup | Uncached Chromium/WebKit installation and launch smoke on browser-toolchain changes, weekday schedules, or manual dispatch; the job summary states when it is intentionally not run | `playwright.yml` |
 | Responsive/accessibility | Phone/tablet emulation, keyboard/axe, calendar, reduced-motion, recipe-picker and related browser tests | `playwright.yml` |
-| PWA and mobile web | Offline/update/account handoff, iPhone-like WebKit and Pixel-like Chromium emulation, including the macOS WebKit handoff; no physical-device checks | `playwright.yml`, `pwa-checks.yml`, `mobile-platforms.yml` |
+| PWA and mobile web | Offline/update/account handoff, iPhone-like WebKit and Pixel-like Chromium emulation, including the macOS WebKit handoff; no physical-device checks | `playwright.yml`, `pwa-checks.yml` |
 | Branded browser evidence | Separate Google Chrome Stable channel report; native macOS Safari WebDriver version and runner identity | `playwright.yml`, `mobile-platforms.yml` |
 | Security | Credential-pattern tests/scan, dependency audit/review, extended CodeQL, production CSP browser checks | `security.yml`, Playwright |
 | Portable behavior | Linux database-backed full workspace and Windows portable units/build/type checks | `ci.yml` |
@@ -117,12 +117,13 @@ guards keep those executable overrides engine-specific. Previously the hosted
 WebKit jobs could actually try to launch Chromium as WebKit and fail before
 the intended tests ran.
 
-The Windows browser matrix runs the complete shared Playwright lane inventory
-for Chromium, Firefox, and WebKit against an isolated local PostgreSQL cluster.
+The Windows browser matrix runs the full 243-case Chromium and WebKit suites,
+plus the designated focused Firefox desktop/narrow lifecycle and reconnect
+lanes, against an isolated local PostgreSQL cluster.
 Google Chrome Stable stays in its own Linux-only channel lane. Native Safari
 runs on macOS through Apple's WebDriver; Playwright WebKit is reported separately
-and is not called Safari. The macOS PWA-emulation job runs after the native
-Safari check to reduce runner contention, and still runs if that check fails.
+and is not called Safari. The single macOS PWA offline-handoff lane runs
+Playwright WebKit on macOS 15 Intel, separate from native Safari.
 The system-CA CSP lane stays Linux-only because it installs a disposable
 certificate in Ubuntu's trust store.
 Windows repeats the shared regression matrix on a second hosted operating

@@ -9,11 +9,12 @@ see [Automated V1 test coverage](../../../docs/automated-test-coverage.md).
 ## Automatic browser platforms
 
 Pull requests and pushes to `main` run the fail-closed readiness workflow. The
-full shared Playwright regression matrix covers Linux and Windows using
-Chromium, Firefox, and Playwright WebKit; branded Google Chrome runs separately
-on Linux. macOS runs the WebKit PWA-emulation suite and a native Safari
-WebDriver smoke. Playwright WebKit is not Safari, and no physical Android/iOS
-device endpoint or native mobile app is part of automatic coverage.
+full four-shard Playwright Chromium and WebKit suites cover Linux and Windows.
+Focused Firefox desktop and narrow-screen lifecycle/reconnect lanes run on both
+operating systems. Branded Google Chrome runs separately on Linux; macOS runs
+the WebKit PWA-emulation suite and a native Safari WebDriver smoke. Playwright
+WebKit is not Safari, and no physical Android/iOS device endpoint or native
+mobile app is part of automatic coverage.
 
 The disposable system-CA CSP test is Linux-only because it installs a temporary
 certificate in Ubuntu's trust store. The lane remains required in readiness.

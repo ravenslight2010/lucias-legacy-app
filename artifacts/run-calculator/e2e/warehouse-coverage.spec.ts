@@ -127,6 +127,67 @@ async function waitForSyncWritesToSettle(page: Page): Promise<void> {
   await syncStatus.click();
 }
 
+async function readSyncDatabaseWaitEvidence(): Promise<
+  | {
+      available: true;
+      sessions: Array<{
+        state: string | null;
+        waitEventType: string | null;
+        waitEvent: string | null;
+        activeMs: number | null;
+        blockerCount: number;
+      }>;
+    }
+  | { available: false; reason: string }
+> {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) return { available: false, reason: "database URL unavailable" };
+  const db = new Client({
+    connectionString,
+    connectionTimeoutMillis: 2_000,
+    query_timeout: 2_000,
+  });
+  try {
+    await db.connect();
+    const result = await db.query<{
+      state: string | null;
+      wait_event_type: string | null;
+      wait_event: string | null;
+      active_ms: number | null;
+      blocker_count: number;
+    }>(`
+      SELECT state, wait_event_type, wait_event,
+        CASE WHEN state = 'active' AND query_start IS NOT NULL
+          THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM clock_timestamp() - query_start) * 1000))::int
+          ELSE NULL
+        END AS active_ms,
+        CARDINALITY(pg_blocking_pids(pid))::int AS blocker_count
+      FROM pg_stat_activity
+      WHERE datname = current_database()
+        AND pid <> pg_backend_pid()
+      ORDER BY CASE WHEN state = 'active' THEN 0 ELSE 1 END, query_start NULLS LAST
+      LIMIT 24
+    `);
+    return {
+      available: true,
+      sessions: result.rows.map((row) => ({
+        state: row.state,
+        waitEventType: row.wait_event_type,
+        waitEvent: row.wait_event,
+        activeMs: row.active_ms,
+        blockerCount: row.blocker_count,
+      })),
+    };
+  } catch (error) {
+    return {
+      available: false,
+      reason: error instanceof Error ? error.name : "query failed",
+    };
+  } finally {
+    await db.end().catch(() => {});
+  }
+}
+
 async function openInventory(page: Page, expectCoverage = true): Promise<void> {
   await page.locator('button[title="More"]').click();
   await page.getByRole("menuitem", { name: "Inventory", exact: true }).click();
@@ -776,18 +837,32 @@ test("operator staging check and uncheck converge across devices and reload", as
         });
       })());
     });
+    peerPage.on("requestfailed", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname !== "/api/sync/today" || request.method() !== "PUT") return;
+      peerSyncDiagnostics.push({
+        event: "request-failed",
+        failure: request.failure()?.errorText ?? "unknown network error",
+      });
+    });
     try {
       await peerStageButton.click();
       await expect(peerStageButton).toHaveAttribute("aria-pressed", "false");
       await expect.poll(readSavedStage, { timeout: 20_000 }).toBe("false");
     } catch (error) {
-      await Promise.all(peerResponseEvidence);
+      await Promise.race([
+        Promise.all(peerResponseEvidence),
+        new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
+      ]);
       const evidence = {
-        savedStage: await readSavedStage(),
+        savedStage: await readSavedStage().catch((queryError: unknown) =>
+          `unavailable:${queryError instanceof Error ? queryError.name : "query failed"}`,
+        ),
         peerButtonPressed: await peerStageButton.getAttribute("aria-pressed").catch(() => null),
         peerSyncStatus: await peerPage.getByTestId("sync-status-button")
           .getAttribute("aria-label").catch(() => null),
         peerSyncDiagnostics,
+        databaseWaitEvidence: await readSyncDatabaseWaitEvidence(),
       };
       console.error("Warehouse peer staging sync evidence:", JSON.stringify(evidence));
       await testInfo.attach("warehouse-peer-staging-sync-diagnostics.json", {

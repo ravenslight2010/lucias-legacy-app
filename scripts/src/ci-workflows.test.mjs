@@ -113,6 +113,36 @@ test("Windows installer CI installs the checked revision and starts PostgreSQL b
   assert.ok(setup.indexOf("Ensure-PostgresService -Bin $bin") < setup.indexOf("$pwFile"));
 });
 
+test("Windows installer extracts full SHA-512 checksums before SHA-256 prefixes", () => {
+  const source = readFileSync(
+    new URL("../../scripts/legacy/configure-host-https.ps1", import.meta.url),
+    "utf8",
+  );
+  const extractionPattern = source.match(
+    /\[regex\]::Match\(\$line,\s*"([^"]+)"\)/,
+  )?.[1];
+  assert.ok(extractionPattern, "the installer must extract the checksum from the official file");
+  const checksum = new RegExp(extractionPattern);
+  const sha512 = "a".repeat(128);
+  const sha256 = "b".repeat(64);
+  assert.equal(checksum.exec(`${sha512} caddy.zip`)?.[1], sha512);
+  assert.equal(checksum.exec(`${sha256} caddy.zip`)?.[1], sha256);
+  assert.equal(
+    source.split("[0-9a-fA-F]{128}|[0-9a-fA-F]{64}").length - 1,
+    2,
+    "both the checksum-file filter and extraction regex must prefer the full SHA-512 value",
+  );
+  assert.match(source, /if \(\$expected\.Length -eq 128\) \{ "SHA512" \} else \{ "SHA256" \}/);
+});
+
+test("Windows installer checks cancel stale runs for the same workflow ref", () => {
+  const workflow = read("windows-installer.yml");
+  assert.match(
+    workflow,
+    /^concurrency:\s*\n\s+group: windows-installer-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\s*\n\s+cancel-in-progress: true$/m,
+  );
+});
+
 test("pull requests automatically review dependencies and run Windows installer acceptance", () => {
   const dependencyReview = read("dependency-review.yml");
   const installerAcceptance = read("windows-installer-acceptance.yml");
@@ -539,6 +569,9 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   ), "utf8");
   assert.match(browserGuide, /current 243-case CI inventory/);
   assert.match(browserGuide, /Routine CI retains\s+all 38 lanes/);
+  assert.match(browserGuide, /full four-shard Playwright Chromium and WebKit suites cover Linux and\s+Windows/);
+  assert.match(browserGuide, /Focused Firefox desktop and narrow-screen lifecycle\/reconnect lanes run on both\s+operating systems/);
+  assert.match(browserGuide, /no physical Android\/iOS device endpoint/);
   assert.doesNotMatch(browserGuide, /same 241-case CI inventory|all 37 lanes/);
   assert.match(source, /windows_matrix: \$\{\{ steps\.lanes\.outputs\.windows_matrix \}\}/);
   assert.match(source, /runs-on: windows-latest/);
@@ -883,16 +916,17 @@ test("mobile coverage uses browser emulation and native Safari without device en
     readFileSync(new URL("../../artifacts/run-calculator/package.json", import.meta.url), "utf8"),
   ]) assert.doesNotMatch(source, /PLAYWRIGHT_REAL_(?:MOBILE|IOS_SAFARI)_WS_ENDPOINT/);
   const mobileWorkflow = read("mobile-platforms.yml");
+  assert.match(mobileWorkflow, /^name: Native Safari validation$/m);
   assert.match(mobileWorkflow, /name: Native Safari on macOS/);
-  assert.match(mobileWorkflow, /name: macOS Playwright WebKit PWA emulation/);
-  const pwaStart = mobileWorkflow.indexOf("  macos-webkit-pwa:");
   const safariStart = mobileWorkflow.indexOf("  macos-native-safari:");
-  assert.ok(pwaStart >= 0 && safariStart > pwaStart, "the PWA job precedes the Safari job");
-  const pwaJob = mobileWorkflow.slice(pwaStart, safariStart);
-  assert.ok(pwaJob, "the macOS PWA emulation job is present");
-  assert.match(pwaJob, /needs: \[macos-native-safari\]/);
-  assert.match(pwaJob, /if: \$\{\{ always\(\) && !cancelled\(\) \}\}/);
-  assert.match(mobileWorkflow, /report-playwright-mobile\.mjs/);
+  assert.ok(safariStart >= 0, "the native Safari job is present");
+  assert.doesNotMatch(
+    mobileWorkflow,
+    /macos-webkit-pwa|macOS Playwright WebKit PWA emulation/,
+    "the mobile workflow must not duplicate the PWA workflow's WebKit coverage",
+  );
+  const safariJob = mobileWorkflow.slice(safariStart);
+  assert.match(safariJob, /runs-on: macos-15\s/);
   assert.match(mobileWorkflow, /safaridriver --enable/);
   assert.match(mobileWorkflow, /native-safari-smoke\.mjs/);
   assert.doesNotMatch(mobileWorkflow, /physical-devices|DEVICE_WS_ENDPOINT/);
@@ -938,7 +972,7 @@ test("readiness runs the WebKit offline handoff on macOS without a manual start"
   const start = source.indexOf("  macos-webkit-offline:");
   assert.notEqual(start, -1, "the macOS offline job is missing");
   const job = source.slice(start);
-  assert.match(job, /runs-on: macos-\d+/);
+  assert.match(job, /runs-on: macos-\d+-intel/);
   assert.doesNotMatch(job, /^    (?:if|needs):/m, "the job must not be gated behind a manual or optional condition");
   assert.match(job, /playwright install webkit/);
   assert.match(job, /legacy-ci-guards\.mjs -- pnpm exec playwright test --config playwright\.pwa\.config\.ts/);
@@ -946,8 +980,9 @@ test("readiness runs the WebKit offline handoff on macOS without a manual start"
     assert.ok(job.includes(`--project=${project} `), `missing ${project}`);
   }
   assert.match(job, /--trace=off/);
+  assert.match(job, /Report macOS WebKit PWA evidence/);
+  assert.match(job, /report-playwright-mobile\.mjs playwright-report\/pwa-results\.json/);
   assert.doesNotMatch(job, /--reporter/, "a CLI reporter would drop the JSON report");
-  assert.match(job, /--report playwright-report\/pwa-results\.json/);
 });
 
 test("fresh installer pins the bootstrap and app archive to one revision", () => {
@@ -1072,7 +1107,9 @@ test("mobile browser summaries separate pass, failure, skips, and unavailable ev
   }, runner);
   assert.equal(passed.complete, true);
   assert.match(passed.markdown, /Result: \*\*PASS\*\*/);
+  assert.match(passed.markdown, /Coverage: 8 passed, 0 failed, 0 flaky, 0 skipped, 0 runner errors/);
   assert.match(passed.markdown, /Playwright WebKit with mobile viewport\/device emulation/);
+  assert.match(passed.markdown, /not native Safari or iOS Safari/);
 
   const skipped = renderPlaywrightMobileSummary({
     stats: { expected: 8, unexpected: 0, skipped: 1, flaky: 0 },

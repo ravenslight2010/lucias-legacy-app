@@ -313,11 +313,11 @@ async function simulateWake(page: Page): Promise<void> {
 /** Keep server-pushed updates from bypassing tests of the HTTP wake pull. */
 async function blockSyncEventStream(
   page: Page,
-  options: { keepWebKitQuietStreamOpen?: boolean } = {},
+  options: { keepQuietStreamOpen?: boolean } = {},
 ): Promise<void> {
-  await page.addInitScript((keepWebKitQuietStreamOpen) => {
+  await page.addInitScript((keepQuietStreamOpen) => {
     const OriginalEventSource = window.EventSource;
-    if (keepWebKitQuietStreamOpen) {
+    if (keepQuietStreamOpen) {
       const quietEventSource = (
         url: string | URL,
         init?: EventSourceInit,
@@ -367,7 +367,7 @@ async function blockSyncEventStream(
         }
       }
     };
-  }, options.keepWebKitQuietStreamOpen === true);
+  }, options.keepQuietStreamOpen === true);
 }
 
 async function currentForegroundSyncAck(page: Page): Promise<number> {
@@ -2414,9 +2414,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     "speed adjustment during a dough run stays aligned across screen wake",
     async ({ page }, testInfo) => {
       test.slow();
-      await blockSyncEventStream(page, {
-        keepWebKitQuietStreamOpen: testInfo.project.name === "webkit",
-      });
+      // This journey suppresses server pushes so the HTTP wake pull is
+      // observable; it does not test transport reconnection on any engine.
+      await blockSyncEventStream(page, { keepQuietStreamOpen: true });
       const safeBaseMs = await setupAndStartRun(
         page,
         "10",

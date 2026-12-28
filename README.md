@@ -122,9 +122,9 @@ checks, and the production build without requiring PostgreSQL.
 
 Mobile checks are browser/PWA tests, not native app builds or physical-device
 verification. Playwright uses iPhone-like WebKit and Pixel-like Chromium
-emulation for mobile layouts and PWA handoff; a separate macOS WebDriver check
-identifies actual native Safari. The separate macOS PWA emulation follows that
-check to reduce runner contention.
+emulation for mobile layouts and PWA handoff. The macOS WebKit offline-handoff
+check is a distinct emulated-browser lane; a separate macOS WebDriver check
+identifies actual native Safari.
 Playwright WebKit is not Safari, and native Android/iOS behavior is outside this
 web/PWA readiness result.
 
