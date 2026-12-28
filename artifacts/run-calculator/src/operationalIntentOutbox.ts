@@ -554,12 +554,33 @@ async function submitManualSectionNow(input: {
         ...(input.operation ? { operation: input.operation, correctionGeneration: input.correctionGeneration } : {}),
       }),
     });
-    if (!identityIsCurrent()) return "identity-mismatch";
     let body: Record<string, unknown> = {};
     try {
       const parsed: unknown = await response.json();
       if (isRecord(parsed)) body = parsed;
     } catch {}
+    if (response.status === 400 || response.status === 409 || response.status === 422) {
+      // Persist the server's terminal decision under the identity that sent the
+      // request before checking whether the visible session changed in flight.
+      // The record remains scoped to the captured owner, and canonical adoption
+      // or UI notices still require that owner to be active below.
+      const code: ManualSectionRejectionCode | undefined =
+        isManualSectionRejectionCode(body.code) ? body.code : undefined;
+      const rejectedRecord = {
+        ...pendingRecord,
+        deliveryState: "rejected" as const,
+        ...(code ? { failure: code } : {}),
+      };
+      terminalRejection = {
+        record: rejectedRecord,
+        ...(code ? { code } : {}),
+        result: response.status === 409 ? "conflicted" : "validation-rejected",
+      };
+      localStorage.setItem(
+        `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`,
+        JSON.stringify(rejectedRecord),
+      );
+    }
     if (!identityIsCurrent()) return "identity-mismatch";
     if (response.ok) {
       if (!identityIsCurrent()) return "identity-mismatch";
@@ -624,30 +645,11 @@ async function submitManualSectionNow(input: {
       localStorage.removeItem(`${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`);
       return "accepted";
     }
-    if (!identityIsCurrent()) return "identity-mismatch";
-    if (response.status === 400 || response.status === 409 || response.status === 422) {
+    if (terminalRejection) {
       // The retained record preserves the attempted entry for review. The
       // working form must show confirmed totals, not a rejected optimistic
       // baseline that could be mistaken for production already accepted.
-      const code: ManualSectionRejectionCode | undefined =
-        isManualSectionRejectionCode(body.code) ? body.code : undefined;
-      const rejectedRecord = {
-        ...pendingRecord,
-        deliveryState: "rejected" as const,
-        ...(code ? { failure: code } : {}),
-      };
-      terminalRejection = {
-        record: rejectedRecord,
-        ...(code ? { code } : {}),
-        result: response.status === 409 ? "conflicted" : "validation-rejected",
-      };
-      // Persist the terminal server decision before asynchronous canonical
-      // adoption. If adoption fails, the rejected command must not fall into
-      // the generic network-retry path.
-      localStorage.setItem(
-        `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`,
-        JSON.stringify(rejectedRecord),
-      );
+      const code = terminalRejection.code;
       const canonical = response.status === 409
         ? parseManualSectionCanonical(body.data, input.runId, input.section) : null;
       if (canonical && Number.isSafeInteger(body.canonicalRevision)
@@ -671,7 +673,7 @@ async function submitManualSectionNow(input: {
         ...(code ? { failure: code } : {}),
         message: manualSectionRejectionMessage(code),
       });
-      return response.status === 409 ? "conflicted" : "validation-rejected";
+      return terminalRejection.result;
     }
     if (response.status === 401 || response.status === 403) {
       // Keep the exact command durable and fenced, but do not retry it while
@@ -709,6 +711,7 @@ async function submitManualSectionNow(input: {
           JSON.stringify(terminalRejection.record),
         );
       } catch {}
+      if (!identityIsCurrent()) return "identity-mismatch";
       emitManualSectionError({
         runId: input.runId,
         section: input.section,

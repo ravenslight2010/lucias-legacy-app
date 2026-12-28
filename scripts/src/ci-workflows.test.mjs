@@ -202,6 +202,10 @@ test("one automatic orchestrator runs all gates on pull requests and main pushes
   assert.match(autoMerge, /isDraft/);
   assert.match(autoMerge, /Draft pull requests are not auto-merged/);
   assert.match(autoMerge, /gh pr checks/);
+  assert.match(autoMerge, /select\(\.state != "SUCCESS"\)/,
+    "auto-merge must reject skipped, cancelled, failed, and unavailable checks");
+  assert.doesNotMatch(autoMerge, /state != "SUCCESS" and \.state != "SKIPPED"/,
+    "a skipped check is not green");
   assert.match(autoMerge, /gh pr merge "\$pr_url" --squash --auto/);
   assert.doesNotMatch(autoMerge, /--auto\s*\|\|/);
   assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
@@ -404,16 +408,22 @@ test("Windows browser web servers receive environment values without POSIX shell
   assert.doesNotMatch(homeOpening, /NODE_ENV=development PORT=|VITE_API_PROXY_TARGET=\$\{/);
 });
 
-test("WebKit CI can load its config without resolving a Chromium executable", () => {
+test("Chromium CI honors its executable while WebKit CI remains independent", () => {
   const calculatorRoot = new URL("../../artifacts/run-calculator/", import.meta.url);
   const ciConfig = readFileSync(new URL("playwright.ci.config.ts", calculatorRoot), "utf8");
+  const webkitConfig = readFileSync(
+    new URL("playwright.webkit-ci.config.ts", calculatorRoot),
+    "utf8",
+  );
   const sharedConfig = readFileSync(new URL("playwright.base.config.ts", calculatorRoot), "utf8");
   const inventoryScript = readFileSync(
     new URL("scripts/check-ci-shards.mjs", calculatorRoot),
     "utf8",
   );
   assert.match(ciConfig, /playwrightBaseConfig/);
-  assert.doesNotMatch(ciConfig, /resolveChromiumExecutable|from "\.\/playwright\.config"/);
+  assert.match(ciConfig, /resolveChromiumExecutable/);
+  assert.match(ciConfig, /launchOptions: \{ executablePath: resolveChromiumExecutable\(\) \}/);
+  assert.doesNotMatch(webkitConfig, /resolveChromiumExecutable|from "\.\/playwright\.config"/);
   assert.match(sharedConfig, /validateBrowserSpecSyntaxDirectory/);
   const releaseInventoryCheck = inventoryScript.slice(
     inventoryScript.indexOf('if (engine === "chromium") {'),

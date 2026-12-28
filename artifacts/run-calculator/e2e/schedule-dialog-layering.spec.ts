@@ -101,7 +101,7 @@ test("Saved Schedule date, brand, and cases survive a reload @focused-only", asy
     await dialog.getByRole("button", { name: "Schedule New Day", exact: true }).click();
 
     // Choose tomorrow through the calendar, including month/year boundaries.
-    const { date, calendarLabel } = await page.evaluate(() => {
+    const { date } = await page.evaluate(() => {
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
       const date = [
@@ -109,7 +109,7 @@ test("Saved Schedule date, brand, and cases survive a reload @focused-only", asy
         String(tomorrow.getMonth() + 1).padStart(2, "0"),
         String(tomorrow.getDate()).padStart(2, "0"),
       ].join("-");
-      return { date, calendarLabel: tomorrow.toLocaleDateString() };
+      return { date };
     });
     scheduleDates.add(date); // Register before Save so failed assertions still clean up.
     const dateTrigger = dialog.getByTestId("schedule-date-trigger");
@@ -118,10 +118,13 @@ test("Saved Schedule date, brand, and cases survive a reload @focused-only", asy
     // Schedule's calendar is in a portaled popover dialog. The standalone
     // calendar fixture's named region is not part of this production surface.
     const calendar = page.getByRole("dialog").filter({ has: page.getByRole("grid") }).last();
+    await expect(calendar).toBeVisible();
     if (initialDate?.slice(0, 7) !== date.slice(0, 7)) {
       await calendar.getByRole("button", { name: "Go to the Next Month" }).click();
     }
-    const tomorrowButton = calendar.locator(`button[data-day="${calendarLabel}"]`);
+    const tomorrowButton = calendar.locator(`button[data-day="${date}"]`);
+    await expect(tomorrowButton).toBeVisible();
+    await expect(tomorrowButton).toBeEnabled();
     await tomorrowButton.click();
     await expect(dialog.getByTestId("schedule-date-trigger")).toHaveAttribute("data-date-value", date);
 

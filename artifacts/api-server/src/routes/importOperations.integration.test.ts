@@ -914,13 +914,13 @@ describe("atomic import operations", () => {
       sourceKey,
       data: { profiles: [], recipes: [] },
     }).returning();
-    const historyRequest = (snapshotId: number) => fetch(`${baseUrl}/api/import-history`, {
+    const historyRequest = (snapshotId: number, requestedSourceKey = sourceKey) => fetch(`${baseUrl}/api/import-history`, {
       method: "POST",
       headers: headers("inventory"),
       body: JSON.stringify({
         operationId,
         importType: "spec",
-        sourceKey,
+        sourceKey: requestedSourceKey,
         sourceLabel: "fixture-spec-sheet.png",
         status: "complete",
         summary: { snapshotId },
@@ -947,7 +947,7 @@ describe("atomic import operations", () => {
       sourceKey,
       data: { profiles: [], recipes: [] },
     }).returning();
-    const attached = await historyRequest(liveSnapshot.id);
+    const attached = await historyRequest(liveSnapshot.id, "stale-client-source-key");
     expect(attached.status).toBe(201);
     expect(((await attached.json()) as { import: { snapshotId: number | null } }).import.snapshotId)
       .toBe(liveSnapshot.id);

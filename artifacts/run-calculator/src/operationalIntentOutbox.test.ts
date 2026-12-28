@@ -166,6 +166,41 @@ describe("operational intent outbox", () => {
     expect(adopt).not.toHaveBeenCalled();
   });
 
+  it("retains a terminal rejection for its original owner after an identity change", async () => {
+    const adopt = vi.fn(); setOperationalIntentCanonicalAdopter(adopt);
+    let release!: (response: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { release = resolve; })));
+    const pending = submitManualSection({
+      runId: "run-1", section: "dough", observedGeneration: "run-1:100",
+      values: { traysOnLine: 7, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    });
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    const finishOriginal = release;
+    setOperationalIntentIdentity(null);
+    setOperationalIntentIdentity({ scope: "live", userId: "operator-2" });
+    finishOriginal(new Response(JSON.stringify({
+      ...confirmed("conflicted", canonicalData({
+        runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } },
+      })),
+      code: "section_changed",
+    }), { status: 409 }));
+
+    expect(await pending).toBe("identity-mismatch");
+    expect(adopt).not.toHaveBeenCalled();
+    const rejected = Object.keys(localStorage).map((key) => {
+      try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; }
+    }).find((record) => record?.owner === "live:operator-1");
+    expect(rejected).toMatchObject({
+      owner: "live:operator-1",
+      runId: "run-1",
+      section: "dough",
+      values: { traysOnLine: 7, batchesReady: 0 },
+      deliveryState: "rejected",
+      failure: "section_changed",
+    });
+  });
+
   it("emits locale-independent completion lines accepted by the server contract", () => {
     const intent = queueOperationalIntent({
       runId: "run-1", observedGeneration: "run-1:100", effectiveAt: Date.now(),

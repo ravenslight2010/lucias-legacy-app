@@ -64,7 +64,7 @@ jobs:
             echo "The pull request changed, closed, or became a draft while checks were running."
             exit 0
           fi
-          not_green=$(gh pr checks "$pr_url" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state != "SUCCESS" and .state != "SKIPPED")] | length')
+          not_green=$(gh pr checks "$pr_url" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state != "SUCCESS")] | length')
           if [ "$not_green" != "0" ]; then
             echo "Not enabling auto-merge. $not_green check(s) are not green."
             exit 0
