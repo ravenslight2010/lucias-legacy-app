@@ -200,6 +200,8 @@ test.describe("run-form die defaults and split timer", () => {
     // applying a legacy die default must not collapse it back to one combined
     // pre-tunnel value.
     await pressOven.fill("4.8");
+    await pressOven.press("Tab");
+    await expect(pressOven).toHaveValue("4.8");
     await die7.click();
     await expect(pressOven).toHaveValue("4.8");
     await expect(frontline).toHaveValue("1");
