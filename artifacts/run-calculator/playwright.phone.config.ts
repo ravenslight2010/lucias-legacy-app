@@ -44,7 +44,10 @@ export default defineConfig({
     {
       name: "phone-touch-emulation",
       testMatch: "phone-layout.spec.ts",
-      use: { ...devices["Pixel 5"] },
+      use: {
+        ...devices["Pixel 5"],
+        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
+      },
     },
     {
       name: "webkit-update-layout",
