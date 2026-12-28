@@ -151,6 +151,27 @@ test("Windows installer formats the Caddyfile before adapting it", () => {
   );
 });
 
+test("HTTPS setup keeps protected configuration available to its installer account", () => {
+  const configure = readFileSync(
+    new URL("../../scripts/legacy/configure-host-https.ps1", import.meta.url),
+    "utf8",
+  );
+  const setup = readFileSync(
+    new URL("../../scripts/legacy/setup.ps1", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(configure, /WindowsIdentity\]::GetCurrent\(\)\.User\.Value/);
+  assert.match(configure, /\$rules \+= "\*\$\{currentSid\}:\(OI\)\(CI\)F"/);
+  assert.match(configure, /Protect-Path \$configRoot \$false \$true \$true/);
+  assert.match(setup, /WindowsIdentity\]::GetCurrent\(\)\.User\.Value/);
+  assert.match(setup, /\$configRules \+= "\*\$\{currentSid\}:\(OI\)\(CI\)F"/);
+  assert.match(
+    setup,
+    /SYSTEM, Administrators, and installer account full; standard Users read\/execute only\./,
+  );
+});
+
 test("Windows installer checks cancel stale runs for the same workflow ref", () => {
   const workflow = read("windows-installer.yml");
   assert.match(

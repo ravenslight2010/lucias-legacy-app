@@ -821,18 +821,30 @@ function Protect-InstallFiles {
   $markerPath = Join-Path $InstallRoot "config\permissions-secured.txt"
   if (Test-Path -LiteralPath $markerPath -PathType Leaf) { return }
   Step "Protecting host files and secrets"
+  $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  if ($currentSid -notmatch '^S-1-5-(?:\d+-)*\d+$') {
+    Fail "Could not identify the installer account for protected host files."
+  }
   $rules = @(
     "*S-1-5-18:(OI)(CI)F",
-    "*S-1-5-32-544:(OI)(CI)F",
+    "*S-1-5-32-544:(OI)(CI)F"
+  )
+  if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    $rules += "*${currentSid}:(OI)(CI)F"
+  }
+  $rules += @(
     "*S-1-5-32-545:(OI)(CI)RX"
   )
   & icacls.exe $InstallRoot /inheritance:r /grant:r $rules /T /C 1>$null
   if ($LASTEXITCODE -ne 0) { Fail "Could not restrict write access to the host installation." }
   $configRoot = Join-Path $InstallRoot "config"
-  & icacls.exe $configRoot /inheritance:r /grant:r `
-    "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /T /C 1>$null
+  $configRules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
+  if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    $configRules += "*${currentSid}:(OI)(CI)F"
+  }
+  & icacls.exe $configRoot /inheritance:r /grant:r $configRules /T /C 1>$null
   if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to server secrets." }
-  Set-Content -LiteralPath $markerPath -Value "SYSTEM and Administrators full; standard Users read/execute only." -Encoding ASCII
+  Set-Content -LiteralPath $markerPath -Value "SYSTEM, Administrators, and installer account full; standard Users read/execute only." -Encoding ASCII
   Info "Standard users can run the app and read logs, but cannot alter host files or read server secrets."
 }
 

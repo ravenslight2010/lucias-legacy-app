@@ -23,9 +23,18 @@ function Ensure-Directory([string]$Path) {
   }
 }
 
-function Protect-Path([string]$Path, [bool]$IncludeUsers = $false, [bool]$Recursive = $false) {
+function Protect-Path([string]$Path, [bool]$IncludeUsers = $false, [bool]$Recursive = $false, [bool]$IncludeCurrentUser = $false) {
   $rules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
   if ($IncludeUsers) { $rules += "*S-1-5-32-545:(OI)(CI)RX" }
+  if ($IncludeCurrentUser) {
+    $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    if ($currentSid -notmatch '^S-1-5-(?:\d+-)*\d+$') {
+      throw "Could not identify the installer account for protected host files."
+    }
+    if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+      $rules += "*${currentSid}:(OI)(CI)F"
+    }
+  }
   $arguments = @($Path, "/inheritance:r", "/grant:r") + $rules
   if ($Recursive) { $arguments += @("/T", "/C") }
   & icacls.exe @arguments 1>$null
@@ -252,7 +261,7 @@ $configRoot = Join-Path $InstallRoot "config"
 if (-not (Test-Path -LiteralPath $configRoot -PathType Container)) {
   New-Item -ItemType Directory -Path $configRoot -Force | Out-Null
 }
-Protect-Path $configRoot $false $true
+Protect-Path $configRoot $false $true $true
 
 $existingState = $null
 if (Test-Path -LiteralPath $statePath -PathType Leaf) {
