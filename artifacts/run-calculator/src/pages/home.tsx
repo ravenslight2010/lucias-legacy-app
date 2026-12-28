@@ -204,6 +204,7 @@ import {
 } from "../components/PackagingSpeedNudgeFeedback";
 import { loadDayState, saveDayState, loadHistory, filterMeaningfulHistory, overlayRunMetaStamps, removeRunByIdFromDayState, dropTombstonedPresetKeys, dropTombstonesForAliveNames, clearRecipeNameSelections, loadProfile, loadRawProfile, profileHasRealData, saveProfile, saveProfileAndWaitForServer, mergeProfileIntoOpenForm, markProfileRemotelyDeleted, recipeRowsEqual, normalizeRecipeRowsForCompare, refreshCheeseOrMixProfileRows, resolvePep1Combined, loadBrandFlavors, saveBrandFlavors, loadList, saveList, loadDoughRecipePresets, saveDoughRecipePresets, loadFrontlineRecipePresets, saveFrontlineRecipePresets, loadCheeseRecipePresets, saveCheeseRecipePresets, applyPepTaxonomyMigrationIfNeeded, applyIngredientDedupeMigrationIfNeeded, applyMachineTimeDefaultsHealIfNeeded, applyStrayMixRecategorizeIfNeeded, applyMixSlotRecategorizeIfNeeded, setProfileWritesAllowed, applyPoolAwareSlotHealIfNeeded, loadPendingServerMixPushes, clearPendingServerMixPushes, applyMixCheeseOverlapDedupeIfNeeded, purgeOrphanedProfilesIfNeeded, applyProfileCleanupIfNeeded, deleteProfilesForBrand, deleteProfileEntry, moveProfileEntry, moveProfilesForBrandRename, applyRecipeNameMerge, loadMergedAway, saveMergedAway, dropMergedAway, clearMergedAway, loadDeletedItems, saveDeletedItems, tombstoneDeleted, clearDeleted, unionDeletedItems, dropDeleted, loadDeletedStamps, loadUndeletedStamps, saveDeletedStamps, saveUndeletedStamps, mergeStampMaps, flavorNamespace, setKvMutationHook, captureMasterDataSnapshot, recordMasterDataChange, loadChangeHistory, STALE_BRANDS, SEED_MIX_RECIPE_NAMES, migrateIngredientListsToCatalogIfNeeded, hydrateRecipeRowsWithCatalog, existingRecipeNamesForImport, specImportCheeseRecipeIsMix, healDieTypesFromProfiles, scanProfileDieTypes, normalizePackagingFields, rewriteDieTypeInProfiles, rewritePepTypeInProfiles, rewriteAppTypeInProfiles, rewriteRecipeNameInProfiles, saveProfileSubTab, loadProfileSubTab, type SpecImportDisplayKind } from "../storage";
 import { COMPLETED_HISTORY_OUTBOX_EVENT, flushCompletedHistoryOutbox, hydrateCompletedHistory, loadCompletedHistoryForActiveScope, pendingCompletedHistoryCount, queueCompletedRun, setCompletedHistoryScope, startRunAndQueueCompetingCompletions } from "../completedHistorySync";
+import { historyPollJitterMs, nextHistoryPollDelayMs } from "../historyPollCadence";
 import { applyResetWipe, applyRolloverEpoch, getStoredResetEpoch } from "../adapters/browserResetPersistence";
 import {
   loadRunValueLocalEdits,
@@ -1926,28 +1927,48 @@ export default function Home() {
   const [expandedHistoryDay, setExpandedHistoryDay] = useState<string | null>(null);
   useEffect(() => {
     if (!me) return;
+    let cancelled = false;
+    let poll: ReturnType<typeof setTimeout> | null = null;
+    let consecutiveUnchanged = 0;
     const updatePending = () => {
       setPendingHistoryUploads(pendingCompletedHistoryCount());
       setHistory(loadCompletedHistoryForActiveScope());
     };
     const reconcile = async () => {
+      const before = JSON.stringify(loadCompletedHistoryForActiveScope());
       await flushCompletedHistoryOutbox();
       updatePending();
       await hydrateCompletedHistory(loadHistory(), (days) => {
         setHistory(days);
       });
+      const after = JSON.stringify(loadCompletedHistoryForActiveScope());
+      consecutiveUnchanged = before === after ? consecutiveUnchanged + 1 : 0;
     };
-    void reconcile();
-    const onOnline = () => { void reconcile(); };
-    window.addEventListener("online", onOnline);
-    window.addEventListener("focus", onOnline);
-    const poll = window.setInterval(onOnline, 60_000);
-    window.addEventListener(COMPLETED_HISTORY_OUTBOX_EVENT, updatePending);
+    const schedulePoll = () => {
+      if (cancelled) return;
+      if (poll) clearTimeout(poll);
+      const delay = nextHistoryPollDelayMs(consecutiveUnchanged) + historyPollJitterMs();
+      poll = setTimeout(async () => {
+        if (cancelled) return;
+        if (document.visibilityState === "visible") await reconcile();
+        schedulePoll();
+      }, delay);
+    };
+    const refresh = () => {
+      consecutiveUnchanged = 0;
+      if (poll) clearTimeout(poll);
+      void reconcile().finally(schedulePoll);
+    };
+    refresh();
+    window.addEventListener("online", refresh);
+    window.addEventListener("focus", refresh);
+    window.addEventListener(COMPLETED_HISTORY_OUTBOX_EVENT, refresh);
     return () => {
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("focus", onOnline);
-      window.clearInterval(poll);
-      window.removeEventListener(COMPLETED_HISTORY_OUTBOX_EVENT, updatePending);
+      cancelled = true;
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("focus", refresh);
+      if (poll) clearTimeout(poll);
+      window.removeEventListener(COMPLETED_HISTORY_OUTBOX_EVENT, refresh);
     };
   }, [me?.sandbox, me?.userId]);
   const [sauceWeightsOpen, setSauceWeightsOpen] = useState(false);

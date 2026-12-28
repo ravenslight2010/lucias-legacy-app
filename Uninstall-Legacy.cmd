@@ -17,9 +17,17 @@ echo The uninstaller will ask separately whether to delete encrypted backups out
 echo Node.js, pnpm, and PostgreSQL will be left installed.
 set /p CONFIRM=Type YES to continue: 
 if /I not "%CONFIRM%"=="YES" (echo Cancelled.& pause& exit /b 0)
+echo Downloading the current uninstaller script...
 set "SCRIPT=%TEMP%\legacy-uninstall.ps1"
-powershell -NoProfile -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ravenslight2010/lucias-legacy-app/main/scripts/legacy/uninstall.ps1' -OutFile '%SCRIPT%' -UseBasicParsing"
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ravenslight2010/lucias-legacy-app/main/scripts/legacy/uninstall.ps1' -OutFile '%SCRIPT%' -UseBasicParsing"
+if errorlevel 1 (
+  echo Could not download uninstall.ps1. Check internet access; no uninstall was attempted.
+  pause
+  exit /b 1
+)
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%SCRIPT%" -InstallRoot "%ROOT%"
+set "EC=%ERRORLEVEL%"
 del "%SCRIPT%" 2>nul
-echo Uninstall finished.
+if %EC%==0 (echo Uninstall OK) else (echo Uninstall finished with warnings - see output above)
 pause
+exit /b %EC%
