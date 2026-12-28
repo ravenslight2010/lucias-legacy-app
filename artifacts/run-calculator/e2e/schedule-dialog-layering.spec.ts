@@ -167,11 +167,15 @@ test("Saved Schedule date, brand, and cases survive a reload @focused-only", asy
     await expect(dayCard).toBeVisible({ timeout: 25_000 });
     await dayCard.getByRole("button", { name: "Edit", exact: true }).click();
     await expect(dialog.getByTestId("schedule-date-trigger")).toHaveAttribute("data-date-value", date);
+    const reloadedBrandSelect = dialog.locator('select[aria-label="Schedule brand"]');
+    const reloadedBrandButton = dialog.getByRole("button", {
+      name: "Schedule brand",
+      exact: true,
+    });
     if (await usesTouchPicker(page)) {
-      await expect(dialog.getByRole("button", { name: "Schedule brand", exact: true }))
-        .toContainText(brand);
+      await expect(reloadedBrandButton).toContainText(brand);
     } else {
-      await expect(dialog.locator('select[aria-label="Schedule brand"]')).toHaveValue(brand);
+      await expect(reloadedBrandSelect).toHaveValue(brand);
     }
     await expect(casesInput).toHaveValue(String(cases));
   } finally {
