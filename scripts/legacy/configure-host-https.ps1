@@ -316,7 +316,7 @@ if ($mode -eq "domain") {
 }
 
 Write-CaddyConfiguration $mode $domain $lanAddress
-$validationOutput = & $caddyPath adapt --config $caddyFile --adapter caddyfile 2>&1
+$validationOutput = & $caddyPath adapt --config $caddyFile --adapter caddyfile 2>$null
 if ($LASTEXITCODE -ne 0) {
   throw "Caddy rejected the saved HTTPS configuration."
 }
