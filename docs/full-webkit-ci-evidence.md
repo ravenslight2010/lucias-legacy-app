@@ -705,3 +705,22 @@ projects in run
 [47739946013](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47739946013).
 That run later completed with the separate sync-recovery lane failing; it is
 not an active check.
+
+## Pre-fix hosted readiness snapshot
+
+Readiness run
+[52334839571](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/52334839571)
+completed on 2026-12-28 against PR head `4842b78946e1e0470af0ab723bf13ea4eb454a44`
+and base `9df9c1e79321838f70372147a9e8601606260fc5`. It is a baseline for the
+failures that prompted the follow-up fixes, not evidence for those later commits.
+
+- Workflow jobs: 93 total, 82 passed, 10 failed, one cancelled, none skipped.
+- Nine browser lanes failed: Linux Chromium shards 1, 2, and 4; Windows Chromium
+  shard 3; Windows WebKit shards 1 and 4; Windows focused schedule-save,
+  sync-recovery, and recipe-picker. The tenth failure was the fail-closed
+  readiness result. The separate Native Safari job was cancelled before runner
+  assignment and produced no Safari evidence.
+- The Linux PWA lane passed. Its browser cache restored successfully, but
+  `playwright install --with-deps chromium webkit` took 35m42s while Ubuntu
+  packages were fetched from `azure.archive.ubuntu.com`; the browser test step
+  took 13m45s. This was slow system-dependency setup, not a browser-cache miss.

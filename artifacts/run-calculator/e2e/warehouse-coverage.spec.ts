@@ -7,7 +7,7 @@
  * factory data.
  */
 
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Request } from "@playwright/test";
 import { Client } from "pg";
 import { attachVisualEvidence } from "./captureVisualEvidence";
 import {
@@ -29,6 +29,35 @@ const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const API_BASE =
   process.env.PLAYWRIGHT_BASE_URL ?? `https://${process.env.REPLIT_DEV_DOMAIN}`;
 const testUsernames = new Set<string>();
+
+function trackPendingApiRequests(page: Page): () => Array<{
+  method: string;
+  path: string;
+  elapsedMs: number;
+}> {
+  const pending = new Map<Request, {
+    method: string;
+    path: string;
+    startedAt: number;
+  }>();
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (!url.pathname.startsWith("/api/")) return;
+    pending.set(request, {
+      method: request.method(),
+      path: url.pathname,
+      startedAt: performance.now(),
+    });
+  });
+  const finish = (request: Request) => pending.delete(request);
+  page.on("requestfinished", finish);
+  page.on("requestfailed", finish);
+  return () => [...pending.values()].slice(0, 30).map((request) => ({
+    method: request.method,
+    path: request.path,
+    elapsedMs: Math.max(0, Math.round(performance.now() - request.startedAt)),
+  }));
+}
 
 const fixture = {
   ingredientId: uniqueTestId("warehouse_ingredient"),
@@ -576,6 +605,7 @@ test("operator staging check and uncheck converge across devices and reload", as
 
   const browserErrors: string[] = [];
   const syncDiagnostics: Array<Record<string, string | number | boolean | null>> = [];
+  const pendingOperatorApiRequests = trackPendingApiRequests(page);
   const stageValueByRequest = new WeakMap<
     object,
     {
@@ -750,6 +780,7 @@ test("operator staging check and uncheck converge across devices and reload", as
   const peerContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
     const peerPage = await peerContext.newPage();
+    const pendingPeerApiRequests = trackPendingApiRequests(peerPage);
     await openAuthenticated(peerPage, staffToken);
     await peerPage.getByTestId("tab-warehouse").click();
     const peerDetails = peerPage.getByTestId("warehouse-run-details");
@@ -862,6 +893,10 @@ test("operator staging check and uncheck converge across devices and reload", as
         peerSyncStatus: await peerPage.getByTestId("sync-status-button")
           .getAttribute("aria-label").catch(() => null),
         peerSyncDiagnostics,
+        pendingApiRequests: {
+          operator: pendingOperatorApiRequests(),
+          peer: pendingPeerApiRequests(),
+        },
         databaseWaitEvidence: await readSyncDatabaseWaitEvidence(),
       };
       console.error("Warehouse peer staging sync evidence:", JSON.stringify(evidence));

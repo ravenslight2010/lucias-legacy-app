@@ -382,6 +382,38 @@ async function waitForCanonicalRunField(
   }, { timeout: 20_000 }).toBeTruthy();
 }
 
+async function expectConfirmedSync(page: Page, context: string): Promise<void> {
+  const button = page.getByTestId("sync-status-button");
+  try {
+    await expect(button).toHaveAttribute("aria-label", "Sync status: Confirmed", {
+      timeout: 15_000,
+    });
+  } catch {
+    const status = await button.getAttribute("aria-label").catch(() => null);
+    const transport = await button.getAttribute("title").catch(() => null);
+    await button.click().catch(() => {});
+    const fields: Record<string, string | null> = {};
+    for (const label of [
+      "Next action",
+      "Connection",
+      "Last acknowledgment",
+      "Pending writes",
+      "Failed writes",
+      "Offline actions",
+      "Operational baseline",
+    ]) {
+      fields[label] = await page.getByText(label, { exact: true })
+        .locator("..")
+        .innerText()
+        .catch(() => null);
+    }
+    throw new Error(
+      `Expected confirmed sync ${context}; status=${status}; transport=${transport}; ` +
+      `state=${JSON.stringify(fields)}`,
+    );
+  }
+}
+
 async function dbCreateMix(
   db: Client,
   opts: {
@@ -3467,7 +3499,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
     // proxied release preview, the sync/authentication round-trips can put
     // the final navigation just over the suite's 60-second default; keep the
     // assertion bounded without weakening any individual wait.
-    test.setTimeout(90_000);
+    test.setTimeout(120_000);
 
     const suffix = uid();
     const username = `user_${suffix}`;
@@ -3557,19 +3589,11 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       const stopBtn1 = page.getByRole("button", { name: /stop run/i });
       await stopBtn1.waitFor({ state: "visible", timeout: 10_000 });
-      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
-        "aria-label",
-        "Sync status: Confirmed",
-        { timeout: 15_000 },
-      );
+      await expectConfirmedSync(page, "before stopping the first run");
       await stopBtn1.click();
       await waitForLocalRunEnded(page, runId1);
       await waitForCanonicalRunField(runId1, "endedAt");
-      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
-        "aria-label",
-        "Sync status: Confirmed",
-        { timeout: 15_000 },
-      );
+      await expectConfirmedSync(page, "after stopping the first run");
 
       // After stopping run 1: date-group card still present (run 2 active)
       await goToMixes(page);
@@ -3600,19 +3624,11 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await waitForCanonicalRunField(run2Id, "startedAt");
       const stopBtn2 = page.getByRole("button", { name: /stop run/i });
       await stopBtn2.waitFor({ state: "visible", timeout: 10_000 });
-      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
-        "aria-label",
-        "Sync status: Confirmed",
-        { timeout: 15_000 },
-      );
+      await expectConfirmedSync(page, "before stopping the second run");
       await stopBtn2.click();
       await waitForLocalRunEnded(page, run2Id);
       await waitForCanonicalRunField(run2Id, "endedAt");
-      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
-        "aria-label",
-        "Sync status: Confirmed",
-        { timeout: 15_000 },
-      );
+      await expectConfirmedSync(page, "after stopping the second run");
 
       // Both runs ended → plan must be empty
       await goToMixes(page);
