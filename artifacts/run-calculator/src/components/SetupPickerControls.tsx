@@ -237,6 +237,14 @@ export function TypeDropdown({
     setOpen(true);
   }
 
+  function addTypedOption() {
+    const next = inputVal.trim();
+    if (!next) return;
+    onAddOption(next);
+    onChange(next);
+    setOpen(false);
+  }
+
   const dropStyle: CSSProperties = rect
     ? {
         position: "fixed",
@@ -311,11 +319,7 @@ export function TypeDropdown({
               value={inputVal}
               onChange={e => setInputVal(e.target.value)}
               onKeyDown={e => {
-                if (e.key === "Enter" && inputVal.trim()) {
-                  onAddOption(inputVal.trim());
-                  onChange(inputVal.trim());
-                  setOpen(false);
-                }
+                if (e.key === "Enter" && inputVal.trim()) addTypedOption();
                 if (e.key === "Escape") setOpen(false);
               }}
               onBlur={() => setTimeout(() => { if (!confirmDeleteRef.current) setOpen(false); }, 150)}
@@ -365,7 +369,8 @@ export function TypeDropdown({
                 <button
                   type="button"
                   className="w-full text-left px-3 py-1.5 text-xs text-primary hover:bg-muted transition-colors flex items-center gap-1"
-                  onMouseDown={() => { onAddOption(inputVal.trim()); onChange(inputVal.trim()); setOpen(false); }}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={addTypedOption}
                 >
                   <Plus className="w-3 h-3" /> Add "{inputVal.trim()}"
                 </button>

@@ -3243,45 +3243,21 @@ test(
           message: "peer received the empty canonical snapshot after the reset",
           timeout: 20_000,
         }).toBe(true);
+        // Verify the visible sync contract, not the internal diagnostic event
+        // label. The fresh epoch-scoped response above and empty local run list
+        // make this an observable confirmation that the reset baseline landed.
+        await expect(peer.getByTestId("sync-status-button")).toHaveAttribute(
+          "aria-label",
+          "Sync status: Confirmed",
+          { timeout: 20_000 },
+        );
         await expect.poll(
-          async () => peer.evaluate((after) => {
-            const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
-              .filter((key): key is string => key?.startsWith("run-calc-sync-diagnostics:") === true);
-            return keys.some((key) => {
-              try {
-                const events = JSON.parse(localStorage.getItem(key) ?? "[]") as Array<{
-                  kind?: string;
-                  message?: string;
-                  at?: number;
-                }>;
-                return events.some((event) =>
-                  event.kind === "ack"
-                  && event.message === "Server baseline received"
-                  && typeof event.at === "number"
-                  && event.at >= after,
-                );
-              } catch {
-                return false;
-              }
-            });
-          }, resetRequestedAt).catch((error: unknown) => {
-            const message = error instanceof Error ? error.message : String(error);
-            // Cross-tab reset adoption deliberately reloads a stale document.
-            // Retry only while WebKit tears down the old execution context;
-            // the baseline acknowledgement assertion remains exact.
-            if (/SecurityError|execution context was destroyed|frame was detached/i.test(message)) {
-              return false;
-            }
-            throw error;
-          }),
+          async () => (await localRuns(peer)).some((run) => run.id === runId),
           {
-            message: "peer accepted a canonical baseline after the reset",
-            timeout: 20_000,
+            message: "the peer applies the empty baseline without restoring its pre-reset run",
+            timeout: 15_000,
           },
-        ).toBe(true);
-        await expect.poll(async () => (await localRuns(peer)).some((run) => run.id === runId), {
-          timeout: 15_000,
-        }).toBe(false);
+        ).toBe(false);
         const staleDayStateWrites = await peer.evaluate(
           ({ after, resetEpoch }) => {
             const writes = JSON.parse(

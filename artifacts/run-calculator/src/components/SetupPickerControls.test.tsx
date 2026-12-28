@@ -79,6 +79,31 @@ describe("setup picker controls", () => {
     expect(onRemoveOption).toHaveBeenCalledWith("House");
   });
 
+  it("adds and selects a new desktop type from the picker", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onAddOption = vi.fn();
+
+    render(
+      <TypeDropdown
+        label="Applicator type"
+        value="Mix"
+        onChange={onChange}
+        options={["Mix"]}
+        onAddOption={onAddOption}
+        onRemoveOption={vi.fn()}
+        ariaLabel="Applicator type"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Applicator type" }));
+    await user.type(screen.getByPlaceholderText("Search or add…"), "New Type");
+    await user.click(screen.getByRole("button", { name: /Add.*New Type/ }));
+
+    expect(onAddOption).toHaveBeenCalledWith("New Type");
+    expect(onChange).toHaveBeenCalledWith("New Type");
+  });
+
   it("uses the touch picker for ingredient selection and keeps the underlying option value", async () => {
     touchState.enabled = true;
     const user = userEvent.setup();

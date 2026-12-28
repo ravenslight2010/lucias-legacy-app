@@ -87,10 +87,13 @@ async function selectSettingsSubtab(
   destination: Locator,
 ): Promise<void> {
   const tab = dialog.getByRole("button", { name: label, exact: true });
-  const alreadyActive = await tab.evaluate((element) =>
+  const wasActiveBeforeClick = await tab.evaluate((element) =>
     element.classList.contains("bg-primary/15"),
   );
-  if (!alreadyActive) await tab.click();
+  // Re-select even when an earlier render reports this tab as active; the
+  // dialog can still be completing its initial category update on slower
+  // browser/OS combinations.
+  await tab.click();
   try {
     await expect(tab).toHaveClass(/bg-primary\/15/);
     await expect(destination).toBeVisible();
@@ -127,7 +130,7 @@ async function selectSettingsSubtab(
     } catch {
       // Keep the original assertion failure as the test result.
     }
-    const evidence = { ...navigation, destinationVisible };
+    const evidence = { ...navigation, destinationVisible, wasActiveBeforeClick };
     console.error("Settings subtab selection evidence:", JSON.stringify(evidence));
     try {
       await test.info().attach("settings-subtab-selection-evidence.json", {
@@ -1462,7 +1465,7 @@ test("a cheese batch weight edit reaches pending and scheduled runs but not the 
   const frontlineTab = page.getByTestId("tab-frontline");
   await frontlineTab.click();
   await expect(frontlineTab).toHaveAttribute("data-state", "active");
-  await expect(page.getByTestId("output-app1-batches")).toHaveText(
+  await expect(page.getByTestId("output-app1-batches-on-line")).toHaveText(
     "12.00 batches",
   );
   // Let startup sync and the recipe list settle so a late baseline cannot
@@ -1491,7 +1494,7 @@ test("a cheese batch weight edit reaches pending and scheduled runs but not the 
     .toEqual([expect.objectContaining({ ingredient: "Cheese", lbs: 20 })]);
   await frontlineTab.click();
   await expect(frontlineTab).toHaveAttribute("data-state", "active");
-  await expect(page.getByTestId("output-app1-batches")).toContainText("6.00");
+  await expect(page.getByTestId("output-app1-batches-on-line")).toContainText("6.00");
 
   await page.getByTestId("tab-run").click();
   await page.getByTestId("button-start-run").click();
@@ -1528,7 +1531,7 @@ test("a cheese batch weight edit reaches pending and scheduled runs but not the 
   await expect(frontlineTab).toHaveAttribute("data-state", "active");
   // The started run keeps its 20 lb recipe (6 batches). Frontline shows what
   // is still to make, so the 2 batches staged on the line at Start are excluded.
-  await expect(page.getByTestId("output-app1-batches")).toHaveText(
+  await expect(page.getByTestId("output-app1-batches-on-line")).toHaveText(
     "4.00 batches",
   );
   expect(await readServerRunField(page, currentRunId, "app1CheeseRecipe"))

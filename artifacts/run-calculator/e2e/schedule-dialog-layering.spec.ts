@@ -146,13 +146,19 @@ test("Saved Schedule date, brand, and cases survive a reload @focused-only", asy
     }
     // The editor has one run; break controls are time inputs, not spinbuttons.
     const casesInput = dialog.getByTestId("schedule-cases-needed");
+    const saveButton = dialog.getByRole("button", { name: "Save Schedule", exact: true });
+    // The selected date can still be loading its canonical baseline after the
+    // calendar closes. Wait for that load before editing so a late baseline
+    // response cannot replace the value entered by this test.
+    await expect(saveButton).toBeEnabled();
     await casesInput.fill(String(cases));
+    await expect(casesInput).toHaveValue(String(cases));
     const [saved] = await Promise.all([
       page.waitForResponse((response) =>
         new URL(response.url()).pathname === `/api/sync/${date}`
         && response.request().method() === "PUT",
       { timeout: 25_000 }),
-      dialog.getByRole("button", { name: "Save Schedule", exact: true }).click(),
+      saveButton.click(),
     ]);
     expect(saved.ok()).toBeTruthy();
     await expect(dialog.getByRole("button", { name: "Schedule New Day", exact: true })).toBeVisible();
