@@ -846,8 +846,6 @@ try {
     id = $syncRunId
     brand = "Acceptance"
     flavor = "HTTPS sync"
-    startedAt = $syncNow
-    metaUpdatedAt = $syncNow
   })
   $syncPayload = [ordered]@{
     dayState = $syncData.dayState
@@ -864,11 +862,35 @@ try {
     -Method Put -ContentType "application/json" -Body $syncWriteBody `
     -WebSession $acceptanceWebSession -UseBasicParsing -TimeoutSec 30
   Assert ($syncWrite.StatusCode -eq 200) "The authenticated HTTPS run sync was not accepted."
+  $syncWriteResult = $syncWrite.Content | ConvertFrom-Json
+  $syncIntent = @{
+    version = 1
+    id = "acceptance-command-" + [Guid]::NewGuid().ToString("N")
+    date = $syncToday
+    runId = $syncRunId
+    observedGeneration = "${syncRunId}:0"
+    resetEpoch = 0
+    effectiveAt = $syncNow
+    action = "lifecycle"
+    lifecycle = "start"
+  }
+  $syncCommandBody = @{
+    senderId = "windows-installer-acceptance"
+    deviceId = "windows-installer-acceptance"
+    baseRevision = $syncWriteResult.canonicalRevision
+    intent = $syncIntent
+  } | ConvertTo-Json -Depth 20 -Compress
+  $syncCommand = Invoke-WebRequest -Uri "$script:lanClientUrl/api/sync/operational-intents?today=$syncToday" `
+    -Method Post -ContentType "application/json" -Body $syncCommandBody `
+    -WebSession $acceptanceWebSession -UseBasicParsing -TimeoutSec 30
+  $syncCommandResult = $syncCommand.Content | ConvertFrom-Json
+  Assert ($syncCommand.StatusCode -eq 200 -and $syncCommandResult.outcome -eq "accepted") `
+    "The operational start command was not accepted through the secure cookie session."
   $syncReadback = Invoke-WebRequest -Uri "$script:lanClientUrl/api/sync/today?today=$syncToday" `
     -WebSession $acceptanceWebSession -UseBasicParsing -TimeoutSec 20
   $syncReadbackData = $syncReadback.Content | ConvertFrom-Json
-  Assert (@($syncReadbackData.dayState.runs | Where-Object { $_.id -eq $syncRunId }).Count -eq 1) `
-    "The run did not sync back through the secure cookie session."
+  $syncedRun = @($syncReadbackData.dayState.runs | Where-Object { $_.id -eq $syncRunId }) | Select-Object -First 1
+  Assert ($syncedRun -and $syncedRun.startedAt) "The started run did not sync back through the secure cookie session."
   Write-Output "Secure sign-in, cookie session reuse, and authenticated run sync passed over HTTPS."
 
   $stage = "creating and restoring the encrypted SYSTEM backup"

@@ -202,8 +202,6 @@ jobs:
             id = $runId
             brand = "HTTPS acceptance"
             flavor = "LAN test"
-            startedAt = $now
-            metaUpdatedAt = $now
           })
           $payload = [ordered]@{
             dayState = $baseline.dayState
@@ -218,11 +216,36 @@ jobs:
           $write = Invoke-WebRequest "$lanUrl/api/sync/today?today=$today&epoch=0" -Method PUT `
             -Body $syncBody -ContentType "application/json" -WebSession $session -UseBasicParsing -TimeoutSec 30
           if ($write.StatusCode -ne 200) { throw "Authenticated run sync returned $($write.StatusCode)" }
+          $writeResult = $write.Content | ConvertFrom-Json
+          $intent = @{
+            version = 1
+            id = "https-command-" + [Guid]::NewGuid().ToString("N")
+            date = $today
+            runId = $runId
+            observedGeneration = "${runId}:0"
+            resetEpoch = 0
+            effectiveAt = $now
+            action = "lifecycle"
+            lifecycle = "start"
+          }
+          $commandBody = @{
+            senderId = "windows-https-acceptance"
+            deviceId = "windows-https-acceptance"
+            baseRevision = $writeResult.canonicalRevision
+            intent = $intent
+          } | ConvertTo-Json -Depth 20
+          $command = Invoke-WebRequest "$lanUrl/api/sync/operational-intents?today=$today" -Method POST `
+            -Body $commandBody -ContentType "application/json" -WebSession $session -UseBasicParsing -TimeoutSec 30
+          $commandResult = $command.Content | ConvertFrom-Json
+          if ($command.StatusCode -ne 200 -or $commandResult.outcome -ne "accepted") {
+            throw "The operational start command was not accepted over HTTPS."
+          }
           $readback = Invoke-WebRequest "$lanUrl/api/sync/today?today=$today" `
             -WebSession $session -UseBasicParsing -TimeoutSec 30
           $readbackData = $readback.Content | ConvertFrom-Json
-          if (@($readbackData.dayState.runs | Where-Object { $_.id -eq $runId }).Count -ne 1) {
-            throw "The run did not sync back through the HTTPS session."
+          $syncedRun = @($readbackData.dayState.runs | Where-Object { $_.id -eq $runId }) | Select-Object -First 1
+          if (-not $syncedRun -or -not $syncedRun.startedAt) {
+            throw "The started run did not sync back through the HTTPS session."
           }
           Write-Host "Secure sign-in, session reuse, and an authenticated run sync passed over HTTPS."
       - name: Upload installer logs on failure
