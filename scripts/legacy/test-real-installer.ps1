@@ -699,7 +699,21 @@ try {
 
   $stage = "installing previous source revision"
   Write-Output "Acceptance stage: $stage"
-  # Exercise the current setup code against a previous app payload.
+  # Exercise the current setup code against a previous app payload. Stage its
+  # matching installer support files too: the baseline app predates these files,
+  # but the current setup invokes them during the same compatibility check.
+  foreach ($name in @(
+    "open-app.ps1", "run.ps1", "start-legacy.ps1", "configure-host-https.ps1",
+    "renew-host-certificate.ps1", "configure-host-backups.ps1", "run-host-backup.ps1",
+    "restart-host.ps1", "tray.ps1"
+  )) {
+    Copy-Item -LiteralPath (Join-Path $workspace "scripts\legacy\$name") `
+      -Destination (Join-Path $sourcePath "scripts\legacy\$name") -Force
+  }
+  $qrDestination = Join-Path $sourcePath "artifacts\api-server\scripts"
+  New-Item -ItemType Directory -Path $qrDestination -Force | Out-Null
+  Copy-Item -LiteralPath (Join-Path $workspace "artifacts\api-server\scripts\render-host-qr.mjs") `
+    -Destination (Join-Path $qrDestination "render-host-qr.mjs") -Force
   $baselineSetup = Join-Path $workspace "scripts\legacy\setup.ps1"
   $exitCode = Invoke-InstallerPowerShell $baselineSetup @("-RepoRoot", $sourcePath, "-InstallRoot", $installRoot) $setupLog
   if ($exitCode -ne 0) {

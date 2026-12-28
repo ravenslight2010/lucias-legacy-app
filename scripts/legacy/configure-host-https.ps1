@@ -60,10 +60,10 @@ function Get-VerifiedReleaseAsset([string]$Repository, [string]$Version, [string
     Invoke-WebRequest -Uri "$releaseBase/$Asset" -OutFile $archive -UseBasicParsing -TimeoutSec 120
     Invoke-WebRequest -Uri "$releaseBase/$ChecksumFile" -OutFile $checksums -UseBasicParsing -TimeoutSec 30
     $line = Get-Content -LiteralPath $checksums |
-      Where-Object { $_ -match ("^\s*([0-9a-fA-F]{64}|[0-9a-fA-F]{128})\s+\*?" + [regex]::Escape($Asset) + "\s*$") } |
+      Where-Object { $_ -match ("^\s*([0-9a-fA-F]{128}|[0-9a-fA-F]{64})\s+\*?" + [regex]::Escape($Asset) + "\s*$") } |
       Select-Object -First 1
     if (-not $line) { throw "The official checksum file did not list $Asset." }
-    $expected = [regex]::Match($line, "([0-9a-fA-F]{64}|[0-9a-fA-F]{128})").Groups[1].Value.ToLowerInvariant()
+    $expected = [regex]::Match($line, "([0-9a-fA-F]{128}|[0-9a-fA-F]{64})").Groups[1].Value.ToLowerInvariant()
     $algorithm = if ($expected.Length -eq 128) { "SHA512" } else { "SHA256" }
     $actual = (Get-FileHash -LiteralPath $archive -Algorithm $algorithm).Hash.ToLowerInvariant()
     if ($actual -ne $expected) { throw "The downloaded $Asset failed its official checksum check." }
