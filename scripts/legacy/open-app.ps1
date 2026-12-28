@@ -1,7 +1,22 @@
 #Requires -Version 5.1
 param([int]$Port = 5173, [int]$ApiPort = 8080, [int]$WaitSeconds = 90)
 $ProgressPreference = "SilentlyContinue"
-$web = "http://127.0.0.1:$Port/"
+$addressPath = Join-Path $env:ProgramData "LuciasLegacy\public\host-address.txt"
+$modePath = Join-Path $env:ProgramData "LuciasLegacy\public\certificate-mode.txt"
+$tlsEnabled = Test-Path -LiteralPath $addressPath -PathType Leaf
+if ($tlsEnabled) {
+  if (-not (Test-Path -LiteralPath $addressPath -PathType Leaf)) {
+    throw "The installed HTTPS address is missing."
+  }
+  $mode = if (Test-Path -LiteralPath $modePath -PathType Leaf) { (Get-Content -LiteralPath $modePath -Raw).Trim() } else { "" }
+  $web = if ($mode -eq "local") {
+    "https://localhost/"
+  } else {
+    (Get-Content -LiteralPath $addressPath -Raw).Trim().TrimEnd("/") + "/"
+  }
+} else {
+  $web = "http://127.0.0.1:$Port/"
+}
 $ready = "http://127.0.0.1:$ApiPort/api/readyz"
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
 $up = $false

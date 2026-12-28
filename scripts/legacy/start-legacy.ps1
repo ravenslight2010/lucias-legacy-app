@@ -8,6 +8,7 @@ function Log([string]$Message) {
   Add-Content -LiteralPath $LogFile -Value ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $Message)
 }
 Log "Lucia Legacy start (user: $env:USERNAME)"
+Set-Content -LiteralPath (Join-Path $InstallRoot "config\supervisor.pid") -Value $PID -Encoding ASCII
 
 $EnvFile = Join-Path $InstallRoot "config\.env"
 if (Test-Path $EnvFile) {
@@ -42,23 +43,61 @@ if ($svc -and $svc.Status -ne "Running") { Start-Service $svc.Name; Start-Sleep 
 $app = Join-Path $InstallRoot "app"
 $api = Join-Path $app "artifacts\api-server"
 $web = Join-Path $app "artifacts\run-calculator"
-$vite = Join-Path $web "node_modules\vite\bin\vite.js"
-if (-not (Test-Path $vite)) { $vite = Join-Path $app "node_modules\vite\bin\vite.js" }
-if (-not (Test-Path $vite)) { Log "FAIL: vite.js not found"; exit 1 }
+$CertificateModeFile = Join-Path $InstallRoot "config\host-certificate-mode.txt"
+$TlsEnabled = Test-Path -LiteralPath $CertificateModeFile -PathType Leaf
+$caddyData = Join-Path $env:ProgramData "LuciasLegacy\caddy-data"
+$caddyConfig = Join-Path $env:ProgramData "LuciasLegacy\Caddyfile"
+$caddyExe = [Environment]::GetEnvironmentVariable("LEGACY_CADDY_EXE", "Process")
+if (Test-Path -LiteralPath (Join-Path $InstallRoot "config\caddy-path.txt") -PathType Leaf) {
+  $caddyExe = (Get-Content -LiteralPath (Join-Path $InstallRoot "config\caddy-path.txt") -Raw).Trim()
+}
+if (-not $caddyExe) {
+  $caddyCommand = Get-Command caddy.exe -ErrorAction SilentlyContinue
+  if ($caddyCommand) { $caddyExe = $caddyCommand.Source }
+}
+if ($TlsEnabled -and (-not $caddyExe -or -not (Test-Path -LiteralPath $caddyExe))) {
+  Log "FAIL: Caddy is required by the saved HTTPS configuration but was not found"
+  exit 1
+}
+$vite = $null
+$webProc = $null
+if (-not $TlsEnabled) {
+  $vite = Join-Path $web "node_modules\vite\bin\vite.js"
+  if (-not (Test-Path $vite)) { $vite = Join-Path $app "node_modules\vite\bin\vite.js" }
+  if (-not (Test-Path $vite)) { Log "FAIL: vite.js not found for the existing HTTP configuration"; exit 1 }
+}
 
 function Start-Api {
   Log "Starting API"
-  Start-Process -FilePath $node -ArgumentList "--enable-source-maps", "dist/index.mjs" `
+  $process = Start-Process -FilePath $node -ArgumentList "--enable-source-maps", "dist/index.mjs" `
     -WorkingDirectory $api -PassThru -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $LogDir "api.out.log") `
     -RedirectStandardError (Join-Path $LogDir "api.err.log")
+  Set-Content -LiteralPath (Join-Path $InstallRoot "config\api.pid") -Value $process.Id -Encoding ASCII
+  return $process
 }
 function Start-Web {
   Log "Starting web preview"
-  Start-Process -FilePath $node -ArgumentList "`"$vite`"", "preview", "--host", "0.0.0.0", "--port", "5173" `
+  $process = Start-Process -FilePath $node -ArgumentList "`"$vite`"", "preview", "--host", "0.0.0.0", "--port", "5173" `
     -WorkingDirectory $web -PassThru -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $LogDir "web.out.log") `
     -RedirectStandardError (Join-Path $LogDir "web.err.log")
+  Set-Content -LiteralPath (Join-Path $InstallRoot "config\web.pid") -Value $process.Id -Encoding ASCII
+  return $process
+}
+function Start-Caddy {
+  if (-not (Test-Path -LiteralPath $caddyConfig -PathType Leaf)) {
+    Log "FAIL: HTTPS is enabled but the Caddy configuration is missing"
+    exit 1
+  }
+  $env:XDG_DATA_HOME = $caddyData
+  Log "Starting HTTPS proxy"
+  $process = Start-Process -FilePath $caddyExe -ArgumentList "run", "--config", "`"$caddyConfig`"", "--adapter", "caddyfile" `
+    -WorkingDirectory (Split-Path -Parent $caddyConfig) -PassThru -WindowStyle Hidden `
+    -RedirectStandardOutput (Join-Path $LogDir "proxy.out.log") `
+    -RedirectStandardError (Join-Path $LogDir "proxy.err.log")
+  Set-Content -LiteralPath (Join-Path $InstallRoot "config\proxy.pid") -Value $process.Id -Encoding ASCII
+  return $process
 }
 function Test-ApiLive {
   try {
@@ -78,10 +117,15 @@ function Test-ApiReady {
 }
 
 $apiProc = Start-Api
-$webProc = Start-Web
+$proxyProc = if ($TlsEnabled) { Start-Caddy } else { $null }
+if (-not $TlsEnabled) { $webProc = Start-Web }
 $apiStartedAt = Get-Date
 $apiStartupRetrySeconds = 45
-Log "API PID $($apiProc.Id), Web PID $($webProc.Id)"
+if ($TlsEnabled) {
+  Log "API PID $($apiProc.Id), HTTPS proxy PID $($proxyProc.Id)"
+} else {
+  Log "Legacy HTTP mode: API PID $($apiProc.Id), Web PID $($webProc.Id)"
+}
 
 while ($true) {
   Start-Sleep 15
@@ -100,5 +144,9 @@ while ($true) {
     $apiProc = Start-Api
     $apiStartedAt = Get-Date
   }
-  if ($webProc.HasExited) { Log "Web exited; restarting"; $webProc = Start-Web }
+  if ($TlsEnabled -and $proxyProc.HasExited) {
+    Log "HTTPS proxy exited; restarting"
+    $proxyProc = Start-Caddy
+  }
+  if (-not $TlsEnabled -and $webProc.HasExited) { Log "Web exited; restarting"; $webProc = Start-Web }
 }
