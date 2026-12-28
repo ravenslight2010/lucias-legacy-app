@@ -828,6 +828,8 @@ function Protect-InstallFiles {
   }
   $configRoot = Join-Path $InstallRoot "config"
   $configEntries = @(Get-ChildItem -LiteralPath $configRoot -Force -Recurse)
+  $logEntries = @(Get-ChildItem -LiteralPath $LogDir -Force -Recurse)
+  $protectedEntries = @($configEntries + $logEntries)
   $rules = @(
     "*S-1-5-18:(OI)(CI)F",
     "*S-1-5-32-544:(OI)(CI)F"
@@ -846,9 +848,9 @@ function Protect-InstallFiles {
   }
   & icacls.exe $configRoot /inheritance:r /grant:r $configRules /T /C 1>$null
   if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to server secrets." }
-  # Recursive inheritance flags do not replace the explicit access needed by
-  # this setup process for already-existing secret files such as .env.
-  foreach ($entry in $configEntries) {
+  # Recursive inheritance flags do not replace explicit access needed by this
+  # setup process for existing config and log files such as .env and setup.log.
+  foreach ($entry in $protectedEntries) {
     $currentUserRule = if ($entry.PSIsContainer) {
       "*${currentSid}:(OI)(CI)F"
     } else {
@@ -856,7 +858,7 @@ function Protect-InstallFiles {
     }
     & icacls.exe $entry.FullName /grant:r $currentUserRule 1>$null
     if ($LASTEXITCODE -ne 0) {
-      Fail "Could not preserve installer access to protected configuration files."
+      Fail "Could not preserve installer access to protected configuration and log files."
     }
   }
   Set-Content -LiteralPath $markerPath -Value "SYSTEM, Administrators, and installer account full; standard Users read/execute only." -Encoding ASCII

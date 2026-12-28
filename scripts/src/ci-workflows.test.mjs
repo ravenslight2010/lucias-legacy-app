@@ -168,6 +168,8 @@ test("HTTPS setup keeps protected configuration available to its installer accou
   assert.match(configure, /icacls\.exe \$entry\.FullName \/grant:r \$currentUserRule/);
   assert.match(setup, /WindowsIdentity\]::GetCurrent\(\)\.User\.Value/);
   assert.match(setup, /\$configRules \+= "\*\$\{currentSid\}:\(OI\)\(CI\)F"/);
+  assert.match(setup, /Get-ChildItem -LiteralPath \$LogDir -Force -Recurse/);
+  assert.match(setup, /\$protectedEntries = @\(\$configEntries \+ \$logEntries\)/);
   assert.match(setup, /"\*\$\{currentSid\}:F"/);
   assert.match(setup, /icacls\.exe \$entry\.FullName \/grant:r \$currentUserRule/);
   assert.match(
