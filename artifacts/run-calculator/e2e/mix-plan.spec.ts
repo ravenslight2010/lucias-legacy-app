@@ -1158,13 +1158,10 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         timeout: 10_000,
       });
       // The network response arrives before the profile reconciler updates
-      // its scoped cache. When shared records are ready the status component
-      // is absent, so count first instead of auto-waiting on textContent().
-      await expect.poll(async () => {
-        const status = page.getByTestId("shared-records-status");
-        if (await status.count() === 0) return "";
-        return (await status.textContent()) ?? "";
-      }, { timeout: 20_000 }).not.toContain("Setup profiles");
+      // its scoped cache. Wait for the reconciler's positive ready signal before
+      // selecting a profile; the shared-records warning is absent when ready.
+      await expect(page.getByTestId("shared-records-profile-readiness"))
+        .toHaveAttribute("data-state", "ready", { timeout: 20_000 });
       const emptyDayStartBody = await emptyDayStartResponse.json() as {
         applied?: boolean;
         consumed?: number;

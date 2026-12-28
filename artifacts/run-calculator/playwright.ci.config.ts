@@ -1,13 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
-import { resolveChromiumExecutable } from "./e2e/chromium";
 import { playwrightBaseConfig } from "./playwright.base.config";
 
 // Each GitHub shard has its own PostgreSQL service, API and web process.
 // Do not load the legacy release-evidence reporter: it assumes one complete
 // serial run, and its retention infrastructure is not part of this archive.
 // CI reports are test results, not signed/retained production release evidence.
-// Use the browser installed by CI when provided, and the workspace's system
-// Chromium for local triage.
+// Honor an optional Chromium path for CI and local triage. WebKit CI imports
+// this config and strips Chromium launch options, so do not resolve a binary
+// eagerly while loading this shared config.
 export default defineConfig({
   ...playwrightBaseConfig,
   // Keep the CI runner concurrency unchanged; shard distribution is controlled
@@ -29,7 +29,13 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
-        launchOptions: { executablePath: resolveChromiumExecutable() },
+        ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+          ? {
+            launchOptions: {
+              executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+            },
+          }
+          : {}),
       },
     },
   ],

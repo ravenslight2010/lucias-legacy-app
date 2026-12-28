@@ -408,7 +408,7 @@ test("Windows browser web servers receive environment values without POSIX shell
   assert.doesNotMatch(homeOpening, /NODE_ENV=development PORT=|VITE_API_PROXY_TARGET=\$\{/);
 });
 
-test("Chromium CI honors its executable while WebKit CI remains independent", () => {
+test("WebKit CI loads without Chromium while Chromium accepts an optional path", () => {
   const calculatorRoot = new URL("../../artifacts/run-calculator/", import.meta.url);
   const ciConfig = readFileSync(new URL("playwright.ci.config.ts", calculatorRoot), "utf8");
   const webkitConfig = readFileSync(
@@ -421,8 +421,8 @@ test("Chromium CI honors its executable while WebKit CI remains independent", ()
     "utf8",
   );
   assert.match(ciConfig, /playwrightBaseConfig/);
-  assert.match(ciConfig, /resolveChromiumExecutable/);
-  assert.match(ciConfig, /launchOptions: \{ executablePath: resolveChromiumExecutable\(\) \}/);
+  assert.match(ciConfig, /PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH/);
+  assert.doesNotMatch(ciConfig, /resolveChromiumExecutable/);
   assert.doesNotMatch(webkitConfig, /resolveChromiumExecutable|from "\.\/playwright\.config"/);
   assert.match(sharedConfig, /validateBrowserSpecSyntaxDirectory/);
   const releaseInventoryCheck = inventoryScript.slice(
