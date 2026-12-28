@@ -826,13 +826,20 @@ function Protect-InstallFiles {
     "*S-1-5-32-544:(OI)(CI)F",
     "*S-1-5-32-545:(OI)(CI)RX"
   )
+  $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  if ($installerSid -and $installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    $rules += "*${installerSid}:(OI)(CI)F"
+  }
   & icacls.exe $InstallRoot /inheritance:r /grant:r $rules /T /C 1>$null
   if ($LASTEXITCODE -ne 0) { Fail "Could not restrict write access to the host installation." }
   $configRoot = Join-Path $InstallRoot "config"
-  & icacls.exe $configRoot /inheritance:r /grant:r `
-    "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /T /C 1>$null
+  $configRules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
+  if ($installerSid -and $installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    $configRules += "*${installerSid}:(OI)(CI)F"
+  }
+  & icacls.exe $configRoot /inheritance:r /grant:r $configRules /T /C 1>$null
   if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to server secrets." }
-  Set-Content -LiteralPath $markerPath -Value "SYSTEM and Administrators full; standard Users read/execute only." -Encoding ASCII
+  Set-Content -LiteralPath $markerPath -Value "SYSTEM, Administrators, and the installing account full; standard Users read/execute only." -Encoding ASCII
   Info "Standard users can run the app and read logs, but cannot alter host files or read server secrets."
 }
 

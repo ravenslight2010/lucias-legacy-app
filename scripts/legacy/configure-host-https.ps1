@@ -25,6 +25,10 @@ function Ensure-Directory([string]$Path) {
 
 function Protect-Path([string]$Path, [bool]$IncludeUsers = $false, [bool]$Recursive = $false) {
   $rules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
+  $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  if ($installerSid -and $installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    $rules += "*${installerSid}:(OI)(CI)F"
+  }
   if ($IncludeUsers) { $rules += "*S-1-5-32-545:(OI)(CI)RX" }
   $arguments = @($Path, "/inheritance:r", "/grant:r") + $rules
   if ($Recursive) { $arguments += @("/T", "/C") }
