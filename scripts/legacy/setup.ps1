@@ -826,12 +826,16 @@ function Protect-InstallFiles {
     (Join-Path $configRoot ".env"),
     (Join-Path $configRoot "auth-token-secret.txt"),
     (Join-Path $configRoot "facility-code.txt"),
-    (Join-Path $configRoot "initial-manager.txt")
+    (Join-Path $configRoot "initial-manager.txt"),
+    (Join-Path $configRoot "postgres-password.txt"),
+    (Join-Path $configRoot "postgres-superuser.txt")
   )
-  $rules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
+  # These are files, not directories. Directory inheritance flags on a file ACE
+  # do not grant the authorized accounts access to the file itself.
+  $rules = @("*S-1-5-18:F", "*S-1-5-32-544:F")
   $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   if ($installerSid -and $installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
-    $rules += "*${installerSid}:(OI)(CI)F"
+    $rules += "*${installerSid}:F"
   }
   foreach ($secretFile in $secretFiles) {
     if (-not (Test-Path -LiteralPath $secretFile -PathType Leaf)) { continue }

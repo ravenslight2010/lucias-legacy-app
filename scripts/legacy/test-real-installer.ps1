@@ -732,10 +732,6 @@ try {
     @("-InstallRoot", $installRoot) (Join-Path $logRoot "baseline-revision.log")
   Assert ($exitCode -eq 0) "The baseline installed revision could not be recorded."
   Assert-Revision $installedRevisionPath $baselineSha
-  $acceptanceSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-  $envAcl = Get-Acl -LiteralPath (Join-Path $configRoot ".env")
-  Write-Output "Acceptance identity SID: $acceptanceSid"
-  Write-Output "Protected .env ACL SDDL: $($envAcl.Sddl)"
   $baselineConfig = @(Get-ConfigHashes)
 
   # The installed launcher is the route used by the scheduled SYSTEM updater.

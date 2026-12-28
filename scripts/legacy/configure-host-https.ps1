@@ -24,12 +24,15 @@ function Ensure-Directory([string]$Path) {
 }
 
 function Protect-Path([string]$Path, [bool]$IncludeUsers = $false, [bool]$Recursive = $false) {
-  $rules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
+  $isFile = Test-Path -LiteralPath $Path -PathType Leaf
+  $permission = if ($isFile) { "F" } else { "(OI)(CI)F" }
+  $readPermission = if ($isFile) { "RX" } else { "(OI)(CI)RX" }
+  $rules = @("*S-1-5-18:$permission", "*S-1-5-32-544:$permission")
   $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   if ($installerSid -and $installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
-    $rules += "*${installerSid}:(OI)(CI)F"
+    $rules += "*${installerSid}:$permission"
   }
-  if ($IncludeUsers) { $rules += "*S-1-5-32-545:(OI)(CI)RX" }
+  if ($IncludeUsers) { $rules += "*S-1-5-32-545:$readPermission" }
   $arguments = @($Path, "/inheritance:r", "/grant:r") + $rules
   if ($Recursive) { $arguments += @("/T", "/C") }
   & icacls.exe @arguments 1>$null

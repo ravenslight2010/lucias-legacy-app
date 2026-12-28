@@ -18,12 +18,16 @@ function Ensure-Directory([string]$Path) {
 }
 
 function Protect-Path([string]$Path) {
-  $rules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
+  $isFile = Test-Path -LiteralPath $Path -PathType Leaf
+  $permission = if ($isFile) { "F" } else { "(OI)(CI)F" }
+  $rules = @("*S-1-5-18:$permission", "*S-1-5-32-544:$permission")
   $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   if ($installerSid -and $installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
-    $rules += "*${installerSid}:(OI)(CI)F"
+    $rules += "*${installerSid}:$permission"
   }
-  & icacls.exe $Path /inheritance:r /grant:r $rules /T /C 1>$null
+  $arguments = @($Path, "/inheritance:r", "/grant:r") + $rules
+  if (-not $isFile) { $arguments += @("/T", "/C") }
+  & icacls.exe @arguments 1>$null
   if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to the encrypted backup configuration." }
 }
 
