@@ -160,6 +160,7 @@ async function main() {
 
     evidence = {
       browser: "Safari",
+      browserVersion: versionText,
       operatingSystem,
       runnerImage,
       webdriver: "Apple safaridriver",
@@ -175,7 +176,7 @@ async function main() {
       const summary = [
         "## Native Safari browser smoke: PASS",
         "",
-        "- Browser: native Safari (browser version validated)",
+        `- Browser: Safari ${evidence.browserVersion} (native WebDriver)`,
         `- Operating system: ${evidence.operatingSystem} (${evidence.runnerImage})`,
         "- Automation: Apple safaridriver (native Safari, not Playwright WebKit)",
         "- Evidence: calculator sign-in page rendered in the React app",

@@ -978,9 +978,11 @@ test("mobile coverage uses browser emulation and native Safari without device en
   assert.match(safariScript, /versionParts\.some\(\(part\) => !\/\^\\d\{1,3\}\$\/\.test\(part\)\)/);
   const safariEvidence = /evidence = \{([\s\S]*?)\n    \};/u.exec(safariScript)?.[1] ?? "";
   assert.ok(safariEvidence, "Safari artifact evidence has an explicit allow-listed shape");
+  assert.match(safariEvidence, /browserVersion:\s*versionText/);
+  assert.match(safariScript, /- Browser: Safari \$\{evidence\.browserVersion\} \(native WebDriver\)/);
   assert.doesNotMatch(
     safariEvidence,
-    /pageEvidence|versionText|versionParts|capabilities|userAgent|vendor|platform|title|bodyText/u,
+    /pageEvidence|versionParts|capabilities|userAgent|vendor|platform|title|bodyText/u,
   );
   assert.doesNotMatch(safariScript, /(?:title|userAgent|vendor|platform): pageEvidence/);
   assert.doesNotMatch(safariScript, /Diagnostic: \$\{message\}/);
