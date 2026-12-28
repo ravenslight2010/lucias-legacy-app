@@ -42,6 +42,16 @@ jobs:
           if ($profile.NetworkCategory -ne "Private") {
             throw "The Windows runner's test interface is not using the Private profile."
           }
+          $preexistingPort80 = @(Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue |
+            ForEach-Object {
+              $ownerId = $_.OwningProcess
+              $owner = Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+              $ownerName = if ($owner) { $owner.ProcessName } else { "unknown" }
+              Write-Host "Pre-existing TCP 80 listener: $($_.LocalAddress), PID $ownerId ($ownerName)."
+              [pscustomobject]@{ LocalAddress = $_.LocalAddress; OwningProcess = $ownerId }
+            })
+          Set-Content -LiteralPath "$env:RUNNER_TEMP\lucia-preexisting-port80.json" `
+            -Value (ConvertTo-Json -InputObject @($preexistingPort80)) -Encoding UTF8
       - name: Run the installer
         shell: cmd
         env:
@@ -85,10 +95,24 @@ jobs:
           if (-not $listeners -or @($listeners | Where-Object { $_.LocalAddress -notin @("127.0.0.1", "::1") }).Count -gt 0) {
             throw "The API listener is not restricted to loopback."
           }
-          foreach ($port in @(5173, 80)) {
-            if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
-              throw "Unexpected LAN service listener on TCP $port."
-            }
+          if (Get-NetTCPConnection -LocalPort 5173 -State Listen -ErrorAction SilentlyContinue) {
+            throw "Unexpected LAN service listener on TCP 5173."
+          }
+          $preexistingPort80 = @(Get-Content "$env:RUNNER_TEMP\lucia-preexisting-port80.json" -Raw | ConvertFrom-Json)
+          $unexpectedPort80 = @(Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue |
+            Where-Object {
+              $listener = $_
+              $known = @($preexistingPort80 | Where-Object {
+                $_.LocalAddress -eq $listener.LocalAddress -and $_.OwningProcess -eq $listener.OwningProcess
+              }).Count -gt 0
+              -not $known
+            })
+          if ($unexpectedPort80.Count -gt 0) {
+            $details = @($unexpectedPort80 | ForEach-Object {
+              $owner = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue
+              "$($_.LocalAddress), PID $($_.OwningProcess) ($($owner.ProcessName))"
+            }) -join "; "
+            throw "The installer added a LAN service listener on TCP 80: $details."
           }
           $postgresListeners = @(Get-NetTCPConnection -LocalPort 5432 -State Listen -ErrorAction SilentlyContinue)
           if (-not $postgresListeners) { throw "PostgreSQL is not listening locally." }

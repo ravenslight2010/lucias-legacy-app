@@ -23,6 +23,14 @@ if ($runnerProfile.NetworkCategory -eq "Public") {
 if ($runnerProfile.NetworkCategory -ne "Private") {
   throw "The Windows Actions runner's test interface could not be set to the Private profile."
 }
+$script:preexistingPort80Listeners = @(Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue |
+  ForEach-Object {
+    $ownerId = $_.OwningProcess
+    $owner = Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+    $ownerName = if ($owner) { $owner.ProcessName } else { "unknown" }
+    Write-Host "Pre-existing TCP 80 listener: $($_.LocalAddress), PID $ownerId ($ownerName)."
+    "$($_.LocalAddress)|$ownerId"
+  })
 
 $repository = [string]$env:GITHUB_REPOSITORY
 $headSha = ([string]$env:GITHUB_SHA).ToLowerInvariant()
@@ -404,10 +412,11 @@ function Assert-InstalledAppResources {
     Assert (@($listeners | Where-Object { $_.LocalAddress -notin @("127.0.0.1", "::1") }).Count -eq 0) `
       "The local service on TCP $port is reachable beyond loopback."
   }
-  foreach ($port in @(5173, 80)) {
-    Assert (@(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue).Count -eq 0) `
-      "An unexpected public web listener is active on TCP $port."
-  }
+  Assert (@(Get-NetTCPConnection -LocalPort 5173 -State Listen -ErrorAction SilentlyContinue).Count -eq 0) `
+    "An unexpected public web listener is active on TCP 5173."
+  $unexpectedPort80 = @(Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue |
+    Where-Object { "$($_.LocalAddress)|$($_.OwningProcess)" -notin $script:preexistingPort80Listeners })
+  Assert ($unexpectedPort80.Count -eq 0) "The installer added a public web listener on TCP 80."
 }
 
 function Start-ExistingPostgresService {
@@ -723,6 +732,10 @@ try {
     @("-InstallRoot", $installRoot) (Join-Path $logRoot "baseline-revision.log")
   Assert ($exitCode -eq 0) "The baseline installed revision could not be recorded."
   Assert-Revision $installedRevisionPath $baselineSha
+  $acceptanceSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $envAcl = Get-Acl -LiteralPath (Join-Path $configRoot ".env")
+  Write-Output "Acceptance identity SID: $acceptanceSid"
+  Write-Output "Protected .env ACL SDDL: $($envAcl.Sddl)"
   $baselineConfig = @(Get-ConfigHashes)
 
   # The installed launcher is the route used by the scheduled SYSTEM updater.
