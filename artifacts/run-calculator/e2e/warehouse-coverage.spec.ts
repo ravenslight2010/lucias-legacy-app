@@ -59,6 +59,56 @@ function trackPendingApiRequests(page: Page): () => Array<{
   }));
 }
 
+/**
+ * This two-page test verifies cross-device staging through the real sync
+ * stream. The failed WebKit run showed six same-origin SSE requests staying
+ * open while staging PUTs waited; keep unrelated inventory streams quiet.
+ */
+async function keepInventoryEventStreamsQuiet(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const NativeEventSource = window.EventSource;
+    const quietEventSource = (
+      url: string | URL,
+      init?: EventSourceInit,
+    ): EventSource => {
+      const source = new EventTarget() as unknown as EventSource & {
+        onopen: ((event: Event) => void) | null;
+        onmessage: ((event: MessageEvent) => void) | null;
+        onerror: ((event: Event) => void) | null;
+      };
+      let readyState = EventSource.OPEN;
+      Object.defineProperties(source, {
+        CONNECTING: { value: EventSource.CONNECTING },
+        OPEN: { value: EventSource.OPEN },
+        CLOSED: { value: EventSource.CLOSED },
+        readyState: { get: () => readyState },
+        url: { value: new URL(url, location.href).href },
+        withCredentials: { value: Boolean(init?.withCredentials) },
+      });
+      source.onopen = null;
+      source.onmessage = null;
+      source.onerror = null;
+      source.close = () => { readyState = EventSource.CLOSED; };
+      queueMicrotask(() => {
+        if (readyState !== EventSource.OPEN) return;
+        const event = new Event("open");
+        source.dispatchEvent(event);
+        source.onopen?.(event);
+      });
+      return source;
+    };
+    window.EventSource = new Proxy(NativeEventSource, {
+      construct(target, args) {
+        const [url, init] = args as [string | URL, EventSourceInit?];
+        if (new URL(url, location.href).pathname === "/api/inventory/events") {
+          return quietEventSource(url, init);
+        }
+        return Reflect.construct(target, args);
+      },
+    });
+  });
+}
+
 const fixture = {
   ingredientId: uniqueTestId("warehouse_ingredient"),
   ingredientName: `Warehouse E2E Cheese ${uniqueTestId("name")}`,
@@ -725,6 +775,7 @@ test("operator staging check and uncheck converge across devices and reload", as
     }
   });
   await page.setViewportSize({ width: 1440, height: 900 });
+  await keepInventoryEventStreamsQuiet(page);
   await openAuthenticated(page, staffToken);
   await expect(page.getByTestId("tab-warehouse")).toBeVisible();
   await page.getByTestId("tab-warehouse").click();
@@ -780,6 +831,7 @@ test("operator staging check and uncheck converge across devices and reload", as
   const peerContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
     const peerPage = await peerContext.newPage();
+    await keepInventoryEventStreamsQuiet(peerPage);
     const pendingPeerApiRequests = trackPendingApiRequests(peerPage);
     await openAuthenticated(peerPage, staffToken);
     await peerPage.getByTestId("tab-warehouse").click();

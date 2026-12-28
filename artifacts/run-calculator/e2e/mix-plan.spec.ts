@@ -1156,6 +1156,30 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         runOz: 1,
         pizzasPerCase: 8,
       });
+      // The app's orphan-profile cleanup correctly removes profiles whose
+      // brand is absent from the canonical Brands directory. Seed both halves
+      // of this fixture before the next app load so browser timing cannot make
+      // the profile appear valid in one engine and orphaned in another.
+      await db.query(
+        `INSERT INTO factory_kv (scope, key, value)
+         VALUES ('live', 'run-calc-brands', jsonb_build_array($1::text))
+         ON CONFLICT (scope, key) DO NOTHING`,
+        [brand2],
+      );
+      await db.query(
+        `UPDATE factory_kv
+            SET value = value || jsonb_build_array($1::text),
+                updated_at = NOW()
+          WHERE scope = 'live' AND key = 'run-calc-brands'
+            AND jsonb_typeof(value) = 'array'
+            AND NOT (value @> jsonb_build_array($1::text))`,
+        [brand2],
+      );
+      const seededBrands = await db.query<{ value: unknown }>(
+        "SELECT value FROM factory_kv WHERE scope = 'live' AND key = 'run-calc-brands'",
+      );
+      expect(Array.isArray(seededBrands.rows[0]?.value)).toBe(true);
+      expect(seededBrands.rows[0]?.value).toContain(brand2);
       const profileListPromise = page.waitForResponse(
         (response) =>
           response.request().method() === "GET" &&
