@@ -95,34 +95,46 @@ async function selectSettingsSubtab(
     await expect(tab).toHaveClass(/bg-primary\/15/);
     await expect(destination).toBeVisible();
   } catch (error) {
-    const navigation = await dialog.evaluate((element, targetLabel) => {
-      const knownTabs = new Set(["Dough", "Sauce", "Cheese", "Mix Recipes"]);
-      const buttons = Array.from(element.querySelectorAll("button"));
-      return {
-        targetLabel,
-        targetClass: buttons.find((button) =>
-          button.textContent?.trim() === targetLabel
-        )?.className ?? null,
-        activeRecipeTabs: buttons
-          .filter((button) => knownTabs.has(button.textContent?.trim() ?? ""))
-          .map((button) => ({
-            label: button.textContent?.trim() ?? "",
-            active: button.className.includes("bg-primary/15"),
-            disabled: button.disabled,
-          })),
-        recipesSectionActive: buttons.some((button) =>
-          button.textContent?.trim() === "Recipes"
-          && button.className.includes("bg-primary text-primary-foreground")
-        ),
-      };
-    }, label);
-    await test.info().attach("settings-subtab-selection-evidence.json", {
-      body: JSON.stringify({
-        ...navigation,
-        destinationVisible: await destination.isVisible().catch(() => false),
-      }, null, 2),
-      contentType: "application/json",
-    });
+    let navigation: Record<string, unknown> = { diagnostic: "unavailable" };
+    try {
+      navigation = await dialog.evaluate((element, targetLabel) => {
+        const knownTabs = new Set(["Dough", "Sauce", "Cheese", "Mix Recipes"]);
+        const buttons = Array.from(element.querySelectorAll("button"));
+        return {
+          targetLabel,
+          targetClass: buttons.find((button) =>
+            button.textContent?.trim() === targetLabel
+          )?.className ?? null,
+          activeRecipeTabs: buttons
+            .filter((button) => knownTabs.has(button.textContent?.trim() ?? ""))
+            .map((button) => ({
+              label: button.textContent?.trim() ?? "",
+              active: button.className.includes("bg-primary/15"),
+              disabled: button.disabled,
+            })),
+          recipesSectionActive: buttons.some((button) =>
+            button.textContent?.trim() === "Recipes"
+            && button.className.includes("bg-primary text-primary-foreground")
+          ),
+        };
+      }, label);
+    } catch {
+      navigation = { diagnostic: "dialog-evaluation-failed" };
+    }
+    let destinationVisible = false;
+    try {
+      destinationVisible = await destination.isVisible();
+    } catch {
+      // Keep the original assertion failure as the test result.
+    }
+    try {
+      await test.info().attach("settings-subtab-selection-evidence.json", {
+        body: JSON.stringify({ ...navigation, destinationVisible }, null, 2),
+        contentType: "application/json",
+      });
+    } catch {
+      // Diagnostics must never replace the original assertion failure.
+    }
     throw error;
   }
 }
