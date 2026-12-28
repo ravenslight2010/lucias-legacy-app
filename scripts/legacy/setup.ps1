@@ -803,8 +803,6 @@ function Install-LocalRootTrust {
   [Array]::Clear($certificateBytes, 0, $certificateBytes.Length)
   $certificate = Import-Certificate -FilePath $derPath -CertStoreLocation "Cert:\LocalMachine\Root" -ErrorAction Stop
   Remove-Item -LiteralPath $derPath -Force -ErrorAction SilentlyContinue
-  $statePath = Join-Path $programDataRoot "private\host.json"
-  $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
   $thumbprint = [string]$certificate.Thumbprint
   if (-not $thumbprint -and $certificate.PSObject.Properties["Thumbprint"]) {
     $thumbprint = [string]$certificate.Thumbprint
@@ -812,8 +810,10 @@ function Install-LocalRootTrust {
   if ($thumbprint -notmatch "^[A-Fa-f0-9]{40}$") {
     Fail "The local certificate thumbprint could not be recorded for uninstall."
   }
-  $state | Add-Member -NotePropertyName rootThumbprint -NotePropertyValue $thumbprint -Force
-  Set-Content -LiteralPath $statePath -Value ($state | ConvertTo-Json) -Encoding UTF8
+  # A certificate thumbprint is public metadata. Keep it beside the public root
+  # certificate so setup and uninstall never need to reopen private host state.
+  Set-Content -LiteralPath (Join-Path $programDataRoot "public\root-thumbprint.txt") `
+    -Value $thumbprint -Encoding ASCII
   Info "Installed the local certificate authority for this host account; the public root certificate is available for client setup."
 }
 

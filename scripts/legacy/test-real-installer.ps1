@@ -753,9 +753,9 @@ try {
   Wait-ForApplicationProbes
   $hostStatePath = Join-Path $env:ProgramData "LuciasLegacy\private\host.json"
   Assert (Test-Path -LiteralPath $hostStatePath -PathType Leaf) "The HTTPS host state is missing."
-  $hostState = Get-Content -LiteralPath $hostStatePath -Raw | ConvertFrom-Json
-  $hostRootThumbprint = [string]$hostState.rootThumbprint
-  Assert ($hostState.mode -eq "local" -and $hostRootThumbprint -match "^[A-Fa-f0-9]{40}$") `
+  $hostMode = (Get-Content -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\public\certificate-mode.txt") -Raw).Trim()
+  $hostRootThumbprint = (Get-Content -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\public\root-thumbprint.txt") -Raw).Trim()
+  Assert ($hostMode -eq "local" -and $hostRootThumbprint -match "^[A-Fa-f0-9]{40}$") `
     "The Windows acceptance install did not record its trusted local certificate authority."
   $sharedToolPaths = Get-SharedToolPaths
   Assert-InstalledAppResources
@@ -1210,9 +1210,7 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
         Assert ($reinstallRevisionExit -eq 0) "The reinstalled source revision could not be recorded."
         Assert-Revision $installedRevisionPath $headSha
         Wait-ForApplicationProbes
-        $reinstalledHostState = Get-Content -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\private\host.json") -Raw |
-          ConvertFrom-Json
-        $hostRootThumbprint = [string]$reinstalledHostState.rootThumbprint
+        $hostRootThumbprint = (Get-Content -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\public\root-thumbprint.txt") -Raw).Trim()
         Assert-InstalledAppResources
         $signinBody = @{
           username = $acceptanceUsername

@@ -250,7 +250,8 @@ Protect-Path $toolRoot $false
 Protect-Path $backupRoot $false $true
 Protect-Path $caddyData $false $true
 Protect-Path $logRoot $false $true
-Protect-Path (Join-Path $root "public") $true
+# Public LAN addresses and the public root certificate intentionally inherit
+# normal read access. Only private host state, tools, logs, and backups need ACLs.
 
 $configRoot = Join-Path $InstallRoot "config"
 if (-not (Test-Path -LiteralPath $configRoot -PathType Container)) {
@@ -355,9 +356,6 @@ Set-Content -LiteralPath (Join-Path $publicDirectory "host-address.txt") -Value 
 Set-Content -LiteralPath (Join-Path $publicDirectory "host-addresses.json") `
   -Value (ConvertTo-Json -InputObject @($hostState.addresses) -Compress) -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $publicDirectory "certificate-mode.txt") -Value $mode -Encoding ASCII
-Protect-Path (Join-Path $publicDirectory "host-address.txt") $true
-Protect-Path (Join-Path $publicDirectory "host-addresses.json") $true
-Protect-Path (Join-Path $publicDirectory "certificate-mode.txt") $true
 # The outer setup applies InstallRoot ACLs after firewall and application
 # verification. Do not lock config while those steps still read it.
 

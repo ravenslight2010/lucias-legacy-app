@@ -36,18 +36,24 @@ if ($backupArchives.Count -gt 0 -and -not $KeepBackups) {
   $answer = Read-Host "Delete the backup folder outside the install folder? Type YES to delete, or press Enter to keep it"
   $deleteBackups = $answer -ceq "YES"
 }
-$hostStatePath = Join-Path $programDataRoot "private\host.json"
-if (Test-Path -LiteralPath $hostStatePath -PathType Leaf) {
-  try {
-    $hostState = Get-Content -LiteralPath $hostStatePath -Raw | ConvertFrom-Json
-    $thumbprint = [string]$hostState.rootThumbprint
-    if ($thumbprint -match "^[A-Fa-f0-9]{40}$") {
-      Remove-Item -LiteralPath "Cert:\LocalMachine\Root\$thumbprint" -Force -ErrorAction SilentlyContinue
-      Info "Removed the local certificate authority trust added to this host."
+$thumbprintPath = Join-Path $programDataRoot "public\root-thumbprint.txt"
+$thumbprint = ""
+if (Test-Path -LiteralPath $thumbprintPath -PathType Leaf) {
+  $thumbprint = (Get-Content -LiteralPath $thumbprintPath -Raw).Trim()
+} else {
+  $hostStatePath = Join-Path $programDataRoot "private\host.json"
+  if (Test-Path -LiteralPath $hostStatePath -PathType Leaf) {
+    try {
+      $hostState = Get-Content -LiteralPath $hostStatePath -Raw | ConvertFrom-Json
+      $thumbprint = [string]$hostState.rootThumbprint
+    } catch {
+      Info "Could not read the recorded local certificate thumbprint; no unrecorded certificate was removed."
     }
-  } catch {
-    Info "Could not read the recorded local certificate thumbprint; no unrecorded certificate was removed."
   }
+}
+if ($thumbprint -match "^[A-Fa-f0-9]{40}$") {
+  Remove-Item -LiteralPath "Cert:\LocalMachine\Root\$thumbprint" -Force -ErrorAction SilentlyContinue
+  Info "Removed the local certificate authority trust added to this host."
 }
 Step "Stopping processes"
 $InstallRootFull = [IO.Path]::GetFullPath($InstallRoot).TrimEnd("\")
