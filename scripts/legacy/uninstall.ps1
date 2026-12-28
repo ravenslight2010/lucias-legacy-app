@@ -104,6 +104,7 @@ Remove-NetFirewallRule -DisplayName "Lucia Legacy mDNS 5353" -ErrorAction Silent
 Info "Removed firewall rules"
 Step "Removing host data and asking about backups"
 if (Test-Path -LiteralPath $programDataRoot -PathType Container) {
+  & icacls.exe $programDataRoot /reset /T /C 1>$null
   if ($deleteBackups) {
     Remove-Item -LiteralPath $backupRoot -Recurse -Force -ErrorAction SilentlyContinue
     Info "Deleted encrypted backups by request."
@@ -120,6 +121,10 @@ if (Test-Path -LiteralPath $programDataRoot -PathType Container) {
 }
 Step "Removing install folder"
 if (Test-Path $InstallRoot) {
+  # The installer deliberately protects host files and secrets. Once the user
+  # confirms uninstall, restore inherited ACLs long enough to remove this tree;
+  # do not relax the running application's permissions beforehand.
+  & icacls.exe $InstallRoot /reset /T /C 1>$null
   for ($attempt = 0; $attempt -lt 5 -and (Test-Path $InstallRoot); $attempt++) {
     Remove-Item -LiteralPath $InstallRoot -Recurse -Force -ErrorAction SilentlyContinue
     if (Test-Path $InstallRoot) { Start-Sleep -Seconds 1 }

@@ -252,7 +252,6 @@ $configRoot = Join-Path $InstallRoot "config"
 if (-not (Test-Path -LiteralPath $configRoot -PathType Container)) {
   New-Item -ItemType Directory -Path $configRoot -Force | Out-Null
 }
-Protect-Path $configRoot $false $true
 
 $existingState = $null
 if (Test-Path -LiteralPath $statePath -PathType Leaf) {
@@ -355,6 +354,9 @@ Set-Content -LiteralPath (Join-Path $publicDirectory "certificate-mode.txt") -Va
 Protect-Path (Join-Path $publicDirectory "host-address.txt") $true
 Protect-Path (Join-Path $publicDirectory "host-addresses.json") $true
 Protect-Path (Join-Path $publicDirectory "certificate-mode.txt") $true
+# Restrict application secrets only after every configuration update succeeds;
+# Set-Setting must be able to read and merge the existing .env on a fresh setup.
+Protect-Path $configRoot $false $true
 
 if ($mode -eq "domain") {
   if (-not (Test-Path -LiteralPath $renewScript -PathType Leaf)) {
