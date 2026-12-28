@@ -316,6 +316,12 @@ if ($mode -eq "domain") {
 }
 
 Write-CaddyConfiguration $mode $domain $lanAddress
+# Caddy's harmless formatting warning goes to stderr; normalize the file before
+# adaptation so strict PowerShell error handling sees only genuine failures.
+$null = & $caddyPath fmt --overwrite $caddyFile 2>$null
+if ($LASTEXITCODE -ne 0) {
+  throw "Caddy could not format the saved HTTPS configuration."
+}
 $validationOutput = & $caddyPath adapt --config $caddyFile --adapter caddyfile 2>&1
 if ($LASTEXITCODE -ne 0) {
   throw "Caddy rejected the saved HTTPS configuration."

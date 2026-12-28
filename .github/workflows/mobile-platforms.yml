@@ -14,7 +14,7 @@ concurrency:
 jobs:
   macos-native-safari:
     name: Native Safari on macOS
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 35
     steps:
       - name: Check out source
@@ -40,6 +40,8 @@ jobs:
         run: sudo safaridriver --enable
         shell: bash
       - name: Verify the calculator in native Safari
+        env:
+          NATIVE_SAFARI_RUNNER_IMAGE: macos-15-intel
         run: node scripts/src/native-safari-smoke.mjs
         shell: bash
       - name: Upload native Safari runtime evidence

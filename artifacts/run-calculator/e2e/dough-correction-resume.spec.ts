@@ -177,7 +177,7 @@ async function configureLineSetup(page: Page): Promise<void> {
   await setNumberField(page, "input-freezerTime", "0");
   // Keep the one-tray Dough pause well beyond the next Packaging case
   // boundary, including its client/server scheduling margin.
-  await setNumberField(page, "input-doughballsPerTray", "20");
+  await setNumberField(page, "input-doughballsPerTray", "24");
   await setNumberField(page, "input-doughBatchYield", "4");
   await waitForCanonicalRunValues(page, {
     casesNeeded: 200,
@@ -197,7 +197,7 @@ async function configureLineSetup(page: Page): Promise<void> {
     ["input-pizzasPerCase", "1"],
     ["input-casesPerSkid", "10"],
     ["input-freezerTime", "0"],
-    ["input-doughballsPerTray", "20"],
+    ["input-doughballsPerTray", "24"],
     ["input-doughBatchYield", "4"],
   ] as const) {
     await expect(page.getByTestId(testId)).toHaveValue(expected);

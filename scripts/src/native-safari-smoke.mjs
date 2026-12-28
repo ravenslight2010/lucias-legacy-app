@@ -12,6 +12,9 @@ const evidencePath = path.join(
 const appUrl = "http://127.0.0.1:4180/sign-in";
 const webdriverUrl = "http://127.0.0.1:4444";
 const sessionIdPattern = /^[\w-]+$/;
+const operatingSystem =
+  process.env.RUNNER_OS ?? (process.platform === "darwin" ? "macOS" : process.platform);
+const runnerImage = process.env.NATIVE_SAFARI_RUNNER_IMAGE ?? "unknown";
 
 function delay(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -157,8 +160,8 @@ async function main() {
 
     evidence = {
       browser: "Safari",
-      operatingSystem: "macOS",
-      runnerImage: "macos-15",
+      operatingSystem,
+      runnerImage,
       webdriver: "Apple safaridriver",
       appUrl,
       browserIdentityVerified: true,
@@ -173,7 +176,7 @@ async function main() {
         "## Native Safari browser smoke: PASS",
         "",
         "- Browser: native Safari (browser version validated)",
-        `- Operating system: macOS (${evidence.runnerImage})`,
+        `- Operating system: ${evidence.operatingSystem} (${evidence.runnerImage})`,
         "- Automation: Apple safaridriver (native Safari, not Playwright WebKit)",
         "- Evidence: calculator sign-in page rendered in the React app",
       ].join("\n");
@@ -196,7 +199,7 @@ try {
     const fs = await import("node:fs/promises");
     await fs.appendFile(
       process.env.GITHUB_STEP_SUMMARY,
-      "\n## Native Safari browser smoke: FAIL\n\n- Operating system: macOS (macos-15)\n- Diagnostic: See the step log for the specific failure.\n",
+      `\n## Native Safari browser smoke: FAIL\n\n- Operating system: ${operatingSystem} (${runnerImage})\n- Diagnostic: See the step log for the specific failure.\n`,
     );
   }
   process.exitCode = 1;

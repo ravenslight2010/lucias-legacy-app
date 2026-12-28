@@ -368,6 +368,11 @@ test("Sauce and Dough live cards work at a phone viewport", async ({ page }) => 
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
   await selectCanonicalFixtureRun(page, fixture.runId);
+  await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
+    "aria-label",
+    "Sync status: Confirmed",
+    { timeout: 20_000 },
+  );
   await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible();
 
   await page.getByTestId("tab-sauce").click();
@@ -854,6 +859,53 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   await expect.poll(readCanonicalStock, { timeout: 8_000 }).toBeCloseTo(stockAfterRefill, 2);
   await expect.poll(readApp1BatchesOnLine, { timeout: 8_000 })
     .toBeCloseTo(batchesBeforeRefill + 1, 2);
+  const syncStatusButton = page.getByTestId("sync-status-button");
+  try {
+    await expect(syncStatusButton).toHaveAttribute(
+      "aria-label",
+      "Sync status: Confirmed",
+      { timeout: 15_000 },
+    );
+  } catch (error) {
+    const pendingOutbox = await page.evaluate(() => {
+      const prefix = "run-calculator:operational-intent-outbox:v1:pending:";
+      const records: Array<Record<string, unknown>> = [];
+      for (let index = 0; index < localStorage.length; index++) {
+        const key = localStorage.key(index);
+        if (!key?.startsWith(prefix)) continue;
+        try {
+          const item = JSON.parse(localStorage.getItem(key) ?? "null") as Record<string, unknown> | null;
+          if (!item) continue;
+          records.push({
+            action: item.action,
+            state: item.state,
+            hasFailure: typeof item.failure === "string" && item.failure.length > 0,
+            attempts: item.attempts,
+          });
+        } catch {
+          records.push({ state: "unreadable" });
+        }
+      }
+      return records.slice(0, 20);
+    });
+    await testInfo.attach("frontline-sync-settle-diagnostics.json", {
+      body: Buffer.from(JSON.stringify({
+        syncStatus: await syncStatusButton.getAttribute("aria-label"),
+        manualSectionEvents: manualSectionNetworkEvidence.slice(-20)
+          .map((event) => event.split(" failed:")[0]),
+        lifecycleEvents: lifecycleNetworkEvidence.slice(-40).map((event) => ({
+          phase: event.phase,
+          method: event.method,
+          path: event.path,
+          status: event.status,
+        })),
+        pendingOutbox,
+        data: "Synthetic fixture diagnostics; payloads and credentials omitted.",
+      }, null, 2)),
+      contentType: "application/json",
+    }).catch(() => {});
+    throw error;
+  }
   // Confirm the manual correction against real server time before using
   // accelerated server ticks; synthetic future ticks would correctly fail
   // the API's correction-anchor validation.

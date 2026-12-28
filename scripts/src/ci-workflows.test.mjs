@@ -135,6 +135,22 @@ test("Windows installer extracts full SHA-512 checksums before SHA-256 prefixes"
   assert.match(source, /if \(\$expected\.Length -eq 128\) \{ "SHA512" \} else \{ "SHA256" \}/);
 });
 
+test("Windows installer formats the Caddyfile before adapting it", () => {
+  const source = readFileSync(
+    new URL("../../scripts/legacy/configure-host-https.ps1", import.meta.url),
+    "utf8",
+  );
+  const formatIndex = source.indexOf("& $caddyPath fmt --overwrite $caddyFile 2>$null");
+  const adaptIndex = source.indexOf(
+    "$validationOutput = & $caddyPath adapt --config $caddyFile --adapter caddyfile 2>&1",
+  );
+  assert.ok(formatIndex >= 0 && formatIndex < adaptIndex);
+  assert.match(
+    source,
+    /if \(\$LASTEXITCODE -ne 0\) \{\s*throw "Caddy could not format the saved HTTPS configuration\."/,
+  );
+});
+
 test("Windows installer checks cancel stale runs for the same workflow ref", () => {
   const workflow = read("windows-installer.yml");
   assert.match(
@@ -926,11 +942,14 @@ test("mobile coverage uses browser emulation and native Safari without device en
     "the mobile workflow must not duplicate the PWA workflow's WebKit coverage",
   );
   const safariJob = mobileWorkflow.slice(safariStart);
-  assert.match(safariJob, /runs-on: macos-15\s/);
+  assert.match(safariJob, /runs-on: macos-15-intel\s/);
+  assert.match(safariJob, /NATIVE_SAFARI_RUNNER_IMAGE: macos-15-intel/);
   assert.match(mobileWorkflow, /safaridriver --enable/);
   assert.match(mobileWorkflow, /native-safari-smoke\.mjs/);
   assert.doesNotMatch(mobileWorkflow, /physical-devices|DEVICE_WS_ENDPOINT/);
   const safariScript = readFileSync(new URL("./native-safari-smoke.mjs", import.meta.url), "utf8");
+  assert.match(safariScript, /const operatingSystem =\s*process\.env\.RUNNER_OS/);
+  assert.match(safariScript, /const runnerImage = process\.env\.NATIVE_SAFARI_RUNNER_IMAGE \?\? "unknown"/);
   assert.match(safariScript, /browserName: "safari"/);
   assert.match(safariScript, /browserVersion/);
   assert.match(safariScript, /async function waitForApplicationPage\(sessionId, timeoutMs = 15_000\)/);
