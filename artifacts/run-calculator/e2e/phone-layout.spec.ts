@@ -379,6 +379,11 @@ async function assertRunActionTouchTarget(
 ): Promise<void> {
   await expect(control, `${name} should be visible`).toBeVisible();
   await control.scrollIntoViewIfNeeded();
+  // AlertDialogContent opens with zoom-in-95. Measure the actual touch target
+  // after that transition reaches its final scale, not during the 41.8px frame.
+  await expect.poll(async () => (await control.boundingBox())?.height ?? 0, {
+    message: `${name} should finish its opening transition before measurement`,
+  }).toBeGreaterThanOrEqual(44);
   const box = await control.boundingBox();
   const viewport = page.viewportSize();
 

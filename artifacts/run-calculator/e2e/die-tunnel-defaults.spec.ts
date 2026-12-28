@@ -122,6 +122,21 @@ async function waitForCanonicalRunValues(
   }).toBe(true);
 }
 
+async function waitForSyncWritesToSettle(page: Page): Promise<void> {
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Confirmed",
+    { timeout: 25_000 },
+  );
+  await syncStatus.click();
+  await expect(
+    page.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 25_000 });
+  await syncStatus.click();
+}
+
 async function seedDieTypes(): Promise<void> {
   const db = new Client({
     connectionString: requireIsolatedTestDatabase("die tunnel defaults fixture"),
@@ -263,8 +278,10 @@ test.describe("run-form die defaults and split timer", () => {
       })());
     });
     // The first edit creates the server record for a fresh blank run. Wait for
-    // that receipt before the remaining setup edits can see a stale seed frame.
+    // the server row and its client receipt before the remaining setup edits
+    // can see a stale seed frame.
     await waitForCanonicalRunValues(page, runId, { casesNeeded: 50 });
+    await waitForSyncWritesToSettle(page);
     await page.getByRole("spinbutton", { name: "Crusts Per Cycle", exact: true }).fill("2");
     await page.getByRole("spinbutton", { name: "Cycle Speed (cyc/min)", exact: true }).fill("10");
     await page.getByRole("spinbutton", { name: "Speed Adjustment", exact: true }).fill("1");
@@ -272,13 +289,66 @@ test.describe("run-form die defaults and split timer", () => {
     const pizzasPerCase = page.getByRole("spinbutton", { name: "Pizzas Per Case", exact: true });
     await pizzasPerCase.fill("12");
     await page.getByRole("spinbutton", { name: "Cases Per Skid", exact: true }).fill("10");
+    await waitForSyncWritesToSettle(page);
 
     const pressOven = page.getByLabel("Press / Oven transit (min)");
     const frontline = page.getByLabel("Frontline transit (min)");
     await pressOven.fill("0.1");
     await expect(pressOven).toHaveValue("0.1");
     await frontline.fill("0.1");
-    await expect(frontline).toHaveValue("0.1");
+    try {
+      await expect(frontline).toHaveValue("0.1");
+    } catch (error) {
+      await Promise.all(syncResponseEvidence);
+      const localState = await page.evaluate((id) => {
+        const read = (key: string): Record<string, unknown> => {
+          try {
+            return JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;
+          } catch {
+            return {};
+          }
+        };
+        try {
+          const values = read(`run-calc-run-${id}`);
+          const fieldVersionsByRun = read("run-calc-runvalues-field-versions");
+          const fieldVersions = fieldVersionsByRun[id] as Record<string, unknown> | undefined;
+          const pendingByRun = read(`run-calc-runvalues-local-edits:${id}`);
+          return {
+            values: {
+              pressOvenMin: values.pressOvenMin ?? null,
+              frontlineMin: values.frontlineMin ?? null,
+            },
+            fieldVersions: fieldVersions ? {
+              pressOvenMin: fieldVersions.pressOvenMin ?? null,
+              frontlineMin: fieldVersions.frontlineMin ?? null,
+            } : null,
+            pendingFields: {
+              pressOvenMin: pendingByRun.pressOvenMin ?? null,
+              frontlineMin: pendingByRun.frontlineMin ?? null,
+            },
+            updatedAt: read("run-calc-runvalues-updated")[id] ?? null,
+          };
+        } catch {
+          return null;
+        }
+      }, runId);
+      const evidence = {
+        visibleValues: {
+          pressOvenMin: await pressOven.inputValue().catch(() => null),
+          frontlineMin: await frontline.inputValue().catch(() => null),
+        },
+        localState,
+        syncStatus: await page.getByTestId("sync-status-button")
+          .getAttribute("aria-label").catch(() => null),
+        syncWriteEvidence,
+      };
+      console.error("Die tunnel input revert evidence:", JSON.stringify(evidence));
+      await test.info().attach("die-tunnel-input-revert-evidence.json", {
+        body: JSON.stringify(evidence, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     await frontline.blur();
     let lastServerEvidence: Record<string, unknown> | null = null;
     try {
@@ -365,12 +435,15 @@ test.describe("run-form die defaults and split timer", () => {
         pressOvenMin: await pressOven.inputValue().catch(() => null),
         frontlineMin: await frontline.inputValue().catch(() => null),
       };
+      const failureEvidence = {
+        lastServerEvidence,
+        localEvidence,
+        formEvidence,
+        syncWriteEvidence,
+      };
+      console.error("Die tunnel save sync evidence:", JSON.stringify(failureEvidence));
       await test.info().attach("die-tunnel-save-evidence.json", {
-        body: JSON.stringify(
-          { lastServerEvidence, localEvidence, formEvidence, syncWriteEvidence },
-          null,
-          2,
-        ),
+        body: JSON.stringify(failureEvidence, null, 2),
         contentType: "application/json",
       });
       throw error;

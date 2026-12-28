@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   AuthorizedBrowserFixtures,
   DEFAULT_MANAGER_CAPABILITIES,
@@ -21,6 +21,17 @@ function signupCode(): string {
     throw new Error("STAFF_SIGNUP_CODE must be configured for the Schedule picker journey.");
   }
   return code;
+}
+
+async function usesTouchPicker(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const primaryCoarse = window.matchMedia("(pointer: coarse)").matches;
+    const anyCoarse = window.matchMedia("(any-pointer: coarse)").matches;
+    const primaryFine = window.matchMedia("(pointer: fine)").matches;
+    return primaryCoarse
+      || anyCoarse && !primaryFine
+      || (navigator.maxTouchPoints ?? 0) > 0 && !primaryFine;
+  });
 }
 
 test("Saved Schedule date, brand, and cases survive a reload @focused-only", async ({
@@ -114,15 +125,17 @@ test("Saved Schedule date, brand, and cases survive a reload @focused-only", asy
     await tomorrowButton.click();
     await expect(dialog.getByTestId("schedule-date-trigger")).toHaveAttribute("data-date-value", date);
 
-    const brandTrigger = dialog.getByRole("combobox", { name: "Schedule brand", exact: true })
-      .or(dialog.getByRole("button", { name: "Schedule brand", exact: true }));
-    if (await brandTrigger.evaluate((element) => element.tagName === "SELECT")) {
-      await expect(brandTrigger.locator("option", { hasText: brand })).toHaveCount(1, { timeout: 25_000 });
-      await brandTrigger.selectOption(brand);
-    } else {
-      await brandTrigger.click();
+    const brandSelect = dialog.locator('select[aria-label="Schedule brand"]');
+    const brandButton = dialog.getByRole("button", { name: "Schedule brand", exact: true });
+    if (await usesTouchPicker(page)) {
+      await expect(brandButton).toBeVisible();
+      await brandButton.click();
       await page.getByRole("dialog", { name: "Schedule brand", exact: true })
         .getByRole("option", { name: brand, exact: true }).click({ timeout: 25_000 });
+    } else {
+      await expect(brandSelect).toBeVisible();
+      await expect(brandSelect.locator("option", { hasText: brand })).toHaveCount(1, { timeout: 25_000 });
+      await brandSelect.selectOption(brand);
     }
     // The editor has one run; break controls are time inputs, not spinbuttons.
     const casesInput = dialog.getByTestId("schedule-cases-needed");
@@ -154,10 +167,11 @@ test("Saved Schedule date, brand, and cases survive a reload @focused-only", asy
     await expect(dayCard).toBeVisible({ timeout: 25_000 });
     await dayCard.getByRole("button", { name: "Edit", exact: true }).click();
     await expect(dialog.getByTestId("schedule-date-trigger")).toHaveAttribute("data-date-value", date);
-    if (await brandTrigger.evaluate((element) => element.tagName === "SELECT")) {
-      await expect(brandTrigger).toHaveValue(brand);
+    if (await usesTouchPicker(page)) {
+      await expect(dialog.getByRole("button", { name: "Schedule brand", exact: true }))
+        .toContainText(brand);
     } else {
-      await expect(brandTrigger).toContainText(brand);
+      await expect(dialog.locator('select[aria-label="Schedule brand"]')).toHaveValue(brand);
     }
     await expect(casesInput).toHaveValue(String(cases));
   } finally {

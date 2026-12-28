@@ -116,11 +116,13 @@ async function selectSettingsSubtab(
         ),
       };
     }, label);
+    const evidence = {
+      ...navigation,
+      destinationVisible: await destination.isVisible().catch(() => false),
+    };
+    console.error("Settings subtab selection evidence:", JSON.stringify(evidence));
     await test.info().attach("settings-subtab-selection-evidence.json", {
-      body: JSON.stringify({
-        ...navigation,
-        destinationVisible: await destination.isVisible().catch(() => false),
-      }, null, 2),
+      body: JSON.stringify(evidence, null, 2),
       contentType: "application/json",
     });
     throw error;
@@ -1444,7 +1446,10 @@ test("a cheese batch weight edit reaches pending and scheduled runs but not the 
   await page
     .getByTestId("tab-run")
     .waitFor({ state: "attached", timeout: 25_000 });
-  await page.getByTestId("tab-frontline").click();
+  await waitForSyncWritesToSettle(page);
+  const frontlineTab = page.getByTestId("tab-frontline");
+  await frontlineTab.click();
+  await expect(frontlineTab).toHaveAttribute("data-state", "active");
   await expect(page.getByTestId("output-app1-batches")).toHaveText(
     "12.00 batches",
   );
@@ -1472,7 +1477,8 @@ test("a cheese batch weight edit reaches pending and scheduled runs but not the 
       { timeout: 20_000 },
     )
     .toEqual([expect.objectContaining({ ingredient: "Cheese", lbs: 20 })]);
-  await page.getByTestId("tab-frontline").click();
+  await frontlineTab.click();
+  await expect(frontlineTab).toHaveAttribute("data-state", "active");
   await expect(page.getByTestId("output-app1-batches")).toContainText("6.00");
 
   await page.getByTestId("tab-run").click();
@@ -1505,7 +1511,9 @@ test("a cheese batch weight edit reaches pending and scheduled runs but not the 
   await page
     .getByTestId("tab-frontline")
     .waitFor({ state: "attached", timeout: 25_000 });
-  await page.getByTestId("tab-frontline").click();
+  await waitForSyncWritesToSettle(page);
+  await frontlineTab.click();
+  await expect(frontlineTab).toHaveAttribute("data-state", "active");
   // The started run keeps its 20 lb recipe (6 batches). Frontline shows what
   // is still to make, so the 2 batches staged on the line at Start are excluded.
   await expect(page.getByTestId("output-app1-batches")).toHaveText(

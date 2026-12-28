@@ -112,6 +112,21 @@ async function openAuthenticated(page: Page, token: string): Promise<void> {
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
 }
 
+async function waitForSyncWritesToSettle(page: Page): Promise<void> {
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Confirmed",
+    { timeout: 25_000 },
+  );
+  await syncStatus.click();
+  await expect(
+    page.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 25_000 });
+  await syncStatus.click();
+}
+
 async function openInventory(page: Page, expectCoverage = true): Promise<void> {
   await page.locator('button[title="More"]').click();
   await page.getByRole("menuitem", { name: "Inventory", exact: true }).click();
@@ -669,6 +684,7 @@ test("operator staging check and uncheck converge across devices and reload", as
       + `Sanitized sync evidence: ${JSON.stringify({ syncStatus, syncDiagnostics })}`,
     );
   }
+  await waitForSyncWritesToSettle(page);
 
   const peerContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
@@ -680,6 +696,7 @@ test("operator staging check and uncheck converge across devices and reload", as
     await peerDetails.locator("summary").click();
     const peerStageButton = peerPage.getByTestId(`stage-${runId}-${material}__lbs`);
     await expect(peerStageButton).toHaveAttribute("aria-pressed", "true");
+    await waitForSyncWritesToSettle(peerPage);
 
     const peerSyncDiagnostics: Array<Record<string, string | number | boolean | null>> = [];
     const peerResponseEvidence: Promise<void>[] = [];
@@ -765,14 +782,16 @@ test("operator staging check and uncheck converge across devices and reload", as
       await expect.poll(readSavedStage, { timeout: 20_000 }).toBe("false");
     } catch (error) {
       await Promise.all(peerResponseEvidence);
+      const evidence = {
+        savedStage: await readSavedStage(),
+        peerButtonPressed: await peerStageButton.getAttribute("aria-pressed").catch(() => null),
+        peerSyncStatus: await peerPage.getByTestId("sync-status-button")
+          .getAttribute("aria-label").catch(() => null),
+        peerSyncDiagnostics,
+      };
+      console.error("Warehouse peer staging sync evidence:", JSON.stringify(evidence));
       await testInfo.attach("warehouse-peer-staging-sync-diagnostics.json", {
-        body: JSON.stringify({
-          savedStage: await readSavedStage(),
-          peerButtonPressed: await peerStageButton.getAttribute("aria-pressed").catch(() => null),
-          peerSyncStatus: await peerPage.getByTestId("sync-status-button")
-            .getAttribute("aria-label").catch(() => null),
-          peerSyncDiagnostics,
-        }, null, 2),
+        body: JSON.stringify(evidence, null, 2),
         contentType: "application/json",
       });
       throw error;
