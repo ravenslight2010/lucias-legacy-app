@@ -164,8 +164,12 @@ test("HTTPS setup keeps protected configuration available to its installer accou
   assert.match(configure, /WindowsIdentity\]::GetCurrent\(\)\.User\.Value/);
   assert.match(configure, /\$rules \+= "\*\$\{currentSid\}:\(OI\)\(CI\)F"/);
   assert.match(configure, /Protect-Path \$configRoot \$false \$true \$true/);
+  assert.match(configure, /"\*\$\{currentSid\}:F"/);
+  assert.match(configure, /icacls\.exe \$entry\.FullName \/grant:r \$currentUserRule/);
   assert.match(setup, /WindowsIdentity\]::GetCurrent\(\)\.User\.Value/);
   assert.match(setup, /\$configRules \+= "\*\$\{currentSid\}:\(OI\)\(CI\)F"/);
+  assert.match(setup, /"\*\$\{currentSid\}:F"/);
+  assert.match(setup, /icacls\.exe \$entry\.FullName \/grant:r \$currentUserRule/);
   assert.match(
     setup,
     /SYSTEM, Administrators, and installer account full; standard Users read\/execute only\./,

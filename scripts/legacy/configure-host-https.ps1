@@ -25,6 +25,8 @@ function Ensure-Directory([string]$Path) {
 
 function Protect-Path([string]$Path, [bool]$IncludeUsers = $false, [bool]$Recursive = $false, [bool]$IncludeCurrentUser = $false) {
   $rules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
+  $currentSid = $null
+  $currentUserEntries = @()
   if ($IncludeUsers) { $rules += "*S-1-5-32-545:(OI)(CI)RX" }
   if ($IncludeCurrentUser) {
     # Preserve setup's elevated identity after removing inherited access.
@@ -35,11 +37,27 @@ function Protect-Path([string]$Path, [bool]$IncludeUsers = $false, [bool]$Recurs
     if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
       $rules += "*${currentSid}:(OI)(CI)F"
     }
+    if ($Recursive -and (Test-Path -LiteralPath $Path -PathType Container)) {
+      $currentUserEntries = @(Get-ChildItem -LiteralPath $Path -Force -Recurse)
+    }
   }
   $arguments = @($Path, "/inheritance:r", "/grant:r") + $rules
   if ($Recursive) { $arguments += @("/T", "/C") }
   & icacls.exe @arguments 1>$null
   if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to $Path." }
+  # icacls applies inheritance flags while recursing, but existing files need
+  # a direct user ACE after their inherited permissions have been removed.
+  foreach ($entry in $currentUserEntries) {
+    $currentUserRule = if ($entry.PSIsContainer) {
+      "*${currentSid}:(OI)(CI)F"
+    } else {
+      "*${currentSid}:F"
+    }
+    & icacls.exe $entry.FullName /grant:r $currentUserRule 1>$null
+    if ($LASTEXITCODE -ne 0) {
+      throw "Could not preserve installer access to protected host files."
+    }
+  }
 }
 
 function Set-Setting([string]$Path, [string]$Name, [string]$Value) {
