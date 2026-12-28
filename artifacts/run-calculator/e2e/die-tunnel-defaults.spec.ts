@@ -279,6 +279,14 @@ test.describe("run-form die defaults and split timer", () => {
     const frontline = page.getByLabel("Frontline transit (min)");
     await pressOven.fill("0.1");
     await expect(pressOven).toHaveValue("0.1");
+    // Split the two edits at the same canonical boundary used for the initial
+    // run setup. Otherwise a response for the first half can arrive while the
+    // second half is still only in the rendered input and reset it before the
+    // autosave watch has captured it.
+    await expect.poll(() => syncWriteEvidence.some((entry) =>
+      entry.kind === "response"
+      && (entry.values as { pressOvenMin?: number } | null)?.pressOvenMin === 0.1
+    )).toBe(true);
     await frontline.fill("0.1");
     await expect(frontline).toHaveValue("0.1");
     await frontline.blur();
