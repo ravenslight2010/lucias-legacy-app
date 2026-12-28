@@ -690,8 +690,10 @@ try {
 
   $stage = "reading dispatched source revision"
   Write-Output "Acceptance stage: $stage"
+  $githubHeaders = @{ "User-Agent" = "lucia-legacy-windows-acceptance" }
+  if ($env:GITHUB_TOKEN) { $githubHeaders.Authorization = "Bearer $env:GITHUB_TOKEN" }
   $headCommit = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/commits/$headSha" `
-    -Headers @{ "User-Agent" = "lucia-legacy-windows-acceptance" }
+    -Headers $githubHeaders
   Assert (([string]$headCommit.sha).ToLowerInvariant() -eq $headSha) "GitHub returned a different test revision."
   Assert ($headCommit.parents.Count -ge 1) "GitHub did not provide a previous source revision."
   $baselineSha = ([string]$headCommit.parents[0].sha).ToLowerInvariant()
