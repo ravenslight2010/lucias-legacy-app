@@ -316,7 +316,17 @@ if ($mode -eq "domain") {
 }
 
 Write-CaddyConfiguration $mode $domain $lanAddress
-$validationOutput = & $caddyPath adapt --config $caddyFile --adapter caddyfile 2>$null
+# Windows PowerShell can turn any native stderr line into NativeCommandError
+# while preference is Stop, even when stderr is redirected. Caddy emits a
+# harmless formatting warning here; keep fatal exit-code validation without
+# allowing that warning to abort installation.
+$nativeErrorPreference = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+try {
+  $validationOutput = & $caddyPath adapt --config $caddyFile --adapter caddyfile 2>$null
+} finally {
+  $ErrorActionPreference = $nativeErrorPreference
+}
 if ($LASTEXITCODE -ne 0) {
   throw "Caddy rejected the saved HTTPS configuration."
 }
