@@ -1,15 +1,19 @@
 # Full-browser Playwright WebKit verification
 
-## Platform boundary
+## Evidence scope and platform boundaries
 
-The run links and timing tables in this file are historical Linux evidence for
-Playwright Chromium and Playwright WebKit. They do not verify Windows or branded
-browsers. The current workflow runs the shared cross-platform Playwright lanes
-on Linux and Windows. Google Chrome Stable and the disposable system-CA CSP
-harness have separate Linux-only jobs. Native Safari runs in its own macOS
-WebDriver smoke; it is not represented by Playwright WebKit. Consult the
-current run's job summaries and runner artifacts for that platform-specific
-evidence. No physical Android/iOS endpoint is required or covered.
+This file records hosted runs, their tested revisions, and the browser and
+operating-system evidence each run actually produced. Older entries are
+historical; only a completed run for the current pull-request head or `main`
+revision verifies that revision.
+
+The required full Playwright Chromium and WebKit regression shards run on both
+Linux and Windows. Firefox and branded Google Chrome Stable have separate
+Playwright lanes. A macOS WebKit PWA handoff and a native Safari WebDriver smoke
+are separate checks; Playwright WebKit is not Safari. Mobile layouts and PWA
+behavior use browser/device emulation. No physical Android or iOS endpoint is
+required or covered. Use each run's job summaries and retained artifacts for
+platform-specific evidence, and report cancelled or unavailable jobs as such.
 
 ## Previous 241-case WebKit calibration
 
@@ -698,5 +702,6 @@ foreground wake requests cannot return the newer value before the pending
 recovery state is observed. Both updated scenarios pass locally in the desktop
 Chromium project. The live-authority lane also now passes all eight native
 projects in run
-[47739946013](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47739946013);
-the sync-recovery lane is still running.
+[47739946013](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47739946013).
+That run later completed with the separate sync-recovery lane failing; it is
+not an active check.
