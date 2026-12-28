@@ -270,6 +270,39 @@ Windows. Most importantly, the macOS Playwright WebKit PWA emulation started
 three seconds after native Safari completed, obtained a runner, and passed.
 There were no cancelled jobs in this run.
 
+## Hosted run before the latest sync fixes
+
+[Readiness run 52205517264](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/52205517264)
+tested pull request head `f74ef967ba84fef3bc3ef0c0c9ca7ced6e6dfc50` on
+2026-12-28 (attempt 1) and ran for about **79m 11s**. All 94 job records
+completed: **86 succeeded, 8 failed, 0 cancelled, and 0 skipped**. The failures
+were seven browser jobs and the fail-closed readiness summary. The run predates
+the later sync-route, acknowledgement, and regression-test changes now carried
+by the rebased branch; it is diagnostic evidence, not verification of that
+current revision.
+
+The Linux Chromium matrix passed all four shards. The other full-browser
+results were:
+
+| Platform and engine | Shard result |
+| --- | --- |
+| Windows Chromium | 2/4 passed; shard 1 lost the split transit edit and shard 3 had two assertions fail |
+| Linux Playwright WebKit | 3/4 passed; shard 4 did not persist the split transit values |
+| Windows Playwright WebKit | 2/4 passed; shard 1 did not activate the Cheese settings tab and shard 4 did not persist a staging uncheck |
+
+Windows Chromium shard 3 also reported 12 later cases as not run after its
+earlier serial failures. This is test-level incomplete coverage, not a skipped
+workflow job; readiness remained failed. The focused Windows sync-recovery lane
+also hit a page-navigation race while dispatching wake signals, and the focused
+schedule-save lane reused a brand-control locator across a native-select to
+touch-picker change.
+
+The separate phone-touch emulation lanes on Linux and Windows, Firefox on both
+operating systems, branded Google Chrome, native Safari on macOS, macOS WebKit
+PWA emulation, and the macOS WebKit offline handoff all passed. These results
+identify the actual browser/platform checks and do not claim physical iOS or
+Android-device evidence.
+
 ## Accepted cold- and warm-cache verification
 
 Both final runs used commit `e2cb64d5a889a009481ec3465f3ad6035bbdd3f1` and the
