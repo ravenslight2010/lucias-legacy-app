@@ -11274,7 +11274,11 @@ export default function Home() {
   // substitutions, these live in synced day-state (NOT master data) and clear
   // at the daily reset. Each click records an explicit desired state and a
   // revision based on the last row version this device adopted.
-  const toggleStagedItem = useEvent((runId: string, rowKey: string) => {
+  const toggleStagedItem = useEvent((
+    runId: string,
+    rowKey: string,
+    checked: boolean,
+  ) => {
     const key = `${runId}::${rowKey}`;
     const currentDay = dayStateRef.current;
     const currentItems = currentDay.stagedItems ?? {};
@@ -11283,11 +11287,14 @@ export default function Home() {
       ? currentVersions[key]
       : undefined;
     const adoptedVersion = adoptedCanonicalSnapshotRef.current?.dayState.stagedItemVersions?.[key];
+    // Use the state shown by the row as the desired value. A peer's canonical
+    // snapshot can update the rendered row before a delayed event reads this
+    // synchronous ref; recomputing a toggle from that older value would undo
+    // the operator's visible uncheck.
     const localVersionIsAdopted = !!currentVersion
       && isStagedItemVersion(adoptedVersion)
       && adoptedVersion.operationId === currentVersion.operationId;
     const baseRevision = currentVersion?.revision ?? 0;
-    const checked = !currentItems[key];
     const operationId = genId();
     const newDs = {
       ...currentDay,

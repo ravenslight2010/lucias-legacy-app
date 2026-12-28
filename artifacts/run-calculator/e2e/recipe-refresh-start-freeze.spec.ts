@@ -91,8 +91,40 @@ async function selectSettingsSubtab(
     element.classList.contains("bg-primary/15"),
   );
   if (!alreadyActive) await tab.click();
-  await expect(tab).toHaveClass(/bg-primary\/15/);
-  await expect(destination).toBeVisible();
+  try {
+    await expect(tab).toHaveClass(/bg-primary\/15/);
+    await expect(destination).toBeVisible();
+  } catch (error) {
+    const navigation = await dialog.evaluate((element, targetLabel) => {
+      const knownTabs = new Set(["Dough", "Sauce", "Cheese", "Mix Recipes"]);
+      const buttons = Array.from(element.querySelectorAll("button"));
+      return {
+        targetLabel,
+        targetClass: buttons.find((button) =>
+          button.textContent?.trim() === targetLabel
+        )?.className ?? null,
+        activeRecipeTabs: buttons
+          .filter((button) => knownTabs.has(button.textContent?.trim() ?? ""))
+          .map((button) => ({
+            label: button.textContent?.trim() ?? "",
+            active: button.className.includes("bg-primary/15"),
+            disabled: button.disabled,
+          })),
+        recipesSectionActive: buttons.some((button) =>
+          button.textContent?.trim() === "Recipes"
+          && button.className.includes("bg-primary text-primary-foreground")
+        ),
+      };
+    }, label);
+    await test.info().attach("settings-subtab-selection-evidence.json", {
+      body: JSON.stringify({
+        ...navigation,
+        destinationVisible: await destination.isVisible().catch(() => false),
+      }, null, 2),
+      contentType: "application/json",
+    });
+    throw error;
+  }
 }
 
 async function closeSettingsDialog(
@@ -1033,6 +1065,12 @@ test("a delayed learned batch weight reaches future pending runs but preserves s
   await page
     .getByTestId("tab-run")
     .waitFor({ state: "attached", timeout: 25_000 });
+  // Mounting the tab does not prove the seeded canonical two-run snapshot has
+  // arrived. Establish that baseline before leaving Run for Setup.
+  await waitForSyncWritesToSettle(page);
+  await expect(
+    page.getByRole("button", { name: "Select run 2", exact: true }),
+  ).toBeVisible({ timeout: 25_000 });
 
   await page.getByRole("button", { name: /^More/ }).click();
   await page.getByRole("menuitem", { name: "Setup", exact: true }).click();
@@ -1071,7 +1109,12 @@ test("a delayed learned batch weight reaches future pending runs but preserves s
     await savedWeight;
     await refreshGate.observed;
 
-    await page.getByTestId("tab-run").click();
+    // The held profile refresh must not prevent navigation back to the run
+    // selector or remove the seeded second run.
+    await ensureRunTabActive(page);
+    await expect(
+      page.getByRole("button", { name: "Select run 2", exact: true }),
+    ).toBeVisible({ timeout: 25_000 });
     await page.getByRole("button", { name: "Select run 2" }).click();
     await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
 
