@@ -759,9 +759,9 @@ test("operator staging check and uncheck converge across devices and reload", as
         });
       })());
     });
-    await peerStageButton.click();
-    await expect(peerStageButton).toHaveAttribute("aria-pressed", "false");
     try {
+      await peerStageButton.click();
+      await expect(peerStageButton).toHaveAttribute("aria-pressed", "false");
       await expect.poll(readSavedStage, { timeout: 20_000 }).toBe("false");
     } catch (error) {
       await Promise.all(peerResponseEvidence);
