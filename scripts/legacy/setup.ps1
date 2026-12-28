@@ -1044,7 +1044,6 @@ if ($UpdateMode) {
   Progress "Legacy Update" 35 "Step 2 of 4" "Updating application"
   Install-App
   Install-Launchers
-  Protect-InstallFiles
   Progress "Legacy Update" 80 "Step 3 of 4" "Verifying installation"
   Register-StartupTask
   Verify
@@ -1069,7 +1068,6 @@ if ($UpdateMode) {
   New-AppShortcuts
   Configure-HostHttps
   Configure-HostBackups
-  Protect-InstallFiles
   Register-StartupTask
   Register-HostRestartTask
   Register-HostTray
@@ -1103,3 +1101,7 @@ $run = Join-Path $InstallRoot "run.ps1"
 if (Test-Path $run) { Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$run`""; Info "Launched run.ps1" }
 Progress-Done "Legacy Setup"
 Info "Setup complete. The app is running and will also start at system boot."
+# Apply restrictive ACLs only after setup has finished writing configuration,
+# logs, shortcuts, and verification output. SYSTEM tasks retain full access;
+# standard users keep read/execute access to the application and logs.
+Protect-InstallFiles
