@@ -27,6 +27,7 @@ function Protect-Path([string]$Path, [bool]$IncludeUsers = $false, [bool]$Recurs
   $rules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
   if ($IncludeUsers) { $rules += "*S-1-5-32-545:(OI)(CI)RX" }
   if ($IncludeCurrentUser) {
+    # Preserve setup's elevated identity after removing inherited access.
     $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     if ($currentSid -notmatch '^S-1-5-(?:\d+-)*\d+$') {
       throw "Could not identify the installer account for protected host files."

@@ -821,6 +821,7 @@ function Protect-InstallFiles {
   $markerPath = Join-Path $InstallRoot "config\permissions-secured.txt"
   if (Test-Path -LiteralPath $markerPath -PathType Leaf) { return }
   Step "Protecting host files and secrets"
+  # Keep the setup identity able to verify the install after inheritance is removed.
   $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   if ($currentSid -notmatch '^S-1-5-(?:\d+-)*\d+$') {
     Fail "Could not identify the installer account for protected host files."
