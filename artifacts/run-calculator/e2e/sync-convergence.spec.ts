@@ -3241,10 +3241,24 @@ test(
       await peerContext.setOffline(false);
       // Playwright's WebKit offline toggle updates navigator.onLine but does
       // not consistently dispatch the foreground wake signals.
-      await peer.evaluate(() => {
-        window.dispatchEvent(new Event("online"));
-        window.dispatchEvent(new Event("focus"));
-      });
+      await expect.poll(async () => {
+        try {
+          await peer.evaluate(() => {
+            window.dispatchEvent(new Event("online"));
+            window.dispatchEvent(new Event("focus"));
+          });
+          return true;
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (/execution context was destroyed|frame was detached/i.test(message)) {
+            return false;
+          }
+          throw error;
+        }
+      }, {
+        timeout: 20_000,
+        message: "the peer did not accept foreground wake signals",
+      }).toBe(true);
       if (chromiumResetNavigation) {
         expect(
           await chromiumResetNavigation,
