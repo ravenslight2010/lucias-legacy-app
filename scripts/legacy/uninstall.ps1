@@ -21,6 +21,11 @@ foreach ($taskName in $taskNames) {
 Info "Removed the Lucia Legacy startup, update, backup, certificate, and restart tasks"
 $programDataRoot = Join-Path $env:ProgramData "LuciasLegacy"
 $backupRoot = Join-Path $programDataRoot "backups"
+# Private host state is deliberately protected during normal operation. The
+# confirmed uninstall must be able to read it before removing certificate trust.
+if (Test-Path -LiteralPath $programDataRoot -PathType Container) {
+  & icacls.exe $programDataRoot /reset /T /C 1>$null
+}
 $backupFiles = @(Get-ChildItem -LiteralPath $backupRoot -File -ErrorAction SilentlyContinue)
 $backupArchives = @($backupFiles | Where-Object { $_.Name -like "*.pgdump.enc" })
 $deleteBackups = $false
@@ -104,7 +109,6 @@ Remove-NetFirewallRule -DisplayName "Lucia Legacy mDNS 5353" -ErrorAction Silent
 Info "Removed firewall rules"
 Step "Removing host data and asking about backups"
 if (Test-Path -LiteralPath $programDataRoot -PathType Container) {
-  & icacls.exe $programDataRoot /reset /T /C 1>$null
   if ($deleteBackups) {
     Remove-Item -LiteralPath $backupRoot -Recurse -Force -ErrorAction SilentlyContinue
     Info "Deleted encrypted backups by request."

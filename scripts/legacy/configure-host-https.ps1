@@ -354,9 +354,8 @@ Set-Content -LiteralPath (Join-Path $publicDirectory "certificate-mode.txt") -Va
 Protect-Path (Join-Path $publicDirectory "host-address.txt") $true
 Protect-Path (Join-Path $publicDirectory "host-addresses.json") $true
 Protect-Path (Join-Path $publicDirectory "certificate-mode.txt") $true
-# Restrict application secrets only after every configuration update succeeds;
-# Set-Setting must be able to read and merge the existing .env on a fresh setup.
-Protect-Path $configRoot $false $true
+# The outer setup applies InstallRoot ACLs after firewall and application
+# verification. Do not lock config while those steps still read it.
 
 if ($mode -eq "domain") {
   if (-not (Test-Path -LiteralPath $renewScript -PathType Leaf)) {
