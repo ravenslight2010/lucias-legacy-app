@@ -87,7 +87,8 @@ async function saveEditorValue(
     })(),
   );
   await input.fill(value);
-  await input.press("Tab");
+  await input.blur();
+  await expect(input).not.toBeFocused();
   const response = await responsePromise;
   expect(response.status()).toBe(200);
   const body = await response.json() as {

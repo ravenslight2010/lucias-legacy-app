@@ -65,7 +65,7 @@ mkdir -p "$socket_dir"
 database_port="$(free_port)"
 api_port="$(free_port)"
 web_port="$(free_port)"
-database="run_calc_browser_$$"
+database="run_calc_browser_e2e_$$"
 
 cleanup() {
   if [[ -d "$data_dir" ]]; then

@@ -97,6 +97,7 @@ test("focused browser scripts use the disposable local browser runner", () => {
   assert.match(runner, /mktemp -d .*run-calc-browser-suite/);
   assert.match(runner, /--auth-local=trust --auth-host=trust/);
   assert.match(runner, /postgresql:\/\/postgres@127\.0\.0\.1:/);
+  assert.match(runner, /database="run_calc_browser_e2e_\$\$"/);
   assert.match(runner, /trap cleanup EXIT/);
   assert.match(runner, /E2E_APPROVED_DESTRUCTIVE_MODE=1/);
   assert.match(runner, /--filter @workspace\/db run push/);
