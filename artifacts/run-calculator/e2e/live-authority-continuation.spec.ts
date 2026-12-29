@@ -452,6 +452,7 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
       // holding the real request so the 25-second delivery deadline is not
       // consumed by unrelated readiness checks.
       await settleCompetingEditor(a.page);
+      await expect(a.page.getByTestId("input-casesNeeded")).toHaveValue("500");
       await a.page.getByTestId("tab-packaging").click({ timeout: ACTION_TIMEOUT });
       await expect(a.page.getByTestId("text-casesOnCurrentSkid")).toHaveText("0");
       await b.page.getByTestId("tab-packaging").click({ timeout: ACTION_TIMEOUT });
