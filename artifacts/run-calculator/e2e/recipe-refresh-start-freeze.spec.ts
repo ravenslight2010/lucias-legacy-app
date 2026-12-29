@@ -1102,9 +1102,21 @@ test("a delayed learned batch weight reaches future pending runs but preserves s
   let batchWeightAcknowledged = false;
   const markBatchWeightAcknowledged = (response: Response) => {
     if (
-      response.url().includes("/api/ingredient-batch-weights") &&
-      response.request().method() === "POST" &&
-      response.status() === 200
+      !response.url().endsWith("/api/ingredient-batch-weights") ||
+      response.request().method() !== "POST" ||
+      response.status() !== 200
+    ) {
+      return;
+    }
+    const payload = response.request().postDataJSON() as {
+      weights?: Array<{ name?: string; lbs?: number }>;
+    };
+    if (
+      payload.weights?.some(
+        (row) =>
+          row.name?.trim().toLowerCase() === ingredient.toLowerCase() &&
+          Number(row.lbs) === 12,
+      )
     ) {
       batchWeightAcknowledged = true;
     }
@@ -1115,12 +1127,7 @@ test("a delayed learned batch weight reaches future pending runs but preserves s
     () => batchWeightAcknowledged,
   );
   try {
-    const savedWeight = page.waitForResponse(
-      (response) =>
-        response.url().includes("/api/ingredient-batch-weights") &&
-        response.request().method() === "POST" &&
-        response.status() === 200,
-    );
+    const savedWeight = waitForBatchWeightWrite(page, ingredient, 12);
     await batchWeight.fill("12");
     await batchWeight.blur();
     await savedWeight;
@@ -1137,6 +1144,16 @@ test("a delayed learned batch weight reaches future pending runs but preserves s
 
     await refreshGate.release();
 
+    // Future-run fan-out starts only after the authoritative profile save is
+    // acknowledged. Verify that prerequisite separately so a slow scheduled
+    // write cannot be mistaken for a failed learned-weight save.
+    await expect
+      .poll(
+        async () =>
+          (await readServerProfileValue(page, brand, flavor))?.app1BatchLbs,
+        { timeout: 25_000 },
+      )
+      .toBe(12);
     await expect
       .poll(
         async () =>
@@ -1462,6 +1479,9 @@ test("a cheese batch weight edit reaches pending and scheduled runs but not the 
     .getByTestId("tab-run")
     .waitFor({ state: "attached", timeout: 25_000 });
   await waitForSyncWritesToSettle(page);
+  // Transport settlement does not prove the seeded run and its values have
+  // hydrated. Establish that canonical baseline before deriving Frontline rows.
+  await selectCanonicalFixtureRun(page, currentRunId);
   const frontlineTab = page.getByTestId("tab-frontline");
   await frontlineTab.click();
   await expect(frontlineTab).toHaveAttribute("data-state", "active");

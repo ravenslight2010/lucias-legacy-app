@@ -38,7 +38,7 @@ export const LiveDoughTabContent = memo(function LiveDoughTabContent() {
     calc, calcSource, serverCalc, operationalSnapshotReceipt, nowTime,
     showBatchDue, setShowBatchDue,
     autoTrackProgress, autoTrackSuggestion,
-    tickDueRefs, doughAutoSuppressUntilRef,
+    fireAutoTrackNow, tickDueRefs, doughAutoSuppressUntilRef,
     isDoughTimerPaused, pauseDoughTimers, resumeDoughTimers,
     nextRunPrepActive, packagingDrainActive, detectPackagingSpeedDrift,
   } = useLiveRun();
@@ -175,10 +175,7 @@ export const LiveDoughTabContent = memo(function LiveDoughTabContent() {
                          show={manualOverrideBannerShow(autoTrackProgress, autoTrackSuggestion, doughAutoSuppressUntilRef.current)}
                         station="Dough"
                         minsLeft={suppressedMinsLeftNow}
-                         onResume={() => {
-                           doughAutoSuppressUntilRef.current = 0;
-                           resumeDoughTimers();
-                         }}
+                         onResume={() => { doughAutoSuppressUntilRef.current = 0; fireAutoTrackNow("dough"); }}
                       />
                       <div className="rounded-lg border border-border/50 bg-card/60 px-4 py-3 mb-3">
                           <div className="flex items-center justify-between mb-2">
