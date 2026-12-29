@@ -148,15 +148,18 @@ test("Windows installer CI installs the checked revision and starts PostgreSQL b
   assert.ok(setup.indexOf("Ensure-PostgresService -Bin $bin") < setup.indexOf("$pwFile"));
 });
 
-test("Windows installer rejects application responses over plaintext HTTP without treating HTTP.sys as the app", () => {
+test("Windows installer detects calculator responses over plaintext HTTP without treating HTTP.sys as the app", () => {
   const workflow = read("windows-installer.yml");
   assert.match(workflow, /foreach \(\$port in @\(5173\)\)/);
   assert.match(workflow, /\$httpHandler\.AllowAutoRedirect = \$false/);
   assert.match(workflow, /\$httpHandler\.UseProxy = \$false/);
+  assert.match(workflow, /\$httpHandler\.AutomaticDecompression = \[System\.Net\.DecompressionMethods\]::All/);
   assert.match(workflow, /foreach \(\$hostName in @\("localhost", \$httpsUri\.Host\)\)/);
   assert.match(workflow, /http:\/\/\$hostName\$path/);
   assert.match(workflow, /foreach \(\$path in @\("\/", "\/api\/livez"\)\)/);
-  assert.match(workflow, /The application returned an unexpected plaintext HTTP response/);
+  assert.match(workflow, /'<title>\\s\*Production Run Calculator\\s\*<\/title>'/);
+  assert.match(workflow, /'"probe"\\s\*:\\s\*"liveness"'/);
+  assert.match(workflow, /The calculator application returned an unexpected plaintext HTTP response/);
   assert.match(workflow, /\$redirect\.Scheme -eq "https"/);
   assert.match(workflow, /catch \[System\.Net\.Http\.HttpRequestException\]/);
   assert.match(workflow, /catch \[System\.Threading\.Tasks\.TaskCanceledException\]/);

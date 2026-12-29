@@ -255,8 +255,7 @@ test("marked profile selects Crust for a new run, not an already-started run", a
 
   await page.getByRole("button", { name: "New Run", exact: true }).click();
   await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
-  // Do not type into the picker while its recipe lookup is blocked; the new
-  // run must stay unselected until the explicit retry reloads canonical data.
+  // A new run stays blank until the operator explicitly selects its identity.
   await expect.poll(() => blockedBootstrapRequests, {
     timeout: 10_000,
     message: "the recipe status lookup should remain blocked until retry",
@@ -265,7 +264,12 @@ test("marked profile selects Crust for a new run, not an already-started run", a
   await expect(crustButton).not.toHaveClass(/bg-background/);
   await expect(page.locator('input[placeholder="Flavor…"]')).toHaveValue("");
 
-  // A failed canonical read must not apply a plausible but wrong profile.
+  // An explicit profile selection waits for canonical recipe data. A failed
+  // read must leave the new run's values and line mode unapplied.
+  await selectBrandAndFlavor(page, brand, flavor);
+  await expect(doughButton).toHaveClass(/bg-background/);
+  await expect(crustButton).not.toHaveClass(/bg-background/);
+  await expect(page.locator('input[placeholder="Flavor…"]')).toHaveValue("");
   releaseBootstrap();
   await expect(page.getByText("Profile not applied", { exact: true })).toBeVisible({
     timeout: 30_000,
