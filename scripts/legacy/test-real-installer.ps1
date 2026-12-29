@@ -551,7 +551,9 @@ function Invoke-HostBackupRestoreAcceptance {
   $previousTargetUrl = $env:RESTORE_TARGET_DATABASE_URL
   $previousPassphraseFile = $env:BACKUP_ENCRYPTION_PASSPHRASE_FILE
   $previousInlinePassphrase = $env:BACKUP_ENCRYPTION_PASSPHRASE
+  $previousPath = $env:Path
   try {
+    $env:Path = "$(Split-Path -Parent $createdb);$env:Path"
     $env:DATABASE_URL = $sourceDatabaseUrl
     $env:RESTORE_TARGET_DATABASE_URL = $restoreDatabaseUrl
     $env:BACKUP_ENCRYPTION_PASSPHRASE_FILE = $passphraseFile
@@ -591,6 +593,7 @@ function Invoke-HostBackupRestoreAcceptance {
     else { $env:BACKUP_ENCRYPTION_PASSPHRASE_FILE = $previousPassphraseFile }
     if ($null -eq $previousInlinePassphrase) { Remove-Item Env:BACKUP_ENCRYPTION_PASSPHRASE -ErrorAction SilentlyContinue }
     else { $env:BACKUP_ENCRYPTION_PASSPHRASE = $previousInlinePassphrase }
+    $env:Path = $previousPath
     Remove-Item -LiteralPath $passphraseFile -Force -ErrorAction SilentlyContinue
   }
   Write-Output "The SYSTEM encrypted backup verified and restored into a separate database."
