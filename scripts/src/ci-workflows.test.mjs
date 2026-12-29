@@ -95,6 +95,18 @@ test("Windows installer CI installs the checked revision and starts PostgreSQL b
   assert.ok(setup.indexOf("Ensure-PostgresService -Bin $bin") < setup.indexOf("$pwFile"));
 });
 
+test("Windows setup reapplies secret ACLs when uninstall retained its marker", () => {
+  const setup = readFileSync(new URL("../../scripts/legacy/setup.ps1", import.meta.url), "utf8");
+  const protection = setup.slice(
+    setup.indexOf("function Protect-InstallFiles"),
+    setup.indexOf("function New-AppShortcuts"),
+  );
+
+  assert.match(protection, /permissions-secured\.txt/);
+  assert.ok(!protection.includes("if (Test-Path -LiteralPath $markerPath -PathType Leaf) { return }"));
+  assert.match(protection, /icacls\.exe \$secretFile \/inheritance:r \/grant:r/);
+});
+
 test("pull requests automatically review dependencies and run Windows installer acceptance", () => {
   const dependencyReview = read("dependency-review.yml");
   const installerAcceptance = read("windows-installer-acceptance.yml");

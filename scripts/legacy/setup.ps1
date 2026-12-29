@@ -819,7 +819,8 @@ function Install-LocalRootTrust {
 
 function Protect-InstallFiles {
   $markerPath = Join-Path $InstallRoot "config\permissions-secured.txt"
-  if (Test-Path -LiteralPath $markerPath -PathType Leaf) { return }
+  # Uninstall can reset inherited ACLs while retaining this marker and the
+  # configuration. Reapply protection on every setup instead of trusting it.
   Step "Protecting server secrets"
   $configRoot = Join-Path $InstallRoot "config"
   $secretFiles = @(
