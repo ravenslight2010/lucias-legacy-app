@@ -520,6 +520,7 @@ function Invoke-HostBackupRestoreAcceptance {
   $databasePassword = (Get-Content -LiteralPath (Join-Path $configRoot "postgres-password.txt") -Raw).Trim()
   $superPasswordPath = Join-Path $configRoot "postgres-superuser.txt"
   $adminPasswordCandidates = @()
+  if ($env:PGPASSWORD) { $adminPasswordCandidates += $env:PGPASSWORD }
   if (Test-Path -LiteralPath $superPasswordPath -PathType Leaf) {
     $adminPasswordCandidates += (Get-Content -LiteralPath $superPasswordPath -Raw).Trim()
   }
