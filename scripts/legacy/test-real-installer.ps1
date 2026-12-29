@@ -107,7 +107,8 @@ function Get-LanClientUrl {
   if (-not (Test-Path -LiteralPath $addressesPath -PathType Leaf)) {
     throw "The installer did not publish HTTPS client addresses."
   }
-  $addresses = @(Get-Content -LiteralPath $addressesPath -Raw | ConvertFrom-Json)
+  $savedAddresses = Get-Content -LiteralPath $addressesPath -Raw | ConvertFrom-Json
+  $addresses = @($savedAddresses)
   foreach ($candidate in $addresses) {
     $uri = $null
     $ip = $null
