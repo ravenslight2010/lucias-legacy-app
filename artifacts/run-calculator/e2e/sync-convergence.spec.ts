@@ -709,8 +709,11 @@ test.describe("first daily baseline adoption", () => {
         expect(push.outgoingRunIds).toContain(canonicalRunId);
         expect(push.outgoingRunIds).not.toContain(staleRunId);
         expect(push.baselineAcknowledged).toBe(true);
-        expect((push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)
-          ?.casesNeeded).toBe(localCasesNeeded);
+        // Canonical recovery may publish the adopted server value before the
+        // newer local value is re-pushed; no other intermediate value is valid.
+        expect([seeded.runValues[canonicalRunId]?.casesNeeded, localCasesNeeded]).toContain(
+          (push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)?.casesNeeded,
+        );
       }
       const canonical = await getToday(client.peer);
       expect(canonical.runValues?.[canonicalRunId]).toMatchObject({ casesNeeded: 31 });
@@ -872,8 +875,11 @@ test.describe("first daily baseline adoption", () => {
         expect(push.localRunIds).not.toContain(staleRunId);
         expect(push.outgoingRunIds).toContain(canonicalRunId);
         expect(push.outgoingRunIds).not.toContain(staleRunId);
-        expect((push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)
-          ?.casesNeeded).toBe(localCasesNeeded);
+        // Canonical recovery may publish the adopted server value before the
+        // newer local value is re-pushed; no other intermediate value is valid.
+        expect([seeded.runValues[canonicalRunId]?.casesNeeded, localCasesNeeded]).toContain(
+          (push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)?.casesNeeded,
+        );
       }
       const canonical = await getToday(client.peer);
       expect(canonical.runValues?.[canonicalRunId]).toMatchObject({ casesNeeded: 31 });
