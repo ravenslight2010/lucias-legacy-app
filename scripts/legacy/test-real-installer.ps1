@@ -110,13 +110,11 @@ function Get-LanClientUrl {
   $addresses = @(Get-Content -LiteralPath $addressesPath -Raw | ConvertFrom-Json)
   foreach ($candidate in $addresses) {
     $uri = $null
-    if (-not [Uri]::TryCreate([string]$candidate, [UriKind]::Absolute, [ref]$uri) -or
-        $uri.Scheme -ne "https" -or $uri.Port -ne 443 -or $uri.UserInfo -or
-        $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -ne "/") {
-      continue
-    }
     $ip = $null
-    if ([Net.IPAddress]::TryParse($uri.Host, [ref]$ip) -and $ip.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork) {
+    if ([Uri]::TryCreate([string]$candidate, [UriKind]::Absolute, [ref]$uri) -and
+        $uri.Scheme -eq "https" -and
+        [Net.IPAddress]::TryParse($uri.Host, [ref]$ip) -and
+        $ip.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork) {
       return $uri.GetLeftPart([UriPartial]::Authority)
     }
   }
