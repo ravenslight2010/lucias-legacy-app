@@ -391,8 +391,9 @@ function Assert-InstalledAppResources {
   Assert (Test-Path -LiteralPath (Join-Path $installRoot "app\package.json")) "The installed app payload is missing."
   Assert (Test-Path -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\public\local-root-ca.crt")) `
     "The local client certificate file is missing."
-  $hostAddresses = @(Get-Content -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\public\host-addresses.json") -Raw |
-    ConvertFrom-Json)
+  $savedHostAddresses = Get-Content -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\public\host-addresses.json") -Raw |
+    ConvertFrom-Json
+  $hostAddresses = @($savedHostAddresses)
   Assert ($hostAddresses -contains "https://lucia.local") "The optional local HTTPS name is missing."
   Assert (Get-LanClientUrl) "The direct private HTTPS address is missing."
   Assert (Test-Path -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\backups")) `
