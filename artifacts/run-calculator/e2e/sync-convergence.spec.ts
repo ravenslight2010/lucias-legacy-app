@@ -1746,7 +1746,16 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     expect(peerPulls).toBeLessThan(20);
     expect(peerWrites).toBeLessThan(20);
     expect(peerPutOutcomes).toHaveLength(peerWrites);
-    expect(peerPutOutcomes.every((outcome) => outcome.status === 200 && outcome.phase !== "unclassified")).toBe(true);
+    const expectedOfflineFailures = new Set([
+      "Load request cancelled",
+      "net::ERR_ABORTED",
+      "net::ERR_INTERNET_DISCONNECTED",
+    ]);
+    expect(peerPutOutcomes.every((outcome) =>
+      outcome.phase !== "unclassified" && (
+        outcome.status === 200
+        || (outcome.status === 0 && expectedOfflineFailures.has(outcome.failure ?? ""))
+      ))).toBe(true);
     // `unchanged` compares the request's cached baseSnapshotId, not canonical
     // content before/after the write. The storage header also reports writes
     // of identical documents. Require the actual returned canonical fingerprint
