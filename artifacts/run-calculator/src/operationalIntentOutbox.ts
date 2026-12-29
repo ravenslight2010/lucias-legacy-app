@@ -561,29 +561,32 @@ async function submitManualSectionNow(input: {
         ...(input.operation ? { operation: input.operation, correctionGeneration: input.correctionGeneration } : {}),
       }),
     });
+    if (response.status === 400 || response.status === 409 || response.status === 422) {
+      // The status alone makes delivery terminal. Fence the command before
+      // reading the body so a stalled response stream cannot leave it pending
+      // and eligible for replay. The body can add detail and canonical values.
+      terminalRejection = {
+        record: { ...pendingRecord, deliveryState: "rejected" as const },
+        result: response.status === 409 ? "conflicted" : "validation-rejected",
+      };
+      persistTerminalRejection();
+    }
     let body: Record<string, unknown> = {};
     try {
       const parsed: unknown = await response.json();
       if (isRecord(parsed)) body = parsed;
     } catch {}
-    if (response.status === 400 || response.status === 409 || response.status === 422) {
-      // Persist the server's terminal decision under the identity that sent the
-      // request before checking whether the visible session changed in flight.
-      // The record remains scoped to the captured owner, and canonical adoption
-      // or UI notices still require that owner to be active below.
+    if (terminalRejection) {
       const code: ManualSectionRejectionCode | undefined =
         isManualSectionRejectionCode(body.code) ? body.code : undefined;
-      const rejectedRecord = {
-        ...pendingRecord,
-        deliveryState: "rejected" as const,
-        ...(code ? { failure: code } : {}),
-      };
-      terminalRejection = {
-        record: rejectedRecord,
-        ...(code ? { code } : {}),
-        result: response.status === 409 ? "conflicted" : "validation-rejected",
-      };
-      persistTerminalRejection();
+      if (code) {
+        terminalRejection = {
+          ...terminalRejection,
+          record: { ...terminalRejection.record, failure: code },
+          code,
+        };
+        persistTerminalRejection();
+      }
     }
     if (!identityIsCurrent()) return "identity-mismatch";
     if (response.ok) {

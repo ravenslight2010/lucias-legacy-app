@@ -179,6 +179,49 @@ describe("operational intent outbox", () => {
     });
   });
 
+  it("records a terminal rejection before the response body finishes", async () => {
+    const data = canonicalData({ runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } } });
+    let releaseBody!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        releaseBody = () => {
+          controller.enqueue(new TextEncoder().encode(JSON.stringify({
+            ...confirmed("conflicted", data),
+            code: "section_changed",
+          })));
+          controller.close();
+        };
+      },
+    });
+    const fetcher = vi.fn().mockResolvedValue(new Response(body, { status: 409 }));
+    vi.stubGlobal("fetch", fetcher);
+
+    const submission = submitManualSection({
+      id: "delayed-conflict-body",
+      runId: "run-1",
+      section: "dough",
+      observedGeneration: "run-1:100",
+      baseRevision: 2,
+      values: { traysOnLine: 3, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    });
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    const key = "run-calculator:manual-section-pending:v1:live:operator-1:delayed-conflict-body";
+    const retainedBeforeBody = JSON.parse(localStorage.getItem(key) ?? "null");
+    releaseBody();
+
+    expect(await submission).toBe("conflicted");
+    expect(retainedBeforeBody).toMatchObject({
+      id: "delayed-conflict-body",
+      deliveryState: "rejected",
+    });
+    expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({
+      deliveryState: "rejected",
+      failure: "section_changed",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("does not let a queued duplicate erase a retained terminal rejection", async () => {
     const data = canonicalData({ runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } } });
     const conflictResponse = () => new Response(JSON.stringify({
