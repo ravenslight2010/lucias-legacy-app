@@ -639,7 +639,8 @@ test("manager Dough corrections resume without a catch-up write", async ({
   expect(correctedTrays).toBeLessThan(currentTrays);
   const correctedDough = {
     traysOnLine: correctedTrays,
-    batchesReady: currentBatches > 0 ? Math.max(0, currentBatches - 1) : 2,
+    // The stepper clamps typed batch corrections to its supported maximum.
+    batchesReady: currentBatches > 0 ? Math.max(0, Math.min(3, currentBatches - 1)) : 2,
   };
   const doughControlDiagnostics = await page.evaluate((targetRunId) => {
     const host = window as typeof window & { __doughTimerControlObservations?: unknown[] };

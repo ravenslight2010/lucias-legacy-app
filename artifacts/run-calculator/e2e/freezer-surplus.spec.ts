@@ -227,8 +227,8 @@ async function seedFivePendingRuns(
   const values = Object.fromEntries(runIds.map((id) => [id, {
     ...DEFAULT_VALUES,
     casesNeeded: 1_000,
-    // Avoid landing on a full-skid boundary before the early progress sample.
-    casesPerSkid: 5,
+    // Five-case progress batches must cross the skid boundary with a remainder.
+    casesPerSkid: 6,
     skidsCompleted: 0,
     casesOnCurrentSkid: 0,
     pizzasPerCase: 1,
