@@ -231,13 +231,16 @@ test("HTTPS setup preserves installer access to required protected files", () =>
     );
   }
   assert.match(setup, /WindowsIdentity\]::GetCurrent\(\)\.User\.Value/);
-  assert.match(setup, /\$configRules \+= "\*\$\{currentSid\}:\(OI\)\(CI\)F"/);
-  assert.match(setup, /icacls\.exe \$InstallRoot \/grant "\*\$\{currentSid\}:F" \/T \/C/);
-  assert.match(setup, /icacls\.exe \$configRoot \/grant "\*\$\{currentSid\}:F" \/T \/C/);
-  assert.match(
-    setup,
-    /SYSTEM, Administrators, and installer account full; standard Users read\/execute only\./,
+  assert.match(setup, /\$rules = @\("\*S-1-5-18:F", "\*S-1-5-32-544:F"\)/);
+  assert.match(setup, /icacls\.exe \$secretFile \/inheritance:r \/grant:r \$rules/);
+  assert.doesNotMatch(setup, /icacls\.exe \$InstallRoot \/inheritance:r/);
+  assert.match(setup, /Server secrets restricted to SYSTEM, Administrators, and the installing account\./);
+  const protection = setup.slice(
+    setup.indexOf("function Protect-InstallFiles"),
+    setup.indexOf("function New-AppShortcuts"),
   );
+  assert.ok(!protection.includes("if (Test-Path -LiteralPath $markerPath -PathType Leaf) { return }"),
+    "Reinstall must reapply secret ACLs even when uninstall retained the marker");
 });
 
 test("Windows installer checks cancel stale runs for the same workflow ref", () => {
@@ -333,6 +336,9 @@ test("one automatic orchestrator runs all gates on pull requests and main pushes
   const autoMerge = read("auto-merge.yml");
   assert.match(autoMerge, /workflows:\s*\["Legacy automated readiness"\]/);
   assert.match(autoMerge, /workflow_run\.event == 'pull_request'/);
+  assert.match(autoMerge, /gate_changes=\$\(gh api --paginate/);
+  assert.match(autoMerge, /startswith\("\.github\/workflows\/"\)/);
+  assert.match(autoMerge, /CI, readiness, or test-launcher changes require a human merge/);
   assert.match(autoMerge, /headRefOid == \$sha/);
   assert.match(autoMerge, /isDraft/);
   assert.match(autoMerge, /Draft pull requests are not auto-merged/);
@@ -1046,7 +1052,8 @@ test("mobile coverage uses browser emulation and native Safari without device en
   assert.match(safariScript, /versionParts\.some\(\(part\) => !\/\^\\d\{1,3\}\$\/\.test\(part\)\)/);
   const safariEvidence = /evidence = \{([\s\S]*?)\n    \};/u.exec(safariScript)?.[1] ?? "";
   assert.ok(safariEvidence, "Safari artifact evidence has an explicit allow-listed shape");
-  assert.match(safariEvidence, /browserVersion:\s*versionText/);
+  assert.match(safariEvidence, /browserVersion,\s*$/m);
+  assert.match(safariScript, /const browserVersion = versionParts\.map\(\(part\) => String\(Number\(part\)\)\)\.join\("\."\)/);
   assert.match(safariScript, /- Browser: Safari \$\{evidence\.browserVersion\} \(native WebDriver\)/);
   assert.doesNotMatch(
     safariEvidence,

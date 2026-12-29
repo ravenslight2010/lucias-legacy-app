@@ -148,6 +148,8 @@ async function main() {
     ) {
       throw new Error("Native Safari did not report a valid browser version.");
     }
+    // Persist only a canonical numeric version, never WebDriver-controlled text.
+    const browserVersion = versionParts.map((part) => String(Number(part))).join(".");
     if (!/Safari\//.test(pageEvidence.userAgent) || !/Apple/i.test(pageEvidence.vendor)) {
       throw new Error("The browser runtime did not identify native Safari.");
     }
@@ -160,7 +162,7 @@ async function main() {
 
     evidence = {
       browser: "Safari",
-      browserVersion: versionText,
+      browserVersion,
       operatingSystem,
       runnerImage,
       webdriver: "Apple safaridriver",

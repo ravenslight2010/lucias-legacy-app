@@ -127,6 +127,17 @@ function Invoke-InstallerPowerShell([string]$ScriptPath, [string[]]$Arguments, [
   }
 }
 
+function Invoke-InstallerUpdatePowerShell([string]$ScriptPath, [string[]]$Arguments, [string]$LogPath) {
+  $previousUpdateMode = $env:LUCIA_LEGACY_UPDATE_MODE
+  try {
+    $env:LUCIA_LEGACY_UPDATE_MODE = "1"
+    Invoke-InstallerPowerShell $ScriptPath (@($Arguments) + @("-UpdateMode")) $LogPath
+  } finally {
+    if ($null -eq $previousUpdateMode) { Remove-Item Env:LUCIA_LEGACY_UPDATE_MODE -ErrorAction SilentlyContinue }
+    else { $env:LUCIA_LEGACY_UPDATE_MODE = $previousUpdateMode }
+  }
+}
+
 function Get-SafeSetupFailureSummary {
   $setupLogPath = Join-Path $installRoot "logs\setup.log"
   if (Test-Path -LiteralPath $setupLogPath -PathType Leaf) {
@@ -515,6 +526,7 @@ function Invoke-HostBackupRestoreAcceptance {
 
   $superPasswordPath = Join-Path $configRoot "postgres-superuser.txt"
   $adminPasswordCandidates = @()
+  if ($env:PGPASSWORD) { $adminPasswordCandidates += $env:PGPASSWORD }
   if (Test-Path -LiteralPath $superPasswordPath -PathType Leaf) {
     $adminPasswordCandidates += (Get-Content -LiteralPath $superPasswordPath -Raw).Trim()
   }
@@ -545,7 +557,9 @@ function Invoke-HostBackupRestoreAcceptance {
   $previousTargetUrl = $env:RESTORE_TARGET_DATABASE_URL
   $previousPassphraseFile = $env:BACKUP_ENCRYPTION_PASSPHRASE_FILE
   $previousInlinePassphrase = $env:BACKUP_ENCRYPTION_PASSPHRASE
+  $previousPath = $env:Path
   try {
+    $env:Path = "$(Split-Path -Parent $createdb);$env:Path"
     $env:DATABASE_URL = $sourceDatabaseUrl
     $env:RESTORE_TARGET_DATABASE_URL = $restoreDatabaseUrl
     $env:BACKUP_ENCRYPTION_PASSPHRASE_FILE = $passphraseFile
@@ -585,6 +599,7 @@ function Invoke-HostBackupRestoreAcceptance {
     else { $env:BACKUP_ENCRYPTION_PASSPHRASE_FILE = $previousPassphraseFile }
     if ($null -eq $previousInlinePassphrase) { Remove-Item Env:BACKUP_ENCRYPTION_PASSPHRASE -ErrorAction SilentlyContinue }
     else { $env:BACKUP_ENCRYPTION_PASSPHRASE = $previousInlinePassphrase }
+    $env:Path = $previousPath
     Remove-Item -LiteralPath $passphraseFile -Force -ErrorAction SilentlyContinue
   }
   Write-Output "The SYSTEM encrypted backup verified and restored into a separate database."
@@ -880,7 +895,7 @@ try {
 
   $stage = "running the injected build failure and verifying rollback"
   Write-Output "Acceptance stage: $stage"
-  $failedSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+  $failedSetupExit = Invoke-InstallerUpdatePowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
     @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot) $failedUpdateLog
   Assert ($failedSetupExit -ne 0) "The controlled failing build unexpectedly succeeded."
   $failedLog = Get-Content -LiteralPath $failedUpdateLog -Raw
@@ -901,7 +916,7 @@ try {
   $stage = "running both injected dependency-install failures and verifying rollback"
   Write-Output "Acceptance stage: $stage"
   $dependencyFailureLog = Join-Path $logRoot "dependency-failure-update.log"
-  $dependencySetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+  $dependencySetupExit = Invoke-InstallerUpdatePowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
     @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot, "-AcceptanceTestFailDependencyInstall") `
     $dependencyFailureLog
   Assert ($dependencySetupExit -ne 0) "The controlled dependency-install failure unexpectedly succeeded."
@@ -940,7 +955,7 @@ try {
 
   $stage = "failing to remove the failed app folder and verifying backup preservation"
   Write-Output "Acceptance stage: $stage"
-  $appRemovalSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+  $appRemovalSetupExit = Invoke-InstallerUpdatePowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
     @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot, "-AcceptanceTestFailAppRemoval") `
     $appRemovalFailureLog
   Assert ($appRemovalSetupExit -ne 0) "The controlled failed-app removal unexpectedly succeeded."
@@ -1002,7 +1017,7 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
     $env:LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH = "1"
     $stage = "running the injected schema-push failure and verifying rollback"
     Write-Output "Acceptance stage: $stage"
-    $schemaSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+    $schemaSetupExit = Invoke-InstallerUpdatePowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
       @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot) $schemaFailureLog
   } finally {
     if ($null -eq $previousSchemaFailureFlag) {
@@ -1051,7 +1066,7 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
 
   $stage = "forcing backup restore failure and verifying the prior app remains recoverable"
   Write-Output "Acceptance stage: $stage"
-  $rollbackSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+  $rollbackSetupExit = Invoke-InstallerUpdatePowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
     @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot, "-AcceptanceTestFailRollbackRestore") `
     $rollbackFailureLog
   Assert ($rollbackSetupExit -ne 0) "The controlled backup-restore failure unexpectedly succeeded."

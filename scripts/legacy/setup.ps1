@@ -819,50 +819,34 @@ function Install-LocalRootTrust {
 
 function Protect-InstallFiles {
   $markerPath = Join-Path $InstallRoot "config\permissions-secured.txt"
-  if (Test-Path -LiteralPath $markerPath -PathType Leaf) { return }
-  Step "Protecting host files and secrets"
-  # Keep the setup identity able to verify the install after inheritance is removed.
-  $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-  if ($currentSid -notmatch '^S-1-5-(?:\d+-)*\d+$') {
-    Fail "Could not identify the installer account for protected host files."
-  }
+  # Uninstall can reset inherited ACLs while retaining this marker and the
+  # configuration. Reapply protection on every setup instead of trusting it.
+  Step "Protecting server secrets"
   $configRoot = Join-Path $InstallRoot "config"
-  $rules = @(
-    "*S-1-5-18:(OI)(CI)F",
-    "*S-1-5-32-544:(OI)(CI)F"
+  $secretFiles = @(
+    (Join-Path $configRoot ".env"),
+    (Join-Path $configRoot "auth-token-secret.txt"),
+    (Join-Path $configRoot "facility-code.txt"),
+    (Join-Path $configRoot "initial-manager.txt"),
+    (Join-Path $configRoot "postgres-password.txt"),
+    (Join-Path $configRoot "postgres-superuser.txt")
   )
-  if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
-    $rules += "*${currentSid}:(OI)(CI)F"
+  # These are files, not directories. Directory inheritance flags on a file ACE
+  # do not grant the authorized accounts access to the file itself.
+  $rules = @("*S-1-5-18:F", "*S-1-5-32-544:F")
+  $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  if ($installerSid -and $installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    $rules += "*${installerSid}:F"
   }
-  $rules += @(
-    "*S-1-5-32-545:(OI)(CI)RX"
-  )
-  & icacls.exe $InstallRoot /inheritance:r /grant:r $rules /T /C 1>$null
-  if ($LASTEXITCODE -ne 0) { Fail "Could not restrict write access to the host installation." }
-  if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
-    # Existing files need an explicit ACE; the inheritable ACE above is for
-    # directories and files created after this protection step.
-    & icacls.exe $InstallRoot /grant "*${currentSid}:F" /T /C 1>$null
-    if ($LASTEXITCODE -ne 0) {
-      Fail "Could not preserve installer access to existing host files."
-    }
+  foreach ($secretFile in $secretFiles) {
+    if (-not (Test-Path -LiteralPath $secretFile -PathType Leaf)) { continue }
+    & icacls.exe $secretFile /inheritance:r /grant:r $rules 1>$null
+    if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to server secrets." }
   }
-  $configRules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
-  if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
-    $configRules += "*${currentSid}:(OI)(CI)F"
-  }
-  & icacls.exe $configRoot /inheritance:r /grant:r $configRules /T /C 1>$null
-  if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to server secrets." }
-  if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
-    # Keep direct access to existing config files such as .env while leaving
-    # standard Users without access to server secrets.
-    & icacls.exe $configRoot /grant "*${currentSid}:F" /T /C 1>$null
-    if ($LASTEXITCODE -ne 0) {
-      Fail "Could not preserve installer access to existing configuration files."
-    }
-  }
-  Set-Content -LiteralPath $markerPath -Value "SYSTEM, Administrators, and installer account full; standard Users read/execute only." -Encoding ASCII
-  Info "Standard users can run the app and read logs, but cannot alter host files or read server secrets."
+  # Do not recursively ACL the application, PID files, or live logs. Those are
+  # operational files, not secrets, and locking them breaks startup and evidence.
+  Set-Content -LiteralPath $markerPath -Value "Server secrets restricted to SYSTEM, Administrators, and the installing account." -Encoding ASCII
+  Info "Application files and logs retain normal access; server secrets are restricted."
 }
 
 function New-AppShortcuts {

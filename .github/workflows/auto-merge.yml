@@ -36,6 +36,21 @@ jobs:
             echo "Draft pull requests are not auto-merged."
             exit 0
           fi
+          # A pull-request run executes the proposed gate definition. Changes to
+          # that definition or its test launchers need an independent human merge.
+          gate_changes=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$pr_number/files?per_page=100" --jq '.[] |
+            .filename | select(
+              startswith(".github/workflows/")
+              or startswith("scripts/")
+              or startswith("artifacts/run-calculator/scripts/")
+              or test("(^|/)playwright[^/]*\\.config\\.ts$")
+              or test("(^|/)package\\.json$")
+              or . == "pnpm-workspace.yaml"
+            )' | wc -l | tr -d ' ')
+          if [ "$gate_changes" != "0" ]; then
+            echo "CI, readiness, or test-launcher changes require a human merge; auto-merge was not enabled."
+            exit 0
+          fi
           current=$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json headRefOid,state,isDraft)
           if [ "$(printf '%s\n' "$current" | jq -r '.headRefOid')" != "$HEAD_SHA" ] ||
              [ "$(printf '%s\n' "$current" | jq -r '.state')" != "OPEN" ] ||

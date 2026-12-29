@@ -1401,7 +1401,12 @@ async function installNewBuild(
     if (!registration) throw new Error("Expected a service-worker registration");
     await registration.update();
   });
-  await openAppUpdateDialog(page);
+  const dialog = await openAppUpdateDialog(page);
+  // WebKit can keep the entry animation active while the update probe starts.
+  // Let the dialog settle so the click cannot race a moving or replaced button.
+  await expect.poll(() => dialog.evaluate((element) =>
+    element.getAnimations({ subtree: true }).length,
+  )).toBe(0);
   await page.getByTestId("button-check-for-updates").click();
   await expect(page.getByTestId("button-update-app")).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Close", exact: true }).click();
