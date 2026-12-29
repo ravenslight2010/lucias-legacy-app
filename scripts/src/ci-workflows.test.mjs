@@ -185,7 +185,7 @@ test("Windows installer formats the Caddyfile before adapting it", () => {
   );
 });
 
-test("HTTPS setup keeps protected configuration available to its installer account", () => {
+test("HTTPS setup preserves installer access to required protected files", () => {
   const configure = readFileSync(
     new URL("../../scripts/legacy/configure-host-https.ps1", import.meta.url),
     "utf8",
@@ -198,6 +198,9 @@ test("HTTPS setup keeps protected configuration available to its installer accou
   assert.match(configure, /WindowsIdentity\]::GetCurrent\(\)\.User\.Value/);
   assert.match(configure, /\$rules \+= "\*\$\{currentSid\}:\(OI\)\(CI\)F"/);
   assert.match(configure, /Protect-Path \$configRoot \$false \$true \$true/);
+  assert.match(configure, /Protect-Path -Path \$statePath -IncludeCurrentUser \$true/);
+  assert.match(configure, /Protect-Path \$privateRoot \$false \$true/);
+  assert.doesNotMatch(configure, /Protect-Path \$privateRoot \$false \$true \$true/);
   assert.match(configure, /icacls\.exe \$Path \/grant "\*\$\{currentSid\}:F"/);
   assert.match(configure, /"\*\$\{currentSid\}:F"/);
   assert.match(configure, /icacls\.exe \$entry\.FullName \/grant:r \$currentUserRule/);

@@ -378,7 +378,7 @@ $hostState = [ordered]@{
   privateKeyPath = if ($mode -eq "domain") { Join-Path $root "lego\certificates\$domain.key" } else { "" }
 }
 Set-Content -LiteralPath $statePath -Value ($hostState | ConvertTo-Json) -Encoding UTF8
-Protect-Path $statePath $false
+Protect-Path -Path $statePath -IncludeCurrentUser $true
 $publicDirectory = Join-Path $root "public"
 Set-Content -LiteralPath (Join-Path $publicDirectory "host-address.txt") -Value $hostState.url -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $publicDirectory "host-addresses.json") `
