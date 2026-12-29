@@ -61,8 +61,12 @@ async function openQc(page: Page, origin: string): Promise<void> {
 }
 
 async function openRecipeReview(page: Page): Promise<void> {
-  await page.getByTestId("button-toggle-qc-recipe-review").click();
-  await expect(page.getByTestId("qc-recipe-review")).toBeVisible();
+  const toggle = page.getByTestId("button-toggle-qc-recipe-review");
+  const panel = page.getByTestId("qc-recipe-review");
+  if (await toggle.getAttribute("aria-expanded") !== "true") {
+    await toggle.click();
+  }
+  await expect(panel).toBeVisible();
 }
 
 async function saveEditorValue(

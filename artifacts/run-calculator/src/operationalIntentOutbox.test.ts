@@ -146,6 +146,45 @@ describe("operational intent outbox", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it("does not let a queued duplicate erase a retained terminal rejection", async () => {
+    const data = canonicalData({ runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } } });
+    const conflictResponse = () => new Response(JSON.stringify({
+      ...confirmed("conflicted", data),
+      code: "section_changed",
+    }), { status: 409 });
+    let releaseFirst!: (response: Response) => void;
+    const fetcher = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { releaseFirst = resolve; }))
+      .mockResolvedValue(conflictResponse());
+    vi.stubGlobal("fetch", fetcher);
+    const input = {
+      id: "same-terminal-request",
+      runId: "run-1",
+      section: "dough",
+      observedGeneration: "run-1:100",
+      baseRevision: 2,
+      values: { traysOnLine: 3, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    };
+
+    const first = submitManualSection(input);
+    await vi.waitFor(() => expect(releaseFirst).toBeTypeOf("function"));
+    const duplicate = submitManualSection(input);
+    releaseFirst(conflictResponse());
+
+    expect(await first).toBe("conflicted");
+    expect(await duplicate).toBe("conflicted");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const retained = JSON.parse(localStorage.getItem(
+      "run-calculator:manual-section-pending:v1:live:operator-1:same-terminal-request",
+    ) ?? "null");
+    expect(retained).toMatchObject({
+      id: "same-terminal-request",
+      deliveryState: "rejected",
+      failure: "section_changed",
+    });
+  });
+
   it("fences a manual-section reply across leaving and returning to the same account", async () => {
     const adopt = vi.fn(); setOperationalIntentCanonicalAdopter(adopt);
     let release!: (response: Response) => void;

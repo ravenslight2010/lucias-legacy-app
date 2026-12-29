@@ -129,20 +129,8 @@ async function fillFormValues(page: Page, casesPerSkid = "10"): Promise<void> {
     .locator('[data-testid="button-start-run"]')
     .waitFor({ state: "visible", timeout: 10_000 });
 
-  // Step 2 — open the "Line Setup" collapsible section
-  // The <summary> element is always clickable (its parent content may have
-  // pointer-events-none for non-supervisors, but the summary itself does not).
-  const lineSetupDetails = page.locator("details").filter({
-    has: page.locator("summary", { hasText: /line.?setup/i }),
-  });
-  await lineSetupDetails.first().waitFor({ state: "attached", timeout: 5_000 });
-  const isOpen = await lineSetupDetails
-    .first()
-    .evaluate((el) => (el as HTMLDetailsElement).open);
-  if (!isOpen) {
-    await lineSetupDetails.locator("summary").first().click();
-    await page.waitForTimeout(200); // CSS transition
-  }
+  // Step 2 — open Line Setup in the active Run tab, not a hidden tab panel.
+  await openLineSetupSection(page);
 
   // Step 3 — set values via native setter + bubbling events
   // (React Testing Library's proven pattern for controlled inputs)
@@ -996,6 +984,24 @@ async function setMachineTimes(
       );
     }
   }
+}
+
+async function openLineSetupSection(page: Page) {
+  const activePanel = page.locator(
+    ".station-tabs [role='tabpanel'][data-state='active']",
+  );
+  const details = activePanel.locator("details").filter({
+    hasText: /line.?setup/i,
+  }).first();
+  await expect(details).toBeAttached({ timeout: 5_000 });
+  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) {
+    await details.locator("summary").click();
+  }
+  await expect.poll(
+    () => details.evaluate((element) => (element as HTMLDetailsElement).open),
+    { timeout: 5_000 },
+  ).toBe(true);
+  return details;
 }
 
 async function readDoughCounters(page: Page): Promise<{
@@ -2448,23 +2454,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await resumeDoughTrackingIfVisible(page);
       await page.locator('[data-testid="tab-run"]').click();
 
-    const lineSetupDetails = page
-      .locator("details")
-      .filter({
-        has: page.locator("summary", { hasText: /line.?setup/i }),
-      })
-      .first();
-    if (
-      !(await lineSetupDetails.evaluate(
-        (element) => (element as HTMLDetailsElement).open,
-      ))
-    ) {
-      await lineSetupDetails.locator("summary").click();
-    }
-    const speedInput = page
-      .getByTestId("input-speedAdjustment")
-      .filter({ visible: true })
-      .first();
+    const lineSetupDetails = await openLineSetupSection(page);
+    const speedInput = lineSetupDetails.getByTestId("input-speedAdjustment");
     await expect(speedInput).toBeVisible();
     expect(
       Number(await speedInput.inputValue()),
@@ -2507,11 +2498,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           });
       }, { timeout: 15_000 }).toBe("converged");
       await page.locator('[data-testid="tab-run"]').click();
-      if (!(await lineSetupDetails.evaluate(
-        (element) => (element as HTMLDetailsElement).open,
-      ).catch(() => false))) {
-        await lineSetupDetails.locator("summary").click();
-      }
+      await openLineSetupSection(page);
       await expect(speedInput).toBeVisible();
 
       await waitForSyncWritesToDrain(page);
@@ -3580,13 +3567,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         drainSyncBeforeResume: true,
       });
       await page.locator('[data-testid="tab-run"]').click();
-      const lineSetupDetails = page.locator("details").filter({
-        has: page.locator("summary", { hasText: /line.?setup/i }),
-      }).first();
-      if (!(await lineSetupDetails.evaluate((element) => (element as HTMLDetailsElement).open))) {
-        await lineSetupDetails.locator("summary").click();
-      }
-      const speedInput = page.getByTestId("input-speedAdjustment").filter({ visible: true }).first();
+      const lineSetupDetails = await openLineSetupSection(page);
+      const speedInput = lineSetupDetails.getByTestId("input-speedAdjustment");
       await expect(speedInput).toBeVisible();
       await waitForSyncWritesToDrain(page);
       const speedEditedAt = Math.max(safeBaseMs + 1_000, Date.now() + 60_000);
@@ -5926,20 +5908,32 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       finalCanonicalProgress.skidsCompleted * 48
         + finalCanonicalProgress.casesOnCurrentSkid,
     ).toBeGreaterThanOrEqual(48);
-    const lastClientAcknowledgedCases = await page.evaluate((runId) => {
+    await expect.poll(async () => page.evaluate((runId) => {
       const progress = JSON.parse(
         localStorage.getItem("run-calc-packaging-progress") ?? "{}",
-      ) as Record<string, { casesOnCurrentSkid?: number }>;
-      return progress[runId]?.casesOnCurrentSkid;
-    }, canonicalRunId);
-    expect(lastClientAcknowledgedCases).toEqual(expect.any(Number));
-    if (typeof lastClientAcknowledgedCases !== "number") {
-      throw new Error("the last client-acknowledged Packaging value was missing");
-    }
-    // This journey blocks the sync event stream deliberately. The background
-    // server tick is canonical before reload, while the UI must retain the last
-    // client-acknowledged value until the next canonical read.
-    await expect(cases).toHaveText(String(lastClientAcknowledgedCases), { timeout: 10_000 });
+      ) as Record<string, { casesOnCurrentSkid?: unknown }>;
+      const panel = document.querySelector<HTMLElement>(
+        ".station-tabs [role='tabpanel'][data-state='active']",
+      );
+      const visibleText = panel
+        ?.querySelector<HTMLElement>('[data-testid="text-casesOnCurrentSkid"]')
+        ?.textContent?.trim();
+      const visibleCases = visibleText === undefined ? null : Number(visibleText);
+      const acknowledged = progress[runId]?.casesOnCurrentSkid;
+      return {
+        visibleCases: Number.isFinite(visibleCases) ? visibleCases : null,
+        acknowledgedCases: typeof acknowledged === "number" ? acknowledged : null,
+        consistent: typeof acknowledged === "number"
+          && Number.isFinite(visibleCases)
+          && visibleCases === acknowledged,
+      };
+    }, canonicalRunId), {
+      timeout: 10_000,
+      message: "the Packaging display must match the exact locally adopted progress register",
+    }).toMatchObject({ consistent: true });
+    // A direct API read above is intentionally not treated as a frame the page
+    // adopted. The displayed count is compared with the client register instead;
+    // a newer canonical server frame is checked after the reload boundary below.
     dueNowMs = await page.evaluate(() => Date.now());
 
     // The authoritative beat is the source of truth for this paired

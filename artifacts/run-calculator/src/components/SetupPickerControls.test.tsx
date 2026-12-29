@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const touchState = vi.hoisted(() => ({ enabled: false }));
@@ -17,6 +17,7 @@ import {
 afterEach(() => {
   cleanup();
   touchState.enabled = false;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -102,6 +103,62 @@ describe("setup picker controls", () => {
 
     expect(onAddOption).toHaveBeenCalledWith("New Type");
     expect(onChange).toHaveBeenCalledWith("New Type");
+  });
+
+  it("keeps a reopened ingredient picker open after an earlier blur timer expires", () => {
+    vi.useFakeTimers();
+    render(
+      <IngredientSelect
+        value="House"
+        onChange={vi.fn()}
+        options={["House", "Seasonal"]}
+        onAddOption={vi.fn()}
+        onRemoveOption={vi.fn()}
+        placeholder="Recipe name…"
+        ariaLabel="Dough recipe"
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Dough recipe" });
+    fireEvent.click(trigger);
+    const firstSearch = screen.getByPlaceholderText("Search or add…");
+    fireEvent.blur(firstSearch);
+    fireEvent.mouseDown(screen.getByRole("button", { name: "House" }));
+    fireEvent.click(trigger);
+
+    const search = screen.getByPlaceholderText("Search or add…");
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(search.isConnected).toBe(true);
+  });
+
+  it("keeps a reopened type picker open after an earlier blur timer expires", () => {
+    vi.useFakeTimers();
+    render(
+      <TypeDropdown
+        label="Applicator type"
+        value="House"
+        onChange={vi.fn()}
+        options={["House", "Seasonal"]}
+        onAddOption={vi.fn()}
+        onRemoveOption={vi.fn()}
+        ariaLabel="Applicator type"
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Applicator type" });
+    fireEvent.click(trigger);
+    const firstSearch = screen.getByPlaceholderText("Search or add…");
+    fireEvent.blur(firstSearch);
+    fireEvent.mouseDown(screen.getByRole("button", { name: "House" }));
+    fireEvent.click(trigger);
+
+    const search = screen.getByPlaceholderText("Search or add…");
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(search.isConnected).toBe(true);
   });
 
   it("uses the touch picker for ingredient selection and keeps the underlying option value", async () => {

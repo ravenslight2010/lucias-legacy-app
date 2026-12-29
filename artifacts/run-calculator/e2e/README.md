@@ -233,7 +233,7 @@ still prevent launch even after the browser and shared libraries are installed.
 A passing Playwright WebKit run is browser-engine evidence, not native Safari
 or physical iPhone/iPad testing.
 
-Run the focused Safari-emulated recipe-picker journey across desktop, phone,
+Run the focused Playwright WebKit recipe-picker journey across desktop, phone,
 tablet portrait, and tablet landscape:
 
 ```sh
@@ -247,8 +247,10 @@ The spec also requires an explicitly disposable database name if invoked directl
 
 This isolated journey exercises the shared IngredientSelect and TypeDropdown
 through Setup Profiles and live Setup, including selection, add/clear behavior,
-accessible labels, and touch-dialog focus restoration. The four WebKit projects
-are browser emulations; they do not verify native iOS Safari behavior.
+accessible labels, and touch-dialog focus restoration. The four projects use
+Playwright WebKit with desktop, phone, and tablet device emulation. They do not
+verify native Safari or physical iOS behavior. The native Safari check runs
+separately on macOS.
 
 Run the isolated Schedule access, nested-picker, and save/reload journeys across desktop,
 phone, and both tablet orientations in Chromium and WebKit:

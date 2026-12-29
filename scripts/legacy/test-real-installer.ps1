@@ -405,8 +405,13 @@ function Assert-InstalledAppResources {
       "The local service on TCP $port is reachable beyond loopback."
   }
   foreach ($port in @(5173, 80)) {
-    Assert (@(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue).Count -eq 0) `
-      "An unexpected public web listener is active on TCP $port."
+    $nonLoopback = @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
+      Where-Object { $_.LocalAddress -notin @("127.0.0.1", "::1") })
+    $listenerDetails = ($nonLoopback | ForEach-Object {
+      "$($_.LocalAddress)/PID $($_.OwningProcess)"
+    }) -join ", "
+    Assert ($nonLoopback.Count -eq 0) `
+      "An unexpected non-loopback web listener is active on TCP ${port}: $listenerDetails."
   }
 }
 

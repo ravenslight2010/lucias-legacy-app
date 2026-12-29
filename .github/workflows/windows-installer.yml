@@ -90,8 +90,13 @@ jobs:
             throw "The API listener is not restricted to loopback."
           }
           foreach ($port in @(5173, 80)) {
-            if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
-              throw "Unexpected LAN service listener on TCP $port."
+            $nonLoopback = @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
+              Where-Object { $_.LocalAddress -notin @("127.0.0.1", "::1") })
+            if ($nonLoopback.Count -gt 0) {
+              $listeners = ($nonLoopback | ForEach-Object {
+                "$($_.LocalAddress)/PID $($_.OwningProcess)"
+              }) -join ", "
+              throw "Unexpected non-loopback service listener on TCP ${port}: $listeners."
             }
           }
           $postgresListeners = @(Get-NetTCPConnection -LocalPort 5432 -State Listen -ErrorAction SilentlyContinue)

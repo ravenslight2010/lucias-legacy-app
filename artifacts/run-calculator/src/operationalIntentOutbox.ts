@@ -787,6 +787,17 @@ export function submitManualSection(input: {
     // Bind the account at enqueue time. A queued section edit must never be
     // rebound to whichever account is active when an earlier request settles.
     if (!owner || owner !== activeOwner || enqueuedGeneration !== identityGeneration) return "identity-mismatch";
+    // A same-ID submission can already be queued behind this request. If the
+    // first delivery receives a terminal conflict, do not let that queued copy
+    // rewrite the retained review record as pending before its own retry.
+    if (input.id) {
+      try {
+        const retained = JSON.parse(localStorage.getItem(
+          `${MANUAL_SECTION_PENDING_KEY}:${owner}:${input.id}`,
+        ) ?? "null") as { deliveryState?: unknown } | null;
+        if (retained?.deliveryState === "rejected") return "conflicted";
+      } catch {}
+    }
     const base = input.operation ? baseValues : manualSectionCanonical.get(key) ?? baseValues;
     const nextValues = sectionFields.reduce<Record<string, number>>((result, field) => {
       result[field] = (Number(base[field]) || 0) + (Number(delta[field]) || 0);
