@@ -600,6 +600,10 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
       const canonicalFour = await canonical(a.page, date);
       expect(canonicalFour.runValues[runIds[0]]?.traysOnLine).toBe(4);
       await expect(a.page.getByTestId("input-traysOnLine")).toHaveValue("4");
+      await expect.poll(
+        () => readPendingManual(a.page, a.userId, runIds[0], "dough", "live", ownerRequestId),
+        { timeout: API_TIMEOUT },
+      ).toMatchObject({ id: ownerRequestId, deliveryState: "rejected" });
       const ownerPreserved = await readPendingManual(
         a.page, a.userId, runIds[0], "dough", "live", ownerRequestId,
       );
@@ -682,10 +686,12 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
       await a.page.getByTestId("tab-dough").click({ timeout: ACTION_TIMEOUT });
       await expect(a.page.getByTestId("input-traysOnLine")).toHaveValue("4");
       await expect.poll(
-        () => readPendingManual(a.page, a.userId, runIds[0], "dough"),
+        () => readPendingManual(a.page, a.userId, runIds[0], "dough", "live", ownerRequestId),
         { timeout: API_TIMEOUT },
       ).toMatchObject({ id: ownerRequestId, deliveryState: "rejected" });
-      const ownerPreserved = await readPendingManual(a.page, a.userId, runIds[0], "dough");
+      const ownerPreserved = await readPendingManual(
+        a.page, a.userId, runIds[0], "dough", "live", ownerRequestId,
+      );
       expect(ownerPreserved).toMatchObject({
         id: ownerRequestId,
         owner: `live:${a.userId}`,

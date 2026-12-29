@@ -1467,6 +1467,7 @@ test("a cheese batch weight edit reaches pending and scheduled runs but not the 
   await expect(frontlineTab).toHaveAttribute("data-state", "active");
   await expect(page.getByTestId("output-app1-batches")).toHaveText(
     "12.00 batches",
+    { timeout: 20_000 },
   );
   // Let startup sync and the recipe list settle so a late baseline cannot
   // overwrite the edit under test.

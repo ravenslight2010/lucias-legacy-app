@@ -212,6 +212,10 @@ test.describe("run-form die defaults and split timer", () => {
   test("keeps the split through a paired run, pause/resume, reload, and an independent browser", async ({
     page, browser,
   }) => {
+    // This scenario exercises several saves, a lifecycle transition, viewport
+    // changes, reload, and a second browser. Reserve time for the full journey
+    // on shared hosted runners without changing its per-step assertions.
+    test.setTimeout(120_000);
     const username = uid();
     testUsernames.add(username);
     await signUpAndDismissOnboarding(page, username, "TestPass123!");

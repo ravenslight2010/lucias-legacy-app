@@ -272,7 +272,28 @@ export function useRunLifecycleManager(deps: {
             "Start was not applied because the displayed run changed. Review the current run.",
           );
         }
-      } else endRunRef.current(runId);
+      } else {
+        const endedRun = deps.dayStateRef.current.runs
+          .find((candidate) => candidate.id === runId);
+        if (endedRun?.endedAt) {
+          if (deps.foregroundStopIntentRef.current?.runId === runId) {
+            deps.foregroundStopIntentRef.current = null;
+            deps.setPendingForegroundStopRunId(null);
+          }
+          clearPendingControlForRun(runId);
+          if (
+            !deps.foregroundSyncBarrierRef.current
+            && !deps.foregroundStopIntentRef.current
+            && !deps.foregroundRunControlIntentRef.current
+          ) deps.setAutoTrackBlocked(false);
+          deps.showForegroundRecoveryNotice(
+            "outcome",
+            "Stop was not applied because this run had already ended. No other run was stopped.",
+          );
+        } else {
+          endRunRef.current(runId);
+        }
+      }
     };
     scheduleDeferredLifecyclePoll(poll, 0);
     return true;

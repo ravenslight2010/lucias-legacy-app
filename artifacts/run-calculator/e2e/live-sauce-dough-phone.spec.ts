@@ -165,7 +165,9 @@ test("manual batch reminder stays docked, actionable, and out of the station nav
 }) => {
   const fixture = await createAuthorizedServerFixture(
     uid(),
-    {},
+    // Keep the second batch boundary well beyond this viewport/focus journey
+    // so a genuinely new alert cannot look like a failed dismissal on a slow CI worker.
+    { cycleSpeed: 10 },
     { startedAtOffsetMs: 10 * 60_000, manualDoughTracking: true },
   );
   await page.setViewportSize({ width: 390, height: 844 });
@@ -437,17 +439,32 @@ test("Sauce stock edits sync to a peer and persist after tab changes and reload"
     return Number(sync.dayState?.runs?.find((run) => run.id === fixture.runId)?.pausedAt) || 0;
   };
   await expect.poll(readCanonicalPausedAt, { timeout: 8_000 }).toBeGreaterThan(0);
+  const readCanonicalSauceStock = async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const response = await page.request.get(`/api/sync/today?today=${today}`);
+    expect(response.ok(), `canonical stock read failed: ${response.status()}`).toBe(true);
+    const sync = await response.json() as {
+      runValues?: Record<string, { sauceStockBarrels?: number }>;
+    };
+    return sync.runValues?.[fixture.runId]?.sauceStockBarrels ?? Number.NaN;
+  };
+  // The server can validly consume stock before it acknowledges this browser's
+  // Pause. Capture the paused canonical baseline instead of assuming no tick
+  // won that race; the manual correction and peer checks remain exact.
+  await expect.poll(readCanonicalSauceStock, { timeout: 8_000 }).toBeGreaterThan(0);
+  const startingStock = await readCanonicalSauceStock();
+  const startingStockText = `${startingStock.toFixed(1)} / 2.0 barrels`;
   await page.getByTestId("tab-sauce").click();
-  await expect(page.getByTestId("sauce-stock-on-hand"))
-    .toContainText("2.0 / 2.0 barrels");
+  await expect(page.getByTestId("sauce-stock-on-hand")).toContainText(startingStockText);
   const dailyNeeds = page.getByTestId("sauce-daily-needs");
   await expect(dailyNeeds).toContainText("Planned Sauce Demand — Today");
   await expect(dailyNeeds).toContainText("not remaining demand or on-line stock");
   await expect(dailyNeeds).toContainText(sauceName);
 
   await page.getByTestId("sauce-stock-decrease").click();
-  await expect(page.getByTestId("sauce-stock-on-hand"))
-    .toContainText("1.9 / 2.0 barrels");
+  const correctedStock = Math.max(0, Math.round((startingStock - 0.1) * 10) / 10);
+  const correctedStockText = `${correctedStock.toFixed(1)} / 2.0 barrels`;
+  await expect(page.getByTestId("sauce-stock-on-hand")).toContainText(correctedStockText);
 
   const peerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
@@ -461,18 +478,15 @@ test("Sauce stock edits sync to a peer and persist after tab changes and reload"
     await peerPage.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await selectCanonicalFixtureRun(peerPage, fixture.runId);
     await peerPage.getByTestId("tab-sauce").click();
-    await expect(peerPage.getByTestId("sauce-stock-on-hand"))
-      .toContainText("1.9 / 2.0 barrels");
+    await expect(peerPage.getByTestId("sauce-stock-on-hand")).toContainText(correctedStockText);
 
     await page.getByTestId("tab-run").click();
     await page.getByTestId("tab-sauce").click();
-    await expect(page.getByTestId("sauce-stock-on-hand"))
-      .toContainText("1.9 / 2.0 barrels");
+    await expect(page.getByTestId("sauce-stock-on-hand")).toContainText(correctedStockText);
     await peerPage.reload({ waitUntil: "domcontentloaded" });
     await peerPage.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await peerPage.getByTestId("tab-sauce").click();
-    await expect(peerPage.getByTestId("sauce-stock-on-hand"))
-      .toContainText("1.9 / 2.0 barrels");
+    await expect(peerPage.getByTestId("sauce-stock-on-hand")).toContainText(correctedStockText);
 
     const today = new Date().toISOString().slice(0, 10);
     const response = await page.request.get(`/api/sync/today?today=${today}`);
@@ -483,7 +497,7 @@ test("Sauce stock edits sync to a peer and persist after tab changes and reload"
         sauceStockInitialized?: boolean;
       }>;
     };
-    expect(sync.runValues?.[fixture.runId]?.sauceStockBarrels).toBe(1.9);
+    expect(sync.runValues?.[fixture.runId]?.sauceStockBarrels).toBeCloseTo(correctedStock, 5);
     expect(sync.runValues?.[fixture.runId]?.sauceStockInitialized).toBe(true);
   } finally {
     await peerContext.close();

@@ -1117,11 +1117,17 @@ $deadline = (Get-Date).AddSeconds(25)
   $frontPort = if ($tlsEnabled) { $ProxyPort } else { $WebPort }
   while ((Get-Date) -lt $deadline -and -not ((Test-Listening $frontPort) -and (Test-Listening $ApiPort))) { Start-Sleep 1 }
   if (-not ((Test-Listening $frontPort) -and (Test-Listening $ApiPort))) {
-  Info "Scheduled task did not open the ports. Starting the app directly."
-  $startScript = Join-Path $InstallRoot "start-legacy.ps1"
-  Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$startScript`"" -WindowStyle Hidden
-  $deadline = (Get-Date).AddSeconds(25)
-    while ((Get-Date) -lt $deadline -and -not ((Test-Listening $frontPort) -and (Test-Listening $ApiPort))) { Start-Sleep 1 }
+  Info "Scheduled task did not open the ports. Recovering through the host supervisor."
+  $restartScript = Join-Path $InstallRoot "restart-host.ps1"
+  if (-not (Test-Path -LiteralPath $restartScript -PathType Leaf)) {
+    Fail "Startup recovery script is missing. See $LogDir"
+  }
+  $restartProcess = Start-Process -FilePath "powershell.exe" `
+    -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$restartScript`" -InstallRoot `"$InstallRoot`"" `
+    -PassThru -Wait
+  if ($restartProcess.ExitCode -ne 0) {
+    Fail "Startup recovery did not restore app readiness. See $(Join-Path $LogDir "host-restart.log")"
+  }
 }
   if (-not (Test-Listening $frontPort)) { Fail "The app front end is not listening on $frontPort. See $LogDir" }
   if (-not (Test-Listening $ApiPort)) { Fail "API is not listening on $ApiPort. See $LogDir" }
