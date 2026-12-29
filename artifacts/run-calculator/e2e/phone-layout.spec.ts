@@ -379,6 +379,11 @@ async function assertRunActionTouchTarget(
 ): Promise<void> {
   await expect(control, `${name} should be visible`).toBeVisible();
   await control.scrollIntoViewIfNeeded();
+  // Alert dialogs scale from 95% during entry. Wait for the rendered control to
+  // reach its stable size rather than measuring that animation frame.
+  await expect.poll(async () => (await control.boundingBox())?.height, {
+    message: `${name} should settle at its full touch-target height`,
+  }).toBeGreaterThanOrEqual(44);
   const box = await control.boundingBox();
   const viewport = page.viewportSize();
 

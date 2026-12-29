@@ -12,7 +12,8 @@ if not %errorlevel%==0 (
   del "%TEMP%\legacy-elevate.vbs" 2>nul
   exit /b
 )
-echo This will remove the app at %ROOT%, the scheduled task, shortcuts, and firewall rules.
+echo This removes Lucia Legacy tasks, the tray shortcut, private-network firewall rules, certificates, and app files.
+echo The uninstaller will ask separately whether to delete encrypted backups outside %ROOT%.
 echo Node.js, pnpm, and PostgreSQL will be left installed.
 set /p CONFIRM=Type YES to continue: 
 if /I not "%CONFIRM%"=="YES" (echo Cancelled.& pause& exit /b 0)

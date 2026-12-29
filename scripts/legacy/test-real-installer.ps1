@@ -5,12 +5,32 @@ Set-StrictMode -Version Latest
 if ($env:GITHUB_ACTIONS -ne "true") {
   throw "Real installer acceptance is restricted to an ephemeral GitHub Actions runner."
 }
+$env:CI = "1"
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
   throw "Real installer acceptance requires the elevated Windows Actions runner."
 }
+$defaultRoute = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix "0.0.0.0/0" |
+  Sort-Object RouteMetric, InterfaceMetric | Select-Object -First 1
+if (-not $defaultRoute) { throw "Could not identify the Windows Actions runner's private test interface." }
+$runnerProfile = Get-NetConnectionProfile -InterfaceIndex $defaultRoute.InterfaceIndex -ErrorAction Stop
+if ($runnerProfile.NetworkCategory -eq "Public") {
+  Set-NetConnectionProfile -InterfaceIndex $defaultRoute.InterfaceIndex -NetworkCategory Private
+  $runnerProfile = Get-NetConnectionProfile -InterfaceIndex $defaultRoute.InterfaceIndex -ErrorAction Stop
+}
+if ($runnerProfile.NetworkCategory -ne "Private") {
+  throw "The Windows Actions runner's test interface could not be set to the Private profile."
+}
+$script:preexistingPort80Listeners = @(Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue |
+  ForEach-Object {
+    $ownerId = $_.OwningProcess
+    $owner = Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+    $ownerName = if ($owner) { $owner.ProcessName } else { "unknown" }
+    Write-Host "Pre-existing TCP 80 listener: $($_.LocalAddress), PID $ownerId ($ownerName)."
+    "$($_.LocalAddress)|$ownerId"
+  })
 
 $repository = [string]$env:GITHUB_REPOSITORY
 $headSha = ([string]$env:GITHUB_SHA).ToLowerInvariant()
@@ -49,6 +69,11 @@ $databaseMarkerKey = "windows-acceptance-$runId"
 $databaseMarker = $runId
 $databaseMarkerSeeded = $false
 $databasePassword = $null
+$restoreDatabaseName = $null
+$restoreDatabaseAdminPassword = $null
+$restoreDatabaseCreated = $false
+$backupArchive = $null
+$hostRootThumbprint = $null
 $operationalBrandsSnapshotTaken = $false
 $operationalBrandsExisted = $false
 $operationalBrandsOriginalValue = $null
@@ -61,6 +86,42 @@ function Assert($Condition, [string]$Message) {
   if (-not $Condition) { throw $Message }
 }
 
+function Assert-NoStandardUserAccess([string]$Path) {
+  Assert (Test-Path -LiteralPath $Path -PathType Leaf) "A required protected file is missing."
+  $acl = Get-Acl -LiteralPath $Path
+  foreach ($entry in $acl.Access) {
+    if ($entry.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { continue }
+    try {
+      $sid = $entry.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+    } catch {
+      continue
+    }
+    if ($sid -in @("S-1-5-32-545", "S-1-5-11", "S-1-1-0")) {
+      throw "A standard-user group can access a protected host file."
+    }
+  }
+}
+
+function Get-LanClientUrl {
+  $addressesPath = Join-Path $env:ProgramData "LuciasLegacy\public\host-addresses.json"
+  if (-not (Test-Path -LiteralPath $addressesPath -PathType Leaf)) {
+    throw "The installer did not publish HTTPS client addresses."
+  }
+  $savedAddresses = Get-Content -LiteralPath $addressesPath -Raw | ConvertFrom-Json
+  $addresses = @($savedAddresses)
+  foreach ($candidate in $addresses) {
+    $uri = $null
+    $ip = $null
+    if ([Uri]::TryCreate([string]$candidate, [UriKind]::Absolute, [ref]$uri) -and
+        $uri.Scheme -eq "https" -and
+        [Net.IPAddress]::TryParse($uri.Host, [ref]$ip) -and
+        $ip.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork) {
+      return $uri.GetLeftPart([UriPartial]::Authority)
+    }
+  }
+  throw "The installer did not publish a direct IPv4 HTTPS client address."
+}
+
 function Invoke-InstallerPowerShell([string]$ScriptPath, [string[]]$Arguments, [string]$LogPath) {
   $previousErrorActionPreference = $ErrorActionPreference
   $ErrorActionPreference = "Continue"
@@ -70,6 +131,17 @@ function Invoke-InstallerPowerShell([string]$ScriptPath, [string[]]$Arguments, [
     return $LASTEXITCODE
   } finally {
     $ErrorActionPreference = $previousErrorActionPreference
+  }
+}
+
+function Invoke-InstallerUpdatePowerShell([string]$ScriptPath, [string[]]$Arguments, [string]$LogPath) {
+  $previousUpdateMode = $env:LUCIA_LEGACY_UPDATE_MODE
+  try {
+    $env:LUCIA_LEGACY_UPDATE_MODE = "1"
+    Invoke-InstallerPowerShell $ScriptPath (@($Arguments) + @("-UpdateMode")) $LogPath
+  } finally {
+    if ($null -eq $previousUpdateMode) { Remove-Item Env:LUCIA_LEGACY_UPDATE_MODE -ErrorAction SilentlyContinue }
+    else { $env:LUCIA_LEGACY_UPDATE_MODE = $previousUpdateMode }
   }
 }
 
@@ -164,7 +236,7 @@ function Invoke-InstallationDatabaseScalar([string]$Query, [string]$Password = $
 
 function Assert-ApplicationCanReadMarker([string]$Token, [string]$ExpectedMarker) {
   Assert $Token "The disposable application session is missing."
-  $response = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/factory-data/operational" `
+  $response = Invoke-RestMethod -Uri "https://localhost/api/factory-data/operational" `
     -Headers @{ Authorization = "Bearer $Token" } -TimeoutSec 15
   $brandsProperty = $response.data.PSObject.Properties["run-calc-brands"]
   Assert $brandsProperty "The installed application did not return its saved brand records."
@@ -238,22 +310,41 @@ function Get-ShortcutPaths {
   return @(
     (Join-Path $env:PUBLIC "Desktop\Lucia Legacy.lnk"),
     (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Lucia Legacy.lnk"),
+    (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Startup\Lucia Legacy Tray.lnk"),
     (Join-Path ([Environment]::GetFolderPath("Desktop")) "Lucia Legacy.lnk"),
     (Join-Path ([Environment]::GetFolderPath("StartMenu")) "Programs\Lucia Legacy.lnk")
   ) | Select-Object -Unique
 }
 
 function Assert-NoInstalledAppResources {
-  foreach ($taskName in @("LuciaLegacyApp", "LuciaLegacyHostUpdate")) {
+  foreach ($taskName in @(
+    "LuciaLegacyApp", "LuciaLegacyHostUpdate", "LuciaLegacyDailyBackup",
+    "LuciaLegacyCertificateRenewal", "LuciaLegacyRestart"
+  )) {
     $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
     Assert (-not $task) "A Lucia Legacy scheduled task remains after uninstall."
   }
-  foreach ($ruleName in @("Lucia Legacy App 8080", "Lucia Legacy App 5173")) {
+  foreach ($ruleName in @(
+    "Lucia Legacy App 8080", "Lucia Legacy App 5173", "Lucia Legacy HTTPS 443",
+    "Lucia Legacy mDNS 5353"
+  )) {
     $rule = Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue
     Assert (-not $rule) "A Lucia Legacy firewall rule remains after uninstall."
   }
   foreach ($shortcut in Get-ShortcutPaths) {
     Assert (-not (Test-Path -LiteralPath $shortcut)) "A Lucia Legacy shortcut remains after uninstall."
+  }
+  if ($hostRootThumbprint -match "^[A-Fa-f0-9]{40}$") {
+    Assert (-not (Test-Path -LiteralPath "Cert:\LocalMachine\Root\$hostRootThumbprint")) `
+      "The local host certificate authority remains trusted after uninstall."
+  }
+  $hostDataRoot = Join-Path $env:ProgramData "LuciasLegacy"
+  if (Test-Path -LiteralPath $hostDataRoot -PathType Container) {
+    $remainingHostItems = @(Get-ChildItem -LiteralPath $hostDataRoot -Force)
+    Assert ($remainingHostItems.Count -eq 1 -and $remainingHostItems[0].Name -eq "backups") `
+      "Uninstall left host support files or removed the encrypted backups."
+    Assert (@(Get-ChildItem -LiteralPath (Join-Path $hostDataRoot "backups") -File -Filter "*.pgdump.enc").Count -gt 0) `
+      "Uninstall did not keep the encrypted backup archive."
   }
   Assert (-not (Test-Path -LiteralPath $installRoot)) "The installation folder remains after uninstall."
 }
@@ -261,11 +352,14 @@ function Assert-NoInstalledAppResources {
 function Stop-InstalledAppProcesses {
   Stop-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue
   Stop-ScheduledTask -TaskName "LuciaLegacyHostUpdate" -ErrorAction SilentlyContinue
+  Stop-ScheduledTask -TaskName "LuciaLegacyDailyBackup" -ErrorAction SilentlyContinue
+  Stop-ScheduledTask -TaskName "LuciaLegacyCertificateRenewal" -ErrorAction SilentlyContinue
+  Stop-ScheduledTask -TaskName "LuciaLegacyRestart" -ErrorAction SilentlyContinue
   $deadline = (Get-Date).AddSeconds(30)
   do {
     $processes = @(Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue |
       Where-Object { $_.CommandLine -and $_.CommandLine.Contains($installRoot) })
-    $portOwners = @(Get-NetTCPConnection -LocalPort 5173,8080 -State Listen -ErrorAction SilentlyContinue |
+    $portOwners = @(Get-NetTCPConnection -LocalPort 443,5173,8080 -State Listen -ErrorAction SilentlyContinue |
       Select-Object -ExpandProperty OwningProcess -Unique)
     foreach ($processId in $portOwners) {
       Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
@@ -280,18 +374,60 @@ function Stop-InstalledAppProcesses {
 }
 
 function Assert-InstalledAppResources {
-  foreach ($taskName in @("LuciaLegacyApp", "LuciaLegacyHostUpdate")) {
+  foreach ($taskName in @(
+    "LuciaLegacyApp", "LuciaLegacyHostUpdate", "LuciaLegacyDailyBackup",
+    "LuciaLegacyRestart"
+  )) {
     $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
     Assert $task "The installed app is missing a required scheduled task."
+    $taskPrincipal = ([string]$task.Principal.UserId).ToUpperInvariant()
+    Assert (@("SYSTEM", "NT AUTHORITY\SYSTEM", "S-1-5-18") -contains $taskPrincipal) `
+      "The installed host task $taskName does not run as SYSTEM."
   }
+  $httpsRule = Get-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" -ErrorAction SilentlyContinue
+  Assert $httpsRule "The installed app is missing its HTTPS firewall rule."
+  Assert ($httpsRule.Profile.ToString() -match "Private") "The HTTPS firewall rule is not private-profile only."
   foreach ($ruleName in @("Lucia Legacy App 8080", "Lucia Legacy App 5173")) {
-    $rule = Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue
-    Assert $rule "The installed app is missing a required firewall rule."
+    Assert (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) `
+      "An old HTTP/API firewall rule remains."
   }
+  $mdnsRule = Get-NetFirewallRule -DisplayName "Lucia Legacy mDNS 5353" -ErrorAction SilentlyContinue
+  Assert $mdnsRule "Local certificate mode is missing its mDNS firewall rule."
+  Assert ($mdnsRule.Profile.ToString() -match "Private") "The mDNS firewall rule is not private-profile only."
+  $mdnsAddress = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $mdnsRule
+  Assert ($mdnsAddress.RemoteAddress -contains "LocalSubnet") "The mDNS rule is not limited to the local subnet."
   foreach ($shortcut in Get-ShortcutPaths) {
     Assert (Test-Path -LiteralPath $shortcut) "The installed app is missing a required shortcut."
   }
   Assert (Test-Path -LiteralPath (Join-Path $installRoot "app\package.json")) "The installed app payload is missing."
+  Assert (Test-Path -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\public\local-root-ca.crt")) `
+    "The local client certificate file is missing."
+  $savedHostAddresses = Get-Content -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\public\host-addresses.json") -Raw |
+    ConvertFrom-Json
+  $hostAddresses = @($savedHostAddresses)
+  Assert ($hostAddresses -contains "https://lucia.local") "The optional local HTTPS name is missing."
+  Assert (Get-LanClientUrl) "The direct private HTTPS address is missing."
+  Assert (Test-Path -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\backups")) `
+    "The encrypted backup directory is missing."
+  Assert-NoStandardUserAccess (Join-Path $configRoot ".env")
+  Assert-NoStandardUserAccess (Join-Path $configRoot "postgres-password.txt")
+  Assert-NoStandardUserAccess (Join-Path $configRoot "auth-token-secret.txt")
+  Assert-NoStandardUserAccess (Join-Path $env:ProgramData "LuciasLegacy\private\backup-passphrase.dpapi")
+  Assert (Test-Path -LiteralPath (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Startup\Lucia Legacy Tray.lnk")) `
+    "The all-users tray startup shortcut is missing."
+  Assert (-not (Get-ScheduledTask -TaskName "LuciaLegacyCertificateRenewal" -ErrorAction SilentlyContinue)) `
+    "Local certificate mode should not install a domain renewal task."
+  foreach ($port in @(8080, 5432)) {
+    $listeners = @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)
+    Assert ($listeners.Count -gt 0) "Expected the local service on TCP $port to be listening."
+    Assert (@($listeners | Where-Object { $_.LocalAddress -notin @("127.0.0.1", "::1") }).Count -eq 0) `
+      "The local service on TCP $port is reachable beyond loopback."
+  }
+  Assert (@(Get-NetTCPConnection -LocalPort 5173 -State Listen -ErrorAction SilentlyContinue).Count -eq 0) `
+    "An unexpected public web listener is active on TCP 5173."
+  $unexpectedPort80 = @(Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue |
+    Where-Object { "$($_.LocalAddress)|$($_.OwningProcess)" -notin $script:preexistingPort80Listeners })
+  Assert ($unexpectedPort80.Count -eq 0) "The installer added a public web listener on TCP 80."
 }
 
 function Start-ExistingPostgresService {
@@ -323,19 +459,155 @@ function Start-ExistingPostgresService {
 }
 
 function Wait-ForApplicationProbes {
+  $script:lanClientUrl = Get-LanClientUrl
   $deadline = (Get-Date).AddSeconds(60)
   do {
     try {
-      $web = Invoke-WebRequest -Uri "http://127.0.0.1:5173/" -UseBasicParsing -TimeoutSec 5
-      $api = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/livez" -UseBasicParsing -TimeoutSec 5
-      $ready = Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/readyz" -UseBasicParsing -TimeoutSec 5
-      if ($web.StatusCode -eq 200 -and $api.StatusCode -eq 200 -and $ready.StatusCode -eq 200) {
+      $web = Invoke-WebRequest -Uri "https://localhost/" -UseBasicParsing -TimeoutSec 5
+      $api = Invoke-WebRequest -Uri "https://localhost/api/livez" -UseBasicParsing -TimeoutSec 5
+      $ready = Invoke-WebRequest -Uri "https://localhost/api/readyz" -UseBasicParsing -TimeoutSec 5
+      $lanReady = Invoke-WebRequest -Uri "$script:lanClientUrl/api/readyz" -UseBasicParsing -TimeoutSec 5
+      if ($web.StatusCode -eq 200 -and $api.StatusCode -eq 200 -and $ready.StatusCode -eq 200 -and
+          $lanReady.StatusCode -eq 200) {
         return
       }
     } catch {}
     Start-Sleep -Seconds 3
   } while ((Get-Date) -lt $deadline)
   throw "The updated web, API liveness, and API readiness probes did not all return HTTP 200."
+}
+
+function Invoke-HostBackupRestoreAcceptance {
+  $task = Get-ScheduledTask -TaskName "LuciaLegacyDailyBackup" -ErrorAction Stop
+  $taskPrincipal = ([string]$task.Principal.UserId).ToUpperInvariant()
+  Assert (@("SYSTEM", "NT AUTHORITY\SYSTEM", "S-1-5-18") -contains $taskPrincipal) `
+    "The nightly backup task does not run as SYSTEM."
+  $backupRoot = Join-Path $env:ProgramData "LuciasLegacy\backups"
+  $backupStarted = Get-Date
+  Start-ScheduledTask -TaskName "LuciaLegacyDailyBackup" -ErrorAction Stop
+  $deadline = (Get-Date).AddMinutes(10)
+  do {
+    $backupFiles = @(Get-ChildItem -LiteralPath $backupRoot -File -Filter "lucia-*.pgdump.enc" `
+      -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $backupStarted.AddSeconds(-2) })
+    $currentTask = Get-ScheduledTask -TaskName "LuciaLegacyDailyBackup" -ErrorAction SilentlyContinue
+    if ($backupFiles.Count -gt 0 -and $currentTask.State -ne "Running") { break }
+    Start-Sleep -Seconds 2
+  } while ((Get-Date) -lt $deadline)
+  Assert ($backupFiles.Count -gt 0) "The SYSTEM backup task did not produce an encrypted archive."
+  $backupInfo = Get-ScheduledTaskInfo -TaskName "LuciaLegacyDailyBackup"
+  Assert ($backupInfo.LastTaskResult -eq 0) "The SYSTEM encrypted backup task failed."
+  $script:backupArchive = $backupFiles | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  Assert (Test-Path -LiteralPath ($script:backupArchive.FullName + ".meta.json")) "The encrypted archive metadata is missing."
+  Assert ($script:backupArchive.Length -gt 32) "The encrypted archive is unexpectedly small."
+  $unexpectedPlaintext = @(Get-ChildItem -LiteralPath $backupRoot -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension -in @(".sql", ".dump", ".pgdump") })
+  Assert ($unexpectedPlaintext.Count -eq 0) "The scheduled backup left an unencrypted database dump."
+
+  Add-Type -AssemblyName System.Security
+  $protectedPassphrasePath = Join-Path $env:ProgramData "LuciasLegacy\private\backup-passphrase.dpapi"
+  Assert (Test-Path -LiteralPath $protectedPassphrasePath -PathType Leaf) "The machine-protected backup key is missing."
+  $protectedBytes = [Convert]::FromBase64String((Get-Content -LiteralPath $protectedPassphrasePath -Raw).Trim())
+  $plainBytes = [Security.Cryptography.ProtectedData]::Unprotect(
+    $protectedBytes, $null, [Security.Cryptography.DataProtectionScope]::LocalMachine
+  )
+  $passphraseFile = Join-Path $testRoot "restore-passphrase.txt"
+  try {
+    $passphrase = [Text.Encoding]::UTF8.GetString($plainBytes)
+    [IO.File]::WriteAllText($passphraseFile, $passphrase, (New-Object System.Text.UTF8Encoding($false)))
+  } finally {
+    [Array]::Clear($protectedBytes, 0, $protectedBytes.Length)
+    [Array]::Clear($plainBytes, 0, $plainBytes.Length)
+    $passphrase = $null
+  }
+
+  $envFileContent = Get-Content -LiteralPath (Join-Path $configRoot ".env")
+  $databaseUrlSetting = $envFileContent | Where-Object { $_ -match '^DATABASE_URL=' } | Select-Object -First 1
+  Assert $databaseUrlSetting "The protected app database URL is missing for restore verification."
+  $sourceDatabaseUrl = $databaseUrlSetting.Substring("DATABASE_URL=".Length).Trim()
+  $script:restoreDatabaseName = "lucia_restore_" + $runId.Substring(0, 16)
+  $createdb = Join-Path (Split-Path -Parent (Get-PostgresPsqlPath)) "createdb.exe"
+  Assert (Test-Path -LiteralPath $createdb) "PostgreSQL createdb.exe is missing."
+
+  $databasePassword = (Get-Content -LiteralPath (Join-Path $configRoot "postgres-password.txt") -Raw).Trim()
+  $superPasswordPath = Join-Path $configRoot "postgres-superuser.txt"
+  $adminPasswordCandidates = @()
+  if ($env:PGPASSWORD) { $adminPasswordCandidates += $env:PGPASSWORD }
+  if (Test-Path -LiteralPath $superPasswordPath -PathType Leaf) {
+    $adminPasswordCandidates += (Get-Content -LiteralPath $superPasswordPath -Raw).Trim()
+  }
+  $adminPasswordCandidates += @("postgres", $databasePassword)
+  $createdTarget = $false
+  foreach ($candidatePassword in ($adminPasswordCandidates | Where-Object { $_ } | Select-Object -Unique)) {
+    $previousPgPassword = $env:PGPASSWORD
+    try {
+      $env:PGPASSWORD = $candidatePassword
+      & $createdb -h 127.0.0.1 -p 5432 -U postgres -T template0 $script:restoreDatabaseName 1>$null 2>$null
+      if ($LASTEXITCODE -eq 0) {
+        $script:restoreDatabaseAdminPassword = $candidatePassword
+        $createdTarget = $true
+        break
+      }
+    } finally {
+      if ($null -eq $previousPgPassword) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+      else { $env:PGPASSWORD = $previousPgPassword }
+    }
+  }
+  Assert $createdTarget "Could not create a separate empty database for the backup restore rehearsal."
+  $script:restoreDatabaseCreated = $true
+  $restoreDatabaseUrl = "postgresql://postgres:$([Uri]::EscapeDataString($script:restoreDatabaseAdminPassword))@127.0.0.1:5432/$script:restoreDatabaseName"
+
+  $backupTool = Join-Path $installRoot "app\scripts\src\postgres-backup.mjs"
+  $node = (Get-Command node.exe -ErrorAction Stop).Source
+  $previousDatabaseUrl = $env:DATABASE_URL
+  $previousTargetUrl = $env:RESTORE_TARGET_DATABASE_URL
+  $previousPassphraseFile = $env:BACKUP_ENCRYPTION_PASSPHRASE_FILE
+  $previousInlinePassphrase = $env:BACKUP_ENCRYPTION_PASSPHRASE
+  $previousPath = $env:Path
+  try {
+    $env:Path = "$(Split-Path -Parent $createdb);$env:Path"
+    $env:DATABASE_URL = $sourceDatabaseUrl
+    $env:RESTORE_TARGET_DATABASE_URL = $restoreDatabaseUrl
+    $env:BACKUP_ENCRYPTION_PASSPHRASE_FILE = $passphraseFile
+    Remove-Item Env:BACKUP_ENCRYPTION_PASSPHRASE -ErrorAction SilentlyContinue
+
+    $verifyLog = Join-Path $logRoot "backup-verify.log"
+    & $node $backupTool "verify" "--input" $script:backupArchive.FullName *> $verifyLog
+    Assert ($LASTEXITCODE -eq 0) "The encrypted backup archive failed authentication and verification."
+
+    $restoreLog = Join-Path $logRoot "backup-restore.log"
+    & $node $backupTool "restore" "--input" $script:backupArchive.FullName `
+      "--confirm-target-db" $script:restoreDatabaseName "--no-owner" "--provision-maintenance-role" *> $restoreLog
+    Assert ($LASTEXITCODE -eq 0) "The encrypted archive could not be restored into the isolated database."
+
+    $restoreCheckLog = Join-Path $logRoot "backup-verify-restore.log"
+    & $node $backupTool "verify-restore" "--confirm-target-db" $script:restoreDatabaseName *> $restoreCheckLog
+    Assert ($LASTEXITCODE -eq 0) "The restored database did not pass the application's restore checks."
+    $previousPgPassword = $env:PGPASSWORD
+    try {
+      $env:PGPASSWORD = $script:restoreDatabaseAdminPassword
+      $psql = Get-PostgresPsqlPath
+      $restoredMarker = & $psql -X -q -w -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 `
+        -d $script:restoreDatabaseName -t -A -c `
+        "SELECT value->>'marker' FROM factory_kv WHERE scope = 'live' AND key = '$databaseMarkerKey';" 2>$null
+      Assert ($LASTEXITCODE -eq 0 -and [string]::Join("`n", @($restoredMarker)).Trim() -eq $databaseMarker) `
+        "The synthetic application record was not present in the restored database."
+    } finally {
+      if ($null -eq $previousPgPassword) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+      else { $env:PGPASSWORD = $previousPgPassword }
+    }
+  } finally {
+    if ($null -eq $previousDatabaseUrl) { Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue }
+    else { $env:DATABASE_URL = $previousDatabaseUrl }
+    if ($null -eq $previousTargetUrl) { Remove-Item Env:RESTORE_TARGET_DATABASE_URL -ErrorAction SilentlyContinue }
+    else { $env:RESTORE_TARGET_DATABASE_URL = $previousTargetUrl }
+    if ($null -eq $previousPassphraseFile) { Remove-Item Env:BACKUP_ENCRYPTION_PASSPHRASE_FILE -ErrorAction SilentlyContinue }
+    else { $env:BACKUP_ENCRYPTION_PASSPHRASE_FILE = $previousPassphraseFile }
+    if ($null -eq $previousInlinePassphrase) { Remove-Item Env:BACKUP_ENCRYPTION_PASSPHRASE -ErrorAction SilentlyContinue }
+    else { $env:BACKUP_ENCRYPTION_PASSPHRASE = $previousInlinePassphrase }
+    $env:Path = $previousPath
+    Remove-Item -LiteralPath $passphraseFile -Force -ErrorAction SilentlyContinue
+  }
+  Write-Output "The SYSTEM encrypted backup verified and restored into a separate database."
 }
 
 function Start-ScheduledHostUpdate {
@@ -408,10 +680,16 @@ function Expand-SourceRevision([string]$Revision, [string]$Label) {
 
 # Refuse to touch a runner that already has the machine-wide installation.
 Assert (-not (Test-Path -LiteralPath $installRoot)) "The Windows runner already has C:\runcalc\legacy."
-foreach ($taskName in @("LuciaLegacyApp", "LuciaLegacyHostUpdate")) {
+foreach ($taskName in @(
+  "LuciaLegacyApp", "LuciaLegacyHostUpdate", "LuciaLegacyDailyBackup",
+  "LuciaLegacyCertificateRenewal", "LuciaLegacyRestart"
+)) {
   Assert (-not (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) "A Lucia Legacy task already exists."
 }
-foreach ($ruleName in @("Lucia Legacy App 8080", "Lucia Legacy App 5173")) {
+foreach ($ruleName in @(
+  "Lucia Legacy App 8080", "Lucia Legacy App 5173", "Lucia Legacy HTTPS 443",
+  "Lucia Legacy mDNS 5353"
+)) {
   Assert (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) "A Lucia Legacy firewall rule already exists."
 }
 foreach ($shortcut in Get-ShortcutPaths) {
@@ -428,8 +706,10 @@ try {
 
   $stage = "reading dispatched source revision"
   Write-Output "Acceptance stage: $stage"
+  $githubHeaders = @{ "User-Agent" = "lucia-legacy-windows-acceptance" }
+  if ($env:GITHUB_TOKEN) { $githubHeaders.Authorization = "Bearer $env:GITHUB_TOKEN" }
   $headCommit = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/commits/$headSha" `
-    -Headers @{ "User-Agent" = "lucia-legacy-windows-acceptance" }
+    -Headers $githubHeaders
   Assert (([string]$headCommit.sha).ToLowerInvariant() -eq $headSha) "GitHub returned a different test revision."
   Assert ($headCommit.parents.Count -ge 1) "GitHub did not provide a previous source revision."
   $baselineSha = ([string]$headCommit.parents[0].sha).ToLowerInvariant()
@@ -446,7 +726,21 @@ try {
 
   $stage = "installing previous source revision"
   Write-Output "Acceptance stage: $stage"
-  # Exercise the current setup code against a previous app payload.
+  # Exercise the current setup code against a previous app payload. Stage its
+  # matching installer support files too: the baseline app predates these files,
+  # but the current setup invokes them during the same compatibility check.
+  foreach ($name in @(
+    "open-app.ps1", "run.ps1", "start-legacy.ps1", "configure-host-https.ps1",
+    "renew-host-certificate.ps1", "configure-host-backups.ps1", "run-host-backup.ps1",
+    "restart-host.ps1", "tray.ps1"
+  )) {
+    Copy-Item -LiteralPath (Join-Path $workspace "scripts\legacy\$name") `
+      -Destination (Join-Path $sourcePath "scripts\legacy\$name") -Force
+  }
+  $qrDestination = Join-Path $sourcePath "artifacts\api-server\scripts"
+  New-Item -ItemType Directory -Path $qrDestination -Force | Out-Null
+  Copy-Item -LiteralPath (Join-Path $workspace "artifacts\api-server\scripts\render-host-qr.mjs") `
+    -Destination (Join-Path $qrDestination "render-host-qr.mjs") -Force
   $baselineSetup = Join-Path $workspace "scripts\legacy\setup.ps1"
   $exitCode = Invoke-InstallerPowerShell $baselineSetup @("-RepoRoot", $sourcePath, "-InstallRoot", $installRoot) $setupLog
   if ($exitCode -ne 0) {
@@ -481,9 +775,15 @@ try {
     "The host updater did not record the staged source revision."
   Assert-Revision $installedRevisionPath $updateRevision
   Assert-ConfigHashesUnchanged $baselineConfig
-  $stage = "checking application readiness and installed resources"
+  $stage = "checking HTTPS readiness and installed resources"
   Write-Output "Acceptance stage: $stage"
   Wait-ForApplicationProbes
+  $hostStatePath = Join-Path $env:ProgramData "LuciasLegacy\private\host.json"
+  Assert (Test-Path -LiteralPath $hostStatePath -PathType Leaf) "The HTTPS host state is missing."
+  $hostMode = (Get-Content -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\public\certificate-mode.txt") -Raw).Trim()
+  $hostRootThumbprint = (Get-Content -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\public\root-thumbprint.txt") -Raw).Trim()
+  Assert ($hostMode -eq "local" -and $hostRootThumbprint -match "^[A-Fa-f0-9]{40}$") `
+    "The Windows acceptance install did not record its trusted local certificate authority."
   $sharedToolPaths = Get-SharedToolPaths
   Assert-InstalledAppResources
   $preservedMarker = Invoke-InstallationDatabaseScalar `
@@ -526,13 +826,94 @@ try {
     password = $acceptancePassword
     accessCode = $signupCodeMatch.Groups[1].Value.Trim()
   } | ConvertTo-Json -Compress
-  $signupResponse = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/auth/sign-up" `
-    -ContentType "application/json" -Body $signupBody -TimeoutSec 15
-  $acceptanceToken = [string]$signupResponse.token
-  $acceptanceUserId = [string]$signupResponse.user.userId
+  $acceptanceWebSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+  $signupResponse = Invoke-WebRequest -Method Post -Uri "$script:lanClientUrl/api/auth/sign-up" `
+    -ContentType "application/json" -Body $signupBody -WebSession $acceptanceWebSession -UseBasicParsing -TimeoutSec 15
+  Assert ($signupResponse.StatusCode -eq 201) "The synthetic staff sign-up did not return HTTP 201."
+  Assert ([string]$signupResponse.Headers["Set-Cookie"] -match "(?i)(?:^|;)\s*Secure(?:;|$)") `
+    "Production sign-up did not set a Secure session cookie over HTTPS."
+  $signupResult = $signupResponse.Content | ConvertFrom-Json
+  $acceptanceToken = [string]$signupResult.token
+  $acceptanceUserId = [string]$signupResult.user.userId
   Assert $acceptanceToken "The disposable staff account did not receive an application session."
   Assert ($acceptanceUserId -match "^[0-9a-fA-F-]{36}$") "The disposable staff account ID is invalid."
+  $sessionCookie = $acceptanceWebSession.Cookies.GetCookies([Uri]$script:lanClientUrl)["rc_auth"]
+  Assert ($sessionCookie -and $sessionCookie.Secure) "The HTTPS session cookie was not retained as Secure."
+  $signinBody = @{
+    username = $acceptanceUsername
+    password = $acceptancePassword
+  } | ConvertTo-Json -Compress
+  $signinResponse = Invoke-WebRequest -Method Post -Uri "$script:lanClientUrl/api/auth/sign-in" `
+    -ContentType "application/json" -Body $signinBody -WebSession $acceptanceWebSession -UseBasicParsing -TimeoutSec 15
+  Assert ($signinResponse.StatusCode -eq 200) "The synthetic staff account could not sign in through HTTPS."
+  $sessionMe = Invoke-WebRequest -Uri "$script:lanClientUrl/api/me" -WebSession $acceptanceWebSession `
+    -UseBasicParsing -TimeoutSec 15
+  $sessionMeResult = $sessionMe.Content | ConvertFrom-Json
+  Assert ($sessionMeResult.userId -eq $acceptanceUserId) "The HTTPS cookie session did not persist after sign-in."
   Assert-ApplicationCanReadMarker $acceptanceToken $databaseMarker
+
+  $syncToday = Get-Date -Format "yyyy-MM-dd"
+  $syncBaseline = Invoke-WebRequest -Uri "$script:lanClientUrl/api/sync/today?today=$syncToday" `
+    -WebSession $acceptanceWebSession -UseBasicParsing -TimeoutSec 20
+  $syncData = $syncBaseline.Content | ConvertFrom-Json
+  $syncSnapshotId = [string]$syncBaseline.Headers["X-Sync-Snapshot"]
+  Assert ($syncSnapshotId -match "^[0-9a-f]{64}$") "The sync baseline did not include a canonical snapshot ID."
+  $syncRunId = "acceptance-" + $runId
+  $syncNow = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  $syncData.dayState.runs = @($syncData.dayState.runs) + @(@{
+    id = $syncRunId
+    brand = "Acceptance"
+    flavor = "HTTPS sync"
+  })
+  $syncPayload = [ordered]@{
+    dayState = $syncData.dayState
+    runValues = $syncData.runValues
+    runValuesUpdatedAt = $syncData.runValuesUpdatedAt
+    runValueFieldVersions = $syncData.runValueFieldVersions
+    syncVersion = 1
+    completeness = "complete"
+    baseSnapshotId = $syncSnapshotId
+  }
+  $syncWriteBody = @{ senderId = "windows-installer-acceptance"; payload = $syncPayload } |
+    ConvertTo-Json -Depth 50 -Compress
+  $syncWrite = Invoke-WebRequest -Uri "$script:lanClientUrl/api/sync/today?today=$syncToday&epoch=0" `
+    -Method Put -ContentType "application/json" -Body $syncWriteBody `
+    -WebSession $acceptanceWebSession -UseBasicParsing -TimeoutSec 30
+  Assert ($syncWrite.StatusCode -eq 200) "The authenticated HTTPS run sync was not accepted."
+  $syncWriteResult = $syncWrite.Content | ConvertFrom-Json
+  $syncIntent = @{
+    version = 1
+    id = "acceptance-command-" + [Guid]::NewGuid().ToString("N")
+    date = $syncToday
+    runId = $syncRunId
+    observedGeneration = "${syncRunId}:0"
+    resetEpoch = 0
+    effectiveAt = $syncNow
+    action = "lifecycle"
+    lifecycle = "start"
+  }
+  $syncCommandBody = @{
+    senderId = "windows-installer-acceptance"
+    deviceId = "windows-installer-acceptance"
+    baseRevision = $syncWriteResult.canonicalRevision
+    intent = $syncIntent
+  } | ConvertTo-Json -Depth 20 -Compress
+  $syncCommand = Invoke-WebRequest -Uri "$script:lanClientUrl/api/sync/operational-intents?today=$syncToday" `
+    -Method Post -ContentType "application/json" -Body $syncCommandBody `
+    -WebSession $acceptanceWebSession -UseBasicParsing -TimeoutSec 30
+  $syncCommandResult = $syncCommand.Content | ConvertFrom-Json
+  Assert ($syncCommand.StatusCode -eq 200 -and $syncCommandResult.outcome -eq "accepted") `
+    "The operational start command was not accepted through the secure cookie session."
+  $syncReadback = Invoke-WebRequest -Uri "$script:lanClientUrl/api/sync/today?today=$syncToday" `
+    -WebSession $acceptanceWebSession -UseBasicParsing -TimeoutSec 20
+  $syncReadbackData = $syncReadback.Content | ConvertFrom-Json
+  $syncedRun = @($syncReadbackData.dayState.runs | Where-Object { $_.id -eq $syncRunId }) | Select-Object -First 1
+  Assert ($syncedRun -and $syncedRun.startedAt) "The started run did not sync back through the secure cookie session."
+  Write-Output "Secure sign-in, cookie session reuse, and authenticated run sync passed over HTTPS."
+
+  $stage = "creating and restoring the encrypted SYSTEM backup"
+  Write-Output "Acceptance stage: $stage"
+  Invoke-HostBackupRestoreAcceptance
 
   # A marker proves the exact previous app directory was put back after the build fails.
   $previousApp = Join-Path $installRoot "app"
@@ -557,7 +938,7 @@ try {
 
   $stage = "running the injected build failure and verifying rollback"
   Write-Output "Acceptance stage: $stage"
-  $failedSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+  $failedSetupExit = Invoke-InstallerUpdatePowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
     @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot) $failedUpdateLog
   Assert ($failedSetupExit -ne 0) "The controlled failing build unexpectedly succeeded."
   $failedLog = Get-Content -LiteralPath $failedUpdateLog -Raw
@@ -578,7 +959,7 @@ try {
   $stage = "running both injected dependency-install failures and verifying rollback"
   Write-Output "Acceptance stage: $stage"
   $dependencyFailureLog = Join-Path $logRoot "dependency-failure-update.log"
-  $dependencySetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+  $dependencySetupExit = Invoke-InstallerUpdatePowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
     @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot, "-AcceptanceTestFailDependencyInstall") `
     $dependencyFailureLog
   Assert ($dependencySetupExit -ne 0) "The controlled dependency-install failure unexpectedly succeeded."
@@ -617,7 +998,7 @@ try {
 
   $stage = "failing to remove the failed app folder and verifying backup preservation"
   Write-Output "Acceptance stage: $stage"
-  $appRemovalSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+  $appRemovalSetupExit = Invoke-InstallerUpdatePowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
     @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot, "-AcceptanceTestFailAppRemoval") `
     $appRemovalFailureLog
   Assert ($appRemovalSetupExit -ne 0) "The controlled failed-app removal unexpectedly succeeded."
@@ -679,7 +1060,7 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
     $env:LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH = "1"
     $stage = "running the injected schema-push failure and verifying rollback"
     Write-Output "Acceptance stage: $stage"
-    $schemaSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+    $schemaSetupExit = Invoke-InstallerUpdatePowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
       @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot) $schemaFailureLog
   } finally {
     if ($null -eq $previousSchemaFailureFlag) {
@@ -728,7 +1109,7 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
 
   $stage = "forcing backup restore failure and verifying the prior app remains recoverable"
   Write-Output "Acceptance stage: $stage"
-  $rollbackSetupExit = Invoke-InstallerPowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
+  $rollbackSetupExit = Invoke-InstallerUpdatePowerShell (Join-Path $failedSource "scripts\legacy\setup.ps1") `
     @("-RepoRoot", $failedSource, "-InstallRoot", $installRoot, "-AcceptanceTestFailRollbackRestore") `
     $rollbackFailureLog
   Assert ($rollbackSetupExit -ne 0) "The controlled backup-restore failure unexpectedly succeeded."
@@ -804,7 +1185,8 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
       Write-Output "Acceptance stage: $stage"
       Stop-InstalledAppProcesses
       if (Test-Path -LiteralPath $installRoot) {
-        $uninstallExit = Invoke-InstallerPowerShell $uninstallScript @("-InstallRoot", $installRoot) $uninstallLog
+        $uninstallExit = Invoke-InstallerPowerShell $uninstallScript `
+          @("-InstallRoot", $installRoot, "-KeepBackups") $uninstallLog
         Assert ($uninstallExit -eq 0) "The uninstall script returned a failure status."
         Start-Sleep -Seconds 2
         Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue
@@ -877,15 +1259,24 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
         Assert ($reinstallRevisionExit -eq 0) "The reinstalled source revision could not be recorded."
         Assert-Revision $installedRevisionPath $headSha
         Wait-ForApplicationProbes
+        $hostRootThumbprint = (Get-Content -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy\public\root-thumbprint.txt") -Raw).Trim()
         Assert-InstalledAppResources
         $signinBody = @{
           username = $acceptanceUsername
           password = $acceptancePassword
         } | ConvertTo-Json -Compress
-        $signinResponse = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/auth/sign-in" `
-          -ContentType "application/json" -Body $signinBody -TimeoutSec 15
-        $reinstalledToken = [string]$signinResponse.token
+        $reinstallSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+        $signinResponse = Invoke-WebRequest -Method Post -Uri "$script:lanClientUrl/api/auth/sign-in" `
+          -ContentType "application/json" -Body $signinBody -WebSession $reinstallSession -UseBasicParsing -TimeoutSec 15
+        Assert ($signinResponse.StatusCode -eq 200) "The reinstalled application could not sign in the retained staff account."
+        Assert ([string]$signinResponse.Headers["Set-Cookie"] -match "(?i)(?:^|;)\s*Secure(?:;|$)") `
+          "Reinstalled production sign-in did not set a Secure session cookie."
+        $reinstalledToken = [string](($signinResponse.Content | ConvertFrom-Json).token)
         Assert $reinstalledToken "The reinstalled application could not sign in the retained staff account."
+        $reinstalledMe = Invoke-WebRequest -Uri "$script:lanClientUrl/api/me" -WebSession $reinstallSession `
+          -UseBasicParsing -TimeoutSec 15
+        Assert (($reinstalledMe.Content | ConvertFrom-Json).userId -eq $acceptanceUserId) `
+          "The reinstalled HTTPS session cookie did not authenticate the retained staff account."
         Assert-ApplicationCanReadMarker $reinstalledToken $databaseMarker
         Write-Output "Real Windows reinstall read the saved record through the authenticated application API."
       } catch {
@@ -960,10 +1351,11 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
       $stage = "removing the reinstalled application resources"
       if (Test-Path -LiteralPath $installRoot) {
         $finalUninstallExit = Invoke-InstallerPowerShell $uninstallScript `
-          @("-InstallRoot", $installRoot) (Join-Path $logRoot "final-uninstall.log")
+          @("-InstallRoot", $installRoot, "-KeepBackups") (Join-Path $logRoot "final-uninstall.log")
         Assert ($finalUninstallExit -eq 0) "The final uninstall script returned a failure status."
       }
       Assert-NoInstalledAppResources
+      Remove-Item -LiteralPath (Join-Path $env:ProgramData "LuciasLegacy") -Recurse -Force -ErrorAction SilentlyContinue
     } catch {
       if (Test-Path -LiteralPath $uninstallLog -PathType Leaf) {
         Write-Output "Uninstall diagnostic summary:"
@@ -1010,6 +1402,29 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
       } else {
         $cleanupFailure = "The disposable installer logs were not removed."
       }
+    }
+  }
+}
+
+if ($restoreDatabaseCreated -and $restoreDatabaseName -and $restoreDatabaseAdminPassword) {
+  try {
+    $previousPgPassword = $env:PGPASSWORD
+    try {
+      $env:PGPASSWORD = $restoreDatabaseAdminPassword
+      $psql = Get-PostgresPsqlPath
+      & $psql -X -q -w -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -d postgres `
+        -c "DROP DATABASE IF EXISTS $restoreDatabaseName WITH (FORCE);" 1>$null 2>$null
+      Assert ($LASTEXITCODE -eq 0) "The isolated restore database could not be removed."
+      $restoreDatabaseCreated = $false
+    } finally {
+      if ($null -eq $previousPgPassword) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+      else { $env:PGPASSWORD = $previousPgPassword }
+    }
+  } catch {
+    if ($cleanupFailure) {
+      $cleanupFailure = "$cleanupFailure; isolated restore database cleanup failed: $_"
+    } else {
+      $cleanupFailure = "Isolated restore database cleanup failed: $_"
     }
   }
 }

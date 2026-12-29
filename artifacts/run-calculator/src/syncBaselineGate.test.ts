@@ -209,7 +209,7 @@ describe("SSE sync baseline gate", () => {
     expect(canonicalPush).toContain("const payloadBuildFence = syncPayloadBuildFenceRef.current.get(payload);");
     expect(canonicalPush).toContain("const isCurrentDelivery = () =>");
     expect(canonicalPush).toContain("signal: controller.signal");
-    expect(canonicalPush).toContain("consumeCanonicalSyncWriteResponse(res, true, isCurrentDelivery)");
+    expect(canonicalPush).toContain("consumeCanonicalSyncWriteResponse(res, true, isCurrentDelivery, work.payload)");
     expect(payloadBuilder).toContain("syncPayloadBuildFenceRef.current.set(payload");
     expect(payloadBuilder).toContain("generation: syncPushGenerationRef.current");
     expect(scheduledPush).toContain("const scheduledGeneration = syncPushGenerationRef.current;");

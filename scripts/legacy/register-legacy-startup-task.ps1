@@ -9,7 +9,8 @@ function Register-LegacyAppStartupTask([string]$InstallRoot) {
   $trigger = New-ScheduledTaskTrigger -AtStartup
   $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-    -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+    -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Seconds 0) `
+    -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
   Register-ScheduledTask -TaskName "LuciaLegacyApp" -Action $action -Trigger $trigger `
     -Principal $principal -Settings $settings -Force | Out-Null
   Enable-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction SilentlyContinue | Out-Null

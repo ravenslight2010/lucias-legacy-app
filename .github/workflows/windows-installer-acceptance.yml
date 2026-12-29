@@ -21,4 +21,6 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run real installer, failed-update rollback, and uninstall acceptance
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/legacy/test-real-installer.ps1

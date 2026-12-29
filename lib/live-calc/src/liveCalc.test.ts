@@ -214,6 +214,63 @@ describe("shared live calculation boundary", () => {
     expect(capCaseExpectedRawByDueIntervals({ ...base, nowMs: 11_999 })).toBe(46);
   });
 
+  it("falls back to the floored raw estimate for invalid cap inputs", () => {
+    const base = {
+      previousExpected: 46,
+      expectedRaw: 56.8,
+      nextDueAtMs: 12_000,
+      nowMs: 62_800,
+      periodMs: 6_000,
+    };
+    expect(capCaseExpectedRawByDueIntervals({ ...base, previousExpected: -1 })).toBe(56);
+    expect(capCaseExpectedRawByDueIntervals({ ...base, nextDueAtMs: 0 })).toBe(56);
+    expect(capCaseExpectedRawByDueIntervals({ ...base, nowMs: Number.NaN })).toBe(56);
+    expect(capCaseExpectedRawByDueIntervals({ ...base, periodMs: 0 })).toBe(56);
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    "uses the last valid estimate when the raw projection is %s",
+    (expectedRaw) => {
+      const base = {
+        previousExpected: 46,
+        expectedRaw,
+        nextDueAtMs: 12_000,
+        nowMs: 62_800,
+        periodMs: 6_000,
+      };
+      const fallback = capCaseExpectedRawByDueIntervals(base);
+      expect(fallback).toBe(46);
+      expect(Number.isFinite(fallback)).toBe(true);
+
+      const decision = computeCaseTickWrite({
+        prevExpected: 46,
+        expectedRaw: fallback,
+        expectedCases: fallback,
+        prevFreezer: 0,
+        nextFreezer: 0,
+        curTotal: 46,
+        casesPerSkid: 20,
+        casesNeeded: 100,
+        drainActive: false,
+        packagingDrainActive: false,
+        caseClaimRetry: false,
+        formResetSkipped: false,
+      });
+      expect(decision.newTotal).toBe(46);
+      expect(Number.isFinite(decision.newTotal)).toBe(true);
+    },
+  );
+
+  it("uses zero when neither the raw projection nor prior estimate is usable", () => {
+    expect(capCaseExpectedRawByDueIntervals({
+      previousExpected: Number.NaN,
+      expectedRaw: Number.POSITIVE_INFINITY,
+      nextDueAtMs: 12_000,
+      nowMs: 62_800,
+      periodMs: 6_000,
+    })).toBe(0);
+  });
+
   it("applies persisted temporary overrides to server calculations", () => {
     const result = computeServerCalc({
       dayState: { runs: [{ id: "run-override", startedAt: 1000 }], currentIndex: 0 },

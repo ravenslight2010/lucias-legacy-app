@@ -14,6 +14,7 @@ import {
   queueOperationalIntent,
   readOperationalIntentOutbox,
   retryOperationalIntent,
+  retryPendingManualSections,
   discardOperationalIntent,
   setOperationalIntentIdentity,
   setOperationalIntentCanonicalAdopter,
@@ -164,6 +165,26 @@ describe("operational intent outbox", () => {
     })))));
     expect(await pending).toBe("identity-mismatch");
     expect(adopt).not.toHaveBeenCalled();
+  });
+
+  it("skips reconnect recovery for a correction that is already in flight", async () => {
+    let release!: (response: Response) => void;
+    const fetcher = vi.fn(() => new Promise<Response>((resolve) => { release = resolve; }));
+    vi.stubGlobal("fetch", fetcher);
+    const pending = submitManualSection({
+      runId: "run-1", section: "dough", observedGeneration: "run-1:100",
+      values: { traysOnLine: 7, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    });
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+
+    await retryPendingManualSections({ skipInFlight: true });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    release(new Response(JSON.stringify(confirmed("accepted", canonicalData({
+      runValues: { "run-1": { traysOnLine: 7, batchesReady: 0 } },
+    }))), { status: 200 }));
+    expect(await pending).toBe("accepted");
   });
 
   it("emits locale-independent completion lines accepted by the server contract", () => {

@@ -28,6 +28,7 @@ import {
   reportCapacityTelemetry,
 } from "./lib/capacityTelemetry";
 import { getBuildInfo } from "./lib/buildInfo";
+import { startLocalHttpsAdvertisement } from "./lib/localHttpsAdvertisement";
 import { stopDatabasePhaseObservations } from "./lib/databasePhaseTelemetry";
 import { setGeminiMetricsObserver } from "@workspace/integrations-openai-ai-server";
 import { sql } from "drizzle-orm";
@@ -81,6 +82,7 @@ let stopImportSourceRetentionScheduler: (() => void) | undefined;
 let stopIdentitySequenceHealthScheduler: (() => void) | undefined;
 let stopDatabaseCapacityCollection: (() => void) | undefined;
 let stopCapacityTelemetryHeartbeat: (() => void) | undefined;
+let stopLocalHttpsAdvertisement: (() => void) | undefined;
 
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
@@ -88,12 +90,21 @@ if (Number.isNaN(port) || port <= 0) {
 
 async function startServer(): Promise<void> {
   const startedAt = performance.now();
-  const server = app.listen(port);
+  const host = process.env.HOST;
+  const server = host ? app.listen(port, host) : app.listen(port);
 
   server.once("listening", () => {
-    logger.info({ port }, "Server listening");
+    logger.info({ host: host ?? "0.0.0.0", port }, "Server listening");
     markStartupStage("listen");
     recordStartupEvent("listen", { durationMs: performance.now() - startedAt, outcome: "success", safeCounts: { port } });
+    try {
+      stopLocalHttpsAdvertisement = startLocalHttpsAdvertisement();
+    } catch {
+      logger.warn(
+        { event: "local_https_advertisement", outcome: "degraded", errorCode: "mdns_start_failed" },
+        "Local HTTPS name advertisement could not start",
+      );
+    }
 
     void initializeStartup(startedAt);
   });
@@ -134,6 +145,8 @@ async function startServer(): Promise<void> {
     stopCapacityTelemetryHeartbeat?.();
     stopCapacityTelemetryHeartbeat = undefined;
     stopSyncOutboxFanout();
+    stopLocalHttpsAdvertisement?.();
+    stopLocalHttpsAdvertisement = undefined;
     // Ends diagnostics only; never aborts work, releases clients, or changes leases.
     stopDatabasePhaseObservations();
     reportCapacityTelemetry(logger);

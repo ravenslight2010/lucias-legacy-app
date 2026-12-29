@@ -8,9 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const workspaceRoot = fileURLToPath(new URL("../../", import.meta.url));
 const apiRoot = path.join(workspaceRoot, "artifacts", "api-server");
-const webRoot = path.join(workspaceRoot, "artifacts", "run-calculator");
 const apiEntry = path.join(apiRoot, "dist", "index.mjs");
-const viteEntry = path.join(webRoot, "node_modules", "vite", "bin", "vite.js");
 
 async function unusedLoopbackPort() {
   const server = net.createServer();
@@ -57,13 +55,8 @@ assert.equal(process.platform, "win32", "This smoke test is intended for the Win
 await access(apiEntry).catch(() => {
   throw new Error("Production API build output is missing.");
 });
-await access(viteEntry).catch(() => {
-  throw new Error("Vite preview executable is missing.");
-});
 
 const apiPort = await unusedLoopbackPort();
-let webPort = await unusedLoopbackPort();
-while (webPort === apiPort) webPort = await unusedLoopbackPort();
 
 const syntheticSessionSecret = "windows-loopback-test-only-session-secret";
 const runtimeEnvironment = Object.fromEntries(
@@ -77,6 +70,8 @@ const api = spawn(process.execPath, [apiEntry], {
     ...runtimeEnvironment,
     NODE_ENV: "production",
     PORT: String(apiPort),
+    HOST: "127.0.0.1",
+    TRUST_PROXY: "loopback",
     DATABASE_URL: "postgresql://invalid:invalid@127.0.0.1:1/windows_smoke",
     SESSION_SECRET: syntheticSessionSecret,
     AUTH_TOKEN_SECRET: syntheticSessionSecret,
@@ -85,22 +80,15 @@ const api = spawn(process.execPath, [apiEntry], {
   },
   stdio: "ignore",
 });
-const web = spawn(process.execPath, [
-  viteEntry, "preview", "--host", "127.0.0.1", "--port", String(webPort), "--strictPort",
-], {
-  cwd: webRoot,
-  env: { ...runtimeEnvironment, NODE_ENV: "production", PORT: String(webPort) },
-  stdio: "ignore",
-});
 
 try {
-  const webProbe = await waitForProbe(
-    web,
-    `http://127.0.0.1:${webPort}/`,
+  const appProbe = await waitForProbe(
+    api,
+    `http://127.0.0.1:${apiPort}/`,
     (response, body) => response.status === 200 && /<html[\s>]/i.test(body),
-    "Production web",
+    "Unified production app",
   );
-  assert.equal(webProbe.response.status, 200);
+  assert.equal(appProbe.response.status, 200);
 
   const liveProbe = await waitForProbe(
     api,
@@ -122,7 +110,7 @@ try {
   );
   assert.ok([200, 503].includes(readyProbe.response.status),
     "Readiness endpoint must return a well-formed response. Database-backed 200 is checked in Linux integration tests and the Windows SYSTEM startup simulation.");
-  console.log("Windows production loopback smoke passed: web 200, API liveness 200, readiness endpoint responded.");
+  console.log("Windows production loopback smoke passed: one API server served the web app, API liveness, and readiness.");
 } finally {
-  await Promise.all([stopChild(web), stopChild(api)]);
+  await stopChild(api);
 }

@@ -709,8 +709,11 @@ test.describe("first daily baseline adoption", () => {
         expect(push.outgoingRunIds).toContain(canonicalRunId);
         expect(push.outgoingRunIds).not.toContain(staleRunId);
         expect(push.baselineAcknowledged).toBe(true);
-        expect((push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)
-          ?.casesNeeded).toBe(localCasesNeeded);
+        // Canonical recovery may publish the adopted server value before the
+        // newer local value is re-pushed; no other intermediate value is valid.
+        expect([seeded.runValues[canonicalRunId]?.casesNeeded, localCasesNeeded]).toContain(
+          (push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)?.casesNeeded,
+        );
       }
       const canonical = await getToday(client.peer);
       expect(canonical.runValues?.[canonicalRunId]).toMatchObject({ casesNeeded: 31 });
@@ -872,8 +875,11 @@ test.describe("first daily baseline adoption", () => {
         expect(push.localRunIds).not.toContain(staleRunId);
         expect(push.outgoingRunIds).toContain(canonicalRunId);
         expect(push.outgoingRunIds).not.toContain(staleRunId);
-        expect((push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)
-          ?.casesNeeded).toBe(localCasesNeeded);
+        // Canonical recovery may publish the adopted server value before the
+        // newer local value is re-pushed; no other intermediate value is valid.
+        expect([seeded.runValues[canonicalRunId]?.casesNeeded, localCasesNeeded]).toContain(
+          (push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)?.casesNeeded,
+        );
       }
       const canonical = await getToday(client.peer);
       expect(canonical.runValues?.[canonicalRunId]).toMatchObject({ casesNeeded: 31 });
@@ -1740,7 +1746,16 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     expect(peerPulls).toBeLessThan(20);
     expect(peerWrites).toBeLessThan(20);
     expect(peerPutOutcomes).toHaveLength(peerWrites);
-    expect(peerPutOutcomes.every((outcome) => outcome.status === 200 && outcome.phase !== "unclassified")).toBe(true);
+    const expectedOfflineFailures = new Set([
+      "Load request cancelled",
+      "net::ERR_ABORTED",
+      "net::ERR_INTERNET_DISCONNECTED",
+    ]);
+    expect(peerPutOutcomes.every((outcome) =>
+      outcome.phase !== "unclassified" && (
+        outcome.status === 200
+        || (outcome.status === 0 && expectedOfflineFailures.has(outcome.failure ?? ""))
+      ))).toBe(true);
     // `unchanged` compares the request's cached baseSnapshotId, not canonical
     // content before/after the write. The storage header also reports writes
     // of identical documents. Require the actual returned canonical fingerprint
@@ -3241,10 +3256,24 @@ test(
       await peerContext.setOffline(false);
       // Playwright's WebKit offline toggle updates navigator.onLine but does
       // not consistently dispatch the foreground wake signals.
-      await peer.evaluate(() => {
-        window.dispatchEvent(new Event("online"));
-        window.dispatchEvent(new Event("focus"));
-      });
+      await expect.poll(async () => {
+        try {
+          await peer.evaluate(() => {
+            window.dispatchEvent(new Event("online"));
+            window.dispatchEvent(new Event("focus"));
+          });
+          return true;
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (/execution context was destroyed|frame was detached/i.test(message)) {
+            return false;
+          }
+          throw error;
+        }
+      }, {
+        timeout: 20_000,
+        message: "the peer did not accept foreground wake signals",
+      }).toBe(true);
       if (chromiumResetNavigation) {
         expect(
           await chromiumResetNavigation,
