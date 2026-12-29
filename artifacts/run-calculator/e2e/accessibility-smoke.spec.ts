@@ -1230,7 +1230,9 @@ test.describe("accessibility smoke", () => {
         ["net::ERR_ABORTED", "Load request cancelled"].includes(code)
         && (
           ((requestPhase === "persistence reload" || navigationRequests.has(request)) && (
-            (request.method() === "GET" && pathname === "/api/sync/events")
+            (request.method() === "GET" && (
+              pathname === "/api/sync/events" || reloadSensitivePaths.has(pathname)
+            ))
             || (pathname === "/api/factory-data" && ["GET", "PUT"].includes(request.method()))
             || (request.method() === "GET" && pathname === "/api/incidents/actionable-count")
           ))
