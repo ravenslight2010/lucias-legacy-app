@@ -198,8 +198,17 @@ test("HTTPS setup keeps protected configuration available to its installer accou
   assert.match(configure, /WindowsIdentity\]::GetCurrent\(\)\.User\.Value/);
   assert.match(configure, /\$rules \+= "\*\$\{currentSid\}:\(OI\)\(CI\)F"/);
   assert.match(configure, /Protect-Path \$configRoot \$false \$true \$true/);
+  assert.match(configure, /icacls\.exe \$Path \/grant "\*\$\{currentSid\}:F"/);
   assert.match(configure, /"\*\$\{currentSid\}:F"/);
   assert.match(configure, /icacls\.exe \$entry\.FullName \/grant:r \$currentUserRule/);
+  for (const publicFile of ["host-address.txt", "host-addresses.json", "certificate-mode.txt"]) {
+    assert.ok(
+      configure.includes(
+        `Protect-Path -Path (Join-Path $publicDirectory "${publicFile}") -IncludeUsers $true -IncludeCurrentUser $true`,
+      ),
+      `${publicFile}: the installer and standard users need the public configuration`,
+    );
+  }
   assert.match(setup, /WindowsIdentity\]::GetCurrent\(\)\.User\.Value/);
   assert.match(setup, /\$configRules \+= "\*\$\{currentSid\}:\(OI\)\(CI\)F"/);
   assert.match(setup, /icacls\.exe \$InstallRoot \/grant "\*\$\{currentSid\}:F" \/T \/C/);

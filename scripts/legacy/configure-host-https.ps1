@@ -45,6 +45,14 @@ function Protect-Path([string]$Path, [bool]$IncludeUsers = $false, [bool]$Recurs
   if ($Recursive) { $arguments += @("/T", "/C") }
   & icacls.exe @arguments 1>$null
   if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to $Path." }
+  if ($IncludeCurrentUser) {
+    # Preserve direct access to this exact path as well as inheritable access
+    # for children; existing file ACLs may not inherit the directory ACE.
+    & icacls.exe $Path /grant "*${currentSid}:F" 1>$null
+    if ($LASTEXITCODE -ne 0) {
+      throw "Could not preserve installer access to protected host files."
+    }
+  }
   # icacls applies inheritance flags while recursing, but existing files need
   # a direct user ACE after their inherited permissions have been removed.
   foreach ($entry in $currentUserEntries) {
@@ -376,9 +384,9 @@ Set-Content -LiteralPath (Join-Path $publicDirectory "host-address.txt") -Value 
 Set-Content -LiteralPath (Join-Path $publicDirectory "host-addresses.json") `
   -Value (ConvertTo-Json -InputObject @($hostState.addresses) -Compress) -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $publicDirectory "certificate-mode.txt") -Value $mode -Encoding ASCII
-Protect-Path (Join-Path $publicDirectory "host-address.txt") $true
-Protect-Path (Join-Path $publicDirectory "host-addresses.json") $true
-Protect-Path (Join-Path $publicDirectory "certificate-mode.txt") $true
+Protect-Path -Path (Join-Path $publicDirectory "host-address.txt") -IncludeUsers $true -IncludeCurrentUser $true
+Protect-Path -Path (Join-Path $publicDirectory "host-addresses.json") -IncludeUsers $true -IncludeCurrentUser $true
+Protect-Path -Path (Join-Path $publicDirectory "certificate-mode.txt") -IncludeUsers $true -IncludeCurrentUser $true
 
 if ($mode -eq "domain") {
   if (-not (Test-Path -LiteralPath $renewScript -PathType Leaf)) {
