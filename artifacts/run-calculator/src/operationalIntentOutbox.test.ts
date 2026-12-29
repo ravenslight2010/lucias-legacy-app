@@ -146,6 +146,39 @@ describe("operational intent outbox", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it("retains a terminal rejection when its full review write exceeds storage quota", async () => {
+    const data = canonicalData({ runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } } });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      ...confirmed("conflicted", data), code: "section_changed",
+    }), { status: 409 })));
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
+      if (key.includes("manual-section-pending")) {
+        const record = JSON.parse(value) as { deliveryState?: string; baseValues?: Record<string, number> };
+        if (record.deliveryState === "rejected" && Object.keys(record.baseValues ?? {}).length > 0) {
+          throw new DOMException("quota", "QuotaExceededError");
+        }
+      }
+      originalSetItem.call(this, key, value);
+    });
+
+    expect(await submitManualSection({
+      runId: "run-1", section: "dough", observedGeneration: "run-1:100",
+      baseRevision: 2, values: { traysOnLine: 7, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    })).toBe("conflicted");
+
+    const evidence = Object.keys(localStorage).map((key) => {
+      try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; }
+    }).find((record) => record?.runId === "run-1" && record?.section === "dough");
+    expect(evidence).toMatchObject({
+      values: { traysOnLine: 7, batchesReady: 0 },
+      baseValues: {},
+      deliveryState: "rejected",
+      failure: "section_changed",
+    });
+  });
+
   it("does not let a queued duplicate erase a retained terminal rejection", async () => {
     const data = canonicalData({ runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } } });
     const conflictResponse = () => new Response(JSON.stringify({

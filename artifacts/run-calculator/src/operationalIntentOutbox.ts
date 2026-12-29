@@ -509,6 +509,25 @@ async function submitManualSectionNow(input: {
     code?: ManualSectionRejectionCode;
     result: "conflicted" | "validation-rejected";
   } | undefined;
+  const persistTerminalRejection = () => {
+    if (!terminalRejection) return;
+    const rejectedRecord = terminalRejection.record;
+    const key = `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`;
+    try {
+      localStorage.setItem(key, JSON.stringify(rejectedRecord));
+    } catch {
+      noteStorageFailure("write");
+      try {
+        // The terminal fields add bytes to an already durable pending record.
+        // At quota, preserve the attempted values and server decision in a
+        // smaller review. Rejected commands are never replayed, so their old
+        // baseline is not needed for delivery.
+        localStorage.setItem(key, JSON.stringify({ ...rejectedRecord, baseValues: {} }));
+      } catch {
+        noteStorageFailure("write");
+      }
+    }
+  };
   let keepManualFence = false;
   const activeToken = `${capturedOwner}:${id}:${input.runId}:${input.section}`;
   activeManualSections.set(activeToken, { owner: capturedOwner, runId: input.runId, section: input.section, values: input.values });
@@ -564,10 +583,7 @@ async function submitManualSectionNow(input: {
         ...(code ? { code } : {}),
         result: response.status === 409 ? "conflicted" : "validation-rejected",
       };
-      localStorage.setItem(
-        `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`,
-        JSON.stringify(rejectedRecord),
-      );
+      persistTerminalRejection();
     }
     if (!identityIsCurrent()) return "identity-mismatch";
     if (response.ok) {
@@ -714,12 +730,7 @@ async function submitManualSectionNow(input: {
     return "offline";
   } catch {
     if (terminalRejection) {
-      try {
-        localStorage.setItem(
-          `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`,
-          JSON.stringify(terminalRejection.record),
-        );
-      } catch {}
+      persistTerminalRejection();
       if (!identityIsCurrent()) return "identity-mismatch";
       emitManualSectionError({
         runId: input.runId,
