@@ -517,6 +517,7 @@ function Invoke-HostBackupRestoreAcceptance {
   $createdb = Join-Path (Split-Path -Parent (Get-PostgresPsqlPath)) "createdb.exe"
   Assert (Test-Path -LiteralPath $createdb) "PostgreSQL createdb.exe is missing."
 
+  $databasePassword = (Get-Content -LiteralPath (Join-Path $configRoot "postgres-password.txt") -Raw).Trim()
   $superPasswordPath = Join-Path $configRoot "postgres-superuser.txt"
   $adminPasswordCandidates = @()
   if (Test-Path -LiteralPath $superPasswordPath -PathType Leaf) {
