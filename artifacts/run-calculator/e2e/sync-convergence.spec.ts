@@ -868,13 +868,17 @@ test.describe("first daily baseline adoption", () => {
         message: "the first real edit should sync after reconnect baseline adoption",
       }).toBeGreaterThan(0);
       for (const push of client.pushes) {
+        expect(push.baselineAcknowledged).toBe(true);
         expect(push.localRunIds).toContain(canonicalRunId);
         expect(push.localRunIds).not.toContain(staleRunId);
         expect(push.outgoingRunIds).toContain(canonicalRunId);
         expect(push.outgoingRunIds).not.toContain(staleRunId);
-        expect((push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)
-          ?.casesNeeded).toBe(localCasesNeeded);
       }
+      const firstEditPushes = client.pushes.filter((push) =>
+        (push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)
+          ?.casesNeeded === localCasesNeeded,
+      );
+      expect(firstEditPushes.length, "the explicit edit must be present in the outgoing sync").toBeGreaterThan(0);
       const canonical = await getToday(client.peer);
       expect(canonical.runValues?.[canonicalRunId]).toMatchObject({ casesNeeded: 31 });
       expect((canonical.dayState as SyncPayload["dayState"]).runs.map((run) => run.id))

@@ -185,6 +185,86 @@ describe("operational intent outbox", () => {
     });
   });
 
+  it("keeps an earlier rejection until a newer correction is accepted", async () => {
+    const data = canonicalData({ runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } } });
+    const conflictResponse = () => new Response(JSON.stringify({
+      ...confirmed("conflicted", data),
+      code: "section_changed",
+    }), { status: 409 });
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(conflictResponse())
+      .mockResolvedValueOnce(conflictResponse());
+    vi.stubGlobal("fetch", fetcher);
+    const firstInput = {
+      id: "first-rejected-correction",
+      runId: "run-1",
+      section: "dough",
+      observedGeneration: "run-1:100",
+      baseRevision: 2,
+      values: { traysOnLine: 7, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    };
+
+    expect(await submitManualSection(firstInput)).toBe("conflicted");
+    expect(await submitManualSection({
+      ...firstInput,
+      id: "second-rejected-correction",
+      values: { traysOnLine: 8, batchesReady: 0 },
+    })).toBe("conflicted");
+
+    for (const id of ["first-rejected-correction", "second-rejected-correction"]) {
+      expect(JSON.parse(localStorage.getItem(
+        `run-calculator:manual-section-pending:v1:live:operator-1:${id}`,
+      ) ?? "null")).toMatchObject({
+        id,
+        deliveryState: "rejected",
+        failure: "section_changed",
+      });
+    }
+  });
+
+  it("clears superseded rejection evidence only after a newer correction is accepted", async () => {
+    const conflictedData = canonicalData({
+      runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } },
+    });
+    const acceptedData = canonicalData({
+      runValues: { "run-1": { traysOnLine: 8, batchesReady: 0 } },
+    });
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ...confirmed("conflicted", conflictedData),
+        code: "section_changed",
+      }), { status: 409 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(
+        confirmed("accepted", acceptedData),
+      ), { status: 200 })));
+    const keyPrefix = "run-calculator:manual-section-pending:v1:live:operator-1:";
+
+    expect(await submitManualSection({
+      id: "superseded-rejected-correction",
+      runId: "run-1",
+      section: "dough",
+      observedGeneration: "run-1:100",
+      baseRevision: 2,
+      values: { traysOnLine: 7, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    })).toBe("conflicted");
+    expect(localStorage.getItem(`${keyPrefix}superseded-rejected-correction`)).not.toBeNull();
+
+    expect(await submitManualSection({
+      id: "accepted-replacement-correction",
+      runId: "run-1",
+      section: "dough",
+      observedGeneration: "run-1:100",
+      baseRevision: 3,
+      values: { traysOnLine: 8, batchesReady: 0 },
+      baseValues: { traysOnLine: 2, batchesReady: 0 },
+    })).toBe("accepted");
+
+    expect(localStorage.getItem(`${keyPrefix}superseded-rejected-correction`)).toBeNull();
+    expect(localStorage.getItem(`${keyPrefix}accepted-replacement-correction`)).toBeNull();
+  });
+
   it("fences a manual-section reply across leaving and returning to the same account", async () => {
     const adopt = vi.fn(); setOperationalIntentCanonicalAdopter(adopt);
     let release!: (response: Response) => void;

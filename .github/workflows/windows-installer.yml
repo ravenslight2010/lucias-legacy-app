@@ -89,7 +89,9 @@ jobs:
           if (-not $listeners -or @($listeners | Where-Object { $_.LocalAddress -notin @("127.0.0.1", "::1") }).Count -gt 0) {
             throw "The API listener is not restricted to loopback."
           }
-          foreach ($port in @(5173, 80)) {
+          # Hosted Windows may expose an HTTP.sys socket on port 80 without an
+          # application route, so probe the app instead of rejecting PID 4.
+          foreach ($port in @(5173)) {
             $nonLoopback = @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
               Where-Object { $_.LocalAddress -notin @("127.0.0.1", "::1") })
             if ($nonLoopback.Count -gt 0) {
@@ -98,6 +100,36 @@ jobs:
               }) -join ", "
               throw "Unexpected non-loopback service listener on TCP ${port}: $listeners."
             }
+          }
+          $httpsUri = [Uri]$lanUrl
+          $httpHandler = [System.Net.Http.HttpClientHandler]::new()
+          $httpHandler.AllowAutoRedirect = $false
+          $httpHandler.UseProxy = $false
+          $httpClient = [System.Net.Http.HttpClient]::new($httpHandler)
+          $httpClient.Timeout = [TimeSpan]::FromSeconds(3)
+          try {
+            foreach ($hostName in @("localhost", $httpsUri.Host)) {
+              foreach ($path in @("/", "/api/livez")) {
+                try {
+                  $plainResponse = $httpClient.GetAsync("http://$hostName$path").GetAwaiter().GetResult()
+                  $statusCode = [int]$plainResponse.StatusCode
+                  if ($statusCode -in @(301, 302, 307, 308)) {
+                    $redirect = $plainResponse.Headers.Location
+                    if ($redirect -and $redirect.Scheme -eq "https") { continue }
+                  } elseif ($statusCode -in @(400, 404, 503)) {
+                    continue
+                  }
+                  throw "The application returned an unexpected plaintext HTTP response ($statusCode) for $hostName$path."
+                } catch [System.Net.Http.HttpRequestException] {
+                  # A closed or unregistered HTTP.sys endpoint is not an app response.
+                } catch [System.Threading.Tasks.TaskCanceledException] {
+                  # No app response arrived before the bounded HTTP probe timed out.
+                }
+              }
+            }
+          } finally {
+            $httpClient.Dispose()
+            $httpHandler.Dispose()
           }
           $postgresListeners = @(Get-NetTCPConnection -LocalPort 5432 -State Listen -ErrorAction SilentlyContinue)
           if (-not $postgresListeners) { throw "PostgreSQL is not listening locally." }

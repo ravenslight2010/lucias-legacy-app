@@ -9,6 +9,7 @@
 - [Deterministic retry and lifecycle tests](deterministic-retry-lifecycle-tests.md) — stub retry jitter and wait for server-owned state before asserting active-run edits.
 - [Windows path aliases](windows-path-aliases.md) — short-name temporary roots and tool-reported long paths can identify the same physical directory.
 - [Windows TypeScript virtual files](windows-typescript-virtual-files.md) — normalize synthetic source paths because TypeScript may change Windows separators and casing.
+- [Windows installer PowerShell checks](windows-installer-powershell-checks.md) — Replit's Linux host lacks PowerShell; validate installer scripts through the Windows acceptance lane.
 - [Grouped dependency updates](grouped-dependency-updates.md) — integrate grouped upgrades on current main and recheck bundle budgets plus cross-platform tests before merging.
 - [TypeScript 7 API transition](typescript-7-api-transition.md) — its root package no longer exports the legacy compiler API; retain the v6 shim while consumers remain.
 - [Shared staff-device identity](shared-staff-device-identity.md) — audit attribution stays tied to each worker's signed-in account; the shared supervisor PIN is only a convenience unlock.

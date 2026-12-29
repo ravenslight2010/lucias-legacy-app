@@ -515,18 +515,6 @@ async function submitManualSectionNow(input: {
   try {
     if (typeof localStorage === "undefined") throw new Error("storage unavailable");
     localStorage.setItem(`${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`, JSON.stringify(pendingRecord));
-    const ownerPrefix = `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:`;
-    for (let index = localStorage.length - 1; index >= 0; index--) {
-      const key = localStorage.key(index);
-      if (!key?.startsWith(ownerPrefix) || key.endsWith(`:${id}`)) continue;
-      try {
-        const prior = JSON.parse(localStorage.getItem(key) ?? "null");
-        if (!input.operation && ["retry-exhausted", "rejected"].includes(prior?.deliveryState)
-          && prior.runId === input.runId && prior.section === input.section && prior.id !== id) {
-          localStorage.removeItem(key);
-        }
-      } catch {}
-    }
   } catch {
     const restored = await input.onPersistenceFailure?.(input.baseValues);
     if (restored === false) keepManualFence = true;
@@ -642,6 +630,27 @@ async function submitManualSectionNow(input: {
       const retry = manualRetryTimers.get(retryKey); if (retry) clearTimeout(retry);
       manualRetryTimers.delete(retryKey);
       if (!identityIsCurrent()) return "identity-mismatch";
+      // Keep a previous terminal decision reviewable until a newer correction
+      // is actually accepted. A failed or conflicted follow-up must not erase
+      // the only record of the earlier server rejection.
+      if (!input.operation) {
+        const ownerPrefix = `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:`;
+        try {
+          for (let index = localStorage.length - 1; index >= 0; index--) {
+            const key = localStorage.key(index);
+            if (!key?.startsWith(ownerPrefix) || key.endsWith(`:${id}`)) continue;
+            try {
+              const prior = JSON.parse(localStorage.getItem(key) ?? "null");
+              if (["retry-exhausted", "rejected"].includes(prior?.deliveryState)
+                && prior.runId === input.runId && prior.section === input.section && prior.id !== id) {
+                localStorage.removeItem(key);
+              }
+            } catch {}
+          }
+        } catch {
+          noteStorageFailure("unavailable");
+        }
+      }
       localStorage.removeItem(`${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`);
       return "accepted";
     }

@@ -148,6 +148,20 @@ test("Windows installer CI installs the checked revision and starts PostgreSQL b
   assert.ok(setup.indexOf("Ensure-PostgresService -Bin $bin") < setup.indexOf("$pwFile"));
 });
 
+test("Windows installer rejects application responses over plaintext HTTP without treating HTTP.sys as the app", () => {
+  const workflow = read("windows-installer.yml");
+  assert.match(workflow, /foreach \(\$port in @\(5173\)\)/);
+  assert.match(workflow, /\$httpHandler\.AllowAutoRedirect = \$false/);
+  assert.match(workflow, /\$httpHandler\.UseProxy = \$false/);
+  assert.match(workflow, /foreach \(\$hostName in @\("localhost", \$httpsUri\.Host\)\)/);
+  assert.match(workflow, /http:\/\/\$hostName\$path/);
+  assert.match(workflow, /foreach \(\$path in @\("\/", "\/api\/livez"\)\)/);
+  assert.match(workflow, /The application returned an unexpected plaintext HTTP response/);
+  assert.match(workflow, /\$redirect\.Scheme -eq "https"/);
+  assert.match(workflow, /catch \[System\.Net\.Http\.HttpRequestException\]/);
+  assert.match(workflow, /catch \[System\.Threading\.Tasks\.TaskCanceledException\]/);
+});
+
 test("Windows installer extracts full SHA-512 checksums before SHA-256 prefixes", () => {
   const source = readFileSync(
     new URL("../../scripts/legacy/configure-host-https.ps1", import.meta.url),

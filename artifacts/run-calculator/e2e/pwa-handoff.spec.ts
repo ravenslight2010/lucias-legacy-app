@@ -5217,10 +5217,17 @@ test.describe("PWA update handoff", () => {
 
       await page.getByTestId("auth-startup-retry").click();
       await expect(page.getByTestId("button-start-run")).toBeVisible({ timeout: 20_000 });
-      await expect.poll(() => primaryObservations.filter((observation) =>
-        observation.checkName === "stale-deployment-recovery" &&
-        observation.outcome === "success",
-      ).length).toBe(1);
+      // Retries may replay the same observation ID; the fixture's API
+      // de-duplicates those deliveries, so count distinct evidence rather than
+      // raw request payload entries.
+      const primaryRecoveryObservationIds = () => [...new Set(primaryObservations
+        .filter((observation) =>
+          observation.checkName === "stale-deployment-recovery" &&
+          observation.outcome === "success",
+        )
+        .map((observation) => observation.observationId)
+        .filter((id): id is string => typeof id === "string"))];
+      await expect.poll(primaryRecoveryObservationIds).toHaveLength(1);
       expect(await page.evaluate(() =>
         sessionStorage.getItem("run-calc:stale-asset-recovery-pending:v1"),
       )).toBeNull();

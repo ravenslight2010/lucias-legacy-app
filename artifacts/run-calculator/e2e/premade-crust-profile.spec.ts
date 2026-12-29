@@ -255,7 +255,8 @@ test("marked profile selects Crust for a new run, not an already-started run", a
 
   await page.getByRole("button", { name: "New Run", exact: true }).click();
   await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
-  await selectBrandAndFlavor(page, brand, flavor);
+  // Do not type into the picker while its recipe lookup is blocked; the new
+  // run must stay unselected until the explicit retry reloads canonical data.
   await expect.poll(() => blockedBootstrapRequests, {
     timeout: 10_000,
     message: "the recipe status lookup should remain blocked until retry",
