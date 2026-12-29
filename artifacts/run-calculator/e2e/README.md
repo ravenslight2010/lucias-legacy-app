@@ -293,11 +293,11 @@ and a 390×844 phone-sized Chromium layout. The test creates and removes its
 own account, and clears only today's disposable live-day row before each
 project run.
 
-Run destructive browser coverage only with an approved disposable database:
+Run destructive browser coverage in a fresh disposable PostgreSQL database:
 
 ```sh
-E2E_TEST_DB=1 E2E_APPROVED_DESTRUCTIVE_MODE=1 \
-  pnpm --filter @workspace/run-calculator run test:e2e
+bash scripts/src/run-isolated-browser-suite.sh \
+  --playwright-config=playwright.config.ts
 ```
 
 The main suite uses one worker to keep its factory-wide live-day reset

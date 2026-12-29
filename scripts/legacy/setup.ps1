@@ -827,9 +827,6 @@ function Protect-InstallFiles {
     Fail "Could not identify the installer account for protected host files."
   }
   $configRoot = Join-Path $InstallRoot "config"
-  $configEntries = @(Get-ChildItem -LiteralPath $configRoot -Force -Recurse)
-  $logEntries = @(Get-ChildItem -LiteralPath $LogDir -Force -Recurse)
-  $protectedEntries = @($configEntries + $logEntries)
   $rules = @(
     "*S-1-5-18:(OI)(CI)F",
     "*S-1-5-32-544:(OI)(CI)F"
@@ -842,23 +839,26 @@ function Protect-InstallFiles {
   )
   & icacls.exe $InstallRoot /inheritance:r /grant:r $rules /T /C 1>$null
   if ($LASTEXITCODE -ne 0) { Fail "Could not restrict write access to the host installation." }
+  if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    # Existing files need an explicit ACE; the inheritable ACE above is for
+    # directories and files created after this protection step.
+    & icacls.exe $InstallRoot /grant "*${currentSid}:F" /T /C 1>$null
+    if ($LASTEXITCODE -ne 0) {
+      Fail "Could not preserve installer access to existing host files."
+    }
+  }
   $configRules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
   if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
     $configRules += "*${currentSid}:(OI)(CI)F"
   }
   & icacls.exe $configRoot /inheritance:r /grant:r $configRules /T /C 1>$null
   if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to server secrets." }
-  # Recursive inheritance flags do not replace explicit access needed by this
-  # setup process for existing config and log files such as .env and setup.log.
-  foreach ($entry in $protectedEntries) {
-    $currentUserRule = if ($entry.PSIsContainer) {
-      "*${currentSid}:(OI)(CI)F"
-    } else {
-      "*${currentSid}:F"
-    }
-    & icacls.exe $entry.FullName /grant:r $currentUserRule 1>$null
+  if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    # Keep direct access to existing config files such as .env while leaving
+    # standard Users without access to server secrets.
+    & icacls.exe $configRoot /grant "*${currentSid}:F" /T /C 1>$null
     if ($LASTEXITCODE -ne 0) {
-      Fail "Could not preserve installer access to protected configuration and log files."
+      Fail "Could not preserve installer access to existing configuration files."
     }
   }
   Set-Content -LiteralPath $markerPath -Value "SYSTEM, Administrators, and installer account full; standard Users read/execute only." -Encoding ASCII

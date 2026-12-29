@@ -1225,7 +1225,9 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       };
       if (emptyDayStartBody.applied === true) {
         expect(emptyDayStartBody.consumed).toBe(0);
-        expect(emptyDayStartBody.lines).toBe(0);
+        // Day-start always records the three fixed supply-rate lines, even
+        // when the blank live day has no run-specific ingredient consumption.
+        expect(emptyDayStartBody.lines).toBe(3);
       } else {
         expect(emptyDayStartBody.applied).toBe(false);
       }
@@ -1305,12 +1307,14 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await brandInput.waitFor({ state: "visible", timeout: 10_000 });
       await brandInput.click();
       await brandInput.fill(brand2);
-      const addBrandOption = page.getByRole("button", {
-        name: `Add "${brand2}"`,
+      // The profile's brand was seeded into the canonical directory before
+      // app startup, so choose that existing entry instead of adding it again.
+      const existingBrandOption = page.getByRole("button", {
+        name: brand2,
         exact: true,
       });
-      await expect(addBrandOption).toBeVisible();
-      await addBrandOption.click();
+      await expect(existingBrandOption).toBeVisible();
+      await existingBrandOption.click();
       await expect(brandInput).toHaveValue(brand2);
 
       await expect.poll(async () => page.evaluate((runId) => {

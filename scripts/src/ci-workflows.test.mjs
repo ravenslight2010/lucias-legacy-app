@@ -73,6 +73,40 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
   }
 });
 
+test("focused browser scripts use the disposable local browser runner", () => {
+  const packageJson = JSON.parse(
+    readFileSync(new URL("../../artifacts/run-calculator/package.json", import.meta.url), "utf8"),
+  );
+  const runnerUrl = new URL("./run-isolated-browser-suite.sh", import.meta.url);
+  const accessibilityWrapperUrl = new URL("./run-isolated-accessibility-smoke.sh", import.meta.url);
+  const runner = readFileSync(runnerUrl, "utf8");
+  const accessibilityWrapper = readFileSync(accessibilityWrapperUrl, "utf8");
+  const browserScripts = Object.entries(packageJson.scripts)
+    .filter(([name, command]) => name.startsWith("test:e2e:") && command.includes("run-isolated-browser-suite.sh"));
+
+  assert.ok(browserScripts.length > 0, "focused browser scripts must use the shared runner");
+  assert.doesNotMatch(Object.values(packageJson.scripts).join("\n"), /run-release-node\.sh/);
+  for (const [name, command] of browserScripts) {
+    const config = command.match(/--playwright-config=([A-Za-z0-9._-]+\.config\.ts)/)?.[1];
+    assert.ok(config, `${name}: must declare a Playwright config`);
+    assert.ok(
+      existsSync(new URL(`../../artifacts/run-calculator/${config}`, import.meta.url)),
+      `${name}: Playwright config must exist`,
+    );
+  }
+  assert.match(runner, /mktemp -d .*run-calc-browser-suite/);
+  assert.match(runner, /--auth-local=trust --auth-host=trust/);
+  assert.match(runner, /postgresql:\/\/postgres@127\.0\.0\.1:/);
+  assert.match(runner, /trap cleanup EXIT/);
+  assert.match(runner, /E2E_APPROVED_DESTRUCTIVE_MODE=1/);
+  assert.match(runner, /--filter @workspace\/db run push/);
+  assert.match(runner, /exec playwright test/);
+  assert.match(accessibilityWrapper, /playwright\.a11y\.config\.ts/);
+  assert.match(accessibilityWrapper, /A11Y_SMOKE_GREP/);
+  assert.match(accessibilityWrapper, /A11Y_SMOKE_PROJECT/);
+  assert.match(accessibilityWrapper, /run-isolated-browser-suite\.sh/);
+});
+
 test("Windows installer CI installs the checked revision and starts PostgreSQL before provisioning", () => {
   const workflow = read("windows-installer.yml");
   const installer = readFileSync(new URL("../../Get-Legacy.cmd", import.meta.url), "utf8");
@@ -168,10 +202,8 @@ test("HTTPS setup keeps protected configuration available to its installer accou
   assert.match(configure, /icacls\.exe \$entry\.FullName \/grant:r \$currentUserRule/);
   assert.match(setup, /WindowsIdentity\]::GetCurrent\(\)\.User\.Value/);
   assert.match(setup, /\$configRules \+= "\*\$\{currentSid\}:\(OI\)\(CI\)F"/);
-  assert.match(setup, /Get-ChildItem -LiteralPath \$LogDir -Force -Recurse/);
-  assert.match(setup, /\$protectedEntries = @\(\$configEntries \+ \$logEntries\)/);
-  assert.match(setup, /"\*\$\{currentSid\}:F"/);
-  assert.match(setup, /icacls\.exe \$entry\.FullName \/grant:r \$currentUserRule/);
+  assert.match(setup, /icacls\.exe \$InstallRoot \/grant "\*\$\{currentSid\}:F" \/T \/C/);
+  assert.match(setup, /icacls\.exe \$configRoot \/grant "\*\$\{currentSid\}:F" \/T \/C/);
   assert.match(
     setup,
     /SYSTEM, Administrators, and installer account full; standard Users read\/execute only\./,
