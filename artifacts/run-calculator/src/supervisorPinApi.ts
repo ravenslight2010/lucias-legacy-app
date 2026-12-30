@@ -1,4 +1,4 @@
-import { inventoryClientId } from "./inventoryShared";
+import { inventoryClientId, type Capability } from "./inventoryShared";
 
 export type SupervisorPinStatus = { configured: boolean };
 
@@ -44,9 +44,10 @@ export async function updateSupervisorPin(pin: string): Promise<SupervisorPinSta
   return statusResponse(await pinRequest("PUT", pin));
 }
 
-export async function verifySupervisorPin(pin: string): Promise<void> {
+export async function verifySupervisorPin(pin: string): Promise<Capability[]> {
   const res = await pinRequest("POST", pin);
   if (!res.ok) throw responseError(res);
   const body = await res.json();
   if (body?.verified !== true) throw new Error("PIN verification failed. Retry online.");
+  return Array.isArray(body.capabilities) ? body.capabilities : [];
 }

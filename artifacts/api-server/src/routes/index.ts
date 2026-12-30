@@ -275,7 +275,7 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "POST /completed-history", "POST /field-checks/observations",
     "POST /inventory/consume-sauce-barrel", "POST /inventory/consume",
     "POST /inventory/waste-insight",
-    "POST /supervisor-pin/verify",
+    "POST /supervisor-pin/verify", "POST /supervisor-pin/renew", "POST /supervisor-pin/end",
     "POST /sync/operational-intents", "POST /sync/manual-section",
     "POST /sync/station-activity",
     "POST /sync/auto-track/claim", "POST /sync/e2e/auto-track-tick", "PUT /sync/today",

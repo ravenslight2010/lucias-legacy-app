@@ -55,7 +55,7 @@ export function useMixedImportQueue(options: Options) {
       if (cancelled) return;
       loadedFor.current = options.identity;
       sequence.current = Math.max(sequence.current, ...saved.map((item) => Number(item.id.replace("review-", "")) || 0));
-      setItems((previous) => (previous.length ? previous : saved));
+      if (saved.length) setItems((previous) => (previous.length ? previous : saved));
     });
     return () => { cancelled = true; };
   }, [options.identity, owner]);

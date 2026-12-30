@@ -351,6 +351,7 @@ import { useFreezerPullItems } from "../hooks/useFreezerPullItems";
 import { useDropdownScrollKeeper } from "../hooks/useDropdownScrollKeeper";
 import { useSupervisorPin } from "../hooks/useSupervisorPin";
 import { updateSupervisorPin, verifySupervisorPin } from "../supervisorPinApi";
+import { endSupervisorUnlock, startSupervisorUnlock, useSupervisorUnlock } from "../supervisorUnlock";
 import {
   buildFreezerPullPlan,
   isMatchingSurplusProduct,
@@ -4277,6 +4278,13 @@ export default function Home() {
   const pinAttemptRef = useRef(0);
   const [pinVerifying, setPinVerifying] = useState(false);
   pinIdentityRef.current = `${me?.userId}:${me?.sandbox}`;
+  // The unlock ends itself after five idle minutes; drop supervisor mode with it.
+  const pinUnlockActive = useSupervisorUnlock().active;
+  const wasPinUnlockedRef = useRef(false);
+  useEffect(() => {
+    if (wasPinUnlockedRef.current && !pinUnlockActive) setRole("operator");
+    wasPinUnlockedRef.current = pinUnlockActive;
+  }, [pinUnlockActive]);
   // Managers (server role) always have supervisor access without entering the
   // PIN; the PIN remains for operators on shared, logged-in devices. With no
   // facility PIN set, supervisor access comes only from the account's role.
@@ -4371,6 +4379,7 @@ export default function Home() {
   // the stale non-empty cache would wrongly re-lock this device.
   useEffect(() => {
     pinAttemptRef.current++;
+    endSupervisorUnlock();
     setRole("operator");
     setPinVerifying(false);
     setPinInput("");
@@ -6572,15 +6581,17 @@ export default function Home() {
     }
     setForegroundRecoveryNotice({ kind, message, autoDismiss });
   }
-  // The unconfirmed-edits notice stays until tapped or until a later save is
-  // confirmed by the server.
+  // The unconfirmed-edits notice stays until tapped, or until an edit made
+  // after it appeared is confirmed by the server.
   const unconfirmedSinceRef = useRef<number | null>(null);
   useEffect(() => {
     if (foregroundRecoveryNotice?.message !== UNCONFIRMED_EDITS_NOTICE) {
       unconfirmedSinceRef.current = null;
-    } else if (unconfirmedSinceRef.current === null) {
-      unconfirmedSinceRef.current = lastAcknowledgedAt ?? 0;
-    } else if ((lastAcknowledgedAt ?? 0) > unconfirmedSinceRef.current) {
+      return;
+    }
+    unconfirmedSinceRef.current ??= Date.now();
+    const editedAt = lastLocalEditRef.current;
+    if (editedAt > unconfirmedSinceRef.current && (lastAcknowledgedAt ?? 0) > editedAt) {
       setForegroundRecoveryNotice(null);
     }
   }, [foregroundRecoveryNotice, lastAcknowledgedAt, setForegroundRecoveryNotice]);
@@ -8109,6 +8120,7 @@ export default function Home() {
       }
       if (families.has("supervisor-pin")) {
         pinAttemptRef.current++;
+        endSupervisorUnlock();
         setRole("operator");
         setPinInput("");
         pinIdentityRef.current = "";
@@ -12292,8 +12304,9 @@ export default function Home() {
     setPinInput("");
     setPinVerifying(true);
     try {
-      await verifySupervisorPin(entered);
+      const unlocked = await verifySupervisorPin(entered);
       if (pinIdentityRef.current !== identity || pinAttemptRef.current !== attempt) return;
+      startSupervisorUnlock(unlocked);
       setRole("supervisor");
       setShowPinDialog(false);
       setPinError("");
@@ -14378,6 +14391,7 @@ export default function Home() {
                 // Managers always have access via their account; no PIN toggle.
                 if (isManager) return;
                 if (isSupervisor) {
+                  endSupervisorUnlock();
                   setRole("operator");
                 } else if (noFacilityPin) {
                   setWriteError("No supervisor PIN is set. A manager can give your account the supervisor role.");

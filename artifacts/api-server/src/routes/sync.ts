@@ -47,6 +47,7 @@ import {
 } from "@workspace/sync-contract";
 import { logAuditEvent } from "./auditLogs";
 import { healNaturalPepInValues, healNaturalPepList } from "../lib/dataHeals";
+import { withPinCapabilities } from "../lib/pinUnlock";
 import { getUserCapabilities } from "../lib/roles";
 import { requireCapability, requireLiveScope } from "../middlewares/requireCapability";
 import { detectConflicts, type ConflictInfo } from "../lib/syncConflict";
@@ -2040,7 +2041,7 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
   const day = (sanitized as { dayState?: Record<string, unknown> }).dayState;
   const keepStoredSubstitutions = !!day
     && ("substitutions" in day || "substitutionLog" in day)
-    && !(req.userId ? await getUserCapabilities(req.userId) : []).includes("review-incidents");
+    && !(await withPinCapabilities(req, req.userId ? await getUserCapabilities(req.userId) : [])).includes("review-incidents");
   const sanitizedBytes = Buffer.byteLength(JSON.stringify(sanitized));
   const legacyUnversionedComplete = isLegacyUnversionedComplete(sanitized);
   if (legacyUnversionedComplete) setLegacySyncUpgradeHeaders(res);
