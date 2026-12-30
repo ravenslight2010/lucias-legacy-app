@@ -130,6 +130,7 @@ export const readAuthorizationInventory: readonly ReadAuthorization[] = [
     "/ai-memory/health-check", "/background-operations/diagnostics",
   ]),
   ...reads(["manage-staff"], "all", "live-only", ["/sync/health", "/health/diagnostics"]),
+  ...reads(["edit-production-rules"], "all", "live-only", ["/host-update"]),
   ...reads(["manage-inventory"], "all", "scoped", [
     "/duplicate-reviews",
     "/freezer-surplus/adjustments",
@@ -256,6 +257,7 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     ownership: "manager-only", scope: "scoped", sandbox: "allowed", managerRole: true,
     capabilities: ["manage-factory-settings", "manage-inventory", "manage-profiles"], capabilityMatch: "all",
   })),
+  ...writes("capability-gated", "live-only", "denied", "edit-production-rules", ["POST /host-update/start"]),
   ...writes("public", "live-only", "denied", undefined, [
     "POST /auth/sign-up", "POST /auth/sign-in", "POST /auth/sign-out",
     "POST /auth/forgot-password", "POST /auth/reset-password",

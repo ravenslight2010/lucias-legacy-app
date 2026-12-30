@@ -10,6 +10,7 @@ import {
 } from "./ui/dialog";
 import { useAppUpdateContext } from "./appUpdateContext";
 import { DropdownMenuItem } from "./ui/dropdown-menu";
+import { HostUpdatePanel } from "./HostUpdatePanel";
 
 const labels: Record<UpdateState["phase"], string> = {
   unchecked: "Not checked",
@@ -151,7 +152,7 @@ export function AppUpdateDetailsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="w-[calc(100vw-2rem)] max-w-lg gap-4 p-4 sm:p-6 [&>button:last-child]:min-h-[48px] [&>button:last-child]:min-w-[48px]"
+        className="w-[calc(100vw-2rem)] max-w-lg max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto p-4 sm:p-6 [&>button:last-child]:min-h-[48px] [&>button:last-child]:min-w-[48px]"
         style={{
           width: "min(32rem, calc(100vw - 32px))",
           maxWidth: "calc(100vw - 32px)",
@@ -222,6 +223,7 @@ export function AppUpdateDetailsDialog({
             )}
           </div>
         )}
+        {!developmentPreview && <HostUpdatePanel />}
       </DialogContent>
     </Dialog>
   );

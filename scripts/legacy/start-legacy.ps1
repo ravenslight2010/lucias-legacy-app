@@ -19,6 +19,9 @@ if (Test-Path $EnvFile) {
   }
 }
 
+# Lets the API show and start in-app server updates on this PC.
+$env:LUCIA_HOST_INSTALL_ROOT = $InstallRoot
+
 $node = [Environment]::GetEnvironmentVariable("LEGACY_NODE_EXE", "Process")
 if ($node -and -not (Test-Path -LiteralPath $node)) { Log "FAIL: configured node executable not found"; exit 1 }
 if (-not $node) { $node = "$env:ProgramFiles\nodejs\node.exe" }
