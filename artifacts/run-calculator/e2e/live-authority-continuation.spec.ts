@@ -673,14 +673,24 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
       expect((await canonical(b.page, date)).runValues[runIds[0]]?.traysOnLine).toBe(4);
       mark("peer-canonical-counter-advanced");
 
-      const offlineManualReplay = a.page.waitForResponse(
-        (response) => manualResponse(response, { id: ownerRequestId }),
-        { timeout: API_TIMEOUT },
-      );
+      await installManualFetchGate(a.page);
+      gatedPage = a.page;
+      const offlineManualReplay = releaseAndCaptureManualFetchGate(a.page);
       await reconnectAtSessionBoundary(a);
       const offlineManualResponse = await offlineManualReplay;
-      expect(offlineManualResponse.status(), "stale offline manual correction receives explicit conflict")
-        .toBe(409);
+      gatedPage = undefined;
+      expect(offlineManualResponse.request).toMatchObject({
+        id: ownerRequestId,
+        runId: runIds[0],
+        section: "dough",
+        method: "POST",
+        path: "/api/sync/manual-section",
+      });
+      expect(offlineManualResponse.transportError).toBeUndefined();
+      expect(
+        offlineManualResponse.response?.status,
+        "stale offline manual correction receives explicit conflict",
+      ).toBe(409);
       const adopted = await canonical(a.page, date);
       expect(adopted.runValues[runIds[0]]?.traysOnLine).toBe(4);
       await a.page.getByTestId("tab-dough").click({ timeout: ACTION_TIMEOUT });

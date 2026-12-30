@@ -2259,9 +2259,30 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         trays: beforeFirstCorrection.trays,
         batches: firstBatchTarget,
       };
-      expect(await readDoughCounters(page), "first Auto Resume must not write immediately").toEqual(
-        firstCorrection,
-      );
+      const firstObserved = await readDoughCounters(page);
+      try {
+        expect(firstObserved, "first Auto Resume must not write immediately").toEqual(
+          firstCorrection,
+        );
+      } catch (error) {
+        const snapshot = await readLiveRunSnapshot(page).catch(() => null);
+        console.error("[screen-off-wake] First Auto Resume diagnostics", JSON.stringify({
+          beforeFirstCorrection,
+          expected: firstCorrection,
+          observed: firstObserved,
+          fakeNow: await page.evaluate(() => Date.now()),
+          hidden: await page.evaluate(() => document.hidden),
+          canonical: snapshot ? {
+            revision: snapshot.canonicalRevision,
+            runValuesUpdatedAt: snapshot.runValuesUpdatedAt,
+            trays: snapshot.values.traysOnLine,
+            batches: snapshot.values.batchesReady,
+            serverBatchConsumptionDueAt: snapshot.serverBatchConsumptionDueAt,
+            formDoughCounters: snapshot.formDoughCounters,
+          } : null,
+        }));
+        throw error;
+      }
       await waitForDoughCountersAcknowledged(page, firstCorrection);
 
       await writeDoughCounter(page, "traysOnLine", 3);
@@ -5253,7 +5274,33 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await mockDateNow(page, firstWakeNowMs, { tick: false });
     const wakeStartedAt = Date.now();
     await simulateOnlineWake(page);
-    await expect(cases).toHaveText("46", { timeout: 15_000 });
+    try {
+      await expect(cases).toHaveText("46", { timeout: 15_000 });
+    } catch (error) {
+      await Promise.allSettled([
+        ...caseClaimResponseTasks,
+        ...manualSectionResponseTasks,
+      ]);
+      const snapshot = await readLiveRunSnapshot(page).catch(() => null);
+      console.error("[screen-off-wake] Packaging wake diagnostics", JSON.stringify({
+        observedCases: await cases.textContent().catch(() => null),
+        resumeAt,
+        firstWakeNowMs,
+        wakeStartedAt,
+        postResumeClaims: caseClaimResponses.slice(resumeClaimStartIndex),
+        recentManualSections: manualSectionResponses.slice(-8),
+        canonical: snapshot ? {
+          revision: snapshot.canonicalRevision,
+          runValuesUpdatedAt: snapshot.runValuesUpdatedAt,
+          values: {
+            skidsCompleted: snapshot.values.skidsCompleted,
+            casesOnCurrentSkid: snapshot.values.casesOnCurrentSkid,
+          },
+          packagingProgress: snapshot.packagingProgress,
+        } : null,
+      }));
+      throw error;
+    }
     await expect(skids).toContainText("0");
     // Freeze the helper-driven wall clock as soon as the first post-Resume case
     // lands. The next case is held below while its server acknowledgment waits.
@@ -6834,7 +6881,6 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           }
         }, stale.runId);
       const localUpdatedAtBeforeEdit = await readLocalRunValuesUpdatedAt();
-      sleepingPage.on("request", recordClaim);
       sleepingPage.on("request", recordRecoveryPut);
       sleepingPage.on("response", recordRecoveryPutResponse);
       sleepingPage.on("requestfailed", recordRecoveryPutFailure);
@@ -6888,6 +6934,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         heldRecoveryPullCount = Math.max(0, heldRecoveryPullCount - 1);
         recoveryPullAbortedCount += 1;
       });
+      // Pre-wake claims are ordinary auto-track activity. Record from the
+      // recovery boundary so every claim issued before remount is still caught.
+      sleepingPage.on("request", recordClaim);
       trackRecoveryPushes = true;
       await peer.setOffline(false);
       await sleepingPage.evaluate(() =>
