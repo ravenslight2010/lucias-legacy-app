@@ -1051,6 +1051,7 @@ async function startVersionedServer(
           "api/supervisor-pin": { configured: false },
           "api/ingredient-batch-weights": { weights: [] },
           "api/die-line-defaults": { entries: [] },
+          "api/host-update/state": { supported: false, state: "idle" },
           "api/factory-data/operational": { data: {} },
           "api/merged-away": { names: [] },
           "api/brand-profiles": { items: [] },
