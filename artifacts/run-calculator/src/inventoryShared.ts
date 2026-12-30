@@ -807,6 +807,17 @@ export const fetchQualityChecks = (filter?: {
   return api<QualityCheckRecord[]>(`/inventory/quality-checks${qs ? `?${qs}` : ""}`);
 };
 
+// Manager-typed check: no photo or generated text, so what was seen goes in notes.
+export const recordManualQualityCheck = (entry: {
+  productType: QualityProductType;
+  status: QualityStatus;
+  notes: string;
+}) =>
+  api<QualityCheckRecord>("/inventory/quality-checks", {
+    method: "POST",
+    body: JSON.stringify({ ...entry, confidence: 0, summary: "", issues: [] }),
+  });
+
 // ── AI production-sheet photo → run rows (read-only, advisory) ───────────────
 export type ProductionSheetRow = {
   brand: string;

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ShieldCheck,
   Loader2,
@@ -11,6 +11,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   fetchQualityChecks,
+  recordManualQualityCheck,
   type QualityCheckRecord,
   type QualityProductType,
   type QualityStatus,
@@ -57,10 +58,76 @@ function formatWhen(iso: string): string {
   });
 }
 
+function AddCheckForm() {
+  const queryClient = useQueryClient();
+  const [productType, setProductType] = useState<QualityProductType>("pizza");
+  const [status, setStatus] = useState<QualityStatus | "">("");
+  const [notes, setNotes] = useState("");
+  const save = useMutation({
+    mutationFn: recordManualQualityCheck,
+    onSuccess: () => {
+      setStatus("");
+      setNotes("");
+      return queryClient.invalidateQueries({ queryKey: ["qualityChecks"] });
+    },
+  });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!status || save.isPending) return;
+    save.mutate({ productType, status, notes: notes.trim() });
+  };
+
+  const field = "min-h-10 w-full rounded-md border border-border/60 bg-background px-2 text-sm text-foreground";
+  const label = "block space-y-1 text-[11px] font-semibold text-muted-foreground";
+
+  return (
+    <form onSubmit={submit} aria-label="Add quality check" className="space-y-2 rounded-lg border border-border/60 p-3">
+      <div className="grid grid-cols-2 gap-2">
+        <label className={label}>
+          Product type
+          <select className={field} value={productType} onChange={(e) => setProductType(e.target.value as QualityProductType)}>
+            <option value="pizza">Pizza</option>
+            <option value="crust">Crust</option>
+            <option value="other">Other</option>
+          </select>
+        </label>
+        <label className={label}>
+          Result
+          <select className={field} required value={status} onChange={(e) => setStatus(e.target.value as QualityStatus | "")}>
+            <option value="">Choose one</option>
+            {(Object.keys(STATUS_META) as QualityStatus[]).map((s) => (
+              <option key={s} value={s}>{STATUS_META[s].label}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label className={label}>
+        Notes (optional)
+        <textarea className={`${field} py-2`} rows={2} maxLength={600} value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </label>
+      {save.isError && (
+        <p role="alert" className="text-xs text-red-500">
+          Couldn't save the check. Your entry is still here, so try again.
+        </p>
+      )}
+      <button
+        type="submit"
+        disabled={!status || save.isPending}
+        className="min-h-10 w-full rounded-md border border-primary/60 bg-primary/10 px-3 text-xs font-semibold text-primary disabled:opacity-50"
+      >
+        {save.isPending ? "Saving..." : "Save check"}
+      </button>
+    </form>
+  );
+}
+
 function QualityRow({ check }: { check: QualityCheckRecord }) {
   const [open, setOpen] = useState(false);
   const meta = STATUS_META[check.status];
   const StatusIcon = meta.icon;
+  // Manager-typed entries carry no generated text, so they get no confidence or warning.
+  const generated = Boolean(check.summary) || check.issues.length > 0;
   return (
     <div className="rounded-lg border border-border bg-card overflow-hidden">
       <button
@@ -89,10 +156,12 @@ function QualityRow({ check }: { check: QualityCheckRecord }) {
             >
               <StatusIcon className="w-3 h-3" /> {meta.label}
             </span>
-            <span className="text-[11px] text-muted-foreground">
-              {Math.round(check.confidence * 100)}% conf.
-            </span>
-            {(check.summary || check.issues.length > 0) && (
+            {generated && (
+              <span className="text-[11px] text-muted-foreground">
+                {Math.round(check.confidence * 100)}% conf.
+              </span>
+            )}
+            {generated && (
               <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
                 Unverified generated assessment
               </span>
@@ -108,6 +177,9 @@ function QualityRow({ check }: { check: QualityCheckRecord }) {
           {check.summary && (
             <p className="text-xs text-foreground/80 mt-1 line-clamp-2">{check.summary}</p>
           )}
+          {!generated && check.notes && (
+            <p className="text-xs text-foreground/80 mt-1 line-clamp-2 break-words">{check.notes}</p>
+          )}
         </div>
       </button>
       {open && (
@@ -119,7 +191,7 @@ function QualityRow({ check }: { check: QualityCheckRecord }) {
               className="mt-3 w-full max-h-64 rounded-md object-contain bg-muted/30 border border-border"
             />
           )}
-          {(check.summary || check.issues.length > 0) && (
+          {generated && (
             <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 mt-2">
               Unverified generated text — retain for audit only
             </p>
@@ -195,9 +267,10 @@ export default function QualityHistoryTab() {
         </CardHeader>
         <CardContent className="px-4 pb-4 space-y-3">
           <p className="text-xs text-muted-foreground">
-            Every quality check a manager reviews and confirms is logged here so you can spot
-            trends (e.g. recurring undersized crusts) and audit outcomes over time.
+            Log a check here so you can spot trends (e.g. recurring undersized crusts) and
+            audit outcomes over time.
           </p>
+          <AddCheckForm />
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[11px] font-semibold text-muted-foreground mr-1">Product:</span>
@@ -249,8 +322,7 @@ export default function QualityHistoryTab() {
         <div className="text-center py-10">
           <ShieldCheck className="w-8 h-8 mx-auto text-muted-foreground mb-3" />
           <p className="text-sm text-muted-foreground">
-             No quality checks recorded yet. Run a check from the Inventory destination and confirm the outcome
-            to start the history.
+            No quality checks match yet. Saved checks appear here.
           </p>
         </div>
       ) : (
