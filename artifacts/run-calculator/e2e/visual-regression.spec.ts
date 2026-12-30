@@ -197,10 +197,17 @@ async function settleStartupRecoveryBeforeRunStart(page: Page): Promise<void> {
   await syncStatus.click();
 }
 
-async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<void> {
+async function startRunAndWaitForPause(
+  page: Page,
+  testInfo: TestInfo,
+): Promise<{
+  syncEvidence: () => Promise<Array<Record<string, unknown>>>;
+  failedSyncRequests: () => string[];
+}> {
   const dialogs: string[] = [];
   const browserErrors: string[] = [];
   const failedIntentRequests: string[] = [];
+  const failedSyncRequests: string[] = [];
   const syncEvidence: Array<Record<string, unknown>> = [];
   const responseEvidence: Promise<void>[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message.slice(0, 300)));
@@ -208,6 +215,8 @@ async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<
     const url = new URL(request.url());
     if (url.pathname === "/api/sync/operational-intents") {
       failedIntentRequests.push(`${request.method()} ${url.pathname}: ${request.failure()?.errorText ?? "unknown"}`);
+    } else if (url.pathname === "/api/sync/today") {
+      failedSyncRequests.push(`${request.method()} ${url.pathname}: ${request.failure()?.errorText ?? "unknown"}`);
     }
   });
   const recordSyncEvidence = (entry: Record<string, unknown>) => {
@@ -342,6 +351,13 @@ async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<
       state: "visible",
       timeout: 10_000,
     });
+    return {
+      syncEvidence: async () => {
+        await Promise.all(responseEvidence);
+        return syncEvidence.slice(-60);
+      },
+      failedSyncRequests: () => failedSyncRequests.slice(-10),
+    };
   } catch (error) {
     await Promise.all(responseEvidence);
     const state = await page.evaluate(() => {
@@ -454,6 +470,7 @@ async function startRunAndWaitForPause(page: Page, testInfo: TestInfo): Promise<
         dialogs,
         browserErrors: browserErrors.slice(-10),
         failedIntentRequests: failedIntentRequests.slice(-10),
+        failedSyncRequests: failedSyncRequests.slice(-10),
         syncEvidence: syncEvidence.slice(-60),
       }, null, 2),
       contentType: "application/json",
@@ -1050,15 +1067,31 @@ test.describe("intentional visual regression baselines", () => {
     await signUp(page, phoneUsername);
     await page.locator('[data-testid="tab-run"]').click();
     await settleStartupRecoveryBeforeRunStart(page);
-    await startRunAndWaitForPause(page, testInfo);
+    const runStart = await startRunAndWaitForPause(page, testInfo);
     await expect(page.getByTestId("operational-state-badge")).toHaveText(
       "Confirmed server baseline",
       { timeout: 15_000 },
     );
     const syncStatus = page.getByTestId("sync-status-button");
-    await expect(syncStatus).toHaveAttribute("title", "Transport connected · Confirmed", {
-      timeout: 15_000,
-    });
+    try {
+      await expect(syncStatus).toHaveAttribute("title", "Transport connected · Confirmed", {
+        timeout: 15_000,
+      });
+    } catch (error) {
+      await testInfo.attach("visual-sync-status-failure-diagnostics.json", {
+        body: JSON.stringify({
+          status: {
+            title: await syncStatus.getAttribute("title"),
+            label: await syncStatus.getAttribute("aria-label"),
+            text: (await syncStatus.textContent())?.trim().slice(0, 160) ?? "",
+          },
+          failedSyncRequests: runStart.failedSyncRequests(),
+          syncEvidence: await runStart.syncEvidence(),
+        }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Confirmed");
     await expect(page.getByRole("button", {
       name: "Open Import QC review: 1 pending, 0 rejected",
@@ -1178,15 +1211,31 @@ test.describe("intentional visual regression baselines", () => {
     await signUp(page, tabletUsername);
     await page.locator('[data-testid="tab-run"]').click();
     await settleStartupRecoveryBeforeRunStart(page);
-    await startRunAndWaitForPause(page, testInfo);
+    const runStart = await startRunAndWaitForPause(page, testInfo);
     await expect(page.getByTestId("operational-state-badge")).toHaveText(
       "Confirmed server baseline",
       { timeout: 15_000 },
     );
     const syncStatus = page.getByTestId("sync-status-button");
-    await expect(syncStatus).toHaveAttribute("title", "Transport connected · Confirmed", {
-      timeout: 15_000,
-    });
+    try {
+      await expect(syncStatus).toHaveAttribute("title", "Transport connected · Confirmed", {
+        timeout: 15_000,
+      });
+    } catch (error) {
+      await testInfo.attach("visual-sync-status-failure-diagnostics.json", {
+        body: JSON.stringify({
+          status: {
+            title: await syncStatus.getAttribute("title"),
+            label: await syncStatus.getAttribute("aria-label"),
+            text: (await syncStatus.textContent())?.trim().slice(0, 160) ?? "",
+          },
+          failedSyncRequests: runStart.failedSyncRequests(),
+          syncEvidence: await runStart.syncEvidence(),
+        }, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Confirmed");
     await expect(page.getByRole("button", {
       name: "Open Import QC review: 1 pending, 0 rejected",

@@ -123,20 +123,21 @@ async function attachSnapshotToExistingSpecImport(
   existing: ImportHistoryRow,
   values: {
     importType: string;
-    sourceKey: string | null;
     snapshotId: string | null;
   },
 ): Promise<ImportHistoryRow> {
   if (
     existing.importType !== "spec" ||
     values.importType !== "spec" ||
-    existing.sourceKey !== values.sourceKey ||
     existing.snapshotId !== null ||
     values.snapshotId === null
   ) return existing;
 
   const snapshotId = Number(values.snapshotId);
-  if (!await ownsSpecSnapshot(snapshotId, values.sourceKey)) return existing;
+  // The applied operation's source identity is server-owned. Do not let a
+  // retried client audit payload (which may be incomplete) detach an otherwise
+  // valid saved snapshot from its committed import.
+  if (!await ownsSpecSnapshot(snapshotId, existing.sourceKey)) return existing;
 
   const [updated] = await db.update(importHistoryTable)
     .set({ snapshotId: String(snapshotId) })
@@ -215,11 +216,6 @@ router.post("/import-history", requireAnyCapability(["manage-profiles", "manage-
     const summary = sanitizeSummary(body.summary);
     const sourceKey = String(body.sourceKey ?? "").trim().slice(0, MAX_TEXT) || null;
     const requestedSnapshotId = summary.snapshotId;
-    const snapshotId = importType === "spec" &&
-      requestedSnapshotId != null &&
-      await ownsSpecSnapshot(requestedSnapshotId, sourceKey)
-      ? String(requestedSnapshotId)
-      : null;
     const values = {
       scope: currentScope(),
       importType,
@@ -228,7 +224,7 @@ router.post("/import-history", requireAnyCapability(["manage-profiles", "manage-
       customerScope: String(body.customerScope ?? "").trim().slice(0, MAX_TEXT) || null,
       status,
       summary,
-      snapshotId,
+      snapshotId: null,
       operationId,
       actorId: req.userId,
     };
@@ -242,12 +238,22 @@ router.post("/import-history", requireAnyCapability(["manage-profiles", "manage-
         eq(importHistoryTable.operationId, operationId),
       )).limit(1);
       if (existing[0]) {
-        const row = await attachSnapshotToExistingSpecImport(existing[0], values);
+        const row = await attachSnapshotToExistingSpecImport(existing[0], {
+          importType: values.importType,
+          snapshotId: importType === "spec" && requestedSnapshotId != null
+            ? String(requestedSnapshotId)
+            : null,
+        });
         res.status(201).json({ import: toApi(row) });
         return;
       }
     }
-    const inserted = await db.insert(importHistoryTable).values(values)
+    const snapshotId = importType === "spec" &&
+      requestedSnapshotId != null &&
+      await ownsSpecSnapshot(requestedSnapshotId, sourceKey)
+      ? String(requestedSnapshotId)
+      : null;
+    const inserted = await db.insert(importHistoryTable).values({ ...values, snapshotId })
       .onConflictDoNothing({
         target: [importHistoryTable.scope, importHistoryTable.actorId, importHistoryTable.operationId],
       })

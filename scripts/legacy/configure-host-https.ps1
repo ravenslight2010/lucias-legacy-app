@@ -23,13 +23,49 @@ function Ensure-Directory([string]$Path) {
   }
 }
 
-function Protect-Path([string]$Path, [bool]$IncludeUsers = $false, [bool]$Recursive = $false) {
+function Protect-Path([string]$Path, [bool]$IncludeUsers = $false, [bool]$Recursive = $false, [bool]$IncludeCurrentUser = $false) {
   $rules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
+  $currentSid = $null
+  $currentUserEntries = @()
   if ($IncludeUsers) { $rules += "*S-1-5-32-545:(OI)(CI)RX" }
+  if ($IncludeCurrentUser) {
+    # Preserve setup's elevated identity after removing inherited access.
+    $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    if ($currentSid -notmatch '^S-1-5-(?:\d+-)*\d+$') {
+      throw "Could not identify the installer account for protected host files."
+    }
+    if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+      $rules += "*${currentSid}:(OI)(CI)F"
+    }
+    if ($Recursive -and (Test-Path -LiteralPath $Path -PathType Container)) {
+      $currentUserEntries = @(Get-ChildItem -LiteralPath $Path -Force -Recurse)
+    }
+  }
   $arguments = @($Path, "/inheritance:r", "/grant:r") + $rules
   if ($Recursive) { $arguments += @("/T", "/C") }
   & icacls.exe @arguments 1>$null
   if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to $Path." }
+  if ($IncludeCurrentUser) {
+    # Preserve direct access to this exact path as well as inheritable access
+    # for children; existing file ACLs may not inherit the directory ACE.
+    & icacls.exe $Path /grant "*${currentSid}:F" 1>$null
+    if ($LASTEXITCODE -ne 0) {
+      throw "Could not preserve installer access to protected host files."
+    }
+  }
+  # icacls applies inheritance flags while recursing, but existing files need
+  # a direct user ACE after their inherited permissions have been removed.
+  foreach ($entry in $currentUserEntries) {
+    $currentUserRule = if ($entry.PSIsContainer) {
+      "*${currentSid}:(OI)(CI)F"
+    } else {
+      "*${currentSid}:F"
+    }
+    & icacls.exe $entry.FullName /grant:r $currentUserRule 1>$null
+    if ($LASTEXITCODE -ne 0) {
+      throw "Could not preserve installer access to protected host files."
+    }
+  }
 }
 
 function Set-Setting([string]$Path, [string]$Name, [string]$Value) {
@@ -60,10 +96,10 @@ function Get-VerifiedReleaseAsset([string]$Repository, [string]$Version, [string
     Invoke-WebRequest -Uri "$releaseBase/$Asset" -OutFile $archive -UseBasicParsing -TimeoutSec 120
     Invoke-WebRequest -Uri "$releaseBase/$ChecksumFile" -OutFile $checksums -UseBasicParsing -TimeoutSec 30
     $line = Get-Content -LiteralPath $checksums |
-      Where-Object { $_ -match ("^\s*([0-9a-fA-F]{64}|[0-9a-fA-F]{128})\s+\*?" + [regex]::Escape($Asset) + "\s*$") } |
+      Where-Object { $_ -match ("^\s*([0-9a-fA-F]{128}|[0-9a-fA-F]{64})\s+\*?" + [regex]::Escape($Asset) + "\s*$") } |
       Select-Object -First 1
     if (-not $line) { throw "The official checksum file did not list $Asset." }
-    $expected = [regex]::Match($line, "([0-9a-fA-F]{64}|[0-9a-fA-F]{128})").Groups[1].Value.ToLowerInvariant()
+    $expected = [regex]::Match($line, "([0-9a-fA-F]{128}|[0-9a-fA-F]{64})").Groups[1].Value.ToLowerInvariant()
     $algorithm = if ($expected.Length -eq 128) { "SHA512" } else { "SHA256" }
     $actual = (Get-FileHash -LiteralPath $archive -Algorithm $algorithm).Hash.ToLowerInvariant()
     if ($actual -ne $expected) { throw "The downloaded $Asset failed its official checksum check." }
@@ -252,7 +288,7 @@ $configRoot = Join-Path $InstallRoot "config"
 if (-not (Test-Path -LiteralPath $configRoot -PathType Container)) {
   New-Item -ItemType Directory -Path $configRoot -Force | Out-Null
 }
-Protect-Path $configRoot $false $true
+Protect-Path $configRoot $false $true $true
 
 $existingState = $null
 if (Test-Path -LiteralPath $statePath -PathType Leaf) {
@@ -316,6 +352,12 @@ if ($mode -eq "domain") {
 }
 
 Write-CaddyConfiguration $mode $domain $lanAddress
+# Caddy's harmless formatting warning goes to stderr; normalize the file before
+# adaptation so strict PowerShell error handling sees only genuine failures.
+$null = & $caddyPath fmt --overwrite $caddyFile 2>$null
+if ($LASTEXITCODE -ne 0) {
+  throw "Caddy could not format the saved HTTPS configuration."
+}
 $validationOutput = & $caddyPath adapt --config $caddyFile --adapter caddyfile 2>&1
 if ($LASTEXITCODE -ne 0) {
   throw "Caddy rejected the saved HTTPS configuration."
@@ -336,15 +378,15 @@ $hostState = [ordered]@{
   privateKeyPath = if ($mode -eq "domain") { Join-Path $root "lego\certificates\$domain.key" } else { "" }
 }
 Set-Content -LiteralPath $statePath -Value ($hostState | ConvertTo-Json) -Encoding UTF8
-Protect-Path $statePath $false
+Protect-Path -Path $statePath -IncludeCurrentUser $true
 $publicDirectory = Join-Path $root "public"
 Set-Content -LiteralPath (Join-Path $publicDirectory "host-address.txt") -Value $hostState.url -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $publicDirectory "host-addresses.json") `
   -Value (ConvertTo-Json -InputObject @($hostState.addresses) -Compress) -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $publicDirectory "certificate-mode.txt") -Value $mode -Encoding ASCII
-Protect-Path (Join-Path $publicDirectory "host-address.txt") $true
-Protect-Path (Join-Path $publicDirectory "host-addresses.json") $true
-Protect-Path (Join-Path $publicDirectory "certificate-mode.txt") $true
+Protect-Path -Path (Join-Path $publicDirectory "host-address.txt") -IncludeUsers $true -IncludeCurrentUser $true
+Protect-Path -Path (Join-Path $publicDirectory "host-addresses.json") -IncludeUsers $true -IncludeCurrentUser $true
+Protect-Path -Path (Join-Path $publicDirectory "certificate-mode.txt") -IncludeUsers $true -IncludeCurrentUser $true
 
 if ($mode -eq "domain") {
   if (-not (Test-Path -LiteralPath $renewScript -PathType Leaf)) {

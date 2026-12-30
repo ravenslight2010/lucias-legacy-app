@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const touchState = vi.hoisted(() => ({ enabled: false }));
@@ -17,6 +17,7 @@ import {
 afterEach(() => {
   cleanup();
   touchState.enabled = false;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -77,6 +78,87 @@ describe("setup picker controls", () => {
     await user.click(within(houseOption.parentElement!).getAllByRole("button")[1]);
     await user.click(screen.getByRole("button", { name: "Yes" }));
     expect(onRemoveOption).toHaveBeenCalledWith("House");
+  });
+
+  it("adds and selects a new desktop type from the picker", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onAddOption = vi.fn();
+
+    render(
+      <TypeDropdown
+        label="Applicator type"
+        value="Mix"
+        onChange={onChange}
+        options={["Mix"]}
+        onAddOption={onAddOption}
+        onRemoveOption={vi.fn()}
+        ariaLabel="Applicator type"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Applicator type" }));
+    await user.type(screen.getByPlaceholderText("Search or add…"), "New Type");
+    await user.click(screen.getByRole("button", { name: /Add.*New Type/ }));
+
+    expect(onAddOption).toHaveBeenCalledWith("New Type");
+    expect(onChange).toHaveBeenCalledWith("New Type");
+  });
+
+  it("keeps a reopened ingredient picker open after an earlier blur timer expires", () => {
+    vi.useFakeTimers();
+    render(
+      <IngredientSelect
+        value="House"
+        onChange={vi.fn()}
+        options={["House", "Seasonal"]}
+        onAddOption={vi.fn()}
+        onRemoveOption={vi.fn()}
+        placeholder="Recipe name…"
+        ariaLabel="Dough recipe"
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Dough recipe" });
+    fireEvent.click(trigger);
+    const firstSearch = screen.getByPlaceholderText("Search or add…");
+    fireEvent.blur(firstSearch);
+    fireEvent.mouseDown(screen.getByRole("button", { name: "House" }));
+    fireEvent.click(trigger);
+
+    const search = screen.getByPlaceholderText("Search or add…");
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(search.isConnected).toBe(true);
+  });
+
+  it("keeps a reopened type picker open after an earlier blur timer expires", () => {
+    vi.useFakeTimers();
+    render(
+      <TypeDropdown
+        label="Applicator type"
+        value="House"
+        onChange={vi.fn()}
+        options={["House", "Seasonal"]}
+        onAddOption={vi.fn()}
+        onRemoveOption={vi.fn()}
+        ariaLabel="Applicator type"
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Applicator type" });
+    fireEvent.click(trigger);
+    const firstSearch = screen.getByPlaceholderText("Search or add…");
+    fireEvent.blur(firstSearch);
+    fireEvent.mouseDown(screen.getByRole("button", { name: "House" }));
+    fireEvent.click(trigger);
+
+    const search = screen.getByPlaceholderText("Search or add…");
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(search.isConnected).toBe(true);
   });
 
   it("uses the touch picker for ingredient selection and keeps the underlying option value", async () => {

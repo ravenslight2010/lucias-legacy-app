@@ -169,10 +169,10 @@ export function setOperationalIntentIdentity(identity: { scope: "live" | "sandbo
   activeOwner = nextOwner;
   setDoughTimerControlOwner(nextOwner);
   if (typeof window !== "undefined" && activeOwner && !(setOperationalIntentIdentity as any)._onlineHook) {
-    window.addEventListener("online", () => { void retryPendingManualSections(); });
+    window.addEventListener("online", () => { void retryPendingManualSections({ skipInFlight: true }); });
     (setOperationalIntentIdentity as any)._onlineHook = true;
   }
-  if (activeOwner) void retryPendingManualSections();
+  if (activeOwner) void retryPendingManualSections({ skipInFlight: true });
   scheduleNextFlush();
   if (typeof window !== "undefined") notify();
 }
@@ -509,24 +509,31 @@ async function submitManualSectionNow(input: {
     code?: ManualSectionRejectionCode;
     result: "conflicted" | "validation-rejected";
   } | undefined;
+  const persistTerminalRejection = () => {
+    if (!terminalRejection) return;
+    const rejectedRecord = terminalRejection.record;
+    const key = `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`;
+    try {
+      localStorage.setItem(key, JSON.stringify(rejectedRecord));
+    } catch {
+      noteStorageFailure("write");
+      try {
+        // The terminal fields add bytes to an already durable pending record.
+        // At quota, preserve the attempted values and server decision in a
+        // smaller review. Rejected commands are never replayed, so their old
+        // baseline is not needed for delivery.
+        localStorage.setItem(key, JSON.stringify({ ...rejectedRecord, baseValues: {} }));
+      } catch {
+        noteStorageFailure("write");
+      }
+    }
+  };
   let keepManualFence = false;
   const activeToken = `${capturedOwner}:${id}:${input.runId}:${input.section}`;
   activeManualSections.set(activeToken, { owner: capturedOwner, runId: input.runId, section: input.section, values: input.values });
   try {
     if (typeof localStorage === "undefined") throw new Error("storage unavailable");
     localStorage.setItem(`${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`, JSON.stringify(pendingRecord));
-    const ownerPrefix = `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:`;
-    for (let index = localStorage.length - 1; index >= 0; index--) {
-      const key = localStorage.key(index);
-      if (!key?.startsWith(ownerPrefix) || key.endsWith(`:${id}`)) continue;
-      try {
-        const prior = JSON.parse(localStorage.getItem(key) ?? "null");
-        if (!input.operation && ["retry-exhausted", "rejected"].includes(prior?.deliveryState)
-          && prior.runId === input.runId && prior.section === input.section && prior.id !== id) {
-          localStorage.removeItem(key);
-        }
-      } catch {}
-    }
   } catch {
     const restored = await input.onPersistenceFailure?.(input.baseValues);
     if (restored === false) keepManualFence = true;
@@ -554,12 +561,33 @@ async function submitManualSectionNow(input: {
         ...(input.operation ? { operation: input.operation, correctionGeneration: input.correctionGeneration } : {}),
       }),
     });
-    if (!identityIsCurrent()) return "identity-mismatch";
+    if (response.status === 400 || response.status === 409 || response.status === 422) {
+      // The status alone makes delivery terminal. Fence the command before
+      // reading the body so a stalled response stream cannot leave it pending
+      // and eligible for replay. The body can add detail and canonical values.
+      terminalRejection = {
+        record: { ...pendingRecord, deliveryState: "rejected" as const },
+        result: response.status === 409 ? "conflicted" : "validation-rejected",
+      };
+      persistTerminalRejection();
+    }
     let body: Record<string, unknown> = {};
     try {
       const parsed: unknown = await response.json();
       if (isRecord(parsed)) body = parsed;
     } catch {}
+    if (terminalRejection) {
+      const code: ManualSectionRejectionCode | undefined =
+        isManualSectionRejectionCode(body.code) ? body.code : undefined;
+      if (code) {
+        terminalRejection = {
+          ...terminalRejection,
+          record: { ...terminalRejection.record, failure: code },
+          code,
+        };
+        persistTerminalRejection();
+      }
+    }
     if (!identityIsCurrent()) return "identity-mismatch";
     if (response.ok) {
       if (!identityIsCurrent()) return "identity-mismatch";
@@ -621,33 +649,35 @@ async function submitManualSectionNow(input: {
       const retry = manualRetryTimers.get(retryKey); if (retry) clearTimeout(retry);
       manualRetryTimers.delete(retryKey);
       if (!identityIsCurrent()) return "identity-mismatch";
+      // Keep a previous terminal decision reviewable until a newer correction
+      // is actually accepted. A failed or conflicted follow-up must not erase
+      // the only record of the earlier server rejection.
+      if (!input.operation) {
+        const ownerPrefix = `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:`;
+        try {
+          for (let index = localStorage.length - 1; index >= 0; index--) {
+            const key = localStorage.key(index);
+            if (!key?.startsWith(ownerPrefix) || key.endsWith(`:${id}`)) continue;
+            try {
+              const prior = JSON.parse(localStorage.getItem(key) ?? "null");
+              if (["retry-exhausted", "rejected"].includes(prior?.deliveryState)
+                && prior.runId === input.runId && prior.section === input.section && prior.id !== id) {
+                localStorage.removeItem(key);
+              }
+            } catch {}
+          }
+        } catch {
+          noteStorageFailure("unavailable");
+        }
+      }
       localStorage.removeItem(`${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`);
       return "accepted";
     }
-    if (!identityIsCurrent()) return "identity-mismatch";
-    if (response.status === 400 || response.status === 409 || response.status === 422) {
+    if (terminalRejection) {
       // The retained record preserves the attempted entry for review. The
       // working form must show confirmed totals, not a rejected optimistic
       // baseline that could be mistaken for production already accepted.
-      const code: ManualSectionRejectionCode | undefined =
-        isManualSectionRejectionCode(body.code) ? body.code : undefined;
-      const rejectedRecord = {
-        ...pendingRecord,
-        deliveryState: "rejected" as const,
-        ...(code ? { failure: code } : {}),
-      };
-      terminalRejection = {
-        record: rejectedRecord,
-        ...(code ? { code } : {}),
-        result: response.status === 409 ? "conflicted" : "validation-rejected",
-      };
-      // Persist the terminal server decision before asynchronous canonical
-      // adoption. If adoption fails, the rejected command must not fall into
-      // the generic network-retry path.
-      localStorage.setItem(
-        `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`,
-        JSON.stringify(rejectedRecord),
-      );
+      const code = terminalRejection.code;
       const canonical = response.status === 409
         ? parseManualSectionCanonical(body.data, input.runId, input.section) : null;
       if (canonical && Number.isSafeInteger(body.canonicalRevision)
@@ -671,7 +701,7 @@ async function submitManualSectionNow(input: {
         ...(code ? { failure: code } : {}),
         message: manualSectionRejectionMessage(code),
       });
-      return response.status === 409 ? "conflicted" : "validation-rejected";
+      return terminalRejection.result;
     }
     if (response.status === 401 || response.status === 403) {
       // Keep the exact command durable and fenced, but do not retry it while
@@ -703,12 +733,8 @@ async function submitManualSectionNow(input: {
     return "offline";
   } catch {
     if (terminalRejection) {
-      try {
-        localStorage.setItem(
-          `${MANUAL_SECTION_PENDING_KEY}:${capturedOwner}:${id}`,
-          JSON.stringify(terminalRejection.record),
-        );
-      } catch {}
+      persistTerminalRejection();
+      if (!identityIsCurrent()) return "identity-mismatch";
       emitManualSectionError({
         runId: input.runId,
         section: input.section,
@@ -784,6 +810,17 @@ export function submitManualSection(input: {
     // Bind the account at enqueue time. A queued section edit must never be
     // rebound to whichever account is active when an earlier request settles.
     if (!owner || owner !== activeOwner || enqueuedGeneration !== identityGeneration) return "identity-mismatch";
+    // A same-ID submission can already be queued behind this request. If the
+    // first delivery receives a terminal conflict, do not let that queued copy
+    // rewrite the retained review record as pending before its own retry.
+    if (input.id) {
+      try {
+        const retained = JSON.parse(localStorage.getItem(
+          `${MANUAL_SECTION_PENDING_KEY}:${owner}:${input.id}`,
+        ) ?? "null") as { deliveryState?: unknown } | null;
+        if (retained?.deliveryState === "rejected") return "conflicted";
+      } catch {}
+    }
     const base = input.operation ? baseValues : manualSectionCanonical.get(key) ?? baseValues;
     const nextValues = sectionFields.reduce<Record<string, number>>((result, field) => {
       result[field] = (Number(base[field]) || 0) + (Number(delta[field]) || 0);
@@ -862,7 +899,7 @@ function scheduleManualRetry(record: PendingManualSection & { attempts?: number 
     void submitManualSection({ ...record, attempts: attempt } as any);
   }, delay));
 }
-export async function retryPendingManualSections(): Promise<void> {
+export async function retryPendingManualSections(options: { skipInFlight?: boolean } = {}): Promise<void> {
   const pending: Array<Record<string, any>> = [];
   try {
     if (typeof localStorage === "undefined") return;
@@ -875,7 +912,14 @@ export async function retryPendingManualSections(): Promise<void> {
     noteStorageFailure("unavailable");
     return;
   }
-  for (const item of pending) if (item?.id && !["retry-exhausted", "auth-required", "rejected"].includes(item.deliveryState)) await submitManualSection(item as any);
+  for (const item of pending) {
+    if (!item?.id || ["retry-exhausted", "auth-required", "rejected"].includes(item.deliveryState)) continue;
+    if (options.skipInFlight) {
+      const activeToken = `${activeOwner}:${item.id}:${item.runId}:${item.section}`;
+      if (activeManualSections.has(activeToken)) continue;
+    }
+    await submitManualSection(item as any);
+  }
 }
 /** Re-surface terminal server rejections after the page has reloaded. */
 export function reportRejectedManualSectionErrors(): void {

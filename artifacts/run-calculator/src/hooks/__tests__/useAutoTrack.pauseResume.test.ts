@@ -262,6 +262,50 @@ describe("useAutoTrack — pause/resume counter correctness", () => {
     expect(traysBeforeResume - store.traysOnLine).toBe(0);
   });
 
+  it("re-arms after repeated canonical lifecycle generations without an immediate tray write", () => {
+    const { form, store } = makeFakeForm({
+      traysOnLine: 5,
+      batchesReady: 2,
+      skidsCompleted: 3,
+      casesOnCurrentSkid: 1,
+    });
+    type Props = Parameters<typeof useAutoTrack>[0];
+    const props = (
+      status: "running" | "paused",
+      runGeneration: string,
+      nowMs: number,
+    ): Props => ({
+      runId: "run-repeated-lifecycle-stamps",
+      runGeneration,
+      runStatus: status,
+      nowTime: ms(nowMs),
+      elapsedBatchSec: ELAPSED_SEC,
+      calc: BASE_CALC,
+      v: BASE_V,
+      form,
+    });
+
+    const { rerender } = renderHook(
+      (p: Props) => useAutoTrack(p),
+      { initialProps: props("paused", "100", T0) },
+    );
+    const resumedAt = T0 + 2;
+    act(() => {
+      vi.setSystemTime(resumedAt);
+      rerender(props("running", "101", resumedAt));
+    });
+    expect(store.traysOnLine).toBe(5);
+
+    // Each delayed canonical lifecycle stamp must preserve the full resumed
+    // cadence. A second late stamp must not reset the due refs to immediate.
+    for (const runGeneration of ["102", "103"]) {
+      act(() => {
+        rerender(props("running", runGeneration, resumedAt));
+      });
+      expect(store.traysOnLine).toBe(5);
+    }
+  });
+
   it("re-arms only the timer channels whose calculated periods changed", () => {
     const { form } = makeFakeForm();
     const inputs = {

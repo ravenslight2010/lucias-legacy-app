@@ -26,7 +26,7 @@ export function createWallClockBookkeeping(): WallClockBookkeeping {
 }
 export function rearmWallClockTimers(b: WallClockBookkeeping, nowMs: number, t: AutoTrackTiming): WallClockBookkeeping {
   const dueAt = (periodMs: number) => positiveFinite(periodMs) ? nowMs + periodMs : 0;
-  return { ...b, caseNextDueMs: dueAt(t.caseMs), trayProdNextDueMs: dueAt(t.trayProductionMs), hopperNextDueMs: dueAt(t.hopperMs), trayConsNextDueMs: dueAt(t.trayMs), trayLastMs: 0, batchConsNextDueMs: dueAt(t.batchConsumptionMs), batchLastMs: 0, doughPausedAtMs: 0, doughResumeAtMs: 0 };
+  return { ...b, caseNextDueMs: dueAt(t.caseMs), trayProdNextDueMs: dueAt(t.trayProductionMs), batchProdNextDueMs: dueAt(t.batchProductionMs), hopperNextDueMs: dueAt(t.hopperMs), trayConsNextDueMs: dueAt(t.trayMs), trayLastMs: 0, batchConsNextDueMs: dueAt(t.batchConsumptionMs), batchLastMs: 0, doughPausedAtMs: 0, doughResumeAtMs: 0 };
 }
 export type WallClockTickInput = {
   bookkeeping: WallClockBookkeeping; nowMs: number; timing: AutoTrackTiming; runStatus: WallClockRunStatus;

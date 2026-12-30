@@ -34,10 +34,18 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      testMatch: ["live-sauce-dough-phone.spec.ts", "phone-layout.spec.ts"],
+      testMatch: "live-sauce-dough-phone.spec.ts",
       use: {
         ...devices["Pixel 5"],
         viewport: { width: 390, height: 844 },
+        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
+      },
+    },
+    {
+      name: "phone-touch-emulation",
+      testMatch: "phone-layout.spec.ts",
+      use: {
+        ...devices["Pixel 5"],
         launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
       },
     },

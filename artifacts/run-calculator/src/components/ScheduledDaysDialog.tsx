@@ -879,6 +879,7 @@ export default function ScheduledDaysDialog(): ReactElement | null {
                             <div>
                               <label className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1 block">Cases Needed</label>
                               <input
+                                data-testid="schedule-cases-needed"
                                 type="number"
                                 min="0"
                                 value={run.casesNeeded || ""}

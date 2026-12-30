@@ -249,7 +249,7 @@ export default memo(function WarehouseTabContent() {
                                       <button
                                         key={`${group.area}::${rowKey}`}
                                         type="button"
-                                        onClick={() => toggleStagedItem(r.id, rowKey)}
+                                        onClick={() => toggleStagedItem(r.id, rowKey, !checked)}
                                         aria-pressed={checked}
                                         data-testid={`stage-${r.id}-${rowKey}`}
                                         className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-sm hover:bg-muted/40 transition-colors"

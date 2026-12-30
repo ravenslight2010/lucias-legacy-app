@@ -10,9 +10,9 @@ const baseURL = releaseBrowserBaseUrl(
 );
 
 /**
- * Focused Safari-emulated coverage for shared recipe selectors. Each project
+ * Focused Playwright WebKit coverage for shared recipe selectors. Each project
  * runs the same isolated setup/live-run journey at a distinct viewport/input
- * profile; none of these projects represents a physical iOS device.
+ * profile; none of these projects represents native Safari or a physical device.
  */
 export default defineConfig({
   webServer: releaseBrowserWebServers(),
@@ -34,28 +34,28 @@ export default defineConfig({
   },
   projects: [
     {
-      name: "desktop-safari",
+      name: "desktop-webkit",
       use: {
         ...devices["Desktop Safari"],
         launchOptions: webkitLaunchOptions(),
       },
     },
     {
-      name: "phone-safari",
+      name: "phone-webkit",
       use: {
         ...devices["iPhone 13"],
         launchOptions: webkitLaunchOptions(),
       },
     },
     {
-      name: "tablet-portrait-safari",
+      name: "tablet-portrait-webkit",
       use: {
         ...devices["iPad (gen 7)"],
         launchOptions: webkitLaunchOptions(),
       },
     },
     {
-      name: "tablet-landscape-safari",
+      name: "tablet-landscape-webkit",
       use: {
         ...devices["iPad (gen 7) landscape"],
         launchOptions: webkitLaunchOptions(),

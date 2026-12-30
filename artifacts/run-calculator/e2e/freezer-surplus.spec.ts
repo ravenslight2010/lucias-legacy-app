@@ -227,7 +227,6 @@ async function seedFivePendingRuns(
   const values = Object.fromEntries(runIds.map((id) => [id, {
     ...DEFAULT_VALUES,
     casesNeeded: 1_000,
-    // Avoid landing on a full-skid boundary before the early progress sample.
     casesPerSkid: 5,
     skidsCompleted: 0,
     casesOnCurrentSkid: 0,
@@ -842,8 +841,12 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
           async () => {
             tracked = await readCanonicalRun(page, date, runId);
             const values = tracked?.values;
+            const casesPerSkid = Number(values?.casesPerSkid) || 0;
+            const remainder = Number(values?.casesOnCurrentSkid) || 0;
             return (Number(values?.skidsCompleted) || 0) > 0
-              && (Number(values?.casesOnCurrentSkid) || 0) > 0;
+              && casesPerSkid > 0
+              && remainder >= 0
+              && remainder < casesPerSkid;
           },
           { timeout: 50_000, intervals: [500, 1_000, 2_000] },
         ).toBe(true);
@@ -904,7 +907,9 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
         (Number(tracked?.values?.skidsCompleted) || 0) * casesPerSkid
         + (Number(tracked?.values?.casesOnCurrentSkid) || 0);
       expect(Number(tracked?.values?.skidsCompleted) || 0).toBeGreaterThan(0);
-      expect(Number(tracked?.values?.casesOnCurrentSkid) || 0).toBeGreaterThan(0);
+      // A full skid is valid progress; do not require a partial next skid.
+      expect(Number(tracked?.values?.casesOnCurrentSkid) || 0).toBeGreaterThanOrEqual(0);
+      expect(Number(tracked?.values?.casesOnCurrentSkid) || 0).toBeLessThan(casesPerSkid);
       expect(tracked?.packagingProgress).toMatchObject({
         skidsCompleted: tracked?.values?.skidsCompleted,
         casesOnCurrentSkid: tracked?.values?.casesOnCurrentSkid,

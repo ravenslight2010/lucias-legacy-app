@@ -87,12 +87,61 @@ async function selectSettingsSubtab(
   destination: Locator,
 ): Promise<void> {
   const tab = dialog.getByRole("button", { name: label, exact: true });
-  const alreadyActive = await tab.evaluate((element) =>
+  const wasActiveBeforeClick = await tab.evaluate((element) =>
     element.classList.contains("bg-primary/15"),
   );
-  if (!alreadyActive) await tab.click();
-  await expect(tab).toHaveClass(/bg-primary\/15/);
-  await expect(destination).toBeVisible();
+  // Re-select even when an earlier render reports this tab as active; the
+  // dialog can still be completing its initial category update on slower
+  // browser/OS combinations.
+  await tab.click();
+  try {
+    await expect(tab).toHaveClass(/bg-primary\/15/);
+    await expect(destination).toBeVisible();
+  } catch (error) {
+    let navigation: Record<string, unknown>;
+    try {
+      navigation = await dialog.evaluate((element, targetLabel) => {
+        const knownTabs = new Set(["Dough", "Sauce", "Cheese", "Mix Recipes"]);
+        const buttons = Array.from(element.querySelectorAll("button"));
+        return {
+          targetLabel,
+          targetClass: buttons.find((button) =>
+            button.textContent?.trim() === targetLabel
+          )?.className ?? null,
+          activeRecipeTabs: buttons
+            .filter((button) => knownTabs.has(button.textContent?.trim() ?? ""))
+            .map((button) => ({
+              label: button.textContent?.trim() ?? "",
+              active: button.className.includes("bg-primary/15"),
+              disabled: button.disabled,
+            })),
+          recipesSectionActive: buttons.some((button) =>
+            button.textContent?.trim() === "Recipes"
+            && button.className.includes("bg-primary text-primary-foreground")
+          ),
+        };
+      }, label);
+    } catch {
+      navigation = { diagnostic: "dialog-evaluation-failed" };
+    }
+    let destinationVisible = false;
+    try {
+      destinationVisible = await destination.isVisible();
+    } catch {
+      // Keep the original assertion failure as the test result.
+    }
+    const evidence = { ...navigation, destinationVisible, wasActiveBeforeClick };
+    console.error("Settings subtab selection evidence:", JSON.stringify(evidence));
+    try {
+      await test.info().attach("settings-subtab-selection-evidence.json", {
+        body: JSON.stringify(evidence, null, 2),
+        contentType: "application/json",
+      });
+    } catch {
+      // Diagnostics must never replace the original assertion failure.
+    }
+    throw error;
+  }
 }
 
 async function closeSettingsDialog(
@@ -1033,6 +1082,12 @@ test("a delayed learned batch weight reaches future pending runs but preserves s
   await page
     .getByTestId("tab-run")
     .waitFor({ state: "attached", timeout: 25_000 });
+  // Mounting the tab does not prove the seeded canonical two-run snapshot has
+  // arrived. Establish that baseline before leaving Run for Setup.
+  await waitForSyncWritesToSettle(page);
+  await expect(
+    page.getByRole("button", { name: "Select run 2", exact: true }),
+  ).toBeVisible({ timeout: 25_000 });
 
   await page.getByRole("button", { name: /^More/ }).click();
   await page.getByRole("menuitem", { name: "Setup", exact: true }).click();
@@ -1047,9 +1102,21 @@ test("a delayed learned batch weight reaches future pending runs but preserves s
   let batchWeightAcknowledged = false;
   const markBatchWeightAcknowledged = (response: Response) => {
     if (
-      response.url().includes("/api/ingredient-batch-weights") &&
-      response.request().method() === "POST" &&
-      response.status() === 200
+      !response.url().endsWith("/api/ingredient-batch-weights") ||
+      response.request().method() !== "POST" ||
+      response.status() !== 200
+    ) {
+      return;
+    }
+    const payload = response.request().postDataJSON() as {
+      weights?: Array<{ name?: string; lbs?: number }>;
+    };
+    if (
+      payload.weights?.some(
+        (row) =>
+          row.name?.trim().toLowerCase() === ingredient.toLowerCase() &&
+          Number(row.lbs) === 12,
+      )
     ) {
       batchWeightAcknowledged = true;
     }
@@ -1060,23 +1127,33 @@ test("a delayed learned batch weight reaches future pending runs but preserves s
     () => batchWeightAcknowledged,
   );
   try {
-    const savedWeight = page.waitForResponse(
-      (response) =>
-        response.url().includes("/api/ingredient-batch-weights") &&
-        response.request().method() === "POST" &&
-        response.status() === 200,
-    );
+    const savedWeight = waitForBatchWeightWrite(page, ingredient, 12);
     await batchWeight.fill("12");
     await batchWeight.blur();
     await savedWeight;
     await refreshGate.observed;
 
-    await page.getByTestId("tab-run").click();
+    // The held profile refresh must not prevent navigation back to the run
+    // selector or remove the seeded second run.
+    await ensureRunTabActive(page);
+    await expect(
+      page.getByRole("button", { name: "Select run 2", exact: true }),
+    ).toBeVisible({ timeout: 25_000 });
     await page.getByRole("button", { name: "Select run 2" }).click();
     await expect(page.getByText("Run 2 of 2", { exact: true })).toBeVisible();
 
     await refreshGate.release();
 
+    // Future-run fan-out starts only after the authoritative profile save is
+    // acknowledged. Verify that prerequisite separately so a slow scheduled
+    // write cannot be mistaken for a failed learned-weight save.
+    await expect
+      .poll(
+        async () =>
+          (await readServerProfileValue(page, brand, flavor))?.app1BatchLbs,
+        { timeout: 25_000 },
+      )
+      .toBe(12);
     await expect
       .poll(
         async () =>
@@ -1401,9 +1478,16 @@ test("a cheese batch weight edit reaches pending and scheduled runs but not the 
   await page
     .getByTestId("tab-run")
     .waitFor({ state: "attached", timeout: 25_000 });
-  await page.getByTestId("tab-frontline").click();
+  await waitForSyncWritesToSettle(page);
+  // Transport settlement does not prove the seeded run and its values have
+  // hydrated. Establish that canonical baseline before deriving Frontline rows.
+  await selectCanonicalFixtureRun(page, currentRunId);
+  const frontlineTab = page.getByTestId("tab-frontline");
+  await frontlineTab.click();
+  await expect(frontlineTab).toHaveAttribute("data-state", "active");
   await expect(page.getByTestId("output-app1-batches")).toHaveText(
     "12.00 batches",
+    { timeout: 20_000 },
   );
   // Let startup sync and the recipe list settle so a late baseline cannot
   // overwrite the edit under test.
@@ -1429,7 +1513,8 @@ test("a cheese batch weight edit reaches pending and scheduled runs but not the 
       { timeout: 20_000 },
     )
     .toEqual([expect.objectContaining({ ingredient: "Cheese", lbs: 20 })]);
-  await page.getByTestId("tab-frontline").click();
+  await frontlineTab.click();
+  await expect(frontlineTab).toHaveAttribute("data-state", "active");
   await expect(page.getByTestId("output-app1-batches")).toContainText("6.00");
 
   await page.getByTestId("tab-run").click();
@@ -1462,7 +1547,9 @@ test("a cheese batch weight edit reaches pending and scheduled runs but not the 
   await page
     .getByTestId("tab-frontline")
     .waitFor({ state: "attached", timeout: 25_000 });
-  await page.getByTestId("tab-frontline").click();
+  await waitForSyncWritesToSettle(page);
+  await frontlineTab.click();
+  await expect(frontlineTab).toHaveAttribute("data-state", "active");
   // The started run keeps its 20 lb recipe (6 batches). Frontline shows what
   // is still to make, so the 2 batches staged on the line at Start are excluded.
   await expect(page.getByTestId("output-app1-batches")).toHaveText(

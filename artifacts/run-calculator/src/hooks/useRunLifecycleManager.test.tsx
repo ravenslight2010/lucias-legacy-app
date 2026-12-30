@@ -89,6 +89,22 @@ describe("useRunLifecycleManager", () => {
     } finally { clock.mockRestore(); }
   });
 
+  it("queues offline Pause while an earlier sync write is still pending", () => {
+    const { deps, spies, syncPending } = setup(day([run("a", { startedAt: 1_000 })]));
+    deps.browserIsOnline.mockReturnValue(false);
+    syncPending.current = true;
+    const { result } = renderHook(() => useRunLifecycleManager(deps));
+
+    act(() => result.current.pauseRun());
+
+    expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+      action: "pause",
+      runId: "a",
+    }));
+    expect(deps.dayStateRef.current.runs[0].pausedAt).toBeTruthy();
+    expect(deps.setPendingForegroundRunControl).not.toHaveBeenCalled();
+  });
+
   it("keeps the pause-choice deadline on the local clock despite server clock skew", () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(180_000);
     try {
@@ -810,6 +826,38 @@ describe("useRunLifecycleManager", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(35); });
       expect(spies.queue).not.toHaveBeenCalled();
       expect(deps.dayStateRef.current.runs.every((candidate) => !candidate.endedAt)).toBe(true);
+    } finally { unmount(); vi.useRealTimers(); }
+  });
+
+  it("resolves a deferred Stop when canonical state already ended that run", async () => {
+    vi.useFakeTimers();
+    const { deps, spies, syncPending } = setup(day([run("a", { startedAt: 10 })]));
+    syncPending.current = true;
+    const { result, unmount } = renderHook(() => useRunLifecycleManager(deps));
+    try {
+      act(() => result.current.endRun("a"));
+      deps.foregroundStopIntentRef.current = { action: "stop", runId: "a" };
+      expect(deps.showForegroundRecoveryNotice).toHaveBeenLastCalledWith(
+        "recovering",
+        "Stop requested. Waiting for the current run update to finish before applying it.",
+      );
+
+      const ended = day([
+        run("a", { startedAt: 10, endedAt: 30 }),
+        run("b", { startedAt: 20 }),
+      ], 1);
+      deps.dayStateRef.current = ended;
+      deps.currentRun = ended.runs[1];
+      syncPending.current = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(35); });
+
+      expect(spies.queue).not.toHaveBeenCalled();
+      expect(deps.foregroundStopIntentRef.current).toBeNull();
+      expect(deps.setPendingForegroundStopRunId).toHaveBeenLastCalledWith(null);
+      expect(deps.showForegroundRecoveryNotice).toHaveBeenLastCalledWith(
+        "outcome",
+        "Stop was not applied because this run had already ended. No other run was stopped.",
+      );
     } finally { unmount(); vi.useRealTimers(); }
   });
 

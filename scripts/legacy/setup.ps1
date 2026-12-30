@@ -819,21 +819,34 @@ function Install-LocalRootTrust {
 
 function Protect-InstallFiles {
   $markerPath = Join-Path $InstallRoot "config\permissions-secured.txt"
-  if (Test-Path -LiteralPath $markerPath -PathType Leaf) { return }
-  Step "Protecting host files and secrets"
-  $rules = @(
-    "*S-1-5-18:(OI)(CI)F",
-    "*S-1-5-32-544:(OI)(CI)F",
-    "*S-1-5-32-545:(OI)(CI)RX"
-  )
-  & icacls.exe $InstallRoot /inheritance:r /grant:r $rules /T /C 1>$null
-  if ($LASTEXITCODE -ne 0) { Fail "Could not restrict write access to the host installation." }
+  # Uninstall can reset inherited ACLs while retaining this marker and the
+  # configuration. Reapply protection on every setup instead of trusting it.
+  Step "Protecting server secrets"
   $configRoot = Join-Path $InstallRoot "config"
-  & icacls.exe $configRoot /inheritance:r /grant:r `
-    "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /T /C 1>$null
-  if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to server secrets." }
-  Set-Content -LiteralPath $markerPath -Value "SYSTEM and Administrators full; standard Users read/execute only." -Encoding ASCII
-  Info "Standard users can run the app and read logs, but cannot alter host files or read server secrets."
+  $secretFiles = @(
+    (Join-Path $configRoot ".env"),
+    (Join-Path $configRoot "auth-token-secret.txt"),
+    (Join-Path $configRoot "facility-code.txt"),
+    (Join-Path $configRoot "initial-manager.txt"),
+    (Join-Path $configRoot "postgres-password.txt"),
+    (Join-Path $configRoot "postgres-superuser.txt")
+  )
+  # These are files, not directories. Directory inheritance flags on a file ACE
+  # do not grant the authorized accounts access to the file itself.
+  $rules = @("*S-1-5-18:F", "*S-1-5-32-544:F")
+  $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  if ($installerSid -and $installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    $rules += "*${installerSid}:F"
+  }
+  foreach ($secretFile in $secretFiles) {
+    if (-not (Test-Path -LiteralPath $secretFile -PathType Leaf)) { continue }
+    & icacls.exe $secretFile /inheritance:r /grant:r $rules 1>$null
+    if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to server secrets." }
+  }
+  # Do not recursively ACL the application, PID files, or live logs. Those are
+  # operational files, not secrets, and locking them breaks startup and evidence.
+  Set-Content -LiteralPath $markerPath -Value "Server secrets restricted to SYSTEM, Administrators, and the installing account." -Encoding ASCII
+  Info "Application files and logs retain normal access; server secrets are restricted."
 }
 
 function New-AppShortcuts {
@@ -1088,11 +1101,17 @@ $deadline = (Get-Date).AddSeconds(25)
   $frontPort = if ($tlsEnabled) { $ProxyPort } else { $WebPort }
   while ((Get-Date) -lt $deadline -and -not ((Test-Listening $frontPort) -and (Test-Listening $ApiPort))) { Start-Sleep 1 }
   if (-not ((Test-Listening $frontPort) -and (Test-Listening $ApiPort))) {
-  Info "Scheduled task did not open the ports. Starting the app directly."
-  $startScript = Join-Path $InstallRoot "start-legacy.ps1"
-  Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$startScript`"" -WindowStyle Hidden
-  $deadline = (Get-Date).AddSeconds(25)
-    while ((Get-Date) -lt $deadline -and -not ((Test-Listening $frontPort) -and (Test-Listening $ApiPort))) { Start-Sleep 1 }
+  Info "Scheduled task did not open the ports. Recovering through the host supervisor."
+  $restartScript = Join-Path $InstallRoot "restart-host.ps1"
+  if (-not (Test-Path -LiteralPath $restartScript -PathType Leaf)) {
+    Fail "Startup recovery script is missing. See $LogDir"
+  }
+  $restartProcess = Start-Process -FilePath "powershell.exe" `
+    -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$restartScript`" -InstallRoot `"$InstallRoot`"" `
+    -PassThru -Wait
+  if ($restartProcess.ExitCode -ne 0) {
+    Fail "Startup recovery did not restore app readiness. See $(Join-Path $LogDir "host-restart.log")"
+  }
 }
   if (-not (Test-Listening $frontPort)) { Fail "The app front end is not listening on $frontPort. See $LogDir" }
   if (-not (Test-Listening $ApiPort)) { Fail "API is not listening on $ApiPort. See $LogDir" }

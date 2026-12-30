@@ -448,6 +448,13 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
     // run this held-response/run-switch case. The already-reached WebKit desktop
     // and phone cases are deliberately not repeated.
     if (casePlan.webkitHeldResponse) {
+      // Finish the competing editor's foreground and Packaging setup before
+      // holding the real request so the 25-second delivery deadline is not
+      // consumed by unrelated readiness checks.
+      await settleCompetingEditor(a.page);
+      await expect(a.page.getByTestId("input-casesNeeded")).toHaveValue("500");
+      await a.page.getByTestId("tab-packaging").click({ timeout: ACTION_TIMEOUT });
+      await expect(a.page.getByTestId("text-casesOnCurrentSkid")).toHaveText("0");
       await b.page.getByTestId("tab-packaging").click({ timeout: ACTION_TIMEOUT });
       await installManualFetchGate(b.page);
       gatedPage = b.page;
@@ -461,10 +468,6 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
       expect(held.body.baseValues.casesOnCurrentSkid).toBe(0);
       mark("webkit.manual-request-held-before-transport");
 
-      await settleCompetingEditor(a.page);
-      await expect(a.page.getByTestId("input-casesNeeded")).toHaveValue("500");
-      await a.page.getByTestId("tab-packaging").click({ timeout: ACTION_TIMEOUT });
-      await expect(a.page.getByTestId("text-casesOnCurrentSkid")).toHaveText("0");
       for (let count = 0; count < 2; count++) {
         const response = await manualClick(
           a.page, "btn-inc-casesOnCurrentSkid", runIds[0], "packaging",
@@ -597,7 +600,13 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
       const canonicalFour = await canonical(a.page, date);
       expect(canonicalFour.runValues[runIds[0]]?.traysOnLine).toBe(4);
       await expect(a.page.getByTestId("input-traysOnLine")).toHaveValue("4");
-      const ownerPreserved = await readPendingManual(a.page, a.userId, runIds[0], "dough");
+      await expect.poll(
+        () => readPendingManual(a.page, a.userId, runIds[0], "dough", "live", ownerRequestId),
+        { timeout: API_TIMEOUT },
+      ).toMatchObject({ id: ownerRequestId, deliveryState: "rejected" });
+      const ownerPreserved = await readPendingManual(
+        a.page, a.userId, runIds[0], "dough", "live", ownerRequestId,
+      );
       expect(ownerPreserved).toMatchObject({
         id: ownerRequestId,
         owner: `live:${a.userId}`,
@@ -664,23 +673,35 @@ test(`${remainingCase}: continue only the selected remaining browser flow`, asyn
       expect((await canonical(b.page, date)).runValues[runIds[0]]?.traysOnLine).toBe(4);
       mark("peer-canonical-counter-advanced");
 
-      const offlineManualReplay = a.page.waitForResponse(
-        (response) => manualResponse(response, { id: ownerRequestId }),
-        { timeout: API_TIMEOUT },
-      );
+      await installManualFetchGate(a.page);
+      gatedPage = a.page;
+      const offlineManualReplay = releaseAndCaptureManualFetchGate(a.page);
       await reconnectAtSessionBoundary(a);
       const offlineManualResponse = await offlineManualReplay;
-      expect(offlineManualResponse.status(), "stale offline manual correction receives explicit conflict")
-        .toBe(409);
+      gatedPage = undefined;
+      expect(offlineManualResponse.request).toMatchObject({
+        id: ownerRequestId,
+        runId: runIds[0],
+        section: "dough",
+        method: "POST",
+        path: "/api/sync/manual-section",
+      });
+      expect(offlineManualResponse.transportError).toBeUndefined();
+      expect(
+        offlineManualResponse.response?.status,
+        "stale offline manual correction receives explicit conflict",
+      ).toBe(409);
       const adopted = await canonical(a.page, date);
       expect(adopted.runValues[runIds[0]]?.traysOnLine).toBe(4);
       await a.page.getByTestId("tab-dough").click({ timeout: ACTION_TIMEOUT });
       await expect(a.page.getByTestId("input-traysOnLine")).toHaveValue("4");
       await expect.poll(
-        () => readPendingManual(a.page, a.userId, runIds[0], "dough"),
+        () => readPendingManual(a.page, a.userId, runIds[0], "dough", "live", ownerRequestId),
         { timeout: API_TIMEOUT },
       ).toMatchObject({ id: ownerRequestId, deliveryState: "rejected" });
-      const ownerPreserved = await readPendingManual(a.page, a.userId, runIds[0], "dough");
+      const ownerPreserved = await readPendingManual(
+        a.page, a.userId, runIds[0], "dough", "live", ownerRequestId,
+      );
       expect(ownerPreserved).toMatchObject({
         id: ownerRequestId,
         owner: `live:${a.userId}`,

@@ -942,11 +942,14 @@ test.describe("accessibility smoke", () => {
         && focused.matches('button[data-day]:not([disabled])')
         && focused.getAttribute("data-day") !== previousDate;
     }, selectedDate)).toBe(true);
-    // WebKit does not synthesize native button activation from Return after
-    // DayPicker moves focus; Space is the standard activation key for a button.
-    await page.keyboard.press(
-      testInfo.project.name.endsWith("webkit") ? "Space" : "Enter",
-    );
+    // Linux/macOS WebKit needs Space for native button activation after
+    // DayPicker moves focus. Windows WebKit kept focus on the next day but did
+    // not activate it with Space, so use the other standard button key there.
+    const activationKey =
+      testInfo.project.name.endsWith("webkit") && process.platform !== "win32"
+        ? "Space"
+        : "Enter";
+    await page.keyboard.press(activationKey);
     await expect(scheduleDateTrigger).not.toHaveAttribute(
       "data-date-value",
       initialDate ?? "",

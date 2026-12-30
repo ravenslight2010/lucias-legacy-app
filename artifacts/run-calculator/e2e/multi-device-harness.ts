@@ -276,8 +276,13 @@ export class MultiDeviceSession {
 
   async localRunExists(device: DeviceName, runId: string): Promise<boolean> {
     const page = this.page(device);
-    for (let attempt = 0; attempt < 4; attempt += 1) {
+    let navigationError: unknown;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
       try {
+        // A reset can replace the document while the app boots. Wait for the
+        // current Home document, not a possibly stale DOMContentLoaded state,
+        // before reading its local run snapshot.
+        await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 5_000 });
         return await page.evaluate((id) => {
           const raw = localStorage.getItem("run-calc-day");
           const runs = (JSON.parse(raw ?? "{}") as { runs?: Array<{ id?: string }> }).runs ?? [];
@@ -290,10 +295,13 @@ export class MultiDeviceSession {
         ) {
           throw error;
         }
-        await page.waitForLoadState("domcontentloaded").catch(() => {});
+        navigationError = error;
       }
     }
-    throw new Error(`[${device}] page kept navigating while reading local run state`);
+    throw new Error(
+      `[${device}] page kept navigating while reading local run state`,
+      { cause: navigationError },
+    );
   }
 
   async attachDiagnostics(testInfo: TestInfo): Promise<void> {

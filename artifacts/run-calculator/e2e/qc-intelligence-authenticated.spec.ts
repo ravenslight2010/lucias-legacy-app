@@ -121,7 +121,10 @@ test("QC manager filters, exports and reloads effective reports while staff are 
     await page.keyboard.press("Enter");
     const report = page.getByTestId("qc-intelligence-report");
     await expect(report).toBeVisible();
+    await expect(report).toHaveAttribute("data-qc-request-state", "ready");
     await report.getByLabel("Run ID filter").fill(runId);
+    await report.getByTestId("button-apply-qc-intelligence-filters").click();
+    await expect(report).toHaveAttribute("data-qc-request-state", "ready", { timeout: 15_000 });
     await expect(report.getByTestId("qc-intelligence-coverage")).toContainText(runId);
     await expect(report.getByRole("table", { name: "Trend values and outcomes" })).toBeVisible();
     await expect(report).not.toContainText("987654.321");
@@ -161,7 +164,11 @@ test("QC manager filters, exports and reloads effective reports while staff are 
     await page.getByTitle("More").click();
     await page.getByRole("menuitem", { name: "QC workflows & history", exact: true }).click();
     await page.getByTestId("button-toggle-qc-intelligence").click();
+    await expect(report).toBeVisible();
+    await expect(report).toHaveAttribute("data-qc-request-state", "ready");
     await report.getByLabel("Run ID filter").fill(runId);
+    await report.getByTestId("button-apply-qc-intelligence-filters").click();
+    await expect(report).toHaveAttribute("data-qc-request-state", "ready", { timeout: 15_000 });
     await expect(report.getByTestId("qc-intelligence-coverage")).toContainText(runId);
     await expect(page.getByTestId("qc-intelligence-report").getByRole("table", { name: "Trend values and outcomes" })).toBeVisible();
     await page.route("**/api/qc/intelligence?**", (route) => route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"Synthetic report source unavailable"}' }));

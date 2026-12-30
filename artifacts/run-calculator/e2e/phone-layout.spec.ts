@@ -379,6 +379,11 @@ async function assertRunActionTouchTarget(
 ): Promise<void> {
   await expect(control, `${name} should be visible`).toBeVisible();
   await control.scrollIntoViewIfNeeded();
+  // AlertDialogContent opens with zoom-in-95. Measure the actual touch target
+  // after that transition reaches its final scale, not during the 41.8px frame.
+  await expect.poll(async () => (await control.boundingBox())?.height ?? 0, {
+    message: `${name} should finish its opening transition before measurement`,
+  }).toBeGreaterThanOrEqual(44);
   const box = await control.boundingBox();
   const viewport = page.viewportSize();
 
@@ -2430,7 +2435,6 @@ test.describe("phone layout smoke", () => {
                   : "th";
           return {
             value: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
-            calendarDay: `${date.getMonth() + 1}/${day}/${date.getFullYear()}`,
             dayLabel: `${day}${suffix}, ${date.getFullYear()}`,
           };
         });
@@ -2444,7 +2448,7 @@ test.describe("phone layout smoke", () => {
         await dateTrigger.tap();
         const nextDay = page
           .getByRole("button", { name: new RegExp(`${scheduleDate.dayLabel}$`) })
-          .and(page.locator(`[data-day="${scheduleDate.calendarDay}"]`));
+          .and(page.locator(`[data-day="${scheduleDate.value}"]`));
         await expect(nextDay).toBeVisible();
         // The phone viewport was resized before opening the calendar; wait for
         // its day button to settle before exercising the real touch selection.

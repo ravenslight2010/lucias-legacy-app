@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   AuthorizedBrowserFixtures,
   DEFAULT_MANAGER_CAPABILITIES,
@@ -21,6 +21,17 @@ function signupCode(): string {
     throw new Error("STAFF_SIGNUP_CODE must be configured for the Schedule picker journey.");
   }
   return code;
+}
+
+async function usesTouchPicker(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const primaryCoarse = window.matchMedia("(pointer: coarse)").matches;
+    const anyCoarse = window.matchMedia("(any-pointer: coarse)").matches;
+    const primaryFine = window.matchMedia("(pointer: fine)").matches;
+    return primaryCoarse
+      || anyCoarse && !primaryFine
+      || (navigator.maxTouchPoints ?? 0) > 0 && !primaryFine;
+  });
 }
 
 test("Saved Schedule date, brand, and cases survive a reload @focused-only", async ({
@@ -90,7 +101,7 @@ test("Saved Schedule date, brand, and cases survive a reload @focused-only", asy
     await dialog.getByRole("button", { name: "Schedule New Day", exact: true }).click();
 
     // Choose tomorrow through the calendar, including month/year boundaries.
-    const { date, calendarLabel } = await page.evaluate(() => {
+    const { date } = await page.evaluate(() => {
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
       const date = [
@@ -98,7 +109,7 @@ test("Saved Schedule date, brand, and cases survive a reload @focused-only", asy
         String(tomorrow.getMonth() + 1).padStart(2, "0"),
         String(tomorrow.getDate()).padStart(2, "0"),
       ].join("-");
-      return { date, calendarLabel: tomorrow.toLocaleDateString() };
+      return { date };
     });
     scheduleDates.add(date); // Register before Save so failed assertions still clean up.
     const dateTrigger = dialog.getByTestId("schedule-date-trigger");
@@ -107,32 +118,47 @@ test("Saved Schedule date, brand, and cases survive a reload @focused-only", asy
     // Schedule's calendar is in a portaled popover dialog. The standalone
     // calendar fixture's named region is not part of this production surface.
     const calendar = page.getByRole("dialog").filter({ has: page.getByRole("grid") }).last();
+    await expect(calendar).toBeVisible();
     if (initialDate?.slice(0, 7) !== date.slice(0, 7)) {
       await calendar.getByRole("button", { name: "Go to the Next Month" }).click();
     }
-    const tomorrowButton = calendar.locator(`button[data-day="${calendarLabel}"]`);
-    await tomorrowButton.click();
+    const tomorrowButton = calendar.locator(`button[data-day="${date}"]`);
+    await expect(tomorrowButton).toBeVisible();
+    await expect(tomorrowButton).toBeEnabled();
+    if (await usesTouchPicker(page)) {
+      await tomorrowButton.tap();
+    } else {
+      await tomorrowButton.click();
+    }
     await expect(dialog.getByTestId("schedule-date-trigger")).toHaveAttribute("data-date-value", date);
 
-    const brandTrigger = dialog.getByRole("combobox", { name: "Schedule brand", exact: true })
-      .or(dialog.getByRole("button", { name: "Schedule brand", exact: true }));
-    if (await brandTrigger.evaluate((element) => element.tagName === "SELECT")) {
-      await expect(brandTrigger.locator("option", { hasText: brand })).toHaveCount(1, { timeout: 25_000 });
-      await brandTrigger.selectOption(brand);
-    } else {
-      await brandTrigger.click();
+    const brandSelect = dialog.locator('select[aria-label="Schedule brand"]');
+    const brandButton = dialog.getByRole("button", { name: "Schedule brand", exact: true });
+    if (await usesTouchPicker(page)) {
+      await expect(brandButton).toBeVisible();
+      await brandButton.click();
       await page.getByRole("dialog", { name: "Schedule brand", exact: true })
         .getByRole("option", { name: brand, exact: true }).click({ timeout: 25_000 });
+    } else {
+      await expect(brandSelect).toBeVisible();
+      await expect(brandSelect.locator("option", { hasText: brand })).toHaveCount(1, { timeout: 25_000 });
+      await brandSelect.selectOption(brand);
     }
     // The editor has one run; break controls are time inputs, not spinbuttons.
-    const casesInput = dialog.getByRole("spinbutton");
+    const casesInput = dialog.getByTestId("schedule-cases-needed");
+    const saveButton = dialog.getByRole("button", { name: "Save Schedule", exact: true });
+    // The selected date can still be loading its canonical baseline after the
+    // calendar closes. Wait for that load before editing so a late baseline
+    // response cannot replace the value entered by this test.
+    await expect(saveButton).toBeEnabled();
     await casesInput.fill(String(cases));
+    await expect(casesInput).toHaveValue(String(cases));
     const [saved] = await Promise.all([
       page.waitForResponse((response) =>
         new URL(response.url()).pathname === `/api/sync/${date}`
         && response.request().method() === "PUT",
       { timeout: 25_000 }),
-      dialog.getByRole("button", { name: "Save Schedule", exact: true }).click(),
+      saveButton.click(),
     ]);
     expect(saved.ok()).toBeTruthy();
     await expect(dialog.getByRole("button", { name: "Schedule New Day", exact: true })).toBeVisible();
@@ -154,10 +180,15 @@ test("Saved Schedule date, brand, and cases survive a reload @focused-only", asy
     await expect(dayCard).toBeVisible({ timeout: 25_000 });
     await dayCard.getByRole("button", { name: "Edit", exact: true }).click();
     await expect(dialog.getByTestId("schedule-date-trigger")).toHaveAttribute("data-date-value", date);
-    if (await brandTrigger.evaluate((element) => element.tagName === "SELECT")) {
-      await expect(brandTrigger).toHaveValue(brand);
+    const reloadedBrandSelect = dialog.locator('select[aria-label="Schedule brand"]');
+    const reloadedBrandButton = dialog.getByRole("button", {
+      name: "Schedule brand",
+      exact: true,
+    });
+    if (await usesTouchPicker(page)) {
+      await expect(reloadedBrandButton).toContainText(brand);
     } else {
-      await expect(brandTrigger).toContainText(brand);
+      await expect(reloadedBrandSelect).toHaveValue(brand);
     }
     await expect(casesInput).toHaveValue(String(cases));
   } finally {

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { TouchOptionPicker } from "./TouchOptionPicker";
@@ -38,14 +38,28 @@ export function IngredientSelect({
   const [dropUp, setDropUp] = useState(false);
   const [rect, setRect] = useState<{ top: number; bottom: number; left: number; width: number } | null>(null);
   const confirmDeleteRef = useRef<string | null>(null);
+  const blurCloseTimerRef = useRef<number | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const scrollKeep = useDropdownScrollKeeper(open);
   const filtered = (options ?? []).filter(o =>
     labelOf(o).toLowerCase().includes(inputVal.toLowerCase())
   );
 
+  useEffect(() => () => {
+    if (blurCloseTimerRef.current !== null) {
+      window.clearTimeout(blurCloseTimerRef.current);
+    }
+  }, []);
+
+  function cancelBlurClose() {
+    if (blurCloseTimerRef.current === null) return;
+    window.clearTimeout(blurCloseTimerRef.current);
+    blurCloseTimerRef.current = null;
+  }
+
   function openDropdown() {
     if (!directoryReady) return;
+    cancelBlurClose();
     setInputVal("");
     setConfirmDelete(null);
     confirmDeleteRef.current = null;
@@ -126,7 +140,13 @@ export function IngredientSelect({
               }
               if (e.key === "Escape") setOpen(false);
             }}
-            onBlur={() => setTimeout(() => { if (!confirmDeleteRef.current) setOpen(false); }, 150)}
+            onBlur={() => {
+              cancelBlurClose();
+              blurCloseTimerRef.current = window.setTimeout(() => {
+                blurCloseTimerRef.current = null;
+                if (!confirmDeleteRef.current) setOpen(false);
+              }, 150);
+            }}
             placeholder="Search or add…"
             className="w-full px-3 py-1.5 text-xs bg-transparent border-b border-border/50 outline-none"
           />
@@ -215,15 +235,29 @@ export function TypeDropdown({
   const [dropUp, setDropUp] = useState(false);
   const [rect, setRect] = useState<{ top: number; bottom: number; right: number } | null>(null);
   const confirmDeleteRef = useRef<string | null>(null);
+  const blurCloseTimerRef = useRef<number | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const scrollKeep = useDropdownScrollKeeper(open);
   const filtered = options.filter(o =>
     o.toLowerCase().includes(inputVal.toLowerCase())
   );
 
+  useEffect(() => () => {
+    if (blurCloseTimerRef.current !== null) {
+      window.clearTimeout(blurCloseTimerRef.current);
+    }
+  }, []);
+
+  function cancelBlurClose() {
+    if (blurCloseTimerRef.current === null) return;
+    window.clearTimeout(blurCloseTimerRef.current);
+    blurCloseTimerRef.current = null;
+  }
+
   const MENU_W = 176;
   function openDropdown() {
     if (!directoryReady) return;
+    cancelBlurClose();
     setInputVal("");
     setConfirmDelete(null);
     confirmDeleteRef.current = null;
@@ -235,6 +269,14 @@ export function TypeDropdown({
       setRect({ top: r.top, bottom: r.bottom, right: r.right });
     }
     setOpen(true);
+  }
+
+  function addTypedOption() {
+    const next = inputVal.trim();
+    if (!next) return;
+    onAddOption(next);
+    onChange(next);
+    setOpen(false);
   }
 
   const dropStyle: CSSProperties = rect
@@ -311,14 +353,16 @@ export function TypeDropdown({
               value={inputVal}
               onChange={e => setInputVal(e.target.value)}
               onKeyDown={e => {
-                if (e.key === "Enter" && inputVal.trim()) {
-                  onAddOption(inputVal.trim());
-                  onChange(inputVal.trim());
-                  setOpen(false);
-                }
+                if (e.key === "Enter" && inputVal.trim()) addTypedOption();
                 if (e.key === "Escape") setOpen(false);
               }}
-              onBlur={() => setTimeout(() => { if (!confirmDeleteRef.current) setOpen(false); }, 150)}
+              onBlur={() => {
+                cancelBlurClose();
+                blurCloseTimerRef.current = window.setTimeout(() => {
+                  blurCloseTimerRef.current = null;
+                  if (!confirmDeleteRef.current) setOpen(false);
+                }, 150);
+              }}
               placeholder="Search or add…"
               className="w-full px-3 py-1.5 text-xs bg-transparent border-b border-border/50 outline-none"
             />
@@ -365,7 +409,8 @@ export function TypeDropdown({
                 <button
                   type="button"
                   className="w-full text-left px-3 py-1.5 text-xs text-primary hover:bg-muted transition-colors flex items-center gap-1"
-                  onMouseDown={() => { onAddOption(inputVal.trim()); onChange(inputVal.trim()); setOpen(false); }}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={addTypedOption}
                 >
                   <Plus className="w-3 h-3" /> Add "{inputVal.trim()}"
                 </button>

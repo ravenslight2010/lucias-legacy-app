@@ -35,19 +35,20 @@ wall-clock age on resume, and close/detach the old source before replacement.
 Raw SSE test readers must respect named events just as native `onmessage` does;
 matching every `data:` line also consumes transport pulses as state updates.
 
-## Silent WebKit fixture streams
+## Silent streams for push-suppression fixtures
 
 When a test needs to suppress server pushes without simulating a disconnection,
 use a test EventSource that reaches OPEN, emits `open`, and stays silent. Closing
-the native source during construction in WebKit left sync writes pending and
-started reconnect recovery.
+the native source during construction triggered reconnect recovery and left sync
+writes pending in WebKit and hosted Windows Chromium.
 
 **Why:** the wake-speed fixture stalled with a pending sync write when its native
-source was closed; the open-but-silent source allowed the same cadence assertions
-to complete without server messages.
+source was closed; hosted Windows Chromium also hit its reconnect watchdog before
+writes drained.
 
-**How to apply:** reserve the quiet-open source for tests that only suppress
-pushes. Reconnect tests must still exercise a real error/close/replacement path.
+**How to apply:** use the quiet-open source in any engine when a test only
+suppresses pushes, such as isolating an HTTP wake pull. Reconnect tests must still
+exercise a real error/close/replacement path.
 
 A same-scope stream replacement must not supersede an active foreground
 recovery owner. Keep its write fence until its canonical adoption succeeds;
