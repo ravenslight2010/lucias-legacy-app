@@ -23,6 +23,7 @@ export function useAccessibleDialog<T extends HTMLElement>(
     const dialog = dialogRef.current;
     if (!dialog) return;
 
+    dialog.setAttribute("data-accessible-dialog-managed", "true");
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE))
       .filter((element) => element.offsetWidth > 0 || element.offsetHeight > 0);
@@ -32,10 +33,14 @@ export function useAccessibleDialog<T extends HTMLElement>(
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopPropagation();
         onCloseRef.current();
         return;
       }
       if (event.key !== "Tab") return;
+      // A nested legacy dialog owns keyboard navigation while it is open;
+      // parent dialogs must not run a second focus loop for the same key.
+      event.stopPropagation();
 
       const controls = focusable();
       if (controls.length === 0) {
@@ -58,6 +63,7 @@ export function useAccessibleDialog<T extends HTMLElement>(
     dialog.addEventListener("keydown", handleKeyDown);
     return () => {
       dialog.removeEventListener("keydown", handleKeyDown);
+      dialog.removeAttribute("data-accessible-dialog-managed");
       previouslyFocused?.focus?.();
     };
   }, [open]);
@@ -90,6 +96,13 @@ export function useAccessibleDialogStack() {
       if (activeDialog) (focusable(activeDialog)[0] ?? activeDialog).focus();
     };
     const handleKeyDown = (event: KeyboardEvent) => {
+      // A dialog with its own local focus scope must own the key event. The
+      // global stack can otherwise choose a lower visual layer by DOM order
+      // when nested legacy dialogs are mounted in a different order.
+      if (
+        event.target instanceof Element
+        && event.target.closest("[data-accessible-dialog-managed='true']")
+      ) return;
       const dialog = topVisibleDialog();
       if (!dialog) return;
       if (dialog.hasAttribute("data-state")) return;

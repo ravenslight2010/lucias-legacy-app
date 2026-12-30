@@ -33,7 +33,8 @@ test("JSON summary reads nested Playwright specs and includes all retry time", (
   };
   assert.deepEqual(summarizeBrowserReport(report, 2), {
     assigned: 2, reported: 2, attempted: 2, passed: 1, failed: 0, flaky: 1,
-    skipped: 0, errors: 0, complete: true, wallDurationMs: 9000, attemptDurationMs: 6000,
+    skipped: 0, skippedReasons: [], errors: 0, complete: true,
+    wallDurationMs: 9000, attemptDurationMs: 6000,
   });
 });
 
@@ -47,6 +48,8 @@ test("skipped and never-started cases do not count as attempted coverage", () =>
   assert.equal(summary.reported, 3);
   assert.equal(summary.attempted, 1);
   assert.equal(summary.skipped, 2);
+  assert.equal(summary.skippedReasons.length, 1);
+  assert.match(summary.skippedReasons[0][0], /No skip reason was recorded/);
   assert.equal(summary.complete, false);
 });
 
@@ -162,6 +165,7 @@ console.log("  [webkit] › example.spec.ts:1:1 › example");
     });
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /Coverage: 1\/1 assigned cases attempted \(complete\)/);
+    assert.match(run.stdout, /Skipped-test reason: no skipped cases were reported/);
     assert.match(run.stdout, /Sum of test-attempt time: 0m 02s/);
     assert.match(run.stdout, /cold cache/);
     assert.equal(readFileSync(reportPath, "utf8"), report);

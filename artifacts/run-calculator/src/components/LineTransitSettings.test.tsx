@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { FormProvider, useForm } from "react-hook-form";
 import { describe, expect, it } from "vitest";
 import type { FormValues } from "../types";
@@ -27,7 +28,29 @@ function Harness({ isCrust }: { isCrust: boolean }) {
   );
 }
 
-describe("LineTransitSettings crust mode", () => {
+function EditableHarness() {
+  const form = useForm<FormValues>({
+    defaultValues: {
+      freezerTime: 30,
+      preTunnelMin: 2.5,
+      postTunnelMin: 0,
+    } as FormValues,
+  });
+  const values = form.watch();
+  const pressOvenMin = form.watch("pressOvenMin");
+  const frontlineMin = form.watch("frontlineMin");
+
+  return (
+    <FormProvider {...form}>
+      <LineTransitSettings form={form} values={values} />
+      <output data-testid="editable-timing">
+        {String(pressOvenMin)}:{String(frontlineMin)}:{String(form.watch("preTunnelMin"))}
+      </output>
+    </FormProvider>
+  );
+}
+
+describe("LineTransitSettings", () => {
   it("bypasses Press/Oven and preserves its saved value while editing Frontline", () => {
     const view = render(<Harness isCrust />);
 
@@ -45,5 +68,23 @@ describe("LineTransitSettings crust mode", () => {
 
     view.rerender(<Harness isCrust={false} />);
     expect((screen.getByLabelText("Press / Oven transit (min)") as HTMLInputElement).value).toBe("4");
+  });
+
+  it("keeps both operator-entered times when splitting an unassigned legacy duration", async () => {
+    const user = userEvent.setup();
+    const view = render(<EditableHarness />);
+
+    const queries = within(view.container);
+    const pressOven = queries.getByLabelText("Press / Oven transit (min)");
+    const frontline = queries.getByLabelText("Frontline transit (min)");
+    await user.clear(pressOven);
+    await user.type(pressOven, "0.1");
+    await user.clear(frontline);
+    await user.type(frontline, "0.1");
+    await user.tab();
+
+    expect((pressOven as HTMLInputElement).value).toBe("0.1");
+    expect((frontline as HTMLInputElement).value).toBe("0.1");
+    expect(queries.getByTestId("editable-timing").textContent).toBe("0.1:0.1:0.2");
   });
 });

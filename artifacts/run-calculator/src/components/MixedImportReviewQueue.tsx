@@ -74,7 +74,7 @@ export default function MixedImportReviewQueue({
           </span>
         </CardTitle>
         <p className="text-xs text-muted-foreground">
-          Files stay in this browser tab's memory only and are dropped on reload or sign-out. Each file opens its own existing review; nothing is applied automatically, and every Apply needs its own confirmation. There is no Apply all and no shared transaction.
+          Files are kept on this device through a reload and removed at sign-out. Each file opens its own existing review; nothing is applied automatically, and every Apply needs its own confirmation. There is no Apply all and no shared transaction.
         </p>
       </CardHeader>
       <CardContent className="space-y-3">

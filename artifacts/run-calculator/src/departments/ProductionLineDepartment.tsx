@@ -8,7 +8,6 @@ export interface ProductionLineDepartmentProps {
   sauce?: ReactNode;
   frontline?: ReactNode;
   packaging?: ReactNode;
-  stoppages?: ReactNode;
   summary?: ReactNode;
   children?: ReactNode;
 }
@@ -24,7 +23,6 @@ export function ProductionLineDepartment({
   sauce,
   frontline,
   packaging,
-  stoppages,
   summary,
   children,
 }: ProductionLineDepartmentProps) {
@@ -36,7 +34,6 @@ export function ProductionLineDepartment({
       {sauce && <TabsContent value="sauce">{sauce}</TabsContent>}
       {frontline && <TabsContent value="frontline">{frontline}</TabsContent>}
       {packaging && <TabsContent value="packaging">{packaging}</TabsContent>}
-      {stoppages && <TabsContent value="stoppages">{stoppages}</TabsContent>}
       {summary && <TabsContent value="summary">{summary}</TabsContent>}
     </DepartmentBoundary>
   );

@@ -67,7 +67,7 @@ export interface WarehouseTabContextValue {
   setShowPinDialog: Dispatch<SetStateAction<boolean>>;
   setShowScheduleDialog: Dispatch<SetStateAction<boolean>>;
   todayScheduledValues: FormValues[];
-  toggleStagedItem: (runId: string, rowKey: string) => void;
+  toggleStagedItem: (runId: string, rowKey: string, desiredChecked: boolean) => void;
 }
 
 export const WarehouseTabCtx = createContext<WarehouseTabContextValue | null>(null);

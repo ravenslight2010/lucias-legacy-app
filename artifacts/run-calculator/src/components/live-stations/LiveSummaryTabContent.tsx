@@ -364,8 +364,6 @@ import {
   type SyncDiagnosticKind,
   type SyncMeasurementTrigger,
 } from "../../syncDiagnostics";
-import ProfileDataHealthCard from "../../components/ProfileDataHealthCard";
-import ProfileNameLinkCleanupCard from "../../components/ProfileNameLinkCleanupCard";
 import ManageRunsPanel from "../../components/ManageRunsPanel";
 import ReorderCard from "../../components/ReorderCard";
 import UseFirstCard from "../../components/UseFirstCard";

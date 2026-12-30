@@ -23,7 +23,7 @@ export function QcImportReviewBadge() {
     <div className="mx-auto w-full max-w-6xl px-2 py-1.5 sm:px-4">
       <button
         type="button"
-        aria-label={`Open Import QC review: ${pending} pending, ${rejected} rejected`}
+        aria-label={`Open Import QC review: ${pending} pending, ${rejected} flagged`}
         onClick={requestOpenQcImportReview}
         data-testid="badge-qc-import-review"
         className="inline-flex min-h-10 max-w-full flex-wrap items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-[11px] font-semibold shadow-md backdrop-blur transition hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -41,7 +41,7 @@ export function QcImportReviewBadge() {
             data-testid="text-qc-import-badge-rejected"
             className="rounded-full bg-rose-500/15 px-2 text-rose-800 dark:text-rose-200"
           >
-            {rejected} rejected
+            {rejected} flagged
           </span>
         )}
       </button>

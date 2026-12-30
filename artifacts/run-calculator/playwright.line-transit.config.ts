@@ -57,7 +57,7 @@ export default defineConfig({
     {
       command:
         `VITE_API_PROXY_TARGET=${apiUrl} ./node_modules/.bin/vite ` +
-        `--config vite.config.ts --host 0.0.0.0 --port ${webPort}`,
+        `--config vite.config.ts --host 0.0.0.0 --port ${webPort} --bypass-lock`,
       url: webUrl,
       reuseExistingServer: false,
       timeout: 300_000,

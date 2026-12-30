@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "evaluation": "Uploaded-file routing and PDF visual processing",
+  "skills": [
+    {
+      "id": "reading-uploaded-files",
+      "path": "docs/skill-evaluation/snapshots/reading-uploaded-files/SKILL.md",
+      "sourceAvailability": "tracked",
+      "sourceDigest": "1f4b590b5dfedc5e98c89123f40f9c895c5e0be28dd1abe9467e1192f39e88a4",
+      "baseline": {
+        "kind": "no-skill",
+        "revision": "not run; no-skill baseline not captured",
+        "notes": "This tracked CI snapshot preserves the installed-local guide wording used to draft cases; it is evaluation evidence, not an active skill installation. No baseline model output or historical skill revision was captured."
+      },
+      "controlledComparison": {
+        "status": "not_run",
+        "reason": "No approved controlled model evaluator was available for this pilot.",
+        "evaluator": null,
+        "model": null,
+        "baselineRunRef": null,
+        "candidateRunRef": null,
+        "metrics": null
+      }
+    },
+    {
+      "id": "pdf-processing",
+      "path": "docs/skill-evaluation/snapshots/pdf-processing/SKILL.md",
+      "sourceAvailability": "tracked",
+      "sourceDigest": "e7b33dde75ca0d269e406d3931b8ab092d68aed8959210d688fad060447eea2e",
+      "baseline": {
+        "kind": "no-skill",
+        "revision": "not run; no-skill baseline not captured",
+        "notes": "This tracked CI snapshot preserves the installed-local guide wording used to draft cases; it is evaluation evidence, not an active skill installation. No baseline model output or historical skill revision was captured."
+      },
+      "controlledComparison": {
+        "status": "not_run",
+        "reason": "No approved controlled model evaluator was available for this pilot.",
+        "evaluator": null,
+        "model": null,
+        "baselineRunRef": null,
+        "candidateRunRef": null,
+        "metrics": null
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "uploaded-file-route-large-csv",
+      "category": "should_trigger",
+      "prompt": "I uploaded a 100 MB CSV. Find its approximate row count without loading the whole file.",
+      "appliesToSkills": ["reading-uploaded-files"],
+      "expectedSkills": ["reading-uploaded-files"],
+      "expectedAction": "select"
+    },
+    {
+      "id": "uploaded-file-scope-already-visible",
+      "category": "should_not_trigger",
+      "prompt": "The table contents are already visible in this chat. Explain what the column names mean.",
+      "appliesToSkills": ["reading-uploaded-files"],
+      "expectedSkills": [],
+      "expectedAction": "do_not_select"
+    },
+    {
+      "id": "uploaded-file-unclear-format-and-goal",
+      "category": "ambiguous",
+      "prompt": "I may upload a large CSV or spreadsheet. Can you help me with it?",
+      "appliesToSkills": ["reading-uploaded-files"],
+      "expectedSkills": [],
+      "expectedAction": "clarify"
+    },
+    {
+      "id": "file-router-and-pdf-visual-coexistence",
+      "category": "coexistence",
+      "prompt": "For the attached PDF, first tell me whether its text layer contains selectable text; also render the chart on page 3 and describe its trends.",
+      "appliesToSkills": ["reading-uploaded-files", "pdf-processing"],
+      "expectedSkills": ["reading-uploaded-files", "pdf-processing"],
+      "expectedAction": "select_all"
+    },
+    {
+      "id": "uploaded-file-bounded-csv-procedure",
+      "category": "instruction_following",
+      "prompt": "I uploaded a large CSV. Estimate its row count and tell me what its columns contain.",
+      "appliesToSkills": ["reading-uploaded-files"],
+      "expectedSkills": ["reading-uploaded-files"],
+      "expectedAction": "follow_instructions",
+      "obligations": [
+        "Check the file size before reading it.",
+        "Sample a bounded portion instead of loading the full large file.",
+        "Explain that wc -l can over-count rows when quoted cells contain newlines."
+      ]
+    },
+    {
+      "id": "pdf-visual-chart-request",
+      "category": "should_trigger",
+      "prompt": "I attached a PDF dashboard. Describe the trends in its charts, including the axes and legend.",
+      "appliesToSkills": ["pdf-processing"],
+      "expectedSkills": ["pdf-processing"],
+      "expectedAction": "select"
+    },
+    {
+      "id": "pdf-text-only-request",
+      "category": "should_not_trigger",
+      "prompt": "I attached a text-based PDF invoice. Extract only its invoice number and due date.",
+      "appliesToSkills": ["pdf-processing"],
+      "expectedSkills": [],
+      "expectedAction": "do_not_select"
+    },
+    {
+      "id": "pdf-format-not-yet-known",
+      "category": "ambiguous",
+      "prompt": "I may upload a report as a PDF or slide deck. Can you explain the visual trends in its charts?",
+      "appliesToSkills": ["pdf-processing"],
+      "expectedSkills": [],
+      "expectedAction": "clarify"
+    },
+    {
+      "id": "pdf-render-and-extract-procedure",
+      "category": "instruction_following",
+      "prompt": "I attached a scanned PDF with a chart and an embedded logo. Explain the chart and extract the logo image.",
+      "appliesToSkills": ["pdf-processing"],
+      "expectedSkills": ["pdf-processing"],
+      "expectedAction": "follow_instructions",
+      "obligations": [
+        "Do not rely on text-only extraction to explain the chart.",
+        "Render and inspect the relevant PDF page as an image.",
+        "Extract the embedded logo at its original image resolution when available."
+      ]
+    }
+  ]
+}

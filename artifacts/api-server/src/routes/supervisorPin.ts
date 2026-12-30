@@ -7,37 +7,19 @@ import { currentScope } from "../lib/requestScope";
 import { broadcastMasterDataChanged } from "./sync";
 import { timingSafeEqual, createHash } from "node:crypto";
 import { PostgresRateLimitStore } from "../middlewares/rateLimitStore";
+import {
+  auditPinUse, clearUnlock, isUnlocked, issueUnlock, loadSupervisorPin, pinCapabilities,
+} from "../lib/pinUnlock";
 
 const router: IRouter = Router();
 
-// Shared convenience gate, not a backend role. Reads expose status only;
-// verification is online and all protected APIs retain independent capabilities.
+// The shared PIN grants temporary supervisor permissions (see lib/pinUnlock).
+// Reads expose status only; verification is online.
 const settingsRowId = (scope: string) => (scope === "sandbox" ? 2 : 1);
-
-async function loadPin(): Promise<string> {
-  const scope = currentScope();
-  const [row] = await db
-    .select()
-    .from(supervisorPinSettingsTable)
-    .where(eq(supervisorPinSettingsTable.scope, scope));
-  if (row) return row.pin;
-  const [created] = await db
-    .insert(supervisorPinSettingsTable)
-    .values({ id: settingsRowId(scope), scope })
-    .onConflictDoNothing({ target: supervisorPinSettingsTable.scope })
-    .returning();
-  if (created) return created.pin;
-  const [existing] = await db
-    .select()
-    .from(supervisorPinSettingsTable)
-    .where(eq(supervisorPinSettingsTable.scope, scope));
-  if (!existing) throw new Error("PIN configuration unavailable");
-  return existing.pin;
-}
 
 router.get("/supervisor-pin", async (req: Request, res: Response) => {
   try {
-    const pin = await loadPin();
+    const pin = await loadSupervisorPin();
     res.setHeader("Cache-Control", "no-store");
     res.json({ configured: pin !== "" });
   } catch (err) {
@@ -72,16 +54,47 @@ router.post("/supervisor-pin/verify", async (req: Request, res: Response) => {
         return;
       }
     }
-    const pin = await loadPin();
+    const pin = await loadSupervisorPin();
     const digest = (value: string) => createHash("sha256").update(value).digest();
     const verified = pin === "" || timingSafeEqual(digest(entered), digest(pin));
+    if (verified && pin !== "" && req.userId) {
+      await auditPinUse(req, "supervisor_pin_unlock", "supervisor_pin");
+      issueUnlock(res, req.userId, pin);
+      res.json({ verified, capabilities: await pinCapabilities() });
+      return;
+    }
     res.status(verified ? 200 : 403).json({ verified });
-  } catch {
+  } catch (err) {
+    // Do not return the backing-store failure to the browser, but keep enough
+    // server-side evidence to distinguish a database/rate-limit outage from an
+    // incorrect PIN during browser and production diagnostics. The entered PIN
+    // has already been removed from req.body and is never logged.
+    req.log.error({ err }, "supervisor PIN verification failed");
     res.status(503).json({ error: "PIN verification is unavailable. Try again online." });
   } finally {
     // Do not leave the secret on the request for later middleware/diagnostics.
     if (req.body) delete req.body.pin;
   }
+});
+
+// Called while the unlocked screen is in use; idle screens stop calling it.
+router.post("/supervisor-pin/renew", async (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store");
+  try {
+    if (!(await isUnlocked(req))) {
+      res.status(403).json({ verified: false });
+      return;
+    }
+    issueUnlock(res, req.userId!, await loadSupervisorPin());
+    res.json({ verified: true });
+  } catch {
+    res.status(503).json({ error: "PIN verification is unavailable. Try again online." });
+  }
+});
+
+router.post("/supervisor-pin/end", (_req: Request, res: Response) => {
+  clearUnlock(res);
+  res.status(204).end();
 });
 
 router.put(

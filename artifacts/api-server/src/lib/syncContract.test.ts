@@ -27,6 +27,7 @@ describe("sync contract", () => {
       },
       runValues: {},
       runValuesUpdatedAt: {},
+      runValueFieldVersions: {},
     });
   });
 
@@ -49,12 +50,14 @@ describe("sync contract", () => {
     expect(SYNC_DELTA_MAP_SECTIONS).toEqual([
       "runValues",
       "runValuesUpdatedAt",
+      "runValueFieldVersions",
       "packagingProgress",
     ]);
     const before = {
       dayState: { date: "2026-09-06", runs: [] },
       runValues: { a: { casesNeeded: 1 }, removed: { casesNeeded: 2 } },
       runValuesUpdatedAt: { a: 1, removed: 1 },
+      runValueFieldVersions: { a: { casesNeeded: 1 }, removed: { casesNeeded: 1 } },
       packagingProgress: { a: { completed: 1 } },
       history: [{ id: "old" }],
     };
@@ -62,6 +65,7 @@ describe("sync contract", () => {
       ...before,
       runValues: { a: { casesNeeded: 3 }, added: { casesNeeded: 4 } },
       runValuesUpdatedAt: { a: 2, added: 2 },
+      runValueFieldVersions: { a: { casesNeeded: 2 }, added: { casesNeeded: 1 } },
       packagingProgress: { a: { completed: 2 } },
       history: [{ id: "new" }],
     };
@@ -73,6 +77,11 @@ describe("sync contract", () => {
       a: { casesNeeded: 3 }, removed: null, added: { casesNeeded: 4 },
     });
     expect(delta.runValuesUpdatedAt).toEqual({ a: 2, removed: null, added: 2 });
+    expect(delta.runValueFieldVersions).toEqual({
+      a: { casesNeeded: 2 },
+      removed: null,
+      added: { casesNeeded: 1 },
+    });
     expect(delta.packagingProgress).toEqual({ a: { completed: 2 } });
     expect(delta.history).toEqual([{ id: "new" }]);
   });

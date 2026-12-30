@@ -280,6 +280,11 @@ describe("merge → synthetic workbook re-import lands on the survivor (cheese)"
     expect(merged.filter((r) => r.id === target!.id)).toHaveLength(1);
   });
 });
+describe.skip("merge → workbook re-import lands on the survivor (mixes) [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+});
+
+describe.skip("merge → real workbook re-import lands on the survivor (cheese) [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+});
 
 describe("dough/sauce merge aliases resolve through the spec importer's consult path", () => {
   it("a merge-built recipeName alias resolves the old sheet name to the survivor via pickAlias", () => {

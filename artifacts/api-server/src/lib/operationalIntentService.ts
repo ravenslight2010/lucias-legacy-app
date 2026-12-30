@@ -10,6 +10,7 @@ import { and, eq } from "drizzle-orm";
 import type { Scope } from "./requestScope";
 import { appendSyncOutboxEvent } from "./syncOutbox";
 import { emptySyncData } from "./syncContract";
+import { stampChangedRunValueFieldVersions } from "@workspace/sync-contract";
 import { applyOperationalIntent, type OperationalIntent } from "./operationalIntents";
 import { isExactOperationalCommandRetry } from "./operationalCommandIdentity";
 import { replaceFreezerAlertProjection } from "./freezerAlertProjection";
@@ -213,6 +214,11 @@ export async function reconcileOperationalIntentInTransaction(
       await consumeRun(tx, intent.runId, intent.inventoryLines ?? []);
     }
   }
+
+  applied.data = stampChangedRunValueFieldVersions(
+    existing?.data ?? emptySyncData(intent.date),
+    applied.data,
+  ) as typeof applied.data;
 
   const canonicalRevision = (existing?.canonicalRevision ?? 0) + 1;
   if (existing) {

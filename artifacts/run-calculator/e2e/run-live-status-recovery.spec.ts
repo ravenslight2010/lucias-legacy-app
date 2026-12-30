@@ -143,7 +143,7 @@ async function signIn(context: BrowserContext): Promise<Page> {
 
 test("Run leaves Offline after a stalled reconnect and keeps one live stream", async ({ browser, browserName }, testInfo) => {
   test.skip(!["phone-chromium", "chromium", "webkit"].includes(testInfo.project.name),
-    "This journey runs in the phone lane and both full-browser projects.");
+    "[skip condition: ![\"phone-chromium\", \"chromium\", \"webkit\"].includes(testInfo.project.name)] This journey runs in the phone lane and both full-browser projects.");
   test.setTimeout(180_000);
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -191,7 +191,7 @@ test("Run leaves Offline after a stalled reconnect and keeps one live stream", a
 
 test("returning to the foreground replaces a stalled reconnect at once", async ({ browser, browserName }, testInfo) => {
   test.skip(!["phone-chromium", "chromium", "webkit"].includes(testInfo.project.name),
-    "This journey runs in the phone lane and both full-browser projects.");
+    "[skip condition: ![\"phone-chromium\", \"chromium\", \"webkit\"].includes(testInfo.project.name)] This journey runs in the phone lane and both full-browser projects.");
   test.setTimeout(180_000);
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },

@@ -1,0 +1,27 @@
+# Search-only evidence snippets: skill authoring, scope, and discoverability
+
+Captured from four webSearch queries; these excerpts were not independently fetched. Search snippets can be incomplete and should not be treated as authoritative beyond pointing to sources.
+
+## Query 1 — Agent Skills specification frontmatter and limits
+- **Agent Skills — Specification** (date not exposed in search result; first-party specification; Tier 1): “A skill is a directory containing, at minimum, a [SKILL.md] file” with optional [scripts/], [references/], and [assets/]. URL: http://agentskills.io/specification
+- **Claude.ai Documentation — Creating custom skills** (date not exposed; Anthropic first-party docs; Tier 1): “A [SKILL.md] file starts with YAML frontmatter that names and describes the skill.” URL: https://claude.com/docs/skills/how-to
+- **Claude Platform Docs — Agent Skills overview** (date not exposed; Anthropic first-party docs; Tier 1): “Claude loads this metadata at startup and includes it in the system prompt. The [description] is what Claude matches your request against when determining whether to trigger the Skill, so it must say both what the Skill does and when to use it.” URL: https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview
+
+## Query 2 — Description/invocation matching
+- **Agent Skills — Optimizing skill descriptions** (date not exposed; first-party spec/authoring guidance; Tier 1): Startup preloads only skill [name] and [description] to help choose whether to invoke a skill. URL: https://agentskills.io/skill-creation/optimizing-descriptions
+- **Anthropic — Skill authoring best practices** (date not exposed; Anthropic first-party docs; Tier 1): Metadata is preloaded; [SKILL.md] and additional files are read only as the skill becomes relevant/needed. URL: https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices?2f226f2c_page=1&b7eea976_page=2
+- **OpenAI Developers — Testing Agent Skills Systematically with Evals** (date not exposed; first-party developer blog; Tier 1): “The name and description matter more than they might seem...” for selection. URL: https://developers.openai.com/blog/eval-skills?trk=article-ssr-frontend-pulse_little-text-block
+- **Anthropic — Extend Claude with skills** (date not exposed; first-party Claude Code docs; Tier 1): Claude uses skills when relevant. URL: https://code.claude.com/docs/en/skills
+
+## Query 3 — Anthropic skill creator workflow
+- **Claude.ai Documentation — Creating custom skills** (date not exposed in search snippet; first-party docs; Tier 1): Create [SKILL.md], add resources/scripts, package and test. URL: https://claude.com/docs/skills/how-to
+- **anthropics/skills — skill-creator/SKILL.md** (repository commit/date not exposed in snippet; official Anthropic GitHub; Tier 1): description says tool is for creating, modifying, optimizing skills, running evals and benchmarking. URL: https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md
+- **Anthropic Engineering — Equipping agents for the real world with Agent Skills** (date not exposed; first-party engineering article; Tier 1): describes skills as organized folders of instructions, scripts, and resources agents discover and load dynamically. URL: https://anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills
+- **Agent Skills — Best practices for skill creators** (date not exposed; first-party spec/authoring guidance; Tier 1): run skills against real tasks and feed all outcomes into refinement; ask what triggered false positives, what was missed, and what can be cut. URL: https://agentskills.io/skill-creation/best-practices
+
+## Query 4 — Google/AWS lifecycle guidance
+- **Google Cloud Blog — Behind the scenes: How we build, test, and scale Google Agent Skills** (search snippet did not include date; first-party vendor engineering blog; Tier 1): vague instructions, broken links, or missing edge cases degrade agent experience; describes standards for publishing contributed skills. URL: https://cloud.google.com/blog/topics/developers-practitioners/behind-the-scenes-how-we-build-test-and-scale-google-agent-skills
+- **AWS Cloud Operations Blog — Best practices for writing AWS DevOps Agent Skills** (date not exposed; AWS first-party technical blog; Tier 1): skills are self-contained directories with required [SKILL.md] and optional reference materials such as architecture diagrams, thresholds, and troubleshooting flowcharts. URL: https://aws.amazon.com/blogs/mt/best-practices-for-writing-aws-devops-agent-skills
+- **Google Cloud Blog — Behind the scenes, two months later: How we ship Google Agent Skills like products** (date not exposed; first-party vendor engineering blog; Tier 1): Google skills are treated as products and distributed across AI platforms. URL: https://cloud.google.com/blog/topics/developers-practitioners/behind-the-scenes-two-months-later-how-we-ship-google-agent-skills-like-products
+- **AWS — How skills and agents work in AWS Quick** (date not exposed; first-party product blog; Tier 1): defines reusable instructions teaching an agent a specific task. URL: https://aws.amazon.com/blogs/machine-learning/how-skills-and-agents-work-in-aws-quick
+- **Google Developers Blog — Developer’s Guide to Building ADK Agents with Skills** (date not exposed; first-party developer blog; Tier 1): ADK SkillToolset supports on-demand loading of domain expertise. URL: https://developers.googleblog.com/en/developers-guide-to-building-adk-agents-with-skills

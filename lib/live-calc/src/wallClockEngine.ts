@@ -1,7 +1,6 @@
 import {
   advanceCaseDueAtAfterTick,
   capCaseExpectedRawByDueIntervals,
-  clampWebPeriodMs,
   computeBatchTick,
   computeCaseTickWrite,
   computeTrayTick,
@@ -14,6 +13,9 @@ export type WallClockRunStatus = "pending" | "running" | "paused" | "ended";
 export type WallClockChannel = "case" | "tray-consume" | "tray-produce" | "batch-consume" | "batch-produce" | "hopper";
 export type WallClockMutation = { field: string; from: number; to: number };
 export type WallClockTickEvent = { channel: WallClockChannel; dueAt: number; nextDueAt: number; mutations: WallClockMutation[] };
+function positiveFinite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
 export interface WallClockBookkeeping {
   caseNextDueMs: number; trayProdNextDueMs: number; trayConsNextDueMs: number; batchProdNextDueMs: number; batchConsNextDueMs: number; hopperNextDueMs: number;
   trayLastMs: number; batchLastMs: number; lastExpectedCases: number; drainFreezer: number; traysRemainder: number;
@@ -23,7 +25,8 @@ export function createWallClockBookkeeping(): WallClockBookkeeping {
   return { caseNextDueMs: 0, trayProdNextDueMs: 0, trayConsNextDueMs: 0, batchProdNextDueMs: 0, batchConsNextDueMs: 0, hopperNextDueMs: 0, trayLastMs: 0, batchLastMs: 0, lastExpectedCases: -1, drainFreezer: -1, traysRemainder: 0, traySeeded: false, batchSeeded: false, formResetSkipped: false, caseClaimRetry: false, doughPausedAtMs: 0, doughResumeAtMs: 0 };
 }
 export function rearmWallClockTimers(b: WallClockBookkeeping, nowMs: number, t: AutoTrackTiming): WallClockBookkeeping {
-  return { ...b, caseNextDueMs: t.caseMs > 0 ? nowMs + t.caseMs : 0, trayProdNextDueMs: t.trayProductionMs > 0 ? nowMs + t.trayProductionMs : 0, hopperNextDueMs: t.hopperMs > 0 ? nowMs + t.hopperMs : 0, trayConsNextDueMs: t.trayMs > 0 ? nowMs + t.trayMs : 0, trayLastMs: 0, batchConsNextDueMs: t.batchConsumptionMs > 0 ? nowMs + t.batchConsumptionMs : 0, batchLastMs: 0, doughPausedAtMs: 0, doughResumeAtMs: 0 };
+  const dueAt = (periodMs: number) => positiveFinite(periodMs) ? nowMs + periodMs : 0;
+  return { ...b, caseNextDueMs: dueAt(t.caseMs), trayProdNextDueMs: dueAt(t.trayProductionMs), batchProdNextDueMs: dueAt(t.batchProductionMs), hopperNextDueMs: dueAt(t.hopperMs), trayConsNextDueMs: dueAt(t.trayMs), trayLastMs: 0, batchConsNextDueMs: dueAt(t.batchConsumptionMs), batchLastMs: 0, doughPausedAtMs: 0, doughResumeAtMs: 0 };
 }
 export type WallClockTickInput = {
   bookkeeping: WallClockBookkeeping; nowMs: number; timing: AutoTrackTiming; runStatus: WallClockRunStatus;
@@ -37,13 +40,17 @@ export function tickWallClock(input: WallClockTickInput): { next: WallClockBookk
   let next = { ...input.bookkeeping };
   const events: WallClockTickEvent[] = [];
   const caseActive = input.runStatus === "running" && input.packagingAutoTrackActive || input.drainActive || input.packagingDrainActive;
-  if (caseActive && input.calc.ppm > 0 && input.v.pizzasPerCase > 0 && input.nowMs >= next.caseNextDueMs) {
+  const caseTimingValid = positiveFinite(input.timing.caseMs)
+    && positiveFinite(input.calc.ppm)
+    && positiveFinite(input.v.pizzasPerCase);
+  if (!caseTimingValid) next.caseNextDueMs = 0;
+  if (caseActive && caseTimingValid && input.nowMs >= next.caseNextDueMs) {
     const dueAt = input.nowMs;
     const scheduledDueAtMs = next.caseNextDueMs;
     next.caseNextDueMs = advanceCaseDueAtAfterTick(
       scheduledDueAtMs,
       input.nowMs,
-      input.timing.caseMs || clampWebPeriodMs(input.v.pizzasPerCase / input.calc.ppm * 60000),
+      input.timing.caseMs,
     );
     const prevExpected = next.lastExpectedCases, prevFreezer = next.drainFreezer;
     const expectedCasesRaw = capCaseExpectedRawByDueIntervals({
@@ -70,22 +77,46 @@ export function tickWallClock(input: WallClockTickInput): { next: WallClockBookk
   if (next.doughPausedAtMs > 0) {
     return next.doughResumeAtMs > 0 && input.nowMs >= next.doughResumeAtMs ? { next: rearmWallClockTimers(next, input.nowMs, input.timing), events } : { next, events };
   }
-  if (input.runStatus === "running" && input.timing.hopperMs > 0) {
-    if (next.hopperNextDueMs === 0) next.hopperNextDueMs = input.nowMs + input.timing.hopperMs;
-    else if (input.nowMs >= next.hopperNextDueMs) { next.hopperNextDueMs = input.nowMs + input.timing.hopperMs; events.push({ channel: "hopper", dueAt: input.nowMs, nextDueAt: next.hopperNextDueMs, mutations: [] }); }
+  if (input.runStatus === "running") {
+    if (positiveFinite(input.timing.hopperMs)) {
+      if (next.hopperNextDueMs === 0) next.hopperNextDueMs = input.nowMs + input.timing.hopperMs;
+      else if (input.nowMs >= next.hopperNextDueMs) { next.hopperNextDueMs = input.nowMs + input.timing.hopperMs; events.push({ channel: "hopper", dueAt: input.nowMs, nextDueAt: next.hopperNextDueMs, mutations: [] }); }
+    } else {
+      next.hopperNextDueMs = 0;
+    }
   }
   let traysSeededAmount = 0;
-  if (input.runStatus === "running" && input.calc.perTray > 0 && input.calc.ppm > 0) {
-    const t = computeTrayTick({ nowMs: input.nowMs, prodDueMs: next.trayProdNextDueMs, consDueMs: next.trayConsNextDueMs, lastMs: next.trayLastMs, periodMs: input.timing.trayMs, suppressed: input.doughSuppressed, feedComplete: input.calc.pressDone, deficitOpen: input.calc.traysNeeded > 0 || input.v.batchesReady > 0, seeded: next.traySeeded, current: input.form.traysOnLine || 0, seed: suggestedDoughStaging(input.calc.traysNeeded, input.calc.batchesNeeded).trays, ppm: input.calc.ppm, perTray: input.calc.perTray, remainder: next.traysRemainder });
-    next = { ...next, trayProdNextDueMs: t.prodDueMsNew, trayConsNextDueMs: t.consDueMsNew, trayLastMs: t.lastMsNew, traysRemainder: t.remainderNew, traySeeded: t.seededNew };
-    if (t.seed) { traysSeededAmount = t.seed.to; events.push({ channel: "tray-consume", dueAt: input.nowMs, nextDueAt: next.trayConsNextDueMs, mutations: [{ field: "traysOnLine", from: t.seed.from, to: t.seed.to }] }); }
-    else if (t.delta !== 0) { const to = Math.max(0, input.v.traysOnLine + t.delta); if (to !== input.v.traysOnLine) events.push({ channel: t.delta > 0 ? "tray-produce" : "tray-consume", dueAt: input.nowMs, nextDueAt: t.delta > 0 ? next.trayProdNextDueMs : next.trayConsNextDueMs, mutations: [{ field: "traysOnLine", from: input.form.traysOnLine || 0, to }] }); }
+  if (input.runStatus === "running") {
+    const traySettingsValid = positiveFinite(input.calc.perTray) && positiveFinite(input.calc.ppm);
+    const trayProductionActive = traySettingsValid && positiveFinite(input.timing.trayProductionMs);
+    const trayConsumptionActive = traySettingsValid && positiveFinite(input.timing.trayMs);
+    if (!trayProductionActive) next.trayProdNextDueMs = 0;
+    if (!trayConsumptionActive) {
+      next.trayConsNextDueMs = 0;
+      next.trayLastMs = 0;
+    }
+    if (trayProductionActive || trayConsumptionActive) {
+      const t = computeTrayTick({ nowMs: input.nowMs, prodDueMs: next.trayProdNextDueMs, consDueMs: next.trayConsNextDueMs, lastMs: next.trayLastMs, periodMs: input.timing.trayMs, productionPeriodMs: input.timing.trayProductionMs, suppressed: input.doughSuppressed, feedComplete: input.calc.pressDone, deficitOpen: input.calc.traysNeeded > 0 || input.v.batchesReady > 0, seeded: next.traySeeded, current: input.form.traysOnLine || 0, seed: suggestedDoughStaging(input.calc.traysNeeded, input.calc.batchesNeeded).trays, ppm: input.calc.ppm, perTray: input.calc.perTray, remainder: next.traysRemainder });
+      next = { ...next, trayProdNextDueMs: t.prodDueMsNew, trayConsNextDueMs: t.consDueMsNew, trayLastMs: t.lastMsNew, traysRemainder: t.remainderNew, traySeeded: t.seededNew };
+      if (t.seed) { traysSeededAmount = t.seed.to; events.push({ channel: "tray-consume", dueAt: input.nowMs, nextDueAt: next.trayConsNextDueMs, mutations: [{ field: "traysOnLine", from: t.seed.from, to: t.seed.to }] }); }
+      else if (t.delta !== 0) { const to = Math.max(0, input.v.traysOnLine + t.delta); if (to !== input.v.traysOnLine) events.push({ channel: t.delta > 0 ? "tray-produce" : "tray-consume", dueAt: input.nowMs, nextDueAt: t.delta > 0 ? next.trayProdNextDueMs : next.trayConsNextDueMs, mutations: [{ field: "traysOnLine", from: input.form.traysOnLine || 0, to }] }); }
+    }
   }
-  if (input.runStatus === "running" && input.calc.perBatch > 0 && input.calc.ppm > 0) {
-    const b = computeBatchTick({ nowMs: input.nowMs, prodDueMs: next.batchProdNextDueMs, consDueMs: next.batchConsNextDueMs, lastMs: next.batchLastMs, periodMs: input.timing.batchConsumptionMs, fullBatchMs: input.timing.batchProductionMs, effDrainMs: Math.max(input.timing.hopperMs, input.calc.perBatch / input.calc.ppm * 60000), suppressed: input.doughSuppressed, feedComplete: input.calc.pressDone, deficitOpen: input.calc.batchesNeeded > 0, seeded: next.batchSeeded, current: input.form.batchesReady || 0, traysSeededAmount, traysNeeded: input.calc.traysNeeded, batchesNeeded: input.calc.batchesNeeded });
-    next = { ...next, batchProdNextDueMs: b.prodDueMsNew, batchConsNextDueMs: b.consDueMsNew, batchLastMs: b.lastMsNew, batchSeeded: b.seededNew };
-    if (b.seed) events.push({ channel: "batch-consume", dueAt: input.nowMs, nextDueAt: next.batchConsNextDueMs, mutations: [{ field: "batchesReady", from: b.seed.from, to: b.seed.to }] });
-    else if (b.delta !== 0) { let to = input.v.batchesReady + b.delta; if (b.delta > 0) to = Math.min(to, Math.max(input.v.batchesReady, 3)); to = Math.max(0, Math.round(to * 100) / 100); if (to !== input.v.batchesReady) events.push({ channel: b.delta > 0 ? "batch-produce" : "batch-consume", dueAt: input.nowMs, nextDueAt: b.delta > 0 ? next.batchProdNextDueMs : next.batchConsNextDueMs, mutations: [{ field: "batchesReady", from: input.form.batchesReady || 0, to }] }); }
+  if (input.runStatus === "running") {
+    const batchSettingsValid = positiveFinite(input.calc.perBatch) && positiveFinite(input.calc.ppm);
+    if (!batchSettingsValid || !positiveFinite(input.timing.batchProductionMs)) next.batchProdNextDueMs = 0;
+    if (!batchSettingsValid || !positiveFinite(input.timing.batchConsumptionMs)) {
+      next.batchConsNextDueMs = 0;
+      next.batchLastMs = 0;
+    }
+    if (batchSettingsValid) {
+      const lineBatchMs = input.calc.perBatch / input.calc.ppm * 60000;
+      const effDrainMs = Math.max(positiveFinite(input.timing.hopperMs) ? input.timing.hopperMs : 0, positiveFinite(lineBatchMs) ? lineBatchMs : 0);
+      const b = computeBatchTick({ nowMs: input.nowMs, prodDueMs: next.batchProdNextDueMs, consDueMs: next.batchConsNextDueMs, lastMs: next.batchLastMs, periodMs: input.timing.batchConsumptionMs, fullBatchMs: input.timing.batchProductionMs, effDrainMs, suppressed: input.doughSuppressed, feedComplete: input.calc.pressDone, deficitOpen: input.calc.batchesNeeded > 0, seeded: next.batchSeeded, current: input.form.batchesReady || 0, traysSeededAmount, traysNeeded: input.calc.traysNeeded, batchesNeeded: input.calc.batchesNeeded });
+      next = { ...next, batchProdNextDueMs: b.prodDueMsNew, batchConsNextDueMs: b.consDueMsNew, batchLastMs: b.lastMsNew, batchSeeded: b.seededNew };
+      if (b.seed) events.push({ channel: "batch-consume", dueAt: input.nowMs, nextDueAt: next.batchConsNextDueMs, mutations: [{ field: "batchesReady", from: b.seed.from, to: b.seed.to }] });
+      else if (b.delta !== 0) { let to = input.v.batchesReady + b.delta; if (b.delta > 0) to = Math.min(to, Math.max(input.v.batchesReady, 3)); to = Math.max(0, Math.round(to * 100) / 100); if (to !== input.v.batchesReady) events.push({ channel: b.delta > 0 ? "batch-produce" : "batch-consume", dueAt: input.nowMs, nextDueAt: b.delta > 0 ? next.batchProdNextDueMs : next.batchConsNextDueMs, mutations: [{ field: "batchesReady", from: input.form.batchesReady || 0, to }] }); }
+    }
   }
   return { next, events };
 }

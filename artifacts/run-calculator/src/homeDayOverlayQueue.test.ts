@@ -103,6 +103,8 @@ function harness() {
     setDayState,
     saveDayState,
     setActiveSubstitutions,
+    hasCapability: () => bindings.canSubstitute !== false,
+    setWriteError: vi.fn(),
     lastLocalEditRef: { current: 0 },
     screenMode: null,
     document: { hidden: false },
@@ -143,7 +145,7 @@ function harness() {
     pending,
     bindings,
     toggle: loadFunction("toggleStagedItem", bindings) as (
-      runId: string, rowKey: string,
+      runId: string, rowKey: string, desiredChecked: boolean,
     ) => void,
     substitute: loadFunction("persistSubstitutions", bindings) as (
       substitutions: unknown[], log?: unknown[],
@@ -169,7 +171,7 @@ function orderHarness() {
 describe("Home day-overlay edits reach the real sync queue before React effects", () => {
   it("dispatches a Warehouse edit even when the previous snapshot was acknowledged", () => {
     const h = harness();
-    h.toggle("run-a", "Material__lbs");
+    h.toggle("run-a", "Material__lbs", true);
     vi.runAllTimers();
     expect(h.doFetch).toHaveBeenCalledTimes(1);
     expect(h.doFetch.mock.calls[0][0].stagedItems).toEqual({
@@ -182,10 +184,23 @@ describe("Home day-overlay edits reach the real sync queue before React effects"
     expect(h.initial.stagedItems).toEqual({ "run-b::Other__lbs": true });
   });
 
+  it("does not re-check a rendered peer item when its ref lags", () => {
+    const h = harness();
+    // The rendered peer snapshot says checked; the event's explicit desired
+    // state must win over this lagging ref instead of toggling it back on.
+    h.dayStateRef.current.stagedItems["run-b::Other__lbs"] = false;
+    h.toggle("run-b", "Other__lbs", false);
+    vi.runAllTimers();
+
+    expect(h.dayStateRef.current.stagedItems["run-b::Other__lbs"]).toBe(false);
+    expect(h.doFetch).toHaveBeenCalledTimes(1);
+    expect(h.doFetch.mock.calls[0][0].stagedItems["run-b::Other__lbs"]).toBe(false);
+  });
+
   it("preserves two rapid row checks in one queued snapshot", () => {
     const h = harness();
-    h.toggle("run-a", "First__lbs");
-    h.toggle("run-a", "Second__cases");
+    h.toggle("run-a", "First__lbs", true);
+    h.toggle("run-a", "Second__cases", true);
     vi.runAllTimers();
     expect(h.doFetch).toHaveBeenCalledTimes(1);
     expect(h.doFetch.mock.calls[0][0].stagedItems).toEqual({
@@ -267,8 +282,8 @@ describe("Run-order edits use the current snapshot", () => {
 
   it("publishes an explicit unchecked tombstone after a rapid local check/uncheck", () => {
     const h = harness();
-    h.toggle("run-a", "Material__lbs");
-    h.toggle("run-a", "Material__lbs");
+    h.toggle("run-a", "Material__lbs", true);
+    h.toggle("run-a", "Material__lbs", false);
     vi.runAllTimers();
     expect(h.setDayState.mock.lastCall?.[0].stagedItems).toEqual({
       ...h.initial.stagedItems,
@@ -312,6 +327,15 @@ describe("Run-order edits use the current snapshot", () => {
       .toEqual(["prior", "entry-one", "entry-two"]);
   });
 
+  it("does not change substitutions for a role without review-incidents", () => {
+    const h = harness();
+    h.bindings.canSubstitute = false;
+    h.substitute([{ id: "swap-one" }], [{ id: "new", kind: "added" }]);
+    vi.runAllTimers();
+    expect(h.doFetch).not.toHaveBeenCalled();
+    expect(h.setActiveSubstitutions).not.toHaveBeenCalled();
+  });
+
   it("dispatches the prep handoff effect before React adopts its new phase", () => {
     const h = harness();
     h.bindings.useLiveRun = () => ({ nextRunPrepActive: true });
@@ -347,7 +371,7 @@ describe("Run-order edits use the current snapshot", () => {
       } else {
         (h.bindings.operationalAdoptionInFlightRef as { current: number }).current = 1;
       }
-      h.toggle("run-a", "Material__lbs");
+      h.toggle("run-a", "Material__lbs", true);
       vi.runAllTimers();
       expect(h.dayStateRef.current.stagedItems["run-a::Material__lbs"]).toBe(true);
       expect(h.bindings.foregroundPushPendingRef).toEqual({ current: true });

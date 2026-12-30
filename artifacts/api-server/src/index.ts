@@ -9,7 +9,6 @@ import {
   recordStartupEvent,
   recordStartupSlowWarning,
 } from "./lib/observability";
-import { runMasterDataHealthScan } from "./lib/masterDataHealth";
 import { classifyStartupRepairFailure } from "./lib/startupRepairFailure";
 import {
   startAutoTrackServerTicks,
@@ -29,6 +28,7 @@ import {
   reportCapacityTelemetry,
 } from "./lib/capacityTelemetry";
 import { getBuildInfo } from "./lib/buildInfo";
+import { startLocalHttpsAdvertisement } from "./lib/localHttpsAdvertisement";
 import { stopDatabasePhaseObservations } from "./lib/databasePhaseTelemetry";
 import { setGeminiMetricsObserver } from "@workspace/integrations-openai-ai-server";
 import { sql } from "drizzle-orm";
@@ -82,6 +82,7 @@ let stopImportSourceRetentionScheduler: (() => void) | undefined;
 let stopIdentitySequenceHealthScheduler: (() => void) | undefined;
 let stopDatabaseCapacityCollection: (() => void) | undefined;
 let stopCapacityTelemetryHeartbeat: (() => void) | undefined;
+let stopLocalHttpsAdvertisement: (() => void) | undefined;
 
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
@@ -89,12 +90,21 @@ if (Number.isNaN(port) || port <= 0) {
 
 async function startServer(): Promise<void> {
   const startedAt = performance.now();
-  const server = app.listen(port);
+  const host = process.env.HOST;
+  const server = host ? app.listen(port, host) : app.listen(port);
 
   server.once("listening", () => {
-    logger.info({ port }, "Server listening");
+    logger.info({ host: host ?? "0.0.0.0", port }, "Server listening");
     markStartupStage("listen");
     recordStartupEvent("listen", { durationMs: performance.now() - startedAt, outcome: "success", safeCounts: { port } });
+    try {
+      stopLocalHttpsAdvertisement = startLocalHttpsAdvertisement();
+    } catch {
+      logger.warn(
+        { event: "local_https_advertisement", outcome: "degraded", errorCode: "mdns_start_failed" },
+        "Local HTTPS name advertisement could not start",
+      );
+    }
 
     void initializeStartup(startedAt);
   });
@@ -135,6 +145,8 @@ async function startServer(): Promise<void> {
     stopCapacityTelemetryHeartbeat?.();
     stopCapacityTelemetryHeartbeat = undefined;
     stopSyncOutboxFanout();
+    stopLocalHttpsAdvertisement?.();
+    stopLocalHttpsAdvertisement = undefined;
     // Ends diagnostics only; never aborts work, releases clients, or changes leases.
     stopDatabasePhaseObservations();
     reportCapacityTelemetry(logger);
@@ -325,30 +337,6 @@ async function initializeStartup(startedAt: number): Promise<void> {
     seedSandboxUser().catch(() => {
       logger.error({ stage: "sandbox_seed", outcome: "degraded", errorCode: "sandbox_seed_failed" }, "Optional startup task failed");
     });
-  }
-
-  if (!auxiliarySchedulersDisabled) {
-    // Optional read-only health snapshots never hold readiness hostage.
-    const intervalMs = Math.max(60_000, Number(process.env.MASTER_DATA_HEALTH_SCAN_INTERVAL_MS ?? 6 * 60 * 60 * 1000));
-    const startupDelayMs = Math.max(1_000, Number(process.env.MASTER_DATA_HEALTH_STARTUP_DELAY_MS ?? 10_000));
-    const scanScopes = sandboxAllowed() ? ["live", "sandbox"] : ["live"];
-    const scan = () => Promise.all(scanScopes.map(async (scope) => {
-      try {
-        const report = await runMasterDataHealthScan(scope, { maxAgeMs: intervalMs });
-        logger.info({
-          event: "master_data_health_scan",
-          environment: report.environment,
-          outcome: "success",
-          safeCounts: { findings: report.findings.length, errors: report.summary.error, warnings: report.summary.warning },
-        }, "master-data health scan completed");
-      } catch {
-        logger.error({ scope, outcome: "degraded", errorCode: "master_data_health_scan_failed" }, "Optional background task failed");
-      }
-    }));
-    const startupTimer = setTimeout(() => { void scan(); }, startupDelayMs);
-    startupTimer.unref();
-    const timer = setInterval(() => { void scan(); }, intervalMs);
-    timer.unref();
   }
 }
 // Schema changes are exclusively owned by the matching one-shot migration

@@ -157,7 +157,7 @@ test("measures five cold authenticated Home openings and deferred-panel first us
   const timingProject =
     browserName === "chromium" &&
     (project === "desktop-chromium" || project === "phone-chromium");
-  test.skip(!timingProject, "Timing capture is limited to Chromium desktop and phone.");
+  test.skip(!timingProject, "[skip condition: !timingProject] Timing capture is limited to Chromium desktop and phone.");
 
   const viewport = project === "phone-chromium"
     ? { width: 390, height: 844 }

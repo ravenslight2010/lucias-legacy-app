@@ -19,7 +19,7 @@ service/database boundary.
 | Core sync/runs | `runs`, `sync`, `completedHistory` | Global authentication; route-owned run/sync capabilities and transaction fences |
 | Master data/imports | `duplicateReviews`, `importAliases`, `fillMissingValues`, `ingredientBatchWeights`, `photoAliases`, `specImportAliases`, saved source sheets/guides, `importHistory`, `masterDataBootstrap`, merge records, `productionRules`, recipe/ingredient/profile pools, schedules/templates, die settings, `factoryData` | Global authentication; route-owned manager/profile/import permissions |
 | Inventory/operations | `inventory`, `incidents`, `fieldChecks`, `actionItems`, freezer pull/surplus, `operationalReports` | Global authentication; route-owned inventory and operational capabilities |
-| Administration | `roles`, `webPush`, `masterDataHealth`, `profileDataHealth`, `supervisorPin`, `sandbox`, `auditLogs` | Global authentication; route-owned staff/admin capabilities |
+| Administration | `roles`, `webPush`, `profileDataHealth`, `supervisorPin`, `sandbox`, `auditLogs` | Global authentication; route-owned staff/admin capabilities |
 | Retained AI | `ai`, `aiCorrections`, `aiMemory`, `aiMemoryHealth` | Global authentication; shared AI cost/retry/cache policy plus route-owned capabilities |
 
 Health and authentication are public lifecycle routes and intentionally do not

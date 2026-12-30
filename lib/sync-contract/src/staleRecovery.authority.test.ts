@@ -56,4 +56,16 @@ describe("command-owned stale recovery", () => {
     expect(result.reviewRequiredChanges).toBeGreaterThan(0);
     expect(result.payload).not.toHaveProperty("doughTimerControls");
   });
+
+  it("keeps field revision maps server-owned during stale recovery", () => {
+    const base = { ...fixture(), runValueFieldVersions: { r: { cycleSpeed: 4 } } };
+    const local = { ...fixture(), runValueFieldVersions: { r: { cycleSpeed: 99 } } };
+    const canonical = { ...fixture(), runValueFieldVersions: { r: { cycleSpeed: 6 } } };
+    local.runValues.r.casesNeeded = 250;
+
+    const result = rebaseStaleSyncIntent(base, local, canonical);
+
+    expect(result.payload.runValues).toMatchObject({ r: { casesNeeded: 250 } });
+    expect(result.payload.runValueFieldVersions).toEqual(canonical.runValueFieldVersions);
+  });
 });

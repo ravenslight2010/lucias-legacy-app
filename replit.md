@@ -16,6 +16,75 @@ being prepared. No production data or credentials belong in the repository.
   `node --experimental-strip-types --test scripts/src/start-api-development.test.mts`.
 - Build both apps: `bash scripts/src/run-project-pnpm.sh build`.
 
+## Test selection and hosted verification
+
+- Run the relevant checks available in this environment. A test, type-check, or
+  build that executes and fails is a real failure to investigate; do not relabel
+  it as an environment limitation.
+- Identify required checks that this environment cannot run, such as checks
+  requiring a different operating system, disposable PostgreSQL service, browser
+  engine, or hosted-runner resources. Use the matching
+  GitHub Actions workflow rather than treating the missing infrastructure as a
+  test failure or substituting a weaker local check.
+- Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) for the
+  complete repository result. It coordinates all required checks into one
+  fail-closed summary. It runs on pull requests, main pushes, weekday schedules,
+  and manual dispatch. A successful run can trigger auto-merge for an open pull
+  request when its other checks are green.
+- Use the focused `CI`, `Playwright`, `Security and dependencies`, `Mobile
+  browser coverage`, or `API load workload` workflows for diagnosis. They
+  support manual dispatch, but a focused run is not a complete readiness result.
+  Playwright accepts the `suite` input. CI's default manual run includes its
+  normal Linux and Windows lanes; setting
+  `run_windows_installer_acceptance` to true runs the real installer lane
+  instead of the normal lanes. The separate Windows installer workflow
+  exercises the public download and installation path.
+- Before reporting hosted verification, inspect the completed run and its
+  attempt. For a push or manual dispatch, confirm the run's commit SHA is the
+  intended revision. For a pull request, confirm the run belongs to that PR and
+  tests its current head; GitHub may identify the pull-request run by a merge
+  commit SHA. Do not reuse a green result from an earlier revision or attempt.
+  Changes that are uncommitted or absent from the remote cannot be verified by
+  GitHub Actions.
+- Report checks as unverified when they are failed, skipped at the workflow/job
+  level, cancelled, still running, for another revision, or inaccessible. If
+  permissions or GitHub access prevent triggering or inspecting a run, state
+  that as a blocker and name the repository owner action needed to provide
+  access or share the matching completed result. Do not imply that a run was
+  triggered when it was not.
+- Readiness cancels an older in-progress run when a newer commit arrives on the
+  same ref. Treat that as superseded evidence, not as a pass or test failure;
+  verify the latest revision's own complete run.
+- A successful workflow does not mean every opt-in or private-fixture test ran.
+  Inspect test reports and describe only the evidence actually produced. CI is
+  not production-release approval or physical-device evidence.
+
+## GitHub browser coverage
+
+- Readiness is fail-closed and runs on pull requests, main pushes, scheduled
+  runs, and manual dispatch. The full four-shard Playwright Chromium and WebKit
+  suites run on Linux and Windows. The existing Firefox desktop and narrow-screen
+  lifecycle/reconnect lanes run on both operating systems as well.
+- Branded Google Chrome runs as a distinct Linux channel check. Native Safari
+  runs on macOS through Apple WebDriver; Playwright WebKit remains separately
+  labeled and is not claimed as Safari. The existing macOS PWA offline check
+  uses Playwright WebKit emulation; it is not a second native Safari check.
+- Mobile viewport, touch, and PWA scenarios use browser emulation. No
+  physical-device endpoint or native Android/iOS application build is required.
+- The current planning estimate for app device usage is 40% iOS, 30% Android,
+  and 30% Windows. Use it to prioritize simulated coverage; it is an estimate,
+  not measured telemetry, and does not reduce full readiness on pull requests
+  or main pushes.
+- The uncached Chromium/WebKit installation smoke runs when browser-toolchain
+  files change, on schedule, or by manual dispatch. Its summary explains when it
+  is intentionally omitted; the full browser regression matrix still runs on
+  every pull request and main push.
+- The system-CA CSP browser lane is Linux-only because it installs a temporary
+  certificate in Ubuntu's trust store.
+- Windows repeats the shared browser matrix and adds runner minutes. Focused
+  Chrome and Safari checks establish browser identity without duplicating every
+  full suite on those platforms; no paid device service is needed.
+
 ## Preview
 
 Start the existing managed workflows:

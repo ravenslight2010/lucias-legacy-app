@@ -155,7 +155,7 @@ async function openQueue(page: Page): Promise<void> {
     return;
   await page.getByRole("button", { name: /more/i }).click();
   await page
-    .getByRole("menuitem", { name: "Manager action queue", exact: true })
+    .getByRole("menuitem", { name: "Summary", exact: true })
     .click();
   await expect(page.getByTestId("manager-action-queue")).toBeVisible();
 }

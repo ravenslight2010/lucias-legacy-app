@@ -1,0 +1,54 @@
+name: Native Safari validation
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-browser-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-native-safari:
+    name: Native Safari on macOS
+    runs-on: macos-15-intel
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.26.1
+          run_install: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+        shell: bash
+      - name: Build the calculator for native Safari
+        env:
+          NODE_ENV: production
+        run: pnpm run build
+        shell: bash
+      - name: Enable Apple Safari WebDriver
+        run: sudo safaridriver --enable
+        shell: bash
+      - name: Verify the calculator in native Safari
+        env:
+          NATIVE_SAFARI_RUNNER_IMAGE: macos-15-intel
+        run: node scripts/src/native-safari-smoke.mjs
+        shell: bash
+      - name: Upload native Safari runtime evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-safari-macos-runtime-evidence
+          path: generated-artifacts/browser/native-safari-runtime.json
+          if-no-files-found: ignore
+          retention-days: 14

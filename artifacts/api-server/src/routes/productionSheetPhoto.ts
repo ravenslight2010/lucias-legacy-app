@@ -1,6 +1,11 @@
 import { ProductionSheetPhotoBody } from "@workspace/api-zod";
 import * as z from "zod";
-import { MAX_IMAGE_BASE64_CHARS } from "./photoIdentify";
+import {
+  MAX_IMAGE_BASE64_CHARS,
+  clampConfidence,
+  clampText as clamp,
+  validatePhotoBody,
+} from "./photoVision";
 
 // Re-export the shared image-size cap so route + tests reference one source of
 // truth (this vision endpoint uses the same provider posture as the other
@@ -32,23 +37,7 @@ export type ProductionSheetValidationResult =
 // Same size/shape guards as the other photo endpoints (image required, not too
 // short, under the provider cap).
 export function validateProductionSheetBody(body: unknown): ProductionSheetValidationResult {
-  const parsed = ProductionSheetPhotoBody.safeParse(body);
-  if (!parsed.success) {
-    return { ok: false, status: 400, error: parsed.error.message };
-  }
-  const { imageBase64 } = parsed.data;
-  if (!imageBase64 || imageBase64.length < 16) {
-    return { ok: false, status: 400, error: "imageBase64 required" };
-  }
-  if (imageBase64.length > MAX_IMAGE_BASE64_CHARS) {
-    return { ok: false, status: 413, error: "Image too large" };
-  }
-  return { ok: true, data: parsed.data };
-}
-
-function clamp(s: string, max: number): string {
-  const t = s.trim();
-  return t.length > max ? t.slice(0, max).trimEnd() : t;
+  return validatePhotoBody(ProductionSheetPhotoBody, body);
 }
 
 // Shape the validated input into a vision-friendly prompt. The model is asked to
@@ -137,9 +126,7 @@ export function sanitizeSheetRows(raw: unknown): {
     let casesNeeded = r.casesNeeded ?? 0;
     if (!Number.isFinite(casesNeeded) || casesNeeded < 0) casesNeeded = 0;
     casesNeeded = Math.round(casesNeeded);
-    let confidence = r.confidence ?? 0;
-    if (!Number.isFinite(confidence)) confidence = 0;
-    confidence = Math.max(0, Math.min(1, confidence));
+    const confidence = clampConfidence(r.confidence);
     out.push({ brand, flavor, dieType, casesNeeded, date: normDate(r.date), confidence });
   }
   const note = clamp(top.data.note ?? "", MAX_NOTES_CHARS);

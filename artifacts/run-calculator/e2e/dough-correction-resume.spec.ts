@@ -20,7 +20,7 @@ import { signUpAndHandleOnboarding } from "./onboarding";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
-const MAX_TRAY_PAUSE_MS = 15_000;
+const MAX_TRAY_PAUSE_MS = 35_000;
 const testUsernames = new Set<string>();
 
 type SyncDoughObservation = {
@@ -131,19 +131,86 @@ async function settleStartupBeforeEditing(page: Page): Promise<void> {
   await syncStatus.click();
 }
 
+async function waitForCanonicalRunValues(
+  page: Page,
+  expected: Record<string, number>,
+): Promise<void> {
+  const identity = await page.getByTestId("run-identity").getAttribute("data-run-id");
+  const date = await page.evaluate(() => {
+    const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as { date?: string };
+    return day.date ?? "";
+  });
+  if (!identity) throw new Error("Selected run identity is missing");
+  expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  let latestObservation: {
+    status: number;
+    runPresent: boolean;
+    values: Record<string, unknown>;
+  } | null = null;
+  try {
+    await expect.poll(async () => {
+      const response = await page.request.get(
+        `/api/sync/today?today=${encodeURIComponent(date)}`,
+        { headers: { "cache-control": "no-cache" } },
+      );
+      if (!response.ok()) {
+        latestObservation = { status: response.status(), runPresent: false, values: {} };
+        return false;
+      }
+      const canonical = await response.json() as {
+        dayState?: { runs?: Array<{ id?: string }> };
+        runValues?: Record<string, Record<string, unknown>>;
+      };
+      const runPresent = canonical.dayState?.runs?.some((run) => run.id === identity) === true;
+      const runValues = canonical.runValues?.[identity];
+      const values = Object.fromEntries(
+        Object.keys(expected).map((field) => [field, runValues?.[field] ?? null]),
+      );
+      latestObservation = { status: response.status(), runPresent, values };
+      return runPresent && Object.entries(expected).every(([field, value]) =>
+        runValues?.[field] === value,
+      );
+    }, {
+      timeout: 25_000,
+      message: "the selected run did not adopt its first canonical form values",
+    }).toBe(true);
+  } catch (error) {
+    throw new Error(
+      `The selected run did not adopt its first canonical form values. ` +
+        `Expected ${JSON.stringify(expected)}; last canonical observation: ` +
+        `${JSON.stringify(latestObservation)}.`,
+      { cause: error },
+    );
+  }
+}
+
 async function configureLineSetup(page: Page): Promise<void> {
   await openLineSetup(page);
 
   // The large run need keeps the line active throughout the correction window.
   await setNumberField(page, "input-casesNeeded", "200");
+  // A fresh blank run is local-only until its first edit. Confirm that first
+  // write before continuing so a startup baseline cannot interrupt the setup.
+  await waitForCanonicalRunValues(page, { casesNeeded: 200 });
   await setNumberField(page, "input-cycleSpeed", "60");
   await setNumberField(page, "input-crustsPerCycle", "1");
   await setNumberField(page, "input-pizzasPerCase", "1");
   await setNumberField(page, "input-casesPerSkid", "10");
   await setNumberField(page, "input-freezerTime", "0");
-  await setNumberField(page, "input-doughballsPerTray", "6");
+  // Keep the one-tray Dough pause well beyond the next Packaging case
+  // boundary, including its client/server scheduling margin.
+  await setNumberField(page, "input-doughballsPerTray", "24");
   await setNumberField(page, "input-doughBatchYield", "4");
-  await page.waitForTimeout(500);
+  await waitForCanonicalRunValues(page, {
+    casesNeeded: 200,
+    cycleSpeed: 60,
+    crustsPerCycle: 1,
+    pizzasPerCase: 1,
+    casesPerSkid: 10,
+    freezerTime: 0,
+    doughballsPerTray: 24,
+    doughBatchYield: 4,
+  });
 
   for (const [testId, expected] of [
     ["input-casesNeeded", "200"],
@@ -152,7 +219,7 @@ async function configureLineSetup(page: Page): Promise<void> {
     ["input-pizzasPerCase", "1"],
     ["input-casesPerSkid", "10"],
     ["input-freezerTime", "0"],
-    ["input-doughballsPerTray", "6"],
+    ["input-doughballsPerTray", "24"],
     ["input-doughBatchYield", "4"],
   ] as const) {
     await expect(page.getByTestId(testId)).toHaveValue(expected);
@@ -572,7 +639,8 @@ test("manager Dough corrections resume without a catch-up write", async ({
   expect(correctedTrays).toBeLessThan(currentTrays);
   const correctedDough = {
     traysOnLine: correctedTrays,
-    batchesReady: currentBatches > 0 ? Math.max(0, currentBatches - 1) : 2,
+    // The stepper clamps typed batch corrections to its supported maximum.
+    batchesReady: currentBatches > 0 ? Math.max(0, Math.min(3, currentBatches - 1)) : 2,
   };
   const doughControlDiagnostics = await page.evaluate((targetRunId) => {
     const host = window as typeof window & { __doughTimerControlObservations?: unknown[] };

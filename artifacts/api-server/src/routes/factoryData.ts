@@ -4,7 +4,11 @@ import { db, factoryKvTable } from "@workspace/db";
 import { requireCapability } from "../middlewares/requireCapability";
 import { currentScope } from "../lib/requestScope";
 import { broadcastMasterDataChanged } from "./sync";
-import { OPERATIONAL_FACTORY_READ_KEYS } from "@workspace/factory-constants";
+import {
+  CHANGEOVER_MINUTES_KEY,
+  isValidChangeoverMinutes,
+  OPERATIONAL_FACTORY_READ_KEYS,
+} from "@workspace/factory-constants";
 
 // Factory-wide key-value store. Only managers with the manage-factory-settings
 // capability may read or write (GET and PUT are both gated). The value shape is
@@ -69,6 +73,11 @@ router.put(
       res.status(400).json({ error: "value is required" });
       return;
     }
+    const normalizedKey = key.trim();
+    if (normalizedKey === CHANGEOVER_MINUTES_KEY && !isValidChangeoverMinutes(value)) {
+      res.status(400).json({ error: "changeover minutes must be whole numbers from 0 to 240" });
+      return;
+    }
     const scope = currentScope();
     // Accept the client stamp for cross-device LWW but keep a small forward
     // skew bound so one accidentally future-dated device cannot freeze a key.
@@ -80,7 +89,7 @@ router.put(
     try {
       await db
         .insert(factoryKvTable)
-        .values({ scope, key: key.trim(), value, updatedAt })
+        .values({ scope, key: normalizedKey, value, updatedAt })
         .onConflictDoUpdate({
           target: [factoryKvTable.scope, factoryKvTable.key],
           set: { value, updatedAt },
@@ -89,7 +98,7 @@ router.put(
       const [current] = await db
         .select()
         .from(factoryKvTable)
-        .where(and(eq(factoryKvTable.scope, scope), eq(factoryKvTable.key, key.trim())));
+        .where(and(eq(factoryKvTable.scope, scope), eq(factoryKvTable.key, normalizedKey)));
       broadcastMasterDataChanged(req.header("x-client-id") ?? "", scope, "factory-data");
       res.json({
         updatedAt: current?.updatedAt.toISOString() ?? updatedAt.toISOString(),

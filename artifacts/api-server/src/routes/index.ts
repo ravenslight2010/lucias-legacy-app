@@ -5,7 +5,6 @@ import runsRouter from "./runs";
 import profileDataHealthRouter from "./profileDataHealth";
 import masterDataOperationsRouter from "./masterDataOperations";
 import { masterDataMutationFence, masterDataReadEpoch } from "../lib/masterDataWriteFence";
-import masterDataHealthRouter from "./masterDataHealth";
 import backgroundOperationDiagnosticsRouter from "./backgroundOperationDiagnostics";
 import runTemplatesRouter from "./runTemplates";
 import coreSyncRunsRouter from "./capabilities/coreSyncRuns";
@@ -55,7 +54,6 @@ export const directAuthorizationCoverageRouters = [
   },
   { name: "profile data health", router: profileDataHealthRouter },
   { name: "guarded master-data history", router: masterDataOperationsRouter },
-  { name: "master data health", router: masterDataHealthRouter },
   {
     name: "run templates",
     router: runTemplatesRouter,
@@ -128,7 +126,7 @@ const reads = (
 export const readAuthorizationInventory: readonly ReadAuthorization[] = [
   ...reads(["manage-staff"], "all", "scoped", [
     "/sync/conflict-stats", "/manager-action-queue",
-    "/profile-data/health-check", "/profile-data/health-workspace",
+    "/profile-data/health-workspace",
     "/ai-memory/health-check", "/background-operations/diagnostics",
   ]),
   ...reads(["manage-staff"], "all", "live-only", ["/sync/health", "/health/diagnostics"]),
@@ -137,13 +135,13 @@ export const readAuthorizationInventory: readonly ReadAuthorization[] = [
     "/freezer-surplus/adjustments",
     "/freezer-surplus/confirmations/:runId/corrections",
     "/inventory/count-observations/:id", "/inventory/count-observations",
-    "/inventory/quality-checks",
   ]),
   ...reads(["record-qc"], "all", "scoped", [
     "/qc/targets", "/qc/runs/:runId", "/qc/history", "/qc/allergen-activity", "/qc/planning", "/qc/label-references",
     "/qc/date-code-references",
   ]),
   ...reads(["record-qc", "manage-qc"], "any", "scoped", ["/qc/recipe-review-statuses"]),
+  ...reads(["manage-inventory", "manage-qc"], "any", "scoped", ["/inventory/quality-checks"]),
   ...reads(["manage-qc"], "all", "scoped", [
     "/qc/history.csv", "/qc/intelligence", "/qc/intelligence.csv",
     "/qc/recipe-reviews", "/qc/recipe-reviews/:captureId",
@@ -173,9 +171,6 @@ export const readAuthorizationInventory: readonly ReadAuthorization[] = [
     "/roles", "/users", "/signup-code/status", "/staff-invitations",
   ]),
   ...reads(["approve-password-resets"], "all", "live-only", ["/password-reset-requests"]),
-  ...reads(["manage-profiles"], "all", "scoped", [
-    "/master-data/health", "/master-data/health/history",
-  ]),
   ...reads(["manage-staff"], "all", "live-only", [
     "/audit-logs/profile-name-link-cleanup", "/audit-logs", "/audit-logs/export.csv",
     "/audit-logs/export.pdf",
@@ -242,6 +237,20 @@ const writes = (
 });
 
 export const mutationAuthorizationInventory: readonly MutationAuthorization[] = [
+  ...[
+    "POST /cheese-recipes", "DELETE /cheese-recipes", "POST /dough-recipes", "DELETE /dough-recipes",
+    "POST /sauce-recipes", "DELETE /sauce-recipes", "POST /mixes", "DELETE /mixes", "POST /ingredient-batch-weights",
+  ].map((route): MutationAuthorization => {
+    const [method, path] = route.split(" ") as [MutationAuthorization["method"], string];
+    return {
+      method, path, ownership: "capability-gated", scope: "scoped", sandbox: "allowed",
+      capabilities: ["manage-inventory", "edit-production-rules"], capabilityMatch: "any",
+    };
+  }),
+  {
+    method: "POST", path: "/inventory/quality-checks", ownership: "capability-gated", scope: "scoped",
+    sandbox: "allowed", capabilities: ["manage-inventory", "manage-qc"], capabilityMatch: "any",
+  },
   ...["preview", "apply", "undo"].map((action): MutationAuthorization => ({
     method: "POST", path: `/master-data-operations/:operationId/${action}`,
     ownership: "manager-only", scope: "scoped", sandbox: "allowed", managerRole: true,
@@ -266,7 +275,7 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "POST /completed-history", "POST /field-checks/observations",
     "POST /inventory/consume-sauce-barrel", "POST /inventory/consume",
     "POST /inventory/waste-insight",
-    "POST /supervisor-pin/verify",
+    "POST /supervisor-pin/verify", "POST /supervisor-pin/renew", "POST /supervisor-pin/end",
     "POST /sync/operational-intents", "POST /sync/manual-section",
     "POST /sync/station-activity",
     "POST /sync/auto-track/claim", "POST /sync/e2e/auto-track-tick", "PUT /sync/today",
@@ -279,20 +288,18 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "POST /import-aliases", "POST /fill-missing-values", "POST /spec-import-aliases", "POST /spec-import-aliases/delete",
     "POST /spec-sheets", "DELETE /spec-sheets/:id", "POST /shipping-guides", "DELETE /shipping-guides/:id",
     "POST /merge-aliases", "POST /denied-merges", "DELETE /denied-merges", "POST /merged-away", "DELETE /merged-away",
-    "POST /master-data/health/scan", "POST /master-data/health/repair",
   ]),
   ...writes("capability-gated", "scoped", "allowed", "manage-inventory", [
-    "POST /cheese-recipes", "DELETE /cheese-recipes",
+    
     "POST /die-line-defaults", "DELETE /die-line-defaults", "POST /die-types", "POST /die-types/delete",
-    "POST /dough-recipes", "DELETE /dough-recipes", "POST /ingredients", "DELETE /ingredients", "POST /ingredients/merge",
+    "POST /ingredients", "DELETE /ingredients", "POST /ingredients/merge",
     "POST /freezer-pull-items", "DELETE /freezer-pull-items", "POST /freezer-surplus", "PUT /freezer-surplus/allocations/:runId",
     "POST /freezer-surplus/lots/:lotId/adjustments", "POST /freezer-surplus/confirmations",
     "POST /freezer-surplus/confirmations/:runId/corrections",
-    "POST /ingredient-batch-weights", "POST /mixes", "DELETE /mixes", "POST /photo-aliases",
+    "POST /photo-aliases",
     "POST /premix-sheets", "DELETE /premix-sheets/:id", "POST /cheese-sheets", "DELETE /cheese-sheets/:id",
-    "POST /sauce-recipes", "DELETE /sauce-recipes", "PATCH /inventory/items/:id/production-link",
+    "PATCH /inventory/items/:id/production-link",
     "POST /inventory/items", "PATCH /inventory/items/:id", "DELETE /inventory/items/:id",
-    "POST /inventory/quality-checks",
     "POST /inventory/count-observations", "POST /inventory/count-observations/:id/cancel",
     "POST /inventory/count-observations/:id/apply", "POST /inventory/locations",
     "PATCH /inventory/locations/:id", "DELETE /inventory/locations/:id", "POST /inventory/transfer",
@@ -336,7 +343,7 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
   ]),
   ...writes("capability-gated", "scoped", "allowed", "manage-factory-settings", [
     "PUT /factory-data", "POST /runs", "DELETE /runs/:id", "PUT /sync/:date", "DELETE /sync/:date",
-    "POST /sync/schedule-move", "POST /sync/schedule-swap",
+    "POST /sync/schedule-move", "POST /sync/schedule-swap", "POST /sync/schedule-reorder",
   ]),
   ...writes("manager-only", "live-only", "denied", "manage-staff", [
     "POST /roles", "PUT /roles/:name", "DELETE /roles/:name", "PUT /users/:userId/role",

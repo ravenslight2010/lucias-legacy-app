@@ -584,8 +584,6 @@ function startReadinessApiInstance(port: number): ReadinessApiInstance {
       API_LOAD_READINESS_INSTRUMENTATION: "1",
       API_LOAD_READINESS_OPTIONAL_DELAY_MS: "125",
       DISABLE_BACKGROUND_AUXILIARY_SCHEDULERS: "1",
-      MASTER_DATA_HEALTH_STARTUP_DELAY_MS: "21600000",
-      MASTER_DATA_HEALTH_SCAN_INTERVAL_MS: "21600000",
     },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,

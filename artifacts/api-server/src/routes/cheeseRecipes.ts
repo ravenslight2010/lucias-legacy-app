@@ -5,7 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, cheeseRecipesTable, qcWorkflowEventsTable, type CheeseRecipeRow } from "@workspace/db";
 import { SaveCheeseRecipesBody, DeleteCheeseRecipesBody } from "@workspace/api-zod";
 import { normalizeCheeseRecipe, type CheeseRecipe } from "@workspace/cheese-recipes";
-import { requireCapability } from "../middlewares/requireCapability";
+import { requireAnyCapability } from "../middlewares/requireCapability";
 import { currentScope } from "../lib/requestScope";
 import { buildRecipeQcCapture, lockRecipeQcFamily } from "../lib/recipeQcReview";
 import { writeAuditEvent } from "./auditLogs";
@@ -129,7 +129,7 @@ router.get("/cheese-recipes", async (req: Request, res: Response) => {
 
 router.post(
   "/cheese-recipes",
-  requireCapability("manage-inventory"),
+  requireAnyCapability(["manage-inventory", "edit-production-rules"]),
   async (req: Request, res: Response) => {
     const parsed = SaveCheeseRecipesBody.safeParse(req.body);
     if (!parsed.success) {
@@ -303,7 +303,7 @@ router.post(
 
 router.delete(
   "/cheese-recipes",
-  requireCapability("manage-inventory"),
+  requireAnyCapability(["manage-inventory", "edit-production-rules"]),
   async (req: Request, res: Response) => {
     const parsed = DeleteCheeseRecipesBody.safeParse(req.body);
     if (!parsed.success) {

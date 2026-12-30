@@ -266,6 +266,7 @@ async function seedLiveRunBeforeAppLoad(
  * the blank remote run.
  */
 async function stampLocalFixtureForReload(page: Page): Promise<void> {
+  const appliedMarker = `run-calc-fixture-applied-${uid()}`;
   const fixture = await page.evaluate(() => {
     const keys = Object.keys(localStorage).filter((key) =>
       key === "run-calc-day" ||
@@ -298,9 +299,13 @@ async function stampLocalFixtureForReload(page: Page): Promise<void> {
   // snapshot, not the browser's localStorage. Persist the same stamped fixture
   // before a reload or a live Mixes assertion can ask for a fresh snapshot.
   await dbSeedCanonicalDayFromPage(page);
-  await page.addInitScript((saved) => {
+  await page.addInitScript(({ saved, marker }) => {
     // Seed before React/auth/sync boot. Startup may reconcile and clear an
     // authenticated blank baseline before a normal evaluate() can win.
+    // This fixture belongs to the next reload only. Replaying it on later
+    // reloads can restore pre-lifecycle run metadata over canonical state.
+    if (sessionStorage.getItem(marker) === "applied") return;
+    sessionStorage.setItem(marker, "applied");
     const now = Date.now() + 60_000;
     try {
       for (const [key, value] of Object.entries(saved)) {
@@ -322,7 +327,7 @@ async function stampLocalFixtureForReload(page: Page): Promise<void> {
         localStorage.setItem("run-calc-runvalues-updated", JSON.stringify(updated));
       }
     } catch {}
-  }, fixture);
+  }, { saved: fixture, marker: appliedMarker });
 }
 
 async function waitForLocalRunEnded(page: Page, runId: string): Promise<void> {
@@ -375,6 +380,38 @@ async function waitForCanonicalRunField(
     const runs = result.rows[0]?.data?.dayState?.runs ?? [];
     return Boolean(runs.find((run) => run.id === runId)?.[field]);
   }, { timeout: 20_000 }).toBeTruthy();
+}
+
+async function expectConfirmedSync(page: Page, context: string): Promise<void> {
+  const button = page.getByTestId("sync-status-button");
+  try {
+    await expect(button).toHaveAttribute("aria-label", "Sync status: Confirmed", {
+      timeout: 15_000,
+    });
+  } catch {
+    const status = await button.getAttribute("aria-label").catch(() => null);
+    const transport = await button.getAttribute("title").catch(() => null);
+    await button.click().catch(() => {});
+    const fields: Record<string, string | null> = {};
+    for (const label of [
+      "Next action",
+      "Connection",
+      "Last acknowledgment",
+      "Pending writes",
+      "Failed writes",
+      "Offline actions",
+      "Operational baseline",
+    ]) {
+      fields[label] = await page.getByText(label, { exact: true })
+        .locator("..")
+        .innerText()
+        .catch(() => null);
+    }
+    throw new Error(
+      `Expected confirmed sync ${context}; status=${status}; transport=${transport}; ` +
+      `state=${JSON.stringify(fields)}`,
+    );
+  }
 }
 
 async function dbCreateMix(
@@ -548,6 +585,24 @@ function todayStr(): string {
   return localDateStr(new Date());
 }
 
+async function browserTodayStr(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const today = new Date();
+    return [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, "0"),
+      String(today.getDate()).padStart(2, "0"),
+    ].join("-");
+  });
+}
+
+function addCalendarDays(date: string, days: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days))
+    .toISOString()
+    .slice(0, 10);
+}
+
 // ── DB lifecycle ──────────────────────────────────────────────────────────────
 
 let db: Client;
@@ -571,14 +626,16 @@ test.afterAll(async () => {
   await db.end();
 });
 
-test.beforeEach(async () => {
+test.beforeEach(async ({ page }) => {
   // Each browser test signs up a fresh user, but today's live day-state is
   // factory-scoped and is written back by the app during startup and edits.
   // Clearing it per test prevents a previous test's runs (including ended
   // runs) from changing which products qualify for the next test's Mix Plan.
   // Future scheduled rows are deliberately left alone; tests that create one
   // snapshot and restore their own date-scoped fixture.
-  await db.query("DELETE FROM daily_sync WHERE date = $1", [todayStr()]);
+  await db.query("DELETE FROM daily_sync WHERE date = $1", [
+    await browserTodayStr(page),
+  ]);
 });
 
 // ── tests ─────────────────────────────────────────────────────────────────────
@@ -1099,6 +1156,30 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         runOz: 1,
         pizzasPerCase: 8,
       });
+      // The app's orphan-profile cleanup correctly removes profiles whose
+      // brand is absent from the canonical Brands directory. Seed both halves
+      // of this fixture before the next app load so browser timing cannot make
+      // the profile appear valid in one engine and orphaned in another.
+      await db.query(
+        `INSERT INTO factory_kv (scope, key, value)
+         VALUES ('live', 'run-calc-brands', jsonb_build_array($1::text))
+         ON CONFLICT (scope, key) DO NOTHING`,
+        [brand2],
+      );
+      await db.query(
+        `UPDATE factory_kv
+            SET value = value || jsonb_build_array($1::text),
+                updated_at = NOW()
+          WHERE scope = 'live' AND key = 'run-calc-brands'
+            AND jsonb_typeof(value) = 'array'
+            AND NOT (value @> jsonb_build_array($1::text))`,
+        [brand2],
+      );
+      const seededBrands = await db.query<{ value: unknown }>(
+        "SELECT value FROM factory_kv WHERE scope = 'live' AND key = 'run-calc-brands'",
+      );
+      expect(Array.isArray(seededBrands.rows[0]?.value)).toBe(true);
+      expect(seededBrands.rows[0]?.value).toContain(brand2);
       const profileListPromise = page.waitForResponse(
         (response) =>
           response.request().method() === "GET" &&
@@ -1133,13 +1214,10 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         timeout: 10_000,
       });
       // The network response arrives before the profile reconciler updates
-      // its scoped cache. When shared records are ready the status component
-      // is absent, so count first instead of auto-waiting on textContent().
-      await expect.poll(async () => {
-        const status = page.getByTestId("shared-records-status");
-        if (await status.count() === 0) return "";
-        return (await status.textContent()) ?? "";
-      }, { timeout: 20_000 }).not.toContain("Setup profiles");
+      // its scoped cache. Wait for the reconciler's positive ready signal before
+      // selecting a profile; the shared-records warning is absent when ready.
+      await expect(page.getByTestId("shared-records-profile-readiness"))
+        .toHaveAttribute("data-state", "ready", { timeout: 20_000 });
       const emptyDayStartBody = await emptyDayStartResponse.json() as {
         applied?: boolean;
         consumed?: number;
@@ -1147,7 +1225,9 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       };
       if (emptyDayStartBody.applied === true) {
         expect(emptyDayStartBody.consumed).toBe(0);
-        expect(emptyDayStartBody.lines).toBe(0);
+        // Day-start always records the three fixed supply-rate lines, even
+        // when the blank live day has no run-specific ingredient consumption.
+        expect(emptyDayStartBody.lines).toBe(3);
       } else {
         expect(emptyDayStartBody.applied).toBe(false);
       }
@@ -1218,18 +1298,50 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         runCount: 2,
       });
       await waitForCurrentRun(page, secondRunId!);
+      await expect(page.getByTestId("run-identity")).toHaveAttribute(
+        "data-run-id",
+        secondRunId!,
+      );
 
       const brandInput = page.locator('input[placeholder="Brand…"]').first();
       await brandInput.waitFor({ state: "visible", timeout: 10_000 });
       await brandInput.click();
       await brandInput.fill(brand2);
-      const addBrandOption = page.getByRole("button", {
-        name: `Add "${brand2}"`,
+      // The profile's brand was seeded into the canonical directory before
+      // app startup, so choose that existing entry instead of adding it again.
+      const existingBrandOption = page.getByRole("button", {
+        name: brand2,
         exact: true,
       });
-      await expect(addBrandOption).toBeVisible();
-      await addBrandOption.click();
+      await expect(existingBrandOption).toBeVisible();
+      await existingBrandOption.click();
       await expect(brandInput).toHaveValue(brand2);
+
+      await expect.poll(async () => page.evaluate((runId) => {
+        const day = JSON.parse(localStorage.getItem("run-calc-day") ?? "{}") as {
+          currentIndex?: number;
+          runs?: Array<{ id?: string; brand?: string }>;
+        };
+        const values = JSON.parse(localStorage.getItem(`run-calc-run-${runId}`) ?? "{}") as
+          Record<string, unknown>;
+        return {
+          selectedRunId: day.runs?.[day.currentIndex ?? 0]?.id,
+          runBrand: day.runs?.find((run) => run.id === runId)?.brand,
+          values: {
+            pep1Type: values.pep1Type,
+            pep1OzPerPizza: values.pep1OzPerPizza,
+            pizzasPerCase: values.pizzasPerCase,
+          },
+        };
+      }, secondRunId), { timeout: 20_000 }).toMatchObject({
+        selectedRunId: secondRunId,
+        runBrand: brand2,
+        values: {
+          pep1Type: ingredient,
+          pep1OzPerPizza: 1,
+          pizzasPerCase: 8,
+        },
+      });
 
       // Let the selected profile's run values reach the canonical snapshot
       // before editing cases, so a delayed profile application cannot reset
@@ -1940,9 +2052,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
     // Tomorrow in YYYY-MM-DD using the shared local-calendar helper — consistent
     // with todayStr() and the app's ?today= keying so both dates are in the same
     // time zone frame and the step-10 "switch back to today" assertion is correct.
-    const tomorrowLocal = new Date();
-    tomorrowLocal.setDate(tomorrowLocal.getDate() + 1);
-    const tomorrowStr = localDateStr(tomorrowLocal);
+    const today = await browserTodayStr(page);
+    const tomorrowStr = addCalendarDays(today, 1);
 
     const scheduledRunId = `sched-run-${suffix}`;
 
@@ -2044,8 +2155,9 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       // ── Step 7: Switch make-day to tomorrow ──────────────────────────────────
       const makeDayPicker = page.locator('[data-testid="mix-make-day"]');
       await makeDayPicker.fill(tomorrowStr);
-      // Tab away to trigger onChange (the date input fires on blur/change).
-      await makeDayPicker.press("Tab");
+      // Blur explicitly: tabbing can auto-activate the Run tab when conditional
+      // Mix Plan content changes.
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       // ── Step 8: Verify the group card for tomorrow is present ────────────────
@@ -2085,8 +2197,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       expect(rowText).not.toContain(wrongFallbackLbs.toFixed(2));
 
       // ── Step 10: Switch back to today → empty-state is restored ─────────────
-      await makeDayPicker.fill(todayStr());
-      await makeDayPicker.press("Tab");
+      await makeDayPicker.fill(today);
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       await expect(
@@ -2153,9 +2265,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
     const totalPizzas = CASES_NEEDED * PIZZAS_PER_CASE; // 800
     const expectedPullLbs = (RUN_OZ / 16) * totalPizzas; // 100.00
 
-    const tomorrowLocal = new Date();
-    tomorrowLocal.setDate(tomorrowLocal.getDate() + 1);
-    const tomorrowStr = localDateStr(tomorrowLocal);
+    const today = await browserTodayStr(page);
+    const tomorrowStr = addCalendarDays(today, 1);
 
     const scheduledRunId = `sched-ze-run-${suffix}`;
     let preExistingRow: { data: unknown; updated_at: Date } | null = null;
@@ -2248,8 +2359,10 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       // ── Step 7: Switch make-day to tomorrow (du=0) ───────────────────────────
       const makeDayPicker = page.locator('[data-testid="mix-make-day"]');
+      // Blur explicitly instead of tabbing: conditional card removal can make
+      // the next tab stop the auto-activating Run tab.
       await makeDayPicker.fill(tomorrowStr);
-      await makeDayPicker.press("Tab");
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       // ── Step 8: Verify the group card for tomorrow IS present ────────────────
@@ -2279,8 +2392,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       expect(rowText).not.toContain(((MIX_CARD_OZ / 16) * totalPizzas).toFixed(2)); // not "25.00"
 
       // ── Step 9: Switch back to today → absent again ───────────────────────────
-      await makeDayPicker.fill(todayStr());
-      await makeDayPicker.press("Tab");
+      await makeDayPicker.fill(today);
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       await expect(
@@ -3248,15 +3361,11 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
     const CASES_NEEDED = 100;
     const PIZZAS_PER_CASE = 8;
 
-    // The scheduled run is two days from today.
-    const runDateLocal = new Date();
-    runDateLocal.setDate(runDateLocal.getDate() + 2);
-    const runDateStr = localDateStr(runDateLocal);
-
-    // The "one day early" make-day is tomorrow.
-    const oneDayEarlyLocal = new Date();
-    oneDayEarlyLocal.setDate(oneDayEarlyLocal.getDate() + 1);
-    const oneDayEarlyStr = localDateStr(oneDayEarlyLocal);
+    // Use the browser's local date because the calendar and Mix Plan are
+    // evaluated in the browser's timezone, which can differ from the runner.
+    const today = await browserTodayStr(page);
+    const runDateStr = addCalendarDays(today, 2);
+    const oneDayEarlyStr = addCalendarDays(today, 1);
 
     const scheduledRunId = `sched-de-run-${suffix}`;
 
@@ -3341,7 +3450,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       // ── Scenario B: make-day = day+1 (one day early) → du=1 ≤ 1 → shown ─────
       const makeDayPicker = page.locator('[data-testid="mix-make-day"]');
       await makeDayPicker.fill(oneDayEarlyStr);
-      await makeDayPicker.press("Tab");
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       const oneDayEarlyCard = page.locator(`[data-testid="mix-plan-${runDateStr}"]`);
@@ -3361,7 +3470,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       // ── Scenario C: make-day = day+2 (run day) → du=0 ≤ 1 → shown ───────────
       await makeDayPicker.fill(runDateStr);
-      await makeDayPicker.press("Tab");
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       const runDayCard = page.locator(`[data-testid="mix-plan-${runDateStr}"]`);
@@ -3374,8 +3483,8 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       ).toBeVisible({ timeout: 5_000 });
 
       // ── Scenario D: switch back to today → absent again ───────────────────────
-      await makeDayPicker.fill(todayStr());
-      await makeDayPicker.press("Tab");
+      await makeDayPicker.fill(today);
+      await makeDayPicker.blur();
       await page.waitForTimeout(800);
 
       await expect(
@@ -3418,7 +3527,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
     // proxied release preview, the sync/authentication round-trips can put
     // the final navigation just over the suite's 60-second default; keep the
     // assertion bounded without weakening any individual wait.
-    test.setTimeout(90_000);
+    test.setTimeout(120_000);
 
     const suffix = uid();
     const username = `user_${suffix}`;
@@ -3508,19 +3617,11 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
 
       const stopBtn1 = page.getByRole("button", { name: /stop run/i });
       await stopBtn1.waitFor({ state: "visible", timeout: 10_000 });
-      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
-        "aria-label",
-        "Sync status: Confirmed",
-        { timeout: 15_000 },
-      );
+      await expectConfirmedSync(page, "before stopping the first run");
       await stopBtn1.click();
       await waitForLocalRunEnded(page, runId1);
       await waitForCanonicalRunField(runId1, "endedAt");
-      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
-        "aria-label",
-        "Sync status: Confirmed",
-        { timeout: 15_000 },
-      );
+      await expectConfirmedSync(page, "after stopping the first run");
 
       // After stopping run 1: date-group card still present (run 2 active)
       await goToMixes(page);
@@ -3551,19 +3652,11 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
       await waitForCanonicalRunField(run2Id, "startedAt");
       const stopBtn2 = page.getByRole("button", { name: /stop run/i });
       await stopBtn2.waitFor({ state: "visible", timeout: 10_000 });
-      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
-        "aria-label",
-        "Sync status: Confirmed",
-        { timeout: 15_000 },
-      );
+      await expectConfirmedSync(page, "before stopping the second run");
       await stopBtn2.click();
       await waitForLocalRunEnded(page, run2Id);
       await waitForCanonicalRunField(run2Id, "endedAt");
-      await expect(page.getByTestId("sync-status-button")).toHaveAttribute(
-        "aria-label",
-        "Sync status: Confirmed",
-        { timeout: 15_000 },
-      );
+      await expectConfirmedSync(page, "after stopping the second run");
 
       // Both runs ended → plan must be empty
       await goToMixes(page);

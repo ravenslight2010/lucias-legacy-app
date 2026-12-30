@@ -1,5 +1,6 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { isDeepStrictEqual } from "node:util";
+import { summarizeScheduledDay } from "../lib/scheduledDaySummary";
 import { hasOperationalSnapshotMutation } from "../lib/operationalSnapshotAuthority";
 import { isExactOperationalCommandRetry } from "../lib/operationalCommandIdentity";
 import {
@@ -25,13 +26,29 @@ import { currentScope, runWithScope, type Scope } from "../lib/requestScope";
 import {
   isTodayScheduleSwapAllowed,
   moveEntries,
+  reorderEntries,
   relocateValues,
   swapDateScopedScheduleState,
 } from "@workspace/schedule-move";
-import { protectRunValues, preserveAndInvalidateAutoTrackCoordination, sanitizeSyncPayload, isSyncPayloadTooLarge, capMergedResult } from "../lib/protectRunValues";
-import { mergeStagedItemsOnServer, syncHeartbeatInterval, syncHeartbeatFrame } from "@workspace/sync-contract";
+import {
+  protectRunValues,
+  preserveAndInvalidateAutoTrackCoordination,
+  sanitizeSyncPayload,
+  isSyncPayloadTooLarge,
+  capMergedResult,
+  MergedRunStateWouldBeDroppedError,
+} from "../lib/protectRunValues";
+import {
+  carryRunValueFieldVersions,
+  mergeStagedItemsOnServer,
+  stampChangedRunValueFieldVersions,
+  syncHeartbeatInterval,
+  syncHeartbeatFrame,
+} from "@workspace/sync-contract";
 import { logAuditEvent } from "./auditLogs";
 import { healNaturalPepInValues, healNaturalPepList } from "../lib/dataHeals";
+import { withPinCapabilities } from "../lib/pinUnlock";
+import { getUserCapabilities } from "../lib/roles";
 import { requireCapability, requireLiveScope } from "../middlewares/requireCapability";
 import { detectConflicts, type ConflictInfo } from "../lib/syncConflict";
 import {
@@ -229,9 +246,11 @@ type ProtectedUpsertResult = {
   retries: number;
   canonicalRevision: number;
   serverTime: number;
+  resetEpoch?: number;
   staleEpoch?: number;
   legacyRejected?: boolean;
   operationalRejected?: boolean;
+  runStateBudgetRejected?: boolean;
 };
 
 const LEGACY_SYNC_SUNSET = "Wed, 21 Oct 2026 00:00:00 GMT";
@@ -353,6 +372,12 @@ function completeSyncData(data: unknown): unknown {
     ...complete,
     syncVersion: 1,
     completeness: "complete",
+    runValueFieldVersions:
+      complete.runValueFieldVersions
+      && typeof complete.runValueFieldVersions === "object"
+      && !Array.isArray(complete.runValueFieldVersions)
+        ? complete.runValueFieldVersions
+        : {},
   };
 }
 
@@ -363,7 +388,7 @@ function materializePartialPayload(
   const merged: Record<string, unknown> = { ...baseline };
   for (const [key, value] of Object.entries(payload)) {
     if (key === "syncVersion" || key === "completeness" || key === "baseSnapshotId" || key === "resultingSnapshotId") continue;
-    if (["runValues", "runValuesUpdatedAt", "packagingProgress"].includes(key)
+    if (["runValues", "runValuesUpdatedAt", "runValueFieldVersions", "packagingProgress"].includes(key)
       && value && typeof value === "object" && !Array.isArray(value)) {
       const map = { ...((baseline[key] && typeof baseline[key] === "object" && !Array.isArray(baseline[key]))
         ? baseline[key] as Record<string, unknown> : {}) };
@@ -666,6 +691,7 @@ async function broadcast(
     outboxCursor?: number;
     force?: boolean;
     onlyClient?: SseClient;
+    resetEpoch?: number;
   } = {},
 ): Promise<void> {
   data = completeSyncData(data);
@@ -695,6 +721,12 @@ async function broadcast(
   for (const client of clients) {
     if (meta.onlyClient && client !== meta.onlyClient) continue;
     if (client.scope === scope && client.watchDate === date) {
+      // A detached broadcast can resume after /sync/reset has advanced the
+      // connection's reset epoch. Never deliver a pre-reset document to a
+      // client that has already adopted the newer reset.
+      if (typeof meta.resetEpoch === "number" && client.resetEpoch > meta.resetEpoch) {
+        continue;
+      }
       if (senderId && client.clientId === senderId) {
         // The sender adopts the canonical HTTP response rather than its own
         // SSE echo, but its connection baseline must advance in lockstep so
@@ -789,6 +821,14 @@ async function broadcast(
       }
     }
   }
+  if (!meta.onlyClient) {
+    broadcastScheduledDaysChanged(
+      senderId,
+      scope,
+      date,
+      meta.canonicalRevision ?? liveState.calculationRevision,
+    );
+  }
 }
 
 function compactPeerLiveState(
@@ -865,6 +905,43 @@ export function shouldReceiveConfigurationInvalidation(
   scope: Scope,
 ): boolean {
   return client.scope === scope && (!senderId || client.clientId !== senderId);
+}
+
+export function scheduledDaysInvalidationPayload(
+  senderId: string,
+  date: string,
+  revision: number,
+) {
+  return {
+    scheduledDaysChanged: true as const,
+    scheduledDate: date,
+    scheduledRevision: Number.isSafeInteger(revision) && revision >= 0 ? revision : 0,
+    senderId,
+  };
+}
+
+export function shouldReceiveScheduledDaysInvalidation(
+  client: Pick<SseClient, "clientId" | "scope" | "watchDate">,
+  senderId: string,
+  scope: Scope,
+  date: string,
+): boolean {
+  return client.scope === scope
+    && date > client.watchDate
+    && (!senderId || client.clientId !== senderId);
+}
+
+function broadcastScheduledDaysChanged(
+  senderId: string,
+  scope: Scope,
+  date: string,
+  revision: number,
+): void {
+  const msg = `data: ${JSON.stringify(scheduledDaysInvalidationPayload(senderId, date, revision))}\n\n`;
+  for (const client of clients) {
+    if (!shouldReceiveScheduledDaysInvalidation(client, senderId, scope, date)) continue;
+    try { client.res.write(msg); } catch {}
+  }
 }
 
 export function broadcastMasterDataChanged(
@@ -963,6 +1040,13 @@ async function dispatchSyncOutboxEvent(event: StoredSyncOutboxEvent): Promise<vo
         await broadcast(row.data, event.senderId, event.scope, event.date, {
           canonicalRevision: row.canonicalRevision,
         });
+      } else {
+        broadcastScheduledDaysChanged(
+          event.senderId,
+          event.scope,
+          event.date,
+          event.canonicalRevision,
+        );
       }
       return;
     }
@@ -1506,6 +1590,18 @@ router.get(
   },
 );
 
+function withStoredSubstitutions(payload: unknown, existing: unknown): unknown {
+  const incoming = payload as { dayState?: Record<string, unknown> } | null;
+  if (!incoming?.dayState) return payload;
+  const stored = (existing as { dayState?: Record<string, unknown> } | undefined)?.dayState;
+  const dayState = { ...incoming.dayState };
+  for (const key of ["substitutions", "substitutionLog"]) {
+    if (stored?.[key] === undefined) delete dayState[key];
+    else dayState[key] = stored[key];
+  }
+  return { ...incoming, dayState };
+}
+
 async function upsertProtected(
   date: string,
   scope: Scope,
@@ -1516,6 +1612,7 @@ async function upsertProtected(
   clientIp?: string,
   rejectLegacyComplete = false,
   timings?: { acquisitionMs: number; lockReadMs: number; transactionMs: number },
+  keepStoredSubstitutions = false,
 ): Promise<ProtectedUpsertResult> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -1634,7 +1731,10 @@ async function upsertProtected(
         // Today's row must always be additive/tombstone-driven: a new device can
         // hold a newer local marker before it receives this row, but that marker
         // must never erase other operators' scheduled or live runs.
-        const serverOwnedPayload = capPackagingManualOverrideUntil(payloadForMerge, serverTime);
+        const serverOwnedPayload = capPackagingManualOverrideUntil(
+          keepStoredSubstitutions ? withStoredSubstitutions(payloadForMerge, canonicalExisting) : payloadForMerge,
+          serverTime,
+        );
         const operationalRejected = hasOperationalSnapshotMutation(serverOwnedPayload, canonicalExisting);
         const incomingDay = isSyncRecord(serverOwnedPayload)
           && isSyncRecord(serverOwnedPayload.dayState)
@@ -1653,17 +1753,38 @@ async function upsertProtected(
           : mergeStagedItemsOnServer(incomingDay, existingDay, {
               acceptCurrentBaseSnapshot: currentBaseSnapshotValidated,
             }).conflictCount;
-        const m = completeSyncData(capMergedResult(protectRunValues(serverOwnedPayload, canonicalExisting, {
-          allowRunListReplacement: date > clientTodayDate,
-          // The exact locked snapshot is the causal ordering signal for
-          // versioned writes. Changed run values from that base are accepted
-          // regardless of client clock order and receive a server-time stamp.
-          acceptCurrentBaseRunValueEdits: currentBaseSnapshotValidated,
-          nowMs: serverTime,
-          enforceOperationalAuthority: true,
-        }))) as Record<string, any>;
-        canonicalizePepNames(m);
-        applyResetBoundary(m, existing?.data, date === clientTodayDate);
+        let m: Record<string, any>;
+        try {
+          const protectedData = completeSyncData(capMergedResult(
+            protectRunValues(serverOwnedPayload, canonicalExisting, {
+              allowRunListReplacement: date > clientTodayDate,
+              // The exact locked snapshot is the causal ordering signal for
+              // versioned writes. Changed run values from that base are accepted
+              // regardless of client clock order and receive a server-time stamp.
+              acceptCurrentBaseRunValueEdits: currentBaseSnapshotValidated,
+              nowMs: serverTime,
+              enforceOperationalAuthority: true,
+            }),
+            { rejectIfRunStateWouldBeDropped: true },
+          )) as Record<string, any>;
+          canonicalizePepNames(protectedData);
+          applyResetBoundary(protectedData, existing?.data, date === clientTodayDate);
+          m = capMergedResult(
+            stampChangedRunValueFieldVersions(canonicalExisting, protectedData),
+            { rejectIfRunStateWouldBeDropped: true },
+          ) as Record<string, any>;
+        } catch (error) {
+          if (!(error instanceof MergedRunStateWouldBeDroppedError)) throw error;
+          return {
+            data: canonicalExisting ?? completeSyncData(emptySyncData(date)),
+            wrote: false,
+            partialFallback: false,
+            retries: attempt,
+            canonicalRevision: existing?.canonicalRevision ?? 0,
+            serverTime,
+            runStateBudgetRejected: true,
+          };
+        }
         const changed = currentSnapshotId !== syncSnapshotId(m);
         const canonicalRevision = (existing?.canonicalRevision ?? 0) + (changed ? 1 : 0);
         let inventoryChanged = false;
@@ -1726,6 +1847,7 @@ async function upsertProtected(
           retries: attempt,
           canonicalRevision,
           serverTime,
+          resetEpoch: serverEpoch,
         };
         });
       } finally {
@@ -1914,6 +2036,12 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
       reasonCode: "SYNC_PAYLOAD_TOO_LARGE",
     }); return;
   }
+  // Substitutions are limited to supervisors, managers and QC managers, the
+  // roles holding review-incidents. Other writers keep the stored list.
+  const day = (sanitized as { dayState?: Record<string, unknown> }).dayState;
+  const keepStoredSubstitutions = !!day
+    && ("substitutions" in day || "substitutionLog" in day)
+    && !(await withPinCapabilities(req, req.userId ? await getUserCapabilities(req.userId) : [])).includes("review-incidents");
   const sanitizedBytes = Buffer.byteLength(JSON.stringify(sanitized));
   const legacyUnversionedComplete = isLegacyUnversionedComplete(sanitized);
   if (legacyUnversionedComplete) setLegacySyncUpgradeHeaders(res);
@@ -1928,10 +2056,30 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
     req.ip,
     legacyCompleteWritesRejected(),
     timings,
+    keepStoredSubstitutions,
   );
   if (result.staleEpoch !== undefined) {
     res.setHeader("X-Sync-Response", "stale");
     res.json(await staleEpochResponse(scope, result.staleEpoch));
+    return;
+  }
+  if (result.runStateBudgetRejected) {
+    res.setHeader("X-Sync-Response", "run-state-too-large");
+    res.setHeader("X-Sync-Convergence", "rejected");
+    recordSyncPut({
+      mode: incomingMode,
+      outcome: "rejected",
+      runsBucket: syncRunCountBucket(sanitized),
+      sanitizedBytes,
+      wireBytes: requestWireBytes,
+      durationMs: performance.now() - telemetryStartedAt,
+    });
+    res.status(409).json({
+      ok: false,
+      error: "The merged sync data exceeds the storage limit. No run data was changed; remove unused saved data and retry.",
+      code: "SYNC_RUN_STATE_BUDGET_EXCEEDED",
+      canonicalRevision: result.canonicalRevision,
+    });
     return;
   }
   if (result.legacyRejected) {
@@ -1953,7 +2101,17 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
   const merged = result.data;
   // Broadcast the merged result (not the raw push) so peers converge on the same
   // protected state the row was written with.
-  if (result.wrote) await broadcast(merged, senderId, scope, today, result);
+  // The database write above is the acknowledgement boundary. Do not hold the
+  // writer's HTTP response open while fanning out the SSE projection: broadcast
+  // computes station activity from a second set of database reads and can be
+  // delayed behind another concurrent sync writer. The sender already receives
+  // the canonical payload below, and peers can consume the broadcast when it
+  // completes.
+  if (result.wrote) {
+    void broadcast(merged, senderId, scope, today, result).catch((error) => {
+      req.log.warn({ err: error, event: "sync_broadcast" }, "Sync peer broadcast failed");
+    });
+  }
   if (result.inventoryChanged) broadcastInventoryChange(senderId, scope);
   const snapshotId = merged === null ? undefined : syncSnapshotId(merged);
   res.setHeader("X-Sync-Response", !result.partialFallback && snapshotId !== undefined && requestedId === snapshotId
@@ -1993,11 +2151,20 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
     durationMs: performance.now() - telemetryStartedAt,
   });
   if (legacyUnversionedComplete) recordLegacySyncWrite("accepted");
+  // Keep the write response independent of the optional station-activity
+  // evidence lookup. That evidence enriches peer frames; it is not required to
+  // acknowledge the canonical day-state write and must not make a client wait
+  // on a contended pool checkout.
   const liveState = merged
-    ? await computeServerLiveStateWithStationActivity(
-        merged, result.serverTime, result.canonicalRevision, scope, today,
-      )
+    ? computeServerLiveState(merged, result.serverTime, result.canonicalRevision)
     : null;
+  // Station activity is optional enrichment. The write acknowledgment must
+  // not replace a still-fresh client projection with a projection whose
+  // activity field is unavailable because the non-blocking evidence read was
+  // intentionally skipped.
+  const operationalProjection = liveState?.operationalProjection?.stationActivity != null
+    ? liveState.operationalProjection
+    : undefined;
   // Fixed names, numeric durations, no document identities or payload values.
   // acquisition includes BEGIN; lock-read includes its SQL round trips.
   const boundedDuration = (ms: number) => Math.min(600_000, Math.max(0, ms)).toFixed(1);
@@ -2009,7 +2176,7 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
   ].join(", "));
   res.json({
     ...responseBody,
-    operationalProjection: liveState?.operationalProjection ?? null,
+    ...(operationalProjection ? { operationalProjection } : {}),
     serverTime: result.serverTime,
     canonicalRevision: result.canonicalRevision,
   });
@@ -2390,7 +2557,7 @@ router.post("/sync/manual-section", async (req: Request, res: Response): Promise
         return { status: 409, data: current, revision: currentRevision, duplicate: false, serverTime, rejectionCode: "section_changed" };
       }
     }
-    const next = JSON.parse(JSON.stringify(current)) as Record<string, any>;
+    let next = JSON.parse(JSON.stringify(current)) as Record<string, any>;
     const updatedRunValues = { ...(next.runValues?.[runId] ?? {}), ...effectiveValues };
     if (stockUpdates.length) updatedRunValues.applicatorStockInitialized = true;
     if (hasSauceStockUpdate) updatedRunValues.sauceStockInitialized = true;
@@ -2433,6 +2600,7 @@ router.post("/sync/manual-section", async (req: Request, res: Response): Promise
         },
       };
     }
+    next = stampChangedRunValueFieldVersions(current, next) as Record<string, any>;
     const revision = currentRevision + 1;
     if (existing) {
       await tx.update(dailySyncTable).set({ data: next, canonicalRevision: revision, updatedAt: new Date() })
@@ -3186,35 +3354,35 @@ router.post("/sync/e2e/auto-track-tick", async (req: Request, res: Response): Pr
 
 router.get("/sync/scheduled", async (req: Request, res: Response): Promise<void> => {
   const includeRuns = req.query.include === "runs";
+  // `includeToday=1` lets the schedule board show the live day as its first
+  // column. Without it the response is unchanged: only days after today.
+  const includeToday = req.query.includeToday === "1";
+  const from = typeof req.query.from === "string" && isValidDate(req.query.from) ? req.query.from : null;
+  const to = typeof req.query.to === "string" && isValidDate(req.query.to) ? req.query.to : null;
   // "Future" is relative to the CLIENT's local date (see clientToday): filtering
   // by the server's UTC date would make a user behind UTC lose their local
   // "tomorrow" a day early.
+  const today = clientToday(req);
+  const lowerBound = includeToday ? gte(dailySyncTable.date, today) : gt(dailySyncTable.date, today);
+  // The board sends a bounded week explicitly and needs past days within that
+  // window. Keep the legacy future-only default for unbounded requests.
+  const hasExplicitRange = from !== null && to !== null;
+  const conditions = [
+    ...(hasExplicitRange ? [] : [lowerBound]),
+    eq(dailySyncTable.scope, currentScope()),
+  ];
+  if (from) conditions.push(gte(dailySyncTable.date, from));
+  if (to) conditions.push(lte(dailySyncTable.date, to));
   const rows = await db
     .select()
     .from(dailySyncTable)
-    .where(and(gt(dailySyncTable.date, clientToday(req)), eq(dailySyncTable.scope, currentScope())))
+    .where(and(...conditions))
     .orderBy(asc(dailySyncTable.date));
 
   res.json(
-    rows.map(r => {
-      const data = r.data as any;
-      const runs: Array<{ brand: string; flavor: string }> = data?.dayState?.runs ?? [];
-
-      const runValues: Record<string, any> = data?.runValues ?? {};
-      const base: Record<string, unknown> = {
-        date: r.date,
-        runCount: runs.length,
-      };
-      if (includeRuns) {
-        base.runs = runs.map((run: any) => ({
-          id: run.id ?? "",
-          brand: run.brand ?? "",
-          flavor: run.flavor ?? "",
-          casesNeeded: runValues[run.id]?.casesNeeded ?? 0,
-          dieType: runValues[run.id]?.dieType ?? "",
-        }));
-      }
-      return base;
+    rows.map((r) => {
+      const summary = summarizeScheduledDay(r.date, r.data, r.canonicalRevision ?? 0, includeRuns);
+      return summary;
     })
   );
 });
@@ -3463,6 +3631,11 @@ router.post(
           stagedItems: destinationStagedNext,
           stagedItemVersions: destinationStagedVersionsNext,
         };
+        nextSource = stampChangedRunValueFieldVersions(sourceDocument, nextSource);
+        nextDestination = stampChangedRunValueFieldVersions(
+          carryRunValueFieldVersions(destinationDocument, sourceDocument, moved.idMap),
+          nextDestination,
+        );
 
         const sourceRemoved = moved.source.length === 0;
         const nextSourceRevision = currentSourceRevision + 1;
@@ -3522,6 +3695,8 @@ router.post(
       } else if (result.kind === "started-run") {
         res.status(409).json({ error: "A run that has started cannot be moved", code: "SCHEDULE_RUN_ALREADY_STARTED" });
       } else {
+        broadcastScheduledDaysChanged(senderId, scope, sourceDate, result.sourceRevision);
+        broadcastScheduledDaysChanged(senderId, scope, destinationDate, result.destinationRevision);
         res.json({
           moved: true,
           sourceRemoved: result.sourceRemoved,
@@ -3533,6 +3708,123 @@ router.post(
     } catch (error) {
       req.log.error({ err: error }, "Failed to move scheduled runs");
       res.status(500).json({ error: "Failed to move scheduled runs" });
+    }
+  },
+);
+
+// Reorder the runs of one FUTURE scheduled day. Today's order is changed through
+// the live day-state path (the Run tab), so today and past dates are refused here.
+router.post(
+  "/sync/schedule-reorder",
+  requireCapability("manage-factory-settings"),
+  async (req: Request, res: Response): Promise<void> => {
+    const body = req.body as Record<string, unknown> | null;
+    const date = body?.date;
+    const expectedRevision = body?.expectedRevision;
+    const expectedEpoch = body?.resetEpoch;
+    const orderedIds = body?.orderedRunIds;
+    const senderId = typeof body?.senderId === "string" ? body.senderId.slice(0, 160) : "";
+    if (
+      typeof date !== "string" || !isValidDate(date)
+      || !Number.isSafeInteger(expectedRevision) || Number(expectedRevision) < 0
+      || !Number.isSafeInteger(expectedEpoch) || Number(expectedEpoch) < 0
+      || !Array.isArray(orderedIds)
+      || orderedIds.length === 0
+      || orderedIds.length > 100
+      || !orderedIds.every((id) => typeof id === "string" && /^[A-Za-z0-9:_-]{1,160}$/.test(id))
+    ) {
+      res.status(400).json({ error: "Invalid schedule reorder request" });
+      return;
+    }
+
+    const scope = currentScope();
+    const nowMs = Date.now();
+    const today = facilityDate(nowMs);
+    if (date <= today) {
+      res.status(400).json({ error: "Only future days can be reordered here", code: "SCHEDULE_DATE_NOT_FUTURE" });
+      return;
+    }
+
+    try {
+      const result = await db.transaction(async (tx) => {
+        await tx.insert(dataResetTable).values({ scope, epoch: 0, resetAt: new Date(nowMs) })
+          .onConflictDoNothing();
+        const [reset] = await tx.select().from(dataResetTable)
+          .where(eq(dataResetTable.scope, scope)).for("update");
+        if ((reset?.epoch ?? 0) !== Number(expectedEpoch)) return { kind: "stale-epoch" as const };
+
+        const [row] = await tx.select().from(dailySyncTable)
+          .where(and(eq(dailySyncTable.scope, scope), eq(dailySyncTable.date, date)))
+          .for("update");
+        if (!row) return { kind: "missing" as const };
+        const currentRevision = row.canonicalRevision ?? 0;
+        if (currentRevision !== Number(expectedRevision)) {
+          return { kind: "revision-conflict" as const, revision: currentRevision };
+        }
+
+        const document = completeSyncData(row.data);
+        if (
+          !document || typeof document !== "object" || Array.isArray(document)
+          || !isSyncRecord((document as Record<string, unknown>).dayState)
+        ) return { kind: "invalid" as const };
+        const doc = document as Record<string, unknown>;
+        const day = doc.dayState as Record<string, unknown>;
+        const rawRuns = Array.isArray(day.runs) ? day.runs : [];
+        if (rawRuns.some((run) => !isSyncRecord(run) || typeof run.id !== "string")) {
+          return { kind: "invalid" as const };
+        }
+        const runs = rawRuns as Array<Record<string, unknown> & { id: string }>;
+        if (runs.some((run) => run.startedAt != null || run.endedAt != null)) {
+          return { kind: "started-run" as const };
+        }
+        const reordered = reorderEntries(runs, orderedIds as string[]);
+        if (!reordered) return { kind: "selection-changed" as const };
+
+        // Keep the current-run pointer on the same run after the move.
+        const currentIndex = typeof day.currentIndex === "number" ? day.currentIndex : 0;
+        const pointed = runs[currentIndex];
+        const nextIndex = pointed ? Math.max(0, reordered.indexOf(pointed)) : 0;
+        const next = {
+          ...doc,
+          dayState: { ...day, runs: reordered, currentIndex: nextIndex, date },
+        };
+        const canonical = completeSyncData(next) as Record<string, unknown>;
+        const nextRevision = currentRevision + 1;
+        await tx.update(dailySyncTable).set({
+          data: canonical as any,
+          canonicalRevision: nextRevision,
+          updatedAt: new Date(nowMs),
+        }).where(and(eq(dailySyncTable.scope, scope), eq(dailySyncTable.date, date)));
+        await replaceFreezerAlertProjection(tx, scope, date, canonical);
+        await appendSyncOutboxEvent(tx, {
+          kind: "day-state", scope, date, senderId, canonicalRevision: nextRevision,
+        });
+        return { kind: "reordered" as const, revision: nextRevision };
+      });
+
+      if (result.kind === "stale-epoch") {
+        res.status(409).json({ error: "The schedule changed during reset", code: "SYNC_RESET_CHANGED" });
+      } else if (result.kind === "missing") {
+        res.status(404).json({ error: "That scheduled day is no longer available", code: "SCHEDULE_DAY_NOT_FOUND" });
+      } else if (result.kind === "revision-conflict") {
+        res.status(409).json({
+          error: "The day changed before the new order could be saved",
+          code: "SCHEDULE_REVISION_CONFLICT",
+          revision: result.revision,
+        });
+      } else if (result.kind === "invalid") {
+        res.status(409).json({ error: "That scheduled day could not be safely reordered", code: "SCHEDULE_DAY_INVALID" });
+      } else if (result.kind === "started-run") {
+        res.status(409).json({ error: "A day with a started run cannot be reordered here", code: "SCHEDULE_RUN_ALREADY_STARTED" });
+      } else if (result.kind === "selection-changed") {
+        res.status(409).json({ error: "The runs on that day changed; reload and try again", code: "SCHEDULE_RUN_SELECTION_CHANGED" });
+      } else {
+        broadcastScheduledDaysChanged(senderId, scope, date, result.revision);
+        res.json({ reordered: true, revision: result.revision });
+      }
+    } catch (error) {
+      req.log.error({ err: error }, "Failed to reorder scheduled runs");
+      res.status(500).json({ error: "Failed to reorder scheduled runs" });
     }
   },
 );
@@ -3667,8 +3959,24 @@ router.post(
           sourceDate,
           destinationDate,
         );
-        const nextSource = completeSyncData(swapped.left) as Record<string, unknown>;
-        const nextDestination = completeSyncData(swapped.right) as Record<string, unknown>;
+        const sourceDocument = sourceData as Record<string, unknown>;
+        const destinationDocument = destinationData as Record<string, unknown>;
+        const allRunIds = new Set([
+          ...Object.keys(isSyncRecord(sourceDocument.runValues) ? sourceDocument.runValues : {}),
+          ...Object.keys(isSyncRecord(destinationDocument.runValues) ? destinationDocument.runValues : {}),
+        ]);
+        const swappedSourceBase = carryRunValueFieldVersions(sourceData, destinationData,
+          [...allRunIds].map((id) => ({ from: id, to: id })));
+        const swappedDestinationBase = carryRunValueFieldVersions(destinationData, sourceData,
+          [...allRunIds].map((id) => ({ from: id, to: id })));
+        const nextSource = stampChangedRunValueFieldVersions(
+          swappedSourceBase,
+          completeSyncData(swapped.left),
+        );
+        const nextDestination = stampChangedRunValueFieldVersions(
+          swappedDestinationBase,
+          completeSyncData(swapped.right),
+        );
         const sourceChanged = syncSnapshotId(sourceData) !== syncSnapshotId(nextSource);
         const destinationChanged = syncSnapshotId(destinationData) !== syncSnapshotId(nextDestination);
         const nextSourceRevision = currentSourceRevision + (sourceChanged ? 1 : 0);
@@ -3732,6 +4040,8 @@ router.post(
           code: "SCHEDULE_DAY_INVALID",
         });
       } else {
+        broadcastScheduledDaysChanged(senderId, scope, sourceDate, result.sourceRevision);
+        broadcastScheduledDaysChanged(senderId, scope, destinationDate, result.destinationRevision);
         res.json({
           swapped: true,
           sourceRevision: result.sourceRevision,
@@ -3810,7 +4120,7 @@ router.get("/sync/:date", async (req: Request<{ date: string }>, res: Response):
     .select()
     .from(dailySyncTable)
     .where(and(eq(dailySyncTable.date, date), eq(dailySyncTable.scope, currentScope())));
-  const data = row?.data ?? null;
+  const data = row?.data == null ? null : completeSyncData(row.data);
   res.setHeader("X-Sync-Canonical-Revision", String(row?.canonicalRevision ?? 0));
   res.setHeader("X-Sync-Server-Time", String(Date.now()));
   if (unchangedResponse(res, data, requestedSnapshot(req))) return;
@@ -3859,6 +4169,17 @@ router.put(
   if (result.staleEpoch !== undefined) {
     res.setHeader("X-Sync-Response", "stale");
     res.json(await staleEpochResponse(scope, result.staleEpoch));
+    return;
+  }
+  if (result.runStateBudgetRejected) {
+    res.setHeader("X-Sync-Response", "run-state-too-large");
+    res.setHeader("X-Sync-Convergence", "rejected");
+    res.status(409).json({
+      ok: false,
+      error: "The merged sync data exceeds the storage limit. No run data was changed; remove unused saved data and retry.",
+      code: "SYNC_RUN_STATE_BUDGET_EXCEEDED",
+      canonicalRevision: result.canonicalRevision,
+    });
     return;
   }
   if (result.legacyRejected) {
@@ -3911,11 +4232,25 @@ router.delete("/sync/:date", requireCapability("manage-factory-settings"), async
   // Use server date (not client-supplied ?today=) so the past-date guard cannot be bypassed
   if (date <= todayStr()) { res.status(400).json({ error: "Cannot delete today or past days" }); return; }
   const scope = currentScope();
-  await db.transaction(async (tx) => {
+  const senderId = req.header("x-client-id") ?? "";
+  const revision = await db.transaction(async (tx) => {
+    const [row] = await tx.select().from(dailySyncTable)
+      .where(and(eq(dailySyncTable.date, date), eq(dailySyncTable.scope, scope)))
+      .for("update");
     await deleteFreezerAlertProjection(tx, scope, date);
     await tx.delete(dailySyncTable)
       .where(and(eq(dailySyncTable.date, date), eq(dailySyncTable.scope, scope)));
+    const nextRevision = (row?.canonicalRevision ?? 0) + 1;
+    await appendSyncOutboxEvent(tx, {
+      kind: "day-state",
+      scope,
+      date,
+      senderId,
+      canonicalRevision: nextRevision,
+    });
+    return nextRevision;
   });
+  broadcastScheduledDaysChanged(senderId, scope, date, revision);
   res.json({ ok: true });
 });
 
@@ -4322,12 +4657,15 @@ export async function runAutoTrackServerTicks(opts: {
             data = attachServerOwnedAutoTrackClaim(data, claim, nowMs);
           }
         }
-        if (locked) await tx.update(dailySyncTable).set({
-          data: data as any,
-          canonicalRevision,
-          updatedAt: new Date(serverTime),
-        })
-          .where(and(eq(dailySyncTable.date, row.date), eq(dailySyncTable.scope, scope)));
+        if (locked) {
+          data = stampChangedRunValueFieldVersions(stored, data);
+          await tx.update(dailySyncTable).set({
+            data: data as any,
+            canonicalRevision,
+            updatedAt: new Date(serverTime),
+          })
+            .where(and(eq(dailySyncTable.date, row.date), eq(dailySyncTable.scope, scope)));
+        }
         if (locked) await replaceFreezerAlertProjection(tx, scope, row.date, data);
         if (acceptedHere > 0) {
           await appendSyncOutboxEvent(tx, {

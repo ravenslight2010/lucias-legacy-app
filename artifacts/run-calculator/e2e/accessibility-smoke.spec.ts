@@ -942,11 +942,14 @@ test.describe("accessibility smoke", () => {
         && focused.matches('button[data-day]:not([disabled])')
         && focused.getAttribute("data-day") !== previousDate;
     }, selectedDate)).toBe(true);
-    // WebKit does not synthesize native button activation from Return after
-    // DayPicker moves focus; Space is the standard activation key for a button.
-    await page.keyboard.press(
-      testInfo.project.name.endsWith("webkit") ? "Space" : "Enter",
-    );
+    // Linux/macOS WebKit needs Space for native button activation after
+    // DayPicker moves focus. Windows WebKit kept focus on the next day but did
+    // not activate it with Space, so use the other standard button key there.
+    const activationKey =
+      testInfo.project.name.endsWith("webkit") && process.platform !== "win32"
+        ? "Space"
+        : "Enter";
+    await page.keyboard.press(activationKey);
     await expect(scheduleDateTrigger).not.toHaveAttribute(
       "data-date-value",
       initialDate ?? "",
@@ -1086,9 +1089,10 @@ test.describe("accessibility smoke", () => {
     await operatorPage.reload({ waitUntil: "domcontentloaded" });
     await operatorPage.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await operatorPage.getByRole("button", { name: "More" }).click();
+    // Schedule opens as a read-only week board for everyone signed in.
     await expect(
       operatorPage.getByRole("menuitem", { name: "Schedule", exact: true }),
-    ).toHaveCount(0);
+    ).toBeVisible();
     await operatorPage.getByRole("menuitem", { name: "Summary", exact: true }).click();
     const operatorTimeline = operatorPage.getByTestId("day-timeline");
     await expect(operatorTimeline).toBeVisible();
@@ -1229,7 +1233,9 @@ test.describe("accessibility smoke", () => {
         ["net::ERR_ABORTED", "Load request cancelled"].includes(code)
         && (
           ((requestPhase === "persistence reload" || navigationRequests.has(request)) && (
-            (request.method() === "GET" && pathname === "/api/sync/events")
+            (request.method() === "GET" && (
+              pathname === "/api/sync/events" || reloadSensitivePaths.has(pathname)
+            ))
             || (pathname === "/api/factory-data" && ["GET", "PUT"].includes(request.method()))
             || (request.method() === "GET" && pathname === "/api/incidents/actionable-count")
           ))
@@ -1673,7 +1679,6 @@ test.describe("accessibility smoke", () => {
     await page.getByRole("button", { name: "More" }).click();
     await expect(page.getByRole("menuitem", { name: "Schedule", exact: true })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Staff roster", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("menuitem", { name: "Manager action queue", exact: true })).toHaveCount(0);
     await page.getByRole("menuitem", { name: "Schedule", exact: true }).click();
 
     const scheduledDaysDialog = page.getByRole("dialog", { name: "Scheduled Days" });
@@ -1714,13 +1719,13 @@ test.describe("accessibility smoke", () => {
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await page.getByRole("button", { name: "More" }).click();
     await expect(page.getByRole("menuitem", { name: "Staff roster", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("menuitem", { name: "Manager action queue", exact: true })).toHaveCount(0);
     await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
     const timeline = page.getByTestId("day-timeline");
     await expect(timeline).toBeVisible();
     await expect(timeline).toContainText("Break 1 · 30 min");
     await expect(timeline).toContainText("Break 2 · 30 min");
     await expect(timeline).toContainText("Break 3 · 30 min");
+    await expect(page.getByTestId("manager-action-queue")).toHaveCount(0);
   });
 
   test("supervisors can review field checks without physical-device attestation controls", async ({ page }) => {

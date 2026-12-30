@@ -57,6 +57,8 @@ describe("retained local record review", () => {
   it("shows a plain-language summary, hides raw contents, and removes only the selected device copy", () => {
     render(<SharedRecordsStatus />);
 
+    expect(screen.getByTestId("shared-records-profile-readiness").getAttribute("data-state"))
+      .toBe("ready");
     expect(screen.getByText("2 saved local items to review")).toBeTruthy();
     expect(screen.getByText("Older device history")).toBeTruthy();
     expect(screen.getByText("Saved record on this device. Date: 2026-01-01.")).toBeTruthy();

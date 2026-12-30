@@ -9,6 +9,7 @@ import router from "./routes";
 import { logger } from "./lib/logger";
 import { enhancedErrorMessages } from "./middlewares/errorMessagesEnhanced";
 import { httpSecurityHeaders } from "./middlewares/httpSecurity";
+import { configureTrustedProxy } from "./middlewares/proxyTrust";
 import { isHealthProbePath, observabilityMiddleware } from "./lib/observability";
 
 // CORS is scoped to known workspace dev/preview origins plus any configured
@@ -56,6 +57,11 @@ function buildCorsOptions(): cors.CorsOptions {
 
 const app: Express = express();
 
+// Windows LAN installs put Caddy on the public interface and bind this API
+// listener to loopback. Trust only a loopback reverse proxy when explicitly
+// configured; never trust an arbitrary X-Forwarded-For value from LAN clients.
+configureTrustedProxy(app, process.env.TRUST_PROXY);
+
 app.use(
   pinoHttp({
     logger,
@@ -102,8 +108,11 @@ app.use("/api", router);
 // Guarded to production only so integration tests (which import app.ts) are
 // never affected by the catch-all route.
 if (process.env.NODE_ENV === "production") {
-  const WEB_DIST = path.resolve(process.cwd(), "artifacts/run-calculator/dist/public");
-  if (existsSync(WEB_DIST)) {
+  const WEB_DIST = [
+    path.resolve(process.cwd(), "artifacts/run-calculator/dist/public"),
+    path.resolve(process.cwd(), "../run-calculator/dist/public"),
+  ].find((candidate) => existsSync(candidate));
+  if (WEB_DIST) {
     app.use(express.static(WEB_DIST, {
       index: "index.html",
       setHeaders: setAppShellCacheHeaders,

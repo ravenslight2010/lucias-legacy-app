@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   isTodayScheduleSwapAllowed,
   moveEntries,
+  reorderEntries,
   relocateValues,
   swapDateScopedScheduleState,
 } from "./index";
@@ -194,5 +195,36 @@ describe("isTodayScheduleSwapAllowed", () => {
 
   it("fails closed when the configured time zone is invalid and a run has started", () => {
     expect(isTodayScheduleSwapAllowed(runs, Date.now(), "Not/AZone")).toBe(false);
+  });
+});
+
+describe("reorderEntries", () => {
+  const runs: Run[] = [
+    { id: "a", brand: "X", imported: true },
+    { id: "b", brand: "Y" },
+    { id: "c", brand: "Z" },
+  ];
+
+  it("returns the same entry objects in the requested order", () => {
+    const out = reorderEntries(runs, ["c", "a", "b"]);
+    expect(out?.map((r) => r.id)).toEqual(["c", "a", "b"]);
+    expect(out?.[1]).toBe(runs[0]);
+  });
+
+  it("rejects a list that drops, adds or repeats an id", () => {
+    expect(reorderEntries(runs, ["a", "b"])).toBeNull();
+    expect(reorderEntries(runs, ["a", "b", "c", "d"])).toBeNull();
+    expect(reorderEntries(runs, ["a", "a", "b"])).toBeNull();
+    expect(reorderEntries(runs, ["a", "b", "x"])).toBeNull();
+  });
+
+  it("rejects duplicate ids already in the source", () => {
+    expect(reorderEntries([runs[0], runs[0]], ["a", "a"])).toBeNull();
+  });
+
+  it("leaves the input untouched", () => {
+    const copy = runs.map((r) => ({ ...r }));
+    reorderEntries(runs, ["c", "b", "a"]);
+    expect(runs).toEqual(copy);
   });
 });

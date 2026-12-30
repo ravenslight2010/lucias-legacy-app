@@ -181,6 +181,7 @@ const SENSITIVE_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["post", "/auth/forgot-password"],
   ["post", "/auth/reset-password"],
   ["get", "/auth/username-available"],
+  ["get", "/auth/sandbox-available"],
 ] as const;
 
 describe("authRateLimit is wired onto every sensitive auth route", () => {

@@ -1,12 +1,9 @@
 import { IdentifyInventoryPhotoBody } from "@workspace/api-zod";
 import * as z from "zod";
+import { MAX_IMAGE_BASE64_CHARS, clampConfidence, validatePhotoBody } from "./photoVision";
 
-// Cost/abuse guards for the paid AI vision endpoint. The API is unauthenticated,
-// so cap how large each request can be before it reaches the model.
-// Base64 inflates by ~33%, so ~8M chars ≈ a ~6 MB source image — far above any
-// normal phone photo, while staying under the 10mb express.json body limit so we
-// return a clean 413 here instead of a parser error.
-export const MAX_IMAGE_BASE64_CHARS = 8_000_000;
+export { MAX_IMAGE_BASE64_CHARS };
+
 export const MAX_CANDIDATES = 1000;
 
 export type PhotoGuessOut = {
@@ -55,9 +52,7 @@ export function sanitizeGuesses(
       (g.category ?? "").trim().toLowerCase() === "packaging" ? "packaging" : "ingredient";
     let matchedKey = g.matchedKey ?? null;
     if (matchedKey != null && !candidateKeys.has(matchedKey)) matchedKey = null;
-    let confidence = g.confidence ?? 0;
-    if (!Number.isFinite(confidence)) confidence = 0;
-    confidence = Math.max(0, Math.min(1, confidence));
+    const confidence = clampConfidence(g.confidence);
     out.push({ name, qty, unit, category, matchedKey, confidence });
   }
   return out;
@@ -73,20 +68,12 @@ export type PhotoValidationResult =
 // Returns the parsed payload plus the candidate key set on success, or the
 // HTTP status + error message the route should respond with on failure.
 export function validateIdentifyPhotoBody(body: unknown): PhotoValidationResult {
-  const parsed = IdentifyInventoryPhotoBody.safeParse(body);
-  if (!parsed.success) {
-    return { ok: false, status: 400, error: parsed.error.message };
-  }
-  const { imageBase64, candidates } = parsed.data;
-  if (!imageBase64 || imageBase64.length < 16) {
-    return { ok: false, status: 400, error: "imageBase64 required" };
-  }
-  if (imageBase64.length > MAX_IMAGE_BASE64_CHARS) {
-    return { ok: false, status: 413, error: "Image too large" };
-  }
+  const checked = validatePhotoBody(IdentifyInventoryPhotoBody, body);
+  if (!checked.ok) return checked;
+  const { candidates } = checked.data;
   if (candidates && candidates.length > MAX_CANDIDATES) {
     return { ok: false, status: 400, error: `Too many candidates (max ${MAX_CANDIDATES})` };
   }
   const candidateKeys = new Set((candidates ?? []).map((c) => c.key));
-  return { ok: true, data: parsed.data, candidateKeys };
+  return { ok: true, data: checked.data, candidateKeys };
 }

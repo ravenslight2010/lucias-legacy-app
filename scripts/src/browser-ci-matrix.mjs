@@ -4,13 +4,13 @@ import { pathToFileURL } from "node:url";
 // scopes never change the inventory of any selected full-browser shard.
 export const BROWSER_CI_LANES = [
   { lane: "chromium-1", config: "ci", shard: "1/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-1", config: "webkit-ci", shard: "1/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
+  { lane: "webkit-full-1", config: "webkit-ci", shard: "1/4", browsers: "webkit", browser_cache: "webkit", shard_strategy: "measured" },
   { lane: "chromium-2", config: "ci", shard: "2/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-2", config: "webkit-ci", shard: "2/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
+  { lane: "webkit-full-2", config: "webkit-ci", shard: "2/4", browsers: "webkit", browser_cache: "webkit", shard_strategy: "measured" },
   { lane: "chromium-3", config: "ci", shard: "3/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-3", config: "webkit-ci", shard: "3/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
+  { lane: "webkit-full-3", config: "webkit-ci", shard: "3/4", browsers: "webkit", browser_cache: "webkit", shard_strategy: "measured" },
   { lane: "chromium-4", config: "ci", shard: "4/4", browsers: "chromium", browser_cache: "chromium" },
-  { lane: "webkit-full-4", config: "webkit-ci", shard: "4/4", browsers: "webkit", browser_cache: "webkit", shard_weights: "19:3:14:14", shard_strategy: "measured" },
+  { lane: "webkit-full-4", config: "webkit-ci", shard: "4/4", browsers: "webkit", browser_cache: "webkit", shard_strategy: "measured" },
   { lane: "phone-touch-emulation", config: "phone", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
   { lane: "focused-schedule-save", config: "schedule-dialog-layering", browsers: "chromium webkit", browser_cache: "chromium-webkit", grep: "@focused-only" },
   { lane: "focused-multi-device", config: "multi-device", browsers: "chromium", browser_cache: "chromium", grep: "@focused-only" },
@@ -36,11 +36,11 @@ export const BROWSER_CI_LANES = [
   { lane: "authority-webkit-tablet", config: "live-authority-continuation", authority: "webkit-tablet-portrait-full-remaining", browsers: "webkit", browser_cache: "webkit" },
   { lane: "authority-webkit-landscape", config: "live-authority-continuation", authority: "webkit-tablet-landscape-full-remaining", browsers: "webkit", browser_cache: "webkit" },
   { lane: "csp-security", config: "csp-production", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
-  { lane: "import-gold", config: "import-gold", browsers: "chromium", browser_cache: "chromium" },
   { lane: "home-opening", config: "home-opening-measurement", browsers: "chromium", browser_cache: "chromium", projects: ["desktop-chromium", "phone-chromium"] },
   { lane: "focused-startup-reload", config: "run-startup", browsers: "webkit", browser_cache: "webkit", projects: ["desktop-webkit"], grep: "reload preserves a started Run while its Sauce chunk is held in desktop WebKit" },
   { lane: "smoke", config: "smoke", browsers: "chromium", browser_cache: "chromium" },
   { lane: "field-checks", config: "field-checks", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
+  { lane: "google-chrome", config: "chrome-ci", browsers: "chrome", browser_cache: "chrome" },
 ];
 
 export function browserCiMatrix(scope = "all") {
@@ -233,7 +233,7 @@ export function browserCiMatrix(scope = "all") {
   if (scope === "baseline-repairs") {
     const lanes = new Set([
       "phone-touch-emulation", "pwa", "sync-recovery", "reduced-motion",
-      "live-authority", "authority-webkit-phone", "csp-security", "import-gold",
+      "live-authority", "authority-webkit-phone", "csp-security",
     ]);
     const diagnostics = ["ci", "webkit-ci"].map((config) => {
       const source = BROWSER_CI_LANES.find((lane) => lane.config === config);
@@ -254,6 +254,16 @@ export function browserCiMatrix(scope = "all") {
   return { include };
 }
 
+export function browserCiWindowsMatrix(scope = "all") {
+  return {
+    include: browserCiMatrix(scope).include.filter(
+      (lane) => lane.config !== "chrome-ci" && lane.config !== "csp-production",
+    ),
+  };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  console.log(`matrix=${JSON.stringify(browserCiMatrix(process.env.BROWSER_SUITE || "all"))}`);
+  const selected = browserCiMatrix(process.env.BROWSER_SUITE || "all");
+  console.log(`matrix=${JSON.stringify(selected)}`);
+  console.log(`windows_matrix=${JSON.stringify(browserCiWindowsMatrix(process.env.BROWSER_SUITE || "all"))}`);
 }

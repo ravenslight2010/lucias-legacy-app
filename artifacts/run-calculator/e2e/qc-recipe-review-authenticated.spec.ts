@@ -24,11 +24,14 @@ function safeDiagnostic(value: string): string {
     .slice(0, 260);
 }
 
-function attachBrowserDiagnostics(page: Page, errors: string[], routeFailures: string[]): void {
-  page.on("pageerror", (error) => errors.push(safeDiagnostic(`${error.name}: ${error.message}`)));
+function attachBrowserDiagnostics(page: Page, diagnostics: string[], routeFailures: string[]): void {
+  page.on("pageerror", (error) => diagnostics.push(safeDiagnostic(`${error.name}: ${error.message}`)));
   page.on("response", (response) => {
     const url = new URL(response.url());
     if (!url.pathname.startsWith("/api/qc/recipe-review") && !url.pathname.endsWith("/api/dough-recipes")) return;
+    if (url.pathname.endsWith("/api/dough-recipes") && response.request().method() === "POST") {
+      diagnostics.push(`Dough recipe POST response: ${response.status()}`);
+    }
     if (response.status() >= 500) {
       routeFailures.push(`${response.status()} ${response.request().method()} ${url.pathname}`);
     }
@@ -61,19 +64,47 @@ async function openQc(page: Page, origin: string): Promise<void> {
 }
 
 async function openRecipeReview(page: Page): Promise<void> {
-  await page.getByTestId("button-toggle-qc-recipe-review").click();
-  await expect(page.getByTestId("qc-recipe-review")).toBeVisible();
+  const toggle = page.getByTestId("button-toggle-qc-recipe-review");
+  const panel = page.getByTestId("qc-recipe-review");
+  if (await toggle.getAttribute("aria-expanded") !== "true") {
+    await toggle.click();
+  }
+  await expect(panel).toBeVisible();
 }
 
-async function saveEditorValue(page: Page, input: Locator, value: string) {
+async function saveEditorValue(
+  page: Page,
+  input: Locator,
+  field: "name" | "notes",
+  value: string,
+) {
   await expect(input).toBeVisible();
+  await expect(input).toBeEnabled();
+  console.info(`[qc-recipe-save] ${field}: editor enabled`);
   const responsePromise = page.waitForResponse((response) =>
     new URL(response.url()).pathname.endsWith("/api/dough-recipes") &&
-    response.request().method() === "POST",
+    response.request().method() === "POST" &&
+    (() => {
+      try {
+        const body = response.request().postDataJSON() as {
+          items?: Array<Record<string, unknown>>;
+        };
+        return body.items?.some((item) => item[field] === value) ?? false;
+      } catch {
+        return false;
+      }
+    })(),
   );
+  // Keep a timeout in the fill/blur actions from being masked by this pending
+  // response listener's rejection when the test itself ends.
+  void responsePromise.catch(() => {});
   await input.fill(value);
-  await input.press("Tab");
+  console.info(`[qc-recipe-save] ${field}: filled`);
+  await input.blur();
+  console.info(`[qc-recipe-save] ${field}: blurred`);
+  await expect(input).not.toBeFocused();
   const response = await responsePromise;
+  console.info(`[qc-recipe-save] ${field}: matched response ${response.status()}`);
   expect(response.status()).toBe(200);
   const body = await response.json() as {
     recipeQcReview?: { status: string; changedCount: number };
@@ -88,7 +119,7 @@ async function saveEditorValue(page: Page, input: Locator, value: string) {
 
 async function saveNotesThroughEditor(page: Page, note: string) {
   const input = page.getByTestId("dough-recipe-editor").getByPlaceholder(/Notes \(optional\)/);
-  return saveEditorValue(page, input, note);
+  return saveEditorValue(page, input, "notes", note);
 }
 
 async function submitDecision(
@@ -331,6 +362,7 @@ test("editor-applied recipe revisions have scoped QC review, stale conflict prot
     await saveEditorValue(
       editorPage,
       editorPage.getByTestId("dough-recipe-editor").getByPlaceholder(/Recipe name/),
+      "name",
       recipeName,
     );
     await saveNotesThroughEditor(editorPage, "Synthetic applied revision one");

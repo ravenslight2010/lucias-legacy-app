@@ -1,3 +1,4 @@
+import { clearUnlock } from "../lib/pinUnlock";
 import { timingSafeEqual } from "node:crypto";
 import { Router, type IRouter, type RequestHandler } from "express";
 import {
@@ -192,6 +193,13 @@ router.get("/auth/username-available", authRateLimit, async (req, res): Promise<
   res.json({ available });
 });
 
+// Tells the sign-in page whether to offer the "Log in as test user" shortcut.
+// Public and read-only: it mirrors sandboxAllowed(), which already makes the
+// server refuse sandbox sign-in on a production deployment.
+router.get("/auth/sandbox-available", authRateLimit, (_req, res): void => {
+  res.json({ available: sandboxAllowed() });
+});
+
 // Sign in with username + password.
 router.post("/auth/sign-in", authRateLimit, async (req, res): Promise<void> => {
   // The development-only sandbox shortcut deliberately uses "test"/"test".
@@ -247,6 +255,7 @@ router.post("/auth/sign-out", async (req, res): Promise<void> => {
     }
   }
   res.clearCookie(SESSION_COOKIE, { path: "/" });
+  clearUnlock(res);
   res.status(204).end();
 });
 

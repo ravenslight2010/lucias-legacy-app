@@ -13,6 +13,14 @@ let usersTable: DbModule["usersTable"];
 let authSessionsTable: DbModule["authSessionsTable"];
 let staffInvitationsTable: DbModule["staffInvitationsTable"];
 let runAuthRetention: typeof import("./authRetention")["runAuthRetention"];
+let recordSession: typeof import("./authSessions")["recordSession"];
+let checkAndTouchSession: typeof import("./authSessions")["checkAndTouchSession"];
+let revokeSessionsForUser: typeof import("./authSessions")["revokeSessionsForUser"];
+let revokeSession: typeof import("./authSessions")["revokeSession"];
+let purgeExpiredSessions: typeof import("./authSessions")["purgeExpiredSessions"];
+let sessionIdleTimeoutMs: typeof import("./authSessions")["sessionIdleTimeoutMs"];
+let hashSessionToken: typeof import("./authSessions")["hashSessionToken"];
+let userHelpers: typeof import("./users");
 let sessionRetentionMs: number;
 let invitationRetentionMs: number;
 
@@ -48,12 +56,20 @@ beforeAll(async () => {
   const authSessionsModule = await import("./authSessions");
   const invitationsModule = await import("./invitations");
   const retentionModule = await import("./authRetention");
+  userHelpers = await import("./users");
   db = dbModule.db;
   pool = dbModule.pool;
   usersTable = dbModule.usersTable;
   authSessionsTable = dbModule.authSessionsTable;
   staffInvitationsTable = dbModule.staffInvitationsTable;
   sessionRetentionMs = authSessionsModule.AUTH_SESSION_RETENTION_MS;
+  recordSession = authSessionsModule.recordSession;
+  checkAndTouchSession = authSessionsModule.checkAndTouchSession;
+  revokeSessionsForUser = authSessionsModule.revokeSessionsForUser;
+  revokeSession = authSessionsModule.revokeSession;
+  purgeExpiredSessions = authSessionsModule.purgeExpiredSessions;
+  sessionIdleTimeoutMs = authSessionsModule.sessionIdleTimeoutMs;
+  hashSessionToken = authSessionsModule.hashSessionToken;
   invitationRetentionMs = invitationsModule.STAFF_INVITATION_RETENTION_MS;
   runAuthRetention = retentionModule.runAuthRetention;
 }, 60_000);
@@ -180,5 +196,145 @@ describe("auth retention", () => {
       invitationIds.recentExpired,
       invitationIds.usable,
     ].sort());
+  });
+
+  it("handles missing, revoked, expired, idle, and active sessions", async () => {
+    const originalIdleTimeout = process.env.SESSION_IDLE_TIMEOUT_SEC;
+    process.env.SESSION_IDLE_TIMEOUT_SEC = "43200";
+    try {
+      const now = Date.now();
+      const userId = randomUUID();
+      const tokens = {
+        revoked: `revoked-${randomUUID()}`,
+        expired: `expired-${randomUUID()}`,
+        idle: `idle-${randomUUID()}`,
+        active: `active-${randomUUID()}`,
+      };
+      await db.insert(usersTable).values({
+        id: userId,
+        username: `session-${userId}`,
+        passwordHash: "not-used",
+      });
+      await db.insert(authSessionsTable).values([
+        {
+          id: randomUUID(),
+          userId,
+          tokenHash: hashSessionToken(tokens.revoked),
+          expiresAt: new Date(now + 60_000),
+          revokedAt: new Date(now - 1),
+        },
+        {
+          id: randomUUID(),
+          userId,
+          tokenHash: hashSessionToken(tokens.expired),
+          expiresAt: new Date(now - 1),
+        },
+        {
+          id: randomUUID(),
+          userId,
+          tokenHash: hashSessionToken(tokens.idle),
+          expiresAt: new Date(now + 60_000),
+          lastSeenAt: new Date(now - sessionIdleTimeoutMs() - 1),
+        },
+        {
+          id: randomUUID(),
+          userId,
+          tokenHash: hashSessionToken(tokens.active),
+          expiresAt: new Date(now + 60_000),
+          lastSeenAt: new Date(now - 1),
+        },
+      ]);
+
+      await expect(checkAndTouchSession(userId, "missing-token", now)).resolves.toBe("missing");
+      await expect(checkAndTouchSession(userId, tokens.revoked, now)).resolves.toBe("revoked");
+      await expect(checkAndTouchSession(userId, tokens.expired, now)).resolves.toBe("expired");
+      await expect(checkAndTouchSession(userId, tokens.idle, now)).resolves.toBe("idle");
+      await expect(checkAndTouchSession(userId, tokens.active, now)).resolves.toBe("ok");
+
+      const sessions = await db.select().from(authSessionsTable);
+      expect(sessions.find(({ tokenHash }) => tokenHash === hashSessionToken(tokens.idle))?.revokedAt)
+        .toEqual(new Date(now));
+      expect(sessions.find(({ tokenHash }) => tokenHash === hashSessionToken(tokens.active))?.lastSeenAt)
+        .toEqual(new Date(now));
+    } finally {
+      if (originalIdleTimeout === undefined) delete process.env.SESSION_IDLE_TIMEOUT_SEC;
+      else process.env.SESSION_IDLE_TIMEOUT_SEC = originalIdleTimeout;
+    }
+  });
+
+  it("records and revokes sessions, purges expired rows, and clamps idle timeouts", async () => {
+    const originalIdleTimeout = process.env.SESSION_IDLE_TIMEOUT_SEC;
+    try {
+      const userId = randomUUID();
+      const username = `session-helper-${userId}`;
+      const expiresAt = Date.now() + 60_000;
+      const firstToken = `recorded-${randomUUID()}`;
+      const secondToken = `revoked-${randomUUID()}`;
+      const expiredToken = `expired-${randomUUID()}`;
+      await db.insert(usersTable).values({ id: userId, username, passwordHash: "not-used" });
+
+      await recordSession(userId, firstToken, expiresAt);
+      await recordSession(userId, secondToken, expiresAt);
+      await recordSession(userId, expiredToken, Date.now() - 1);
+      let sessions = await db.select().from(authSessionsTable);
+      expect(sessions.find(({ tokenHash }) => tokenHash === hashSessionToken(firstToken))?.expiresAt.getTime())
+        .toBe(expiresAt);
+      expect(hashSessionToken(firstToken)).toMatch(/^[a-f0-9]{64}$/);
+
+      await revokeSession(secondToken);
+      await revokeSessionsForUser(userId);
+      sessions = await db.select().from(authSessionsTable);
+      expect(sessions.filter(({ userId: owner }) => owner === userId).every(({ revokedAt }) => revokedAt !== null))
+        .toBe(true);
+      const user = await userHelpers.getUserById(userId);
+      expect(user?.sessionRevokedAt).toBeInstanceOf(Date);
+
+      await purgeExpiredSessions();
+      sessions = await db.select().from(authSessionsTable);
+      expect(sessions.some(({ tokenHash }) => tokenHash === hashSessionToken(expiredToken))).toBe(false);
+
+      process.env.SESSION_IDLE_TIMEOUT_SEC = "5.5";
+      expect(sessionIdleTimeoutMs()).toBe(5_500);
+      process.env.SESSION_IDLE_TIMEOUT_SEC = String(8 * 24 * 60 * 60);
+      expect(sessionIdleTimeoutMs()).toBe(7 * 24 * 60 * 60 * 1000);
+      process.env.SESSION_IDLE_TIMEOUT_SEC = "invalid";
+      expect(sessionIdleTimeoutMs()).toBe(12 * 60 * 60 * 1000);
+    } finally {
+      if (originalIdleTimeout === undefined) delete process.env.SESSION_IDLE_TIMEOUT_SEC;
+      else process.env.SESSION_IDLE_TIMEOUT_SEC = originalIdleTimeout;
+    }
+  });
+
+  it("normalizes usernames, updates passwords, and handles uniqueness races", async () => {
+    const username = `coverage-${randomUUID()}`;
+    const created = await userHelpers.createUser(` ${username} `, "initial-password");
+    expect(created.ok).toBe(true);
+    if (!created.ok) throw new Error("Expected a new user to be created");
+
+    expect(created.user.username).toBe(username);
+    await expect(userHelpers.findUserByUsername(` ${username.toUpperCase()} `))
+      .resolves.toMatchObject({ id: created.user.id });
+    await expect(userHelpers.isUsernameAvailable(username)).resolves.toBe(false);
+    await expect(userHelpers.isUsernameAvailable(`${username}-new`)).resolves.toBe(true);
+    await expect(userHelpers.getUserById(created.user.id)).resolves.toMatchObject({ id: created.user.id });
+
+    await userHelpers.updateUserPassword(created.user.id, "updated-password");
+    const updated = await userHelpers.getUserById(created.user.id);
+    expect(updated?.passwordHash).not.toBe(created.user.passwordHash);
+    await expect(userHelpers.createUser(username.toUpperCase(), "another-password"))
+      .resolves.toEqual({ ok: false, reason: "taken" });
+
+    const uniqueRaceExecutor = {
+      select: () => ({ from: () => ({ where: async () => [] }) }),
+      insert: () => ({
+        values: () => ({
+          returning: async () => {
+            throw Object.assign(new Error("duplicate key"), { code: "23505" });
+          },
+        }),
+      }),
+    } as unknown as Parameters<typeof userHelpers.createUser>[2];
+    await expect(userHelpers.createUser(`race-${randomUUID()}`, "password", uniqueRaceExecutor))
+      .resolves.toEqual({ ok: false, reason: "taken" });
   });
 });

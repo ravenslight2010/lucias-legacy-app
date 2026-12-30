@@ -12,6 +12,7 @@
     "typecheck": "node ../../node_modules/typescript/bin/tsc --build ../../lib/db ../../lib/api-zod ../../lib/integrations-openai-ai-server --force && node ../../node_modules/typescript/bin/tsc -p tsconfig.json --noEmit && pnpm run typecheck:routes",
     "typecheck:routes": "node ../../node_modules/typescript/bin/tsc -p tsconfig.routes.json --noEmit",
     "test": "vitest run --exclude src/routes/sync.convergence.integration.test.ts",
+    "test:unit:ci": "vitest run src/lib/auth.test.ts src/lib/aiJsonRetry.test.ts src/lib/dataHealsCatalog.test.ts src/lib/logger.test.ts --reporter=default --reporter=json --outputFile.json=../../generated-artifacts/vitest/api-unit.json",
     "repair-fingerprints": "../../scripts/node_modules/.bin/tsx scripts/generate-repair-fingerprint-manifest.mts",
     "repair-fingerprints:write": "../../scripts/node_modules/.bin/tsx scripts/generate-repair-fingerprint-manifest.mts --write",
     "test:release:unit": "pnpm --filter @workspace/scripts run test:api-unit-isolated",
@@ -33,7 +34,7 @@
     "benchmark:second-pass-reviewer-live": "../../scripts/node_modules/.bin/tsx scripts/benchmark-second-pass-reviewer-live.mts"
   },
   "dependencies": {
-    "@google/genai": "^3.10.0",
+    "@google/genai": "^3.12.0",
     "@workspace/ai-memory": "workspace:*",
     "@workspace/api-zod": "workspace:*",
     "@workspace/cheese-recipes": "workspace:*",
@@ -56,12 +57,14 @@
     "@workspace/spec-import": "workspace:*",
     "@workspace/spec-reconcile": "workspace:*",
     "@workspace/sync-contract": "workspace:*",
+    "bonjour-service": "1.4.4",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "drizzle-orm": "catalog:",
     "express": "^5.3.0",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
+    "qrcode": "1.5.4",
     "web-push": "^4.0.0",
     "zod": "catalog:"
   },

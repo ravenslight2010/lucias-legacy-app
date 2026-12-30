@@ -5,6 +5,7 @@ export type UpdateState = { phase: UpdatePhase; running: string; target?: string
 const ATTEMPT_KEY = "run-calc:pwa-update-attempt:v1";
 export const UPDATE_STAGE_TIMEOUT_MS = 15_000;
 export const WORKER_ACTIVATION_SETTLE_MS = 400;
+export const PUBLISHED_BUILD_RETRY_DELAY_MS = 500;
 const validBuild = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9._:-]{1,160}$/.test(value) && value !== "local";
 
@@ -40,6 +41,19 @@ export async function fetchPublishedBuild(): Promise<string> {
     if (!validBuild(body.buildId)) throw new Error("identity");
     return body.buildId;
   } finally { controller.abort(); }
+}
+
+async function fetchPublishedBuildWithRetry(identity: () => Promise<string>): Promise<string> {
+  try {
+    return await identity();
+  } catch (firstError) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) throw firstError;
+    // An old page can briefly lose its identity fetch while the browser retires
+    // the previous worker. Retry after that lifecycle transition, not in the
+    // same turn where both requests can fail together.
+    await new Promise<void>((resolve) => setTimeout(resolve, PUBLISHED_BUILD_RETRY_DELAY_MS));
+    return identity();
+  }
 }
 
 /** Wait for activation, not update() resolution or installation. Never claim tabs. */
@@ -133,7 +147,10 @@ export function createUpdateCoordinator(options: {
     publish("checking");
     activeCheck = (async () => {
       try {
-        state = { ...state, target: await (options.identity ?? fetchPublishedBuild)() };
+        state = {
+          ...state,
+          target: await fetchPublishedBuildWithRetry(options.identity ?? fetchPublishedBuild),
+        };
         publish(state.target === running ? "current" : "ready");
       } catch { publish(navigator.onLine === false ? "offline" : "failed", "identity"); }
     })().finally(() => { busy = false; activeCheck = undefined; });
@@ -159,7 +176,7 @@ export function createUpdateCoordinator(options: {
           await bounded(navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL), "discovery"));
       if (registration) await prepareUpdatedWorker(registration, options.requestSkipWaiting);
       // A second fresh check fences a release changing during installation.
-      const target = await (options.identity ?? fetchPublishedBuild)();
+      const target = await fetchPublishedBuildWithRetry(options.identity ?? fetchPublishedBuild);
       if (target !== state.target) throw new Error("identity-changed");
       if (verifyBeforeReload && !await bounded(verifyBeforeReload(), "safety")) {
         publish("blocked", "safety");

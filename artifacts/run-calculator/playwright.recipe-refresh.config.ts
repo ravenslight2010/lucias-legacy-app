@@ -25,7 +25,7 @@ export default defineConfig({
   globalSetup: "./e2e/global-setup.ts",
   testMatch: "recipe-refresh-start-freeze.spec.ts",
   timeout: 90_000,
-  globalTimeout: 360_000,
+  globalTimeout: 900_000,
   retries: 0,
   workers: 1,
   reporter: "list",

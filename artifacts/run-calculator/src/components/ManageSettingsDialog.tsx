@@ -2,7 +2,14 @@
 // The JSX moved here is kept behavior-identical to its original implementation.
 // @ts-nocheck
 import type { ReactElement } from "react";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
+import { LINE_STOP_TIME_KEY } from "../types";
+import { loadCompletedHistoryForActiveScope } from "../completedHistorySync";
+import {
+  collectChangeoverSamples, suggestChangeoverMinutes, MIN_CHANGEOVER_SAMPLES,
+} from "../scheduleBoard/changeoverSamples";
+import { MAX_CHANGEOVER_MIN } from "../scheduleBoard/changeover";
+import { useFactorySettingsState } from "../hooks/useFactorySettingsState";
 import { useContainedDialogFocus } from "../hooks/useContainedDialogFocus";
 import { useHomeCtx } from "../contexts/HomeCtx";
 import type { SharedMasterDataCategory, SharedMasterDataCommand } from "../sharedMasterDataUndo";
@@ -261,6 +268,18 @@ export default function ManageSettingsDialog(): ReactElement {
     Button,
     resolveLegacyHistoryAfterReview,
   } = useHomeCtx();
+  const { lineStopTime, setLineStopTime, changeover, updateChangeover, resetChangeover } = useFactorySettingsState();
+  // Measured gaps from finished runs, worked out only while the Times tab is open.
+  const changeoverSuggestions = useMemo(() => {
+    if (manageCategory !== "times") return {};
+    try {
+      const all = suggestChangeoverMinutes(
+        collectChangeoverSamples(loadCompletedHistoryForActiveScope()),
+        changeover,
+      );
+      return Object.fromEntries(all.map((x) => [x.field, x]));
+    } catch { return {}; }
+  }, [manageCategory, changeover]);
 
         // ListPanel / GroupedPanel are module-scope components (see top of
         // file) — do NOT define components inside this IIFE, they'd remount
@@ -1119,7 +1138,7 @@ export default function ManageSettingsDialog(): ReactElement {
                         Remove PIN lock
                       </button>
                     ) : (
-                      <p className="text-xs text-center text-muted-foreground">{serverPin?.configured === false ? "No PIN set — all settings are unlocked." : "PIN status unavailable. Connect online and retry."}</p>
+                      <p className="text-xs text-center text-muted-foreground">{serverPin?.configured === false ? "No PIN set — only supervisor and manager accounts can edit." : "PIN status unavailable. Connect online and retry."}</p>
                     )}
                   </div>
                 )}
@@ -1450,13 +1469,14 @@ export default function ManageSettingsDialog(): ReactElement {
                 {manageCategory === "times" && (
                   <div className="space-y-4">
                     <p className="text-xs text-muted-foreground">
-                      Factory-wide shift timing used by the dough &amp; sauce prep phase tracker.
+                      Factory-wide shift timing used by the dough &amp; sauce prep phase tracker. The line stop target is the time the last run should end; the schedule board compares each planned day with it.
                       {!canManageFactorySettings && <span className="ml-1 text-amber-500/80">Managers with factory-settings access can edit these.</span>}
                     </p>
                     <div className="space-y-3">
                       {([
                         { key: SHIFT_START_TIME_KEY, label: "Shift Start", value: shiftStartTime, set: setShiftStartTime },
                         { key: PRODUCTION_START_TIME_KEY, label: "Production Start", value: productionStartTime, set: setProductionStartTime },
+                        { key: LINE_STOP_TIME_KEY, label: "Line Stop Target (dough and crust)", value: lineStopTime, set: setLineStopTime },
                       ] as { key: string; label: string; value: string; set: (v: string) => void }[]).map(({ key, label, value, set }) => (
                         <div key={key}>
                           <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">
@@ -1479,6 +1499,82 @@ export default function ManageSettingsDialog(): ReactElement {
                           )}
                         </div>
                       ))}
+                    </div>
+                    <div className="space-y-3 border-t border-border/40 pt-4" data-testid="changeover-settings">
+                      <div>
+                        <h3 className="text-sm font-semibold">Changeover between runs</h3>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Minutes of line time from one run ending to the next beginning. The schedule board adds these to each day's line stop.
+                        </p>
+                      </div>
+                      {([
+                        { field: "fast", label: "Fast: nothing to clear out", help: "Every topping on the previous run is also used by the next run." },
+                        { field: "average", label: "Average: toppings cleared out", help: "Also used when toppings are unknown." },
+                        { field: "sauce", label: "Extra for a sauce change", help: "Added to fast or average. The longer of sauce and die applies, not both." },
+                        { field: "die", label: "Extra for a die change", help: "Added to fast or average." },
+                        { field: "allergen", label: "Allergen deep clean", help: "Allergen to a different allergen, or allergen to non-allergen. Replaces the other times." },
+                      ] as { field: string; label: string; help: string }[]).map(({ field, label, help }) => (
+                        <div key={field}>
+                          <label htmlFor={`changeover-${field}`} className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1">{label}</label>
+                          {canManageFactorySettings ? (
+                            <div className="flex items-center gap-2">
+                              <input
+                                id={`changeover-${field}`}
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                max={MAX_CHANGEOVER_MIN}
+                                step={1}
+                                value={changeover[field]}
+                                onChange={e => {
+                                  if (e.target.value === "") return;
+                                  const n = Math.round(Number(e.target.value));
+                                  if (!Number.isFinite(n) || n < 0 || n > MAX_CHANGEOVER_MIN) return;
+                                  const next = { ...changeover, [field]: n };
+                                  updateChangeover(next);
+                                }}
+                                className="w-24 border border-input rounded-md px-3 py-2 text-sm bg-background/50 focus:outline-none focus:ring-1 focus:ring-ring"
+                              />
+                              <span className="text-xs text-muted-foreground">min</span>
+                            </div>
+                          ) : (
+                            <span className="text-sm font-mono text-foreground">{changeover[field]} min</span>
+                          )}
+                          <p className="text-[11px] text-muted-foreground mt-1">{help}</p>
+                          {canManageFactorySettings && changeoverSuggestions[field] && (
+                            <p className="text-[11px] text-muted-foreground mt-1" data-testid={`changeover-measured-${field}`}>
+                              {changeoverSuggestions[field].minutes === null ? (
+                                <>Measured: not enough finished runs yet ({changeoverSuggestions[field].samples} of {MIN_CHANGEOVER_SAMPLES}).</>
+                              ) : (
+                                <>
+                                  Measured: {changeoverSuggestions[field].minutes} min from {changeoverSuggestions[field].samples} finished changeovers.
+                                  {changeoverSuggestions[field].minutes !== changeover[field] && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const next = { ...changeover, [field]: changeoverSuggestions[field].minutes };
+                                        updateChangeover(next);
+                                      }}
+                                      className="ml-2 font-medium text-primary hover:underline"
+                                    >
+                                      Use {changeoverSuggestions[field].minutes} min
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                      {canManageFactorySettings && (
+                        <button
+                          type="button"
+                          onClick={resetChangeover}
+                          className="text-xs font-medium text-primary hover:underline"
+                        >
+                          Reset changeover times to defaults
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}

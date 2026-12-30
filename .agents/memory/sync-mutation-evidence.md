@@ -81,6 +81,12 @@ Ordinary form autosave owns actual changes between observed form snapshots, not 
 
 **How to apply:** Coalesce genuinely changed fields across the durable delay, preserve unrelated newer canonical values, and retire adopted or undone edits. Keep the original form values as the edit baseline so ingredient-ID enrichment cannot restore old quantities over a newer recipe. Preserve explicit correction commands and all lifecycle fences.
 
+Normalize canonical fields before treating a merged snapshot as a local divergence.
+
+**Why:** A sparse server run can omit a counter that the client always stores as zero; comparing the unnormalized shapes falsely marked the snapshot stale and triggered an unnecessary write.
+
+**How to apply:** Compare accepted values with the same normalized canonical shape used for persistence. Keep genuine pending edits distinct from client-only defaults.
+
 Lost-acknowledgment recovery checks must track the original pending intent identity and canonical revision, not only the edited field value.
 
 **Why:** After a committed daily-sync reply is aborted and the page reloads, a subsequent unrelated boot-time push can briefly write a fresh pending record carrying the same already-committed field value. Matching only by field value can mistake that fresh record for an uncleared original intent even when canonical state converged and the server revision did not advance.

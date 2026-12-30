@@ -170,8 +170,10 @@ export const FULL_BROWSER_EXPECTED_CASE_IDENTITIES: readonly string[] = [
   "artifacts/run-calculator/e2e/pwa-morning-login.spec.ts :: keeps one morning sign-in authenticated through stale-day rollover",
   "artifacts/run-calculator/e2e/pwa-morning-login.spec.ts :: resumes the cookie session after an Android-style PWA close and reopen",
   "artifacts/run-calculator/e2e/qc-workflows-authenticated.spec.ts :: QC operator and manager complete scoped evidence workflows in authenticated browsers",
+  "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: a cheese batch weight edit reaches pending and scheduled runs but not the started run",
   "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: a delayed learned batch weight reaches future pending runs but preserves started and paused snapshots",
   "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: cheese recipe edits refresh pending runs across browsers but freeze after Start",
+  "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: cheese recipe refresh stays with its original run after a rapid switch",
   "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: dough recipe edits refresh pending runs across browsers but freeze after Start",
   "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: dough recipe refresh stays with its original run after a rapid switch",
   "artifacts/run-calculator/e2e/recipe-refresh-start-freeze.spec.ts :: manager weight edits acknowledge, propagate, clear, and remain retryable across devices",
@@ -263,7 +265,7 @@ export const FULL_BROWSER_CI_EXPECTED_CASE_IDENTITIES: readonly string[] = [
 ];
 
 export const FULL_BROWSER_EXCLUDED_CASE_PATTERN = new RegExp(
-  /@focused-only|reload preserves a started Run while its Sauce chunk is held in desktop WebKit|PWA update handoff (?!auto-reloads when Home was already safe before update discovery$|preserves unsafe work, then auto-reloads after safe inactivity$|recovers an old HTML-served Home chunk onto the current build once$)/.source,
+  /@focused-only|This regression is excluded from routine runs|reload preserves a started Run while its Sauce chunk is held in desktop WebKit|PWA update handoff (?!auto-reloads when Home was already safe before update discovery$|preserves unsafe work, then auto-reloads after safe inactivity$|recovers an old HTML-served Home chunk onto the current build once$)/.source,
 );
 
 export function assertFullBrowserCaseContract(discoveredCases: number): void {

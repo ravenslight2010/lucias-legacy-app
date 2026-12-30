@@ -48,6 +48,7 @@ const execFileAsync = promisify(execFile);
 const packageRoot =
   process.env.PWA_HANDOFF_PACKAGE_ROOT?.trim() ||
   path.resolve(import.meta.dirname, "..");
+const viteCliPath = path.join(packageRoot, "node_modules", "vite", "bin", "vite.js");
 
 function expectedWebKitIncidentDiagnosticUrl(
   error: Error,
@@ -178,8 +179,8 @@ async function buildTwoVersionFixture() {
     // release browser run serves dist/public at the same time; rebuilding there
     // can temporarily erase its JS chunks and break unrelated pages.
     for (const [version, outputDir] of [["old", oldDir], ["new", newDir]] as const) {
-      await execFileAsync("pnpm", [
-        "exec", "vite", "build", "--config", "vite.config.ts", "--outDir", outputDir,
+      await execFileAsync(process.execPath, [
+        viteCliPath, "build", "--config", "vite.config.ts", "--outDir", outputDir,
       ], {
         cwd: packageRoot,
         // Production uses one minute. Keep the exact policy path while making
@@ -437,7 +438,13 @@ async function startVersionedServer(
     observations: unknown[];
     acceptedMeResponsesAtReceipt: number;
   }> = [];
+  const acceptedFieldCheckObservationIds = new Set<string>();
   const fieldCheckRequests: Array<{ userId: string; sandbox: boolean; status: number }> = [];
+  const buildIdentityRequests: Array<{
+    version: Version;
+    status: number;
+    buildId: string | null;
+  }> = [];
   let fieldCheckFailuresRemaining = 0;
   const intentRequestIds: string[] = [];
   const intentRequestUsers: string[] = [];
@@ -508,6 +515,13 @@ async function startVersionedServer(
       }
       if ((failWorkerChecks && requestPath === "service-worker.js")
         || (failIdentityChecks && requestPath === "app-build.json")) {
+        if (requestPath === "app-build.json") {
+          buildIdentityRequests.push({
+            version: reportedBuildIdentity ?? currentVersion,
+            status: 503,
+            buildId: null,
+          });
+        }
         response.writeHead(503, { "cache-control": "no-store" }).end("Fixture unavailable");
         return;
       }
@@ -693,15 +707,31 @@ async function startVersionedServer(
           sandbox: sessionUsers.get(activeSessionUserId)?.sandbox ?? false,
           status: 202,
         });
+        const sessionUser = sessionUsers.get(activeSessionUserId);
+        const observationScope = `${sessionUser?.sandbox ? "sandbox" : "live"}:${activeSessionUserId}`;
+        const submittedObservations = Array.isArray(payload.observations) ? payload.observations : [];
+        let duplicateCount = 0;
+        const acceptedObservations = submittedObservations.filter((observation) => {
+          if (!observation || typeof observation !== "object" || Array.isArray(observation)) return true;
+          const observationId = (observation as Record<string, unknown>).observationId;
+          if (typeof observationId !== "string") return true;
+          const key = `${observationScope}:${observationId}`;
+          if (acceptedFieldCheckObservationIds.has(key)) {
+            duplicateCount += 1;
+            return false;
+          }
+          acceptedFieldCheckObservationIds.add(key);
+          return true;
+        });
         fieldCheckObservations.push({
-          observations: Array.isArray(payload.observations) ? payload.observations : [],
+          observations: acceptedObservations,
           acceptedMeResponsesAtReceipt: sessionRecoveryRequests.acceptedMeResponses,
         });
         response.writeHead(202, {
           "content-type": "application/json; charset=utf-8",
         }).end(JSON.stringify({
-          accepted: fieldCheckObservations.at(-1)?.observations.length ?? 0,
-          duplicate: 0,
+          accepted: acceptedObservations.length,
+          duplicate: duplicateCount,
         }));
         return;
       }
@@ -1081,9 +1111,9 @@ async function startVersionedServer(
         await staleAssetResponsePause;
       }
 
-      const root = versionDirs[
-        requestPath === "app-build.json" && reportedBuildIdentity ? reportedBuildIdentity : currentVersion
-      ];
+      const servedVersion =
+        requestPath === "app-build.json" && reportedBuildIdentity ? reportedBuildIdentity : currentVersion;
+      const root = versionDirs[servedVersion];
       const candidate = path.join(root, requestPath);
       const withinRoot =
         candidate === root || candidate.startsWith(`${root}${path.sep}`);
@@ -1102,6 +1132,17 @@ async function startVersionedServer(
             ? oldCandidate
             : path.join(root, "index.html");
       const content = await readFile(target);
+      if (requestPath === "app-build.json") {
+        let buildId: string | null = null;
+        try {
+          const identity: unknown = JSON.parse(content.toString("utf8"));
+          if (identity && typeof identity === "object" && !Array.isArray(identity)) {
+            const value = (identity as Record<string, unknown>).buildId;
+            if (typeof value === "string") buildId = value;
+          }
+        } catch { /* The failing page assertion captures an invalid identity. */ }
+        buildIdentityRequests.push({ version: servedVersion, status: 200, buildId });
+      }
       if (
         staleAssetFailureArmed
         && !staleAssetFailureTriggered
@@ -1149,9 +1190,13 @@ async function startVersionedServer(
       if (target.endsWith("service-worker.js")) headers["service-worker-allowed"] = "/";
       response.writeHead(200, headers).end(bodyContent);
     } catch (error) {
-      fixtureErrors.push(error instanceof Error ? error.message : String(error));
-      response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-      response.end(error instanceof Error ? error.message : "Fixture server failed");
+      const message = error instanceof Error ? error.message : String(error);
+      const expectedClientAbort = request.aborted && message === "aborted";
+      if (!expectedClientAbort) fixtureErrors.push(message);
+      if (!response.destroyed && !response.headersSent) {
+        response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+        response.end(expectedClientAbort ? "" : "PWA fixture request failed");
+      }
     }
   });
 
@@ -1262,6 +1307,9 @@ async function startVersionedServer(
         acceptedMeResponsesAtReceipt: batch.acceptedMeResponsesAtReceipt,
       }));
     },
+    buildIdentityRequests() {
+      return buildIdentityRequests.map((request) => ({ ...request }));
+    },
     fieldCheckRequests() {
       return fieldCheckRequests.map((request) => ({ ...request }));
     },
@@ -1353,7 +1401,12 @@ async function installNewBuild(
     if (!registration) throw new Error("Expected a service-worker registration");
     await registration.update();
   });
-  await openAppUpdateDialog(page);
+  const dialog = await openAppUpdateDialog(page);
+  // WebKit can keep the entry animation active while the update probe starts.
+  // Let the dialog settle so the click cannot race a moving or replaced button.
+  await expect.poll(() => dialog.evaluate((element) =>
+    element.getAnimations({ subtree: true }).length,
+  )).toBe(0);
   await page.getByTestId("button-check-for-updates").click();
   await expect(page.getByTestId("button-update-app")).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Close", exact: true }).click();
@@ -2448,6 +2501,7 @@ test.describe("PWA update handoff", () => {
       await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
 
       await page.context().setOffline(true);
+      await page.waitForFunction(() => navigator.onLine === false);
       await expect(page.getByRole("button", { name: "STOP RUN" })).toBeVisible();
       await page.getByRole("button", { name: /PAUSE RUN/i }).click();
       await expect.poll(() => page.evaluate(() => {
@@ -3110,6 +3164,7 @@ test.describe("PWA update handoff", () => {
 
       offlineBoundaryActive = true;
       await page.context().setOffline(true);
+      await page.waitForFunction(() => navigator.onLine === false);
       await page.getByRole("button", { name: /PAUSE RUN/i }).click();
       await expect.poll(() => page.evaluate(() => {
         const prefix = "run-calculator:operational-intent-outbox:v1:pending:";
@@ -3536,6 +3591,7 @@ test.describe("PWA update handoff", () => {
       await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
 
       await page.context().setOffline(true);
+      await page.waitForFunction(() => navigator.onLine === false);
       await expect(page.getByRole("button", { name: "STOP RUN" })).toBeVisible();
       server.dropSessionEventStreams();
       await page.context().setOffline(false);
@@ -3563,6 +3619,27 @@ test.describe("PWA update handoff", () => {
       fieldCheckObservations: true,
       completeHomeFixture: true,
       initialUserId: "pwa-session-manager",
+    });
+    const browserBuildIdentityResponses: Array<{ status: number; buildId: string | null }> = [];
+    const browserBuildIdentityReadPromises: Promise<void>[] = [];
+    const browserBuildIdentityFailures: string[] = [];
+    page.on("response", (response) => {
+      if (new URL(response.url()).pathname !== "/app-build.json") return;
+      browserBuildIdentityReadPromises.push((async () => {
+        let buildId: string | null = null;
+        try {
+          const body: unknown = await response.json();
+          if (body && typeof body === "object" && !Array.isArray(body)) {
+            const value = (body as Record<string, unknown>).buildId;
+            if (typeof value === "string") buildId = value;
+          }
+        } catch { /* Keep status-only evidence for invalid response bodies. */ }
+        browserBuildIdentityResponses.push({ status: response.status(), buildId });
+      })());
+    });
+    page.on("requestfailed", (request) => {
+      if (new URL(request.url()).pathname !== "/app-build.json") return;
+      browserBuildIdentityFailures.push(request.failure()?.errorText ?? "unknown");
     });
 
     try {
@@ -3646,6 +3723,7 @@ test.describe("PWA update handoff", () => {
           { timeout: 20_000 },
         );
       } catch (error) {
+        await Promise.all(browserBuildIdentityReadPromises);
         const handoffState = await page.evaluate(async () => {
           const rawEvents = sessionStorage.getItem("run-calc:pwa-update-diagnostics:v1");
           let events: Array<Record<string, unknown>> = [];
@@ -3695,6 +3773,9 @@ test.describe("PWA update handoff", () => {
         throw new Error(
           `App did not auto-reload into the published build: ${JSON.stringify({
             handoffState,
+            serverBuildIdentityRequests: server.buildIdentityRequests(),
+            browserBuildIdentityResponses,
+            browserBuildIdentityFailures,
             recoveryRequests: {
               syncReads: recoveryRequests.syncReads,
               syncWrites: recoveryRequests.syncWrites,
@@ -5141,10 +5222,17 @@ test.describe("PWA update handoff", () => {
 
       await page.getByTestId("auth-startup-retry").click();
       await expect(page.getByTestId("button-start-run")).toBeVisible({ timeout: 20_000 });
-      await expect.poll(() => primaryObservations.filter((observation) =>
-        observation.checkName === "stale-deployment-recovery" &&
-        observation.outcome === "success",
-      ).length).toBe(1);
+      // Retries may replay the same observation ID; the fixture's API
+      // de-duplicates those deliveries, so count distinct evidence rather than
+      // raw request payload entries.
+      const primaryRecoveryObservationIds = () => [...new Set(primaryObservations
+        .filter((observation) =>
+          observation.checkName === "stale-deployment-recovery" &&
+          observation.outcome === "success",
+        )
+        .map((observation) => observation.observationId)
+        .filter((id): id is string => typeof id === "string"))];
+      await expect.poll(primaryRecoveryObservationIds).toHaveLength(1);
       expect(await page.evaluate(() =>
         sessionStorage.getItem("run-calc:stale-asset-recovery-pending:v1"),
       )).toBeNull();

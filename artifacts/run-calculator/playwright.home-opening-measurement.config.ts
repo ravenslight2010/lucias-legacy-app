@@ -1,7 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
+import { resolve } from "node:path";
 import { resolveChromiumExecutable } from "./e2e/chromium";
 import { webkitLaunchOptions } from "./e2e/webkit-runtime";
 
+const calculatorRoot = process.cwd();
+const apiRoot = resolve(calculatorRoot, "../api-server");
 const apiPort = process.env.RELEASE_BROWSER_API_PORT ?? "18083";
 const webPort = process.env.RELEASE_BROWSER_WEB_PORT ?? "18084";
 const databaseUrl = process.env.DATABASE_URL ?? "";
@@ -77,18 +80,25 @@ export default defineConfig({
   // started in development mode only to use the isolated test database.
   webServer: [
     {
-      command:
-        `cd ../api-server && NODE_ENV=development PORT=${apiPort} ` +
-        "DATABASE_POOL_MAX=24 DISABLE_BACKGROUND_AUXILIARY_SCHEDULERS=1 " +
-        "pnpm run start",
+      command: "pnpm run start",
+      cwd: apiRoot,
+      env: {
+        NODE_ENV: "development",
+        PORT: apiPort,
+        DATABASE_POOL_MAX: "24",
+        DISABLE_BACKGROUND_AUXILIARY_SCHEDULERS: "1",
+      },
       url: `${apiUrl}/api/readyz`,
       reuseExistingServer: false,
       timeout: 300_000,
     },
     {
-      command:
-        `VITE_API_PROXY_TARGET=${apiUrl} PORT=${webPort} ` +
-        "pnpm run serve -- --strictPort",
+      command: "pnpm run serve -- --strictPort",
+      cwd: calculatorRoot,
+      env: {
+        VITE_API_PROXY_TARGET: apiUrl,
+        PORT: webPort,
+      },
       url: webUrl,
       reuseExistingServer: false,
       timeout: 120_000,

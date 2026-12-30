@@ -173,3 +173,29 @@ export function isTodayScheduleSwapAllowed(
     return false;
   }
 }
+
+/**
+ * Reorder `entries` to follow `orderedIds`. Returns null unless `orderedIds`
+ * names every entry exactly once, so a stale client can never drop or duplicate
+ * a run by sending an out-of-date list. Entry objects are returned untouched.
+ */
+export function reorderEntries<T extends { id: string }>(
+  entries: readonly T[],
+  orderedIds: readonly string[],
+): T[] | null {
+  if (orderedIds.length !== entries.length) return null;
+  const byId = new Map<string, T>();
+  for (const entry of entries) {
+    if (byId.has(entry.id)) return null;
+    byId.set(entry.id, entry);
+  }
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const id of orderedIds) {
+    const entry = byId.get(id);
+    if (!entry || seen.has(id)) return null;
+    seen.add(id);
+    out.push(entry);
+  }
+  return out;
+}

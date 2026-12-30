@@ -204,3 +204,8 @@ describe("conflicting blocks in a synthetic premix workbook", () => {
     expect(aliasStore.rows).toEqual([]);
   });
 });
+describe.skip("brand rename → real cheese workbook re-import lands on the renamed group [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+});
+
+describe.skip("conflicting blocks in the real premix workbook [skip reason: Private source-library fixtures are not included in this public archive.]", () => {
+});

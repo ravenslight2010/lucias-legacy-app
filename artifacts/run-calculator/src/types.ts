@@ -3,6 +3,7 @@ import type { IngredientSubstitution, SubstitutionLogEntry } from "@workspace/in
 import type { OperationalProjection } from "@workspace/live-calc";
 import type { StagedItemRevision } from "@workspace/sync-contract";
 import {
+  CHANGEOVER_MINUTES_KEY as FACTORY_CHANGEOVER_MINUTES_KEY,
   FACTORY_SPEED_ADJUSTMENT_BASELINE,
   FACTORY_TIMING_DEFAULTS,
 } from "@workspace/factory-constants";
@@ -565,6 +566,8 @@ export type SyncPayload = {
   // change vanished" lost-update). Only used to BLOCK overwriting strictly-newer
   // local values; absent/equal entries fall back to the prior accept behavior.
   runValuesUpdatedAt?: Record<string, number>;
+  /** Server-owned per-run, per-field edit revisions for offline conflict checks. */
+  runValueFieldVersions?: Record<string, Partial<Record<keyof FormValues, number>>>;
   // Cases on skid + completed skids form one independently merged progress
   // register. Manual corrections advance correctionGeneration; automatic
   // tracking may only advance the generation it has already adopted.
@@ -713,6 +716,13 @@ export const SHIFT_START_TIME_KEY = "run-calc-shift-start-time";
 export const PRODUCTION_START_TIME_KEY = "run-calc-production-start-time";
 export const DEFAULT_SHIFT_START_TIME = "06:00";
 export const DEFAULT_PRODUCTION_START_TIME = "07:00";
+// Target time for the line to stop (the last run ends). Dough and crust runs
+// share it; the schedule board compares each planned day with it.
+export const LINE_STOP_TIME_KEY = "run-calc-line-stop-time";
+export const DEFAULT_LINE_STOP_TIME = "19:15";
+// Minutes of line time between one run ending and the next beginning, by
+// cause. Stored as one object: { fast, average, sauce, die, allergen }.
+export const CHANGEOVER_MINUTES_KEY = FACTORY_CHANGEOVER_MINUTES_KEY;
 
 export const INGREDIENT_TYPES_KEY = "run-calc-ingredient-types";
 // Merge tombstones: names removed by an ingredient merge. Kept so live-sync's

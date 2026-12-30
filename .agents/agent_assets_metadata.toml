@@ -1,0 +1,30 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "pj4bjNikIH3KS1tOiLBt1"
+uri = "file://research/notes.md"
+type = "text"
+title = "Research Notes: Agent Skill Library Review"
+description = "Research scope, coverage checklist, and the running evidence log for this skill audit."
+logical_id = "459f2e9a-e50a-4361-826b-122b8cd8326c"
+content_hash = "sha256:339df9d1e6a782ca087eb4699778f40ff8aeb93fbd9efdfcdbbefca8af026edc"
+size = 2798
+mtime_ms = 1798345427743
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:1a1a8163-2b25-49f9-b10d-69dff48c5f35/459f2e9a-e50a-4361-826b-122b8cd8326c/025f5f97-cd57-4766-831d-24f8e96d3a67"
+storage_version_token = "1798345430778156"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "C62maIxoROIhzQWZH4tQq"
+uri = "file://research/agent-skill-library-review.md"
+type = "text"
+title = "Agent Skill Library Review"
+description = "Deep research on the workspace skill inventory, external skill practices, automated test coverage, safety, and prioritized adoption recommendations."
+logical_id = "a061fa34-7e93-49c3-8a13-e4506b03640d"
+content_hash = "sha256:1aee67ed62e6c5fadff7ec683bd74d2b056e003bc2b8e72cadc8238e72851689"
+size = 38055
+mtime_ms = 1798346138102
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:1a1a8163-2b25-49f9-b10d-69dff48c5f35/a061fa34-7e93-49c3-8a13-e4506b03640d/a7e8a9f6-12e9-4d6b-9185-637982f210d9"
+storage_version_token = "1798346170475258"
+content_type = "text/markdown"

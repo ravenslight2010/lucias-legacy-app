@@ -32,7 +32,11 @@ import { renderHook, act } from "@testing-library/react";
 import type { UseFormReturn } from "react-hook-form";
 import { getAutoTrackTiming, useAutoTrack } from "../useAutoTrack";
 import type { FormValues } from "../../types";
-import { adoptDoughTimerControls, setDoughTimerControlOwner } from "../../autoTrackCoordinationClient";
+import {
+  adoptDoughTimerControls,
+  publishAutoTrackCoordination,
+  setDoughTimerControlOwner,
+} from "../../autoTrackCoordinationClient";
 
 // ── Fake form ────────────────────────────────────────────────────────────────
 function makeFakeForm(initial: Partial<Record<string, number>> = {}): {
@@ -256,6 +260,283 @@ describe("useAutoTrack — pause/resume counter correctness", () => {
 
     // Resume arms the full tray period; it must not fire early.
     expect(traysBeforeResume - store.traysOnLine).toBe(0);
+  });
+
+  it("re-arms after repeated canonical lifecycle generations without an immediate tray write", () => {
+    const { form, store } = makeFakeForm({
+      traysOnLine: 5,
+      batchesReady: 2,
+      skidsCompleted: 3,
+      casesOnCurrentSkid: 1,
+    });
+    type Props = Parameters<typeof useAutoTrack>[0];
+    const props = (
+      status: "running" | "paused",
+      runGeneration: string,
+      nowMs: number,
+    ): Props => ({
+      runId: "run-repeated-lifecycle-stamps",
+      runGeneration,
+      runStatus: status,
+      nowTime: ms(nowMs),
+      elapsedBatchSec: ELAPSED_SEC,
+      calc: BASE_CALC,
+      v: BASE_V,
+      form,
+    });
+
+    const { rerender } = renderHook(
+      (p: Props) => useAutoTrack(p),
+      { initialProps: props("paused", "100", T0) },
+    );
+    const resumedAt = T0 + 2;
+    act(() => {
+      vi.setSystemTime(resumedAt);
+      rerender(props("running", "101", resumedAt));
+    });
+    expect(store.traysOnLine).toBe(5);
+
+    // Each delayed canonical lifecycle stamp must preserve the full resumed
+    // cadence. A second late stamp must not reset the due refs to immediate.
+    for (const runGeneration of ["102", "103"]) {
+      act(() => {
+        rerender(props("running", runGeneration, resumedAt));
+      });
+      expect(store.traysOnLine).toBe(5);
+    }
+  });
+
+  it("re-arms only the timer channels whose calculated periods changed", () => {
+    const { form } = makeFakeForm();
+    const inputs = {
+      ppm: BASE_CALC.ppm,
+      pizzasPerCase: BASE_V.pizzasPerCase,
+      perTray: BASE_CALC.perTray,
+      perBatch: BASE_CALC.perBatch,
+    };
+    const machine = { spinSec: 300, hopperSec: 0 };
+    type Props = Parameters<typeof useAutoTrack>[0];
+    const props = (nowMs: number): Props => ({
+      runId: "timing-input-changes",
+      runStatus: "running",
+      nowTime: ms(nowMs),
+      elapsedBatchSec: ELAPSED_SEC,
+      calc: {
+        ...BASE_CALC,
+        ppm: inputs.ppm,
+        perTray: inputs.perTray,
+        perBatch: inputs.perBatch,
+      },
+      v: { ...BASE_V, pizzasPerCase: inputs.pizzasPerCase },
+      form,
+      machine,
+    });
+    const { result, rerender } = renderHook(
+      (p: Props) => useAutoTrack(p),
+      { initialProps: props(T0) },
+    );
+    const due = () => ({
+      case: result.current.tickDueRefs.case.current,
+      tray: result.current.tickDueRefs.tray.current,
+      trayProd: result.current.tickDueRefs.trayProd.current,
+      batch: result.current.tickDueRefs.batch.current,
+      batchProd: result.current.tickDueRefs.batchProd.current,
+      hopperProd: result.current.tickDueRefs.hopperProd.current,
+    });
+
+    const initialTiming = getAutoTrackTiming(
+      inputs.ppm, inputs.pizzasPerCase, inputs.perTray, inputs.perBatch, machine,
+    );
+    const initialDue = {
+      case: T0 + initialTiming.caseMs,
+      tray: T0 + initialTiming.trayMs,
+      trayProd: T0 + initialTiming.trayProductionMs,
+      batch: T0 + initialTiming.batchConsumptionMs,
+      batchProd: T0 + initialTiming.batchProductionMs,
+      hopperProd: 0,
+    };
+    expect(due()).toEqual(initialDue);
+
+    // Changing case size restarts Packaging from the new case period without
+    // moving any Dough deadline.
+    const caseChangedAt = T0 + 1_000;
+    inputs.pizzasPerCase *= 2;
+    const caseTiming = getAutoTrackTiming(
+      inputs.ppm, inputs.pizzasPerCase, inputs.perTray, inputs.perBatch, machine,
+    );
+    act(() => {
+      vi.setSystemTime(caseChangedAt);
+      rerender(props(caseChangedAt));
+    });
+    const afterCaseEdit = {
+      ...initialDue,
+      case: caseChangedAt + caseTiming.caseMs,
+    };
+    expect(due()).toEqual(afterCaseEdit);
+
+    // Changing tray capacity restarts tray consumption and production only;
+    // Packaging and batch countdowns keep their existing deadlines.
+    const trayChangedAt = T0 + 2_000;
+    inputs.perTray *= 2;
+    const trayTiming = getAutoTrackTiming(
+      inputs.ppm, inputs.pizzasPerCase, inputs.perTray, inputs.perBatch, machine,
+    );
+    act(() => {
+      vi.setSystemTime(trayChangedAt);
+      rerender(props(trayChangedAt));
+    });
+    const afterTrayEdit = {
+      ...afterCaseEdit,
+      tray: trayChangedAt + trayTiming.trayMs,
+      trayProd: trayChangedAt + trayTiming.trayProductionMs,
+    };
+    expect(due()).toEqual(afterTrayEdit);
+
+    // A batch-size change restarts batch consumption while preserving batch
+    // production, whose cadence is controlled by the measured mixer time.
+    const batchChangedAt = T0 + 3_000;
+    inputs.perBatch /= 2;
+    const batchTiming = getAutoTrackTiming(
+      inputs.ppm, inputs.pizzasPerCase, inputs.perTray, inputs.perBatch, machine,
+    );
+    act(() => {
+      vi.setSystemTime(batchChangedAt);
+      rerender(props(batchChangedAt));
+    });
+    const afterBatchEdit = {
+      ...afterTrayEdit,
+      batch: batchChangedAt + batchTiming.batchConsumptionMs,
+    };
+    expect(due()).toEqual(afterBatchEdit);
+
+    // Line speed changes all line-demand periods, but not the measured mixer
+    // production cadence or the inactive hopper countdown.
+    const speedChangedAt = T0 + 4_000;
+    inputs.ppm *= 2;
+    const speedTiming = getAutoTrackTiming(
+      inputs.ppm, inputs.pizzasPerCase, inputs.perTray, inputs.perBatch, machine,
+    );
+    act(() => {
+      vi.setSystemTime(speedChangedAt);
+      rerender(props(speedChangedAt));
+    });
+    expect(due()).toEqual({
+      case: speedChangedAt + speedTiming.caseMs,
+      tray: speedChangedAt + speedTiming.trayMs,
+      trayProd: speedChangedAt + speedTiming.trayProductionMs,
+      batch: speedChangedAt + speedTiming.batchConsumptionMs,
+      batchProd: afterBatchEdit.batchProd,
+      hopperProd: afterBatchEdit.hopperProd,
+    });
+  });
+
+  it("adopts a peer line-speed edit without early writes or moving unrelated deadlines", () => {
+    const source = makeFakeForm();
+    const peer = makeFakeForm();
+    const runId = "shared-line-speed-edit";
+    const runGeneration = "shared-edit-generation";
+    const machine = { spinSec: 300, hopperSec: 0 };
+    const inputs = { ppm: BASE_CALC.ppm };
+    type Props = Parameters<typeof useAutoTrack>[0];
+    const props = (form: UseFormReturn<FormValues>, nowMs: number): Props => ({
+      runId,
+      runGeneration,
+      runStatus: "running",
+      nowTime: ms(nowMs),
+      elapsedBatchSec: ELAPSED_SEC,
+      calc: { ...BASE_CALC, ppm: inputs.ppm },
+      v: BASE_V,
+      form,
+      machine,
+    });
+    const sourceHook = renderHook((p: Props) => useAutoTrack(p), {
+      initialProps: props(source.form, T0),
+    });
+    const peerHook = renderHook((p: Props) => useAutoTrack(p), {
+      initialProps: props(peer.form, T0),
+    });
+    const readDue = (hook: typeof peerHook) => ({
+      case: hook.result.current.tickDueRefs.case.current,
+      tray: hook.result.current.tickDueRefs.tray.current,
+      trayProd: hook.result.current.tickDueRefs.trayProd.current,
+      batch: hook.result.current.tickDueRefs.batch.current,
+      batchProd: hook.result.current.tickDueRefs.batchProd.current,
+      hopperProd: hook.result.current.tickDueRefs.hopperProd.current,
+    });
+    const initialTiming = getAutoTrackTiming(
+      inputs.ppm, BASE_V.pizzasPerCase, BASE_CALC.perTray, BASE_CALC.perBatch, machine,
+    );
+    const initialDue = {
+      case: T0 + initialTiming.caseMs,
+      tray: T0 + initialTiming.trayMs,
+      trayProd: T0 + initialTiming.trayProductionMs,
+      batch: T0 + initialTiming.batchConsumptionMs,
+      batchProd: T0 + initialTiming.batchProductionMs,
+      hopperProd: 0,
+    };
+    expect(readDue(sourceHook)).toEqual(initialDue);
+    expect(readDue(peerHook)).toEqual(initialDue);
+
+    source.form.setValue.mockClear();
+    peer.form.setValue.mockClear();
+    const editAt = T0 + 1_000;
+    inputs.ppm *= 2;
+    const editedTiming = getAutoTrackTiming(
+      inputs.ppm, BASE_V.pizzasPerCase, BASE_CALC.perTray, BASE_CALC.perBatch, machine,
+    );
+    act(() => {
+      vi.setSystemTime(editAt);
+      sourceHook.rerender(props(source.form, editAt));
+    });
+    const sourceDueAfterEdit = {
+      case: editAt + editedTiming.caseMs,
+      tray: editAt + editedTiming.trayMs,
+      trayProd: editAt + editedTiming.trayProductionMs,
+      batch: editAt + editedTiming.batchConsumptionMs,
+      batchProd: initialDue.batchProd,
+      hopperProd: initialDue.hopperProd,
+    };
+    expect(readDue(sourceHook)).toEqual(sourceDueAfterEdit);
+
+    // Device A's canonical coordination frame is received alongside the shared
+    // line settings on device B, as it is after a sync broadcast.
+    act(() => {
+      publishAutoTrackCoordination({
+        autoTrackCoordination: {
+          version: 1,
+          runs: {
+            [runId]: Object.fromEntries(
+              Object.entries(sourceDueAfterEdit).map(([channel, nextDueAt]) => [
+                channel === "tray" ? "tray-consume"
+                  : channel === "trayProd" ? "tray-produce"
+                    : channel === "batch" ? "batch-consume"
+                      : channel === "batchProd" ? "batch-produce"
+                        : channel === "hopperProd" ? "hopper" : channel,
+                {
+                  generation: `${runId}:${runGeneration}`,
+                  sequence: 0,
+                  nextDueAt,
+                },
+              ]),
+            ),
+          },
+        },
+      });
+      peerHook.rerender(props(peer.form, editAt));
+    });
+    expect(readDue(peerHook)).toEqual(sourceDueAfterEdit);
+
+    // The old case deadline passes, but both devices retain the new full
+    // line-speed cadence and neither writes a counter before it is due.
+    const justBeforeNewDeadline = sourceDueAfterEdit.case - 1;
+    act(() => {
+      vi.setSystemTime(justBeforeNewDeadline);
+      sourceHook.rerender(props(source.form, justBeforeNewDeadline));
+      peerHook.rerender(props(peer.form, justBeforeNewDeadline));
+    });
+    expect(readDue(peerHook)).toEqual(sourceDueAfterEdit);
+    expect(source.form.setValue).not.toHaveBeenCalled();
+    expect(peer.form.setValue).not.toHaveBeenCalled();
   });
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -528,6 +809,64 @@ describe("useAutoTrack — pause/resume counter correctness", () => {
     expect(traysBeforeResume - store.traysOnLine).toBe(0);
     expect(store.traysOnLine).toBe(4);
     expect(store.batchesReady).toBeGreaterThanOrEqual(0);
+  });
+
+  it.each([
+    { label: "below the one-hour limit", machine: { spinSec: 500, hopperSec: 700 } },
+    { label: "above the one-hour limit", machine: { spinSec: 5_400, hopperSec: 4_500 } },
+  ])("re-arms mixer and hopper deadlines from bounded periods after dough pause $label", ({ machine }) => {
+    const { form } = makeFakeForm();
+    type Props = Parameters<typeof useAutoTrack>[0];
+    const props = (nowMs: number): Props => ({
+      runId: "dough-timer-bounded-resume",
+      runStatus: "running",
+      nowTime: ms(nowMs),
+      elapsedBatchSec: ELAPSED_SEC,
+      calc: BASE_CALC,
+      v: BASE_V,
+      form,
+      machine,
+    });
+    const { result, rerender } = renderHook(
+      (p: Props) => useAutoTrack(p),
+      { initialProps: props(T0) },
+    );
+    const timing = getAutoTrackTiming(
+      BASE_CALC.ppm,
+      BASE_V.pizzasPerCase,
+      BASE_CALC.perTray,
+      BASE_CALC.perBatch,
+      machine,
+    );
+
+    const pausedAtMs = T0 + 1_000;
+    act(() => {
+      vi.setSystemTime(pausedAtMs);
+      result.current.pauseDoughTimers();
+      rerender(props(pausedAtMs));
+    });
+    expect(result.current.isDoughTimerPaused).toBe(true);
+
+    const resumedAtMs = pausedAtMs + 90 * 60_000;
+    act(() => {
+      vi.setSystemTime(resumedAtMs);
+      result.current.resumeDoughTimers();
+      rerender(props(resumedAtMs));
+    });
+
+    expect(result.current.isDoughTimerPaused).toBe(false);
+    expect(result.current.tickDueRefs.batchProd.current).toBe(
+      resumedAtMs + timing.batchProductionMs,
+    );
+    expect(result.current.tickDueRefs.hopperProd.current).toBe(
+      resumedAtMs + timing.hopperMs,
+    );
+    if (machine.spinSec > 3_600) {
+      expect(timing.batchProductionMs).toBe(3_600_000);
+    }
+    if (machine.hopperSec > 3_600) {
+      expect(timing.hopperMs).toBe(3_600_000);
+    }
   });
 
   it("keeps an indefinite dough pause when a manual correction changes timer inputs", () => {

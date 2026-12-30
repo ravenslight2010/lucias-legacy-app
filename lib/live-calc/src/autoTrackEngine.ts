@@ -11,6 +11,12 @@ export function clampWebPeriodMs(ms: number): number {
   if (!Number.isFinite(ms) || ms <= 0) return 60 * 60 * 1000;
   return Math.min(60 * 60 * 1000, Math.max(1000, ms));
 }
+function positiveFinite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+function clampedPositivePeriod(value: unknown): number {
+  return positiveFinite(value) ? clampWebPeriodMs(value) : 0;
+}
 export interface AutoTrackTiming {
   caseMs: number;
   trayMs: number;
@@ -20,27 +26,33 @@ export interface AutoTrackTiming {
   hopperMs: number;
 }
 export function getAutoTrackTiming(
-  ppm: number,
-  pizzasPerCase: number,
-  perTray: number,
-  perBatch: number,
-  machine?: { spinSec: number; hopperSec: number },
+  ppm: number | undefined,
+  pizzasPerCase: number | undefined,
+  perTray: number | undefined,
+  perBatch: number | undefined,
+  machine?: { spinSec?: number; hopperSec?: number },
 ): AutoTrackTiming {
-  const caseMs = ppm > 0 && pizzasPerCase > 0 ? clampWebPeriodMs(pizzasPerCase / ppm * 60000) : 0;
-  const trayMs = ppm > 0 && perTray > 0 ? clampWebPeriodMs(perTray / ppm * 60000) : 0;
-  const lineBatchMs = ppm > 0 && perBatch > 0 ? perBatch / ppm * 60000 : 0;
-  const hopperMs = machine && Number.isFinite(machine.hopperSec) && machine.hopperSec > 0
-    ? clampWebPeriodMs(machine.hopperSec * 1000) : 0;
+  const casePeriodMs = positiveFinite(ppm) && positiveFinite(pizzasPerCase)
+    ? pizzasPerCase / ppm * 60000 : 0;
+  const trayPeriodMs = positiveFinite(ppm) && positiveFinite(perTray)
+    ? perTray / ppm * 60000 : 0;
+  const caseMs = clampedPositivePeriod(casePeriodMs);
+  const trayMs = clampedPositivePeriod(trayPeriodMs);
+  const rawLineBatchMs = positiveFinite(ppm) && positiveFinite(perBatch)
+    ? perBatch / ppm * 60000 : 0;
+  const lineBatchMs = positiveFinite(rawLineBatchMs) ? rawLineBatchMs : 0;
+  const rawHopperMs = positiveFinite(machine?.hopperSec) ? machine.hopperSec * 1000 : 0;
+  const hopperMs = clampedPositivePeriod(rawHopperMs);
   const effectiveDrainMs = Math.max(hopperMs, lineBatchMs);
-  const spinMs = machine && Number.isFinite(machine.spinSec) && machine.spinSec > 0
-    ? machine.spinSec * 1000 : 0;
+  const rawSpinMs = positiveFinite(machine?.spinSec) ? machine.spinSec * 1000 : 0;
+  const spinMs = positiveFinite(rawSpinMs) ? rawSpinMs : 0;
   return {
     caseMs,
     trayMs,
     trayProductionMs: trayMs > 0 ? trayMs / 2 : 0,
-    batchConsumptionMs: effectiveDrainMs > 0 ? clampWebPeriodMs(effectiveDrainMs / 4) : 0,
-    batchProductionMs: spinMs > 0 ? clampWebPeriodMs(spinMs) :
-      lineBatchMs > 0 ? clampWebPeriodMs(lineBatchMs) : 0,
+    batchConsumptionMs: clampedPositivePeriod(effectiveDrainMs / 4),
+    batchProductionMs: spinMs > 0 ? clampedPositivePeriod(spinMs) :
+      clampedPositivePeriod(lineBatchMs),
     hopperMs,
   };
 }
@@ -234,6 +246,11 @@ export function capCaseExpectedRawByDueIntervals(input: {
   nowMs: number;
   periodMs: number;
 }): number {
+  if (!Number.isFinite(input.expectedRaw)) {
+    return Number.isFinite(input.previousExpected) && input.previousExpected >= 0
+      ? Math.floor(input.previousExpected)
+      : 0;
+  }
   if (
     input.previousExpected < 0
     || !Number.isFinite(input.previousExpected)
@@ -332,6 +349,7 @@ export type TrayTickResult = {
 };
 export function computeTrayTick(input: {
   nowMs: number; prodDueMs: number; consDueMs: number; lastMs: number; periodMs: number;
+  productionPeriodMs?: number;
   suppressed: boolean; feedComplete: boolean; deficitOpen: boolean; seeded: boolean;
   productionSuppressed?: boolean; consumptionSuppressed?: boolean;
   current: number; seed: number | null; ppm: number; perTray: number; remainder: number;
@@ -343,13 +361,21 @@ export function computeTrayTick(input: {
   let remainderNew = input.remainder;
   let seededNew = input.seeded;
   let seed: { from: number; to: number } | null = null;
-  if (prodDueMsNew === 0) {
-    prodDueMsNew = input.nowMs + input.periodMs / 2;
-  } else if (input.nowMs >= prodDueMsNew) {
-    prodDueMsNew = input.nowMs + input.periodMs;
-    if (!input.suppressed && !input.productionSuppressed && !input.feedComplete && input.deficitOpen) delta += 1;
+  const productionPeriodMs = input.productionPeriodMs ?? input.periodMs / 2;
+  const productionActive = positiveFinite(productionPeriodMs);
+  const consumptionActive = positiveFinite(input.periodMs);
+  if (!productionActive && !consumptionActive) {
+    return { prodDueMsNew, consDueMsNew, lastMsNew, delta, remainderNew, seededNew, seed };
   }
-  if (input.nowMs >= consDueMsNew) {
+  if (productionActive) {
+    if (prodDueMsNew === 0) {
+      prodDueMsNew = input.nowMs + productionPeriodMs;
+    } else if (input.nowMs >= prodDueMsNew) {
+      prodDueMsNew = input.nowMs + (consumptionActive ? input.periodMs : productionPeriodMs);
+      if (!input.suppressed && !input.productionSuppressed && !input.feedComplete && input.deficitOpen) delta += 1;
+    }
+  }
+  if (consumptionActive && input.nowMs >= consDueMsNew) {
     const durationMin = lastMsNew > 0
       ? Math.min((input.periodMs * 2) / 60000, (input.nowMs - lastMsNew) / 60000)
       : input.periodMs / 60000;
@@ -388,13 +414,15 @@ export function computeBatchTick(input: {
   let delta = 0;
   let seededNew = input.seeded;
   let seed: { from: number; to: number } | null = null;
-  if (prodDueMsNew === 0) {
-    prodDueMsNew = input.nowMs + input.fullBatchMs;
-  } else if (input.nowMs >= prodDueMsNew) {
-    prodDueMsNew = input.nowMs + input.fullBatchMs;
-    if (!input.suppressed && !input.productionSuppressed && !input.feedComplete && input.deficitOpen) delta += 1;
+  if (positiveFinite(input.fullBatchMs) && (prodDueMsNew === 0 || input.nowMs >= prodDueMsNew)) {
+    if (prodDueMsNew === 0) {
+      prodDueMsNew = input.nowMs + input.fullBatchMs;
+    } else {
+      prodDueMsNew = input.nowMs + input.fullBatchMs;
+      if (!input.suppressed && !input.productionSuppressed && !input.feedComplete && input.deficitOpen) delta += 1;
+    }
   }
-  if (input.nowMs >= consDueMsNew) {
+  if (positiveFinite(input.periodMs) && positiveFinite(input.effDrainMs) && input.nowMs >= consDueMsNew) {
     const durationMin = lastMsNew > 0
       ? Math.min((input.periodMs * 2) / 60000, (input.nowMs - lastMsNew) / 60000)
       : input.periodMs / 60000;

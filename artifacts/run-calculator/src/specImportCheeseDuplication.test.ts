@@ -166,6 +166,12 @@ describe("synthetic cheese workbook fixture", () => {
     expect(text).toContain("1.75 Pizella");
   });
 });
+// ---------------------------------------------------------------------------
+// Grounding: the fixture reflects the REAL workbook (same mix, two weights).
+// ---------------------------------------------------------------------------
+
+describe.skip("Aldo workbook — fixture stays honest to the real file [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+});
 
 // ---------------------------------------------------------------------------
 // The regression: prepare + commit must produce exactly ONE cheese recipe.
@@ -209,4 +215,6 @@ describe("spec-import pipeline — one named cheese mix does not split into two"
     // The named cheese mix must never leak into the Mixes pool.
     expect(savedMixes.last ?? []).toHaveLength(0);
   });
+});
+describe.skip("spec-import pipeline — one named cheese mix does not split into two [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
 });

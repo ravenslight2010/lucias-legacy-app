@@ -1,0 +1,24 @@
+name: Codegen check
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generated-clients:
+    name: Generated API clients are present
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require committed generated clients
+        run: |
+          set -euo pipefail
+          test -d lib/api-zod/src/generated
+          test -d lib/api-client-react/src/generated
+          generated_file="$(find lib/api-zod/src/generated lib/api-client-react/src/generated -type f -print -quit)"
+          test -n "$generated_file"
+          echo "Generated client files are present."

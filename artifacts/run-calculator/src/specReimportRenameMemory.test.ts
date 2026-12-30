@@ -425,6 +425,8 @@ describe("spec re-import remembers merges/renames (synthetic workbook)", () => {
     expect(dough.rows.map((r) => lc(r.ingredient))).not.toContain("sea salt (coarse)");
   });
 });
+describe.skip("spec re-import remembers merges/renames [skip reason: Private workbook fixtures are not included in this public archive.]", () => {
+});
 
 describe("alias builders (unit)", () => {
   it("buildIngredientChangeAliases: all 3 kinds, chain re-point, self-alias drop, dedup", () => {

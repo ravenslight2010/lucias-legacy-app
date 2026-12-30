@@ -13,6 +13,7 @@ import express, { type Express } from "express";
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import pg from "pg";
 import { signLegacyTokenForTests } from "../lib/auth";
+import { CHANGEOVER_MINUTES_KEY } from "@workspace/factory-constants";
 
 // The router imports AI routes at load time; mock the provider so no real
 // requests are made and pickModel / AI_MODELS remain resolvable.
@@ -242,7 +243,7 @@ describe("server-only PIN verification", () => {
     expect((await pinRequest(staff, "POST", "1")).status).toBe(400);
     expect((await pinRequest(staff, "POST", "1111")).status).toBe(403);
     const correct = await pinRequest(staff, "POST", "6372");
-    expect(correct.status).toBe(200); expect(await correct.json()).toEqual({ verified: true });
+    expect(correct.status).toBe(200); expect(await correct.json()).toMatchObject({ verified: true });
     expect(await (await pinRequest(manager, "PUT", "")).json()).toEqual({ configured: false });
     expect(await (await pinRequest(staff, "GET")).json()).toEqual({ configured: false });
     expect((await pinRequest(staff, "POST", "1111")).status).toBe(200);
@@ -289,6 +290,34 @@ describe("server-only PIN verification", () => {
 });
 
 describe("PUT /factory-data", () => {
+  it("rejects malformed changeover settings without affecting other factory data", async () => {
+    const manager = await freshUser("manager");
+    const invalidValues = [
+      null,
+      [],
+      { fast: 10, average: 15, sauce: 5, die: 10 },
+      { fast: 10.5, average: 15, sauce: 5, die: 10, allergen: 60 },
+      { fast: 10, average: 15, sauce: 5, die: 10, allergen: 241 },
+    ];
+    for (const value of invalidValues) {
+      expect((await putFactoryData(manager, CHANGEOVER_MINUTES_KEY, value)).status).toBe(400);
+    }
+
+    expect((await putFactoryData(manager, "run-calc-shift-start-time", "06:00")).status).toBe(200);
+    const directory = await (await getFactoryData(manager)).json() as {
+      data: Record<string, { value: unknown }>;
+    };
+    expect(directory.data[CHANGEOVER_MINUTES_KEY]).toBeUndefined();
+    expect(directory.data["run-calc-shift-start-time"].value).toBe("06:00");
+
+    const valid = { fast: 10, average: 15, sauce: 5, die: 10, allergen: 60 };
+    expect((await putFactoryData(manager, CHANGEOVER_MINUTES_KEY, valid)).status).toBe(200);
+    const updated = await (await getFactoryData(manager)).json() as {
+      data: Record<string, { value: unknown }>;
+    };
+    expect(updated.data[CHANGEOVER_MINUTES_KEY].value).toEqual(valid);
+  });
+
   it("keeps stale retries canonical and independent keys idempotent within their scope", async () => {
     const manager = await freshUser("manager");
     const sandbox = await freshUser("manager");

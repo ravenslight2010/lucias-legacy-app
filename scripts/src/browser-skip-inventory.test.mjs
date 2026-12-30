@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -17,6 +17,26 @@ function walk(directory) {
   });
 }
 
+test("every browser CI lane points to an existing Playwright config", () => {
+  for (const lane of BROWSER_CI_LANES) {
+    const config = path.join(
+      calculatorRoot,
+      `playwright.${lane.config}.config.ts`,
+    );
+    assert.ok(existsSync(config), `${lane.lane}: missing ${path.basename(config)}`);
+  }
+});
+
+test("the focused multi-device lane starts local servers with a disposable database", () => {
+  const config = readFileSync(
+    path.join(calculatorRoot, "playwright.multi-device.config.ts"),
+    "utf8",
+  );
+  assert.match(config, /requireDedicatedTestDatabase\(/);
+  assert.match(config, /webServer:\s*releaseBrowserWebServers\(\)/);
+  assert.match(config, /releaseBrowserBaseUrl\(/);
+});
+
 test("all browser and importer skip gates remain explicitly inventoried", () => {
   const roots = ["e2e", "src"].map((name) => path.join(calculatorRoot, name));
   const actual = {};
@@ -31,9 +51,16 @@ test("all browser and importer skip gates remain explicitly inventoried", () => 
 
   assert.deepEqual(actual, {
     "e2e/home-opening-measurement.spec.ts": 1,
+    "e2e/phone-layout.spec.ts": 1,
     "e2e/run-live-status-recovery.spec.ts": 2,
     "e2e/run-startup-slow-network.spec.ts": 1,
+    "e2e/sync-convergence.spec.ts": 1,
     "e2e/task3494-audited-import.spec.ts": 1,
+    "src/brandRenameReimportRealWorkbooks.test.ts": 2,
+    "src/mergeReimportRealWorkbooks.test.ts": 2,
+    "src/specImportBlendTypeAliasSkip.test.ts": 1,
+    "src/specImportCheeseDuplication.test.ts": 2,
+    "src/specReimportRenameMemory.test.ts": 1,
     "src/workbookPreparationAudit.test.ts": 1,
   });
 });
@@ -85,8 +112,8 @@ test("focused regressions have explicit automated lane assignments", () => {
 });
 
 test("full-suite file exclusions are assigned to another lane or documented as optional infrastructure", () => {
-  const config = readFileSync(path.join(calculatorRoot, "playwright.config.ts"), "utf8");
-  const ignoredBlock = config.match(/testIgnore:\s*\[([\s\S]*?)\],\s*\/\/ Keep focused phone/u)?.[1];
+  const config = readFileSync(path.join(calculatorRoot, "playwright.base.config.ts"), "utf8");
+  const ignoredBlock = config.match(/testIgnore:\s*\[([\s\S]*?)\],/u)?.[1];
   assert.ok(ignoredBlock, "could not find the full-suite file exclusion list");
   const ignoredFiles = [...ignoredBlock.matchAll(/"([^"]+\.spec\.ts)"/gu)]
     .map((match) => match[1]);
@@ -97,6 +124,7 @@ test("full-suite file exclusions are assigned to another lane or documented as o
     "live-authority-continuation.spec.ts",
     "calendar.spec.ts",
     "release-webkit-smoke.spec.ts",
+    "branded-browser-runtime.spec.ts",
     "csp-production.spec.ts",
     "docker-caddy-browser-smoke.spec.ts",
     "home-opening-measurement.spec.ts",
@@ -111,6 +139,7 @@ test("full-suite file exclusions are assigned to another lane or documented as o
     ["live-authority-continuation.spec.ts", "authority-desktop"],
     ["calendar.spec.ts", "calendar"],
     ["release-webkit-smoke.spec.ts", "webkit"],
+    ["branded-browser-runtime.spec.ts", "google-chrome"],
     ["csp-production.spec.ts", "csp-security"],
     ["home-opening-measurement.spec.ts", "home-opening"],
     ["reduced-motion.spec.ts", "reduced-motion"],
@@ -135,4 +164,3 @@ test("full-suite file exclusions are assigned to another lane or documented as o
     /Docker\/Caddy packaging harness[\s\S]*Optional packaging harness/,
   );
 });
-

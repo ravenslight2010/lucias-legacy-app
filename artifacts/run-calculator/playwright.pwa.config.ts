@@ -47,7 +47,11 @@ export default defineConfig({
   timeout: 120_000,
   retries: 0,
   workers: 1,
-  reporter: "list",
+  reporter: [
+    ["list"],
+    ["html", { outputFolder: "playwright-report/pwa", open: "never" }],
+    ["json", { outputFile: "playwright-report/pwa-results.json" }],
+  ],
   use: {
     headless: true,
     trace: "on-first-retry",
@@ -72,7 +76,7 @@ export default defineConfig({
       name: "phone-landscape-chromium",
       grep: /keeps update controls reachable/,
       use: {
-        ...devices["iPhone 13"],
+        ...devices["Pixel 7"],
         viewport: { width: 844, height: 390 },
         browserName: "chromium",
         ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
@@ -91,7 +95,7 @@ export default defineConfig({
       name: "phone-chromium",
       grep: appShellInstallSmoke,
       use: {
-        ...devices["iPhone 13"],
+        ...devices["Pixel 7"],
         browserName: "chromium",
         ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
       },

@@ -1,0 +1,25 @@
+# Search-only snippets: public skill standards and catalogs
+
+These are search-result excerpts saved as evidence; they were not fetched as full pages. The exact publication date is only shown where the search result supplied one. Search rankings/popularity are not quality evidence.
+
+## Query 1 — open specification and compatibility
+- **Agent Skills — Specification** — https://agentskills.io/specification — Search excerpt: “The complete format specification for Agent Skills.” It identifies the directory structure and required SKILL.md. Publication date: not shown. Tier: primary standard publisher (official spec site). Fetch attempt returned HTTP 429; see source-quality note.
+- **Agent Skills — Adding Skills Support** — https://agentskills.io/client-implementation/adding-skills-support — Search excerpt: a guide for adding Agent Skills support to an AI agent or development tool, covering lifecycle. Publication date: not shown. Tier: primary standard implementation guidance.
+- **VS Code Agent Skills reference** — https://code.visualstudio.com/docs/agents/reference/agent-skills-reference — Search excerpt: reference for supported skill directories, SKILL.md frontmatter fields, forked subagent execution, and extension contributions. Publication date: not shown. Tier: first-party platform documentation; full page saved separately.
+- **Cloudflare Agents: Agent Skills** — https://developers.cloudflare.com/agents/concepts/agent-skills — Search excerpt: Agent Skills are an open format; skill folder has SKILL.md and optional resources. Publication date: not shown. Tier: first-party adopter documentation.
+
+## Query 2 — Anthropic official repository/status
+- **anthropics/skills** — https://github.com/anthropics/skills — Search excerpt: “Public repository for Agent Skills”; repository metadata reports default branch main, created 2025-09-22, and 67 commits in the search snapshot. Tier: first-party repository. Full page saved separately; current commit/maintenance activity should be checked directly before operational reliance.
+- **Anthropic: Donating Agent Skills to the Agentic AI Foundation** — https://www.anthropic.com/news/donating-agent-skills-to-the-agentic-ai-foundation — Search excerpt states Anthropic is donating Agent Skills, described as the open standard, to the Agentic AI Foundation. Search result did not expose a date or governance details. Tier: primary company announcement. Fetch attempt returned HTTP 429.
+
+## Query 3 — OpenAI Codex
+- **OpenAI Codex: Agent Skills** — https://developers.openai.com/codex/skills — Search excerpt: Agent Skills extend ChatGPT and Codex. Full page saved separately (fetch result title: “Build skills | ChatGPT Learn”). Publication date: not shown. Tier: primary platform documentation.
+- **openai/skills** — https://github.com/openai/skills — Search excerpt explicitly says the repository is deprecated and directs users to the OpenAI Plugins repository for current Codex skill/plugin examples. No deprecation date in the excerpt. Tier: first-party repository. Check current repo/README before acting on this mutable status claim.
+- **OpenAI Codex Plugins** — https://developers.openai.com/codex/plugins — Search excerpt describes plugins as reusable workflows that can include skills and MCP servers. Publication date: not shown. Tier: primary platform documentation.
+
+## Query 4 — community discovery and provenance
+- **Agent Skills Directory methodology (Suede)** — https://skills.suedeai.ai/directory/methodology — Search excerpt says listings pass a published mechanical check and methodology describes sources, checks, listing decisions, and how to change a listing. Date not shown. Tier: community directory's self-described methodology; independently verify.
+- **AgenticSkills methodology** — https://agenticskills.io/methodology — Search excerpt claims signals are verifiable against primary GitHub sources or labeled editorial judgment, with no fabricated metrics. Date not shown. Tier: community directory's self-described methodology; not independent evidence that its checks are effective.
+- **Agent-Skills.md methodology** — https://agent-skills.md/methodology — Search excerpt says it lists skills found in public GitHub repositories and documents how facts are counted and selected. Date not shown. Tier: community directory methodology; independently verify.
+- **From Registry to Repository: How AI Agent Skills Are Written, Adapted, and Maintained** — https://arxiv.org/html/2607.00911v2 — Search excerpt describes public registries and skill maintenance; version identifier indicates 2026-07. Tier: research preprint, not peer-reviewed status established by this result. Claims need full-paper appraisal and cross-checking.
+- **Agent Skills Open Standard: Which Tools Support SKILL.md** — https://claudeskillshunt.com/guides/agent-skills-open-standard — Search excerpt says updated December 20, 2026. Tier: community editorial guide, not a normative or first-party source; date and compatibility claims require validation.

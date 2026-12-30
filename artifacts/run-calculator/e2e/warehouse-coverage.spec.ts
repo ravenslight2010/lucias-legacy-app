@@ -7,7 +7,7 @@
  * factory data.
  */
 
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Request } from "@playwright/test";
 import { Client } from "pg";
 import { attachVisualEvidence } from "./captureVisualEvidence";
 import {
@@ -29,6 +29,85 @@ const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const API_BASE =
   process.env.PLAYWRIGHT_BASE_URL ?? `https://${process.env.REPLIT_DEV_DOMAIN}`;
 const testUsernames = new Set<string>();
+
+function trackPendingApiRequests(page: Page): () => Array<{
+  method: string;
+  path: string;
+  elapsedMs: number;
+}> {
+  const pending = new Map<Request, {
+    method: string;
+    path: string;
+    startedAt: number;
+  }>();
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (!url.pathname.startsWith("/api/")) return;
+    pending.set(request, {
+      method: request.method(),
+      path: url.pathname,
+      startedAt: performance.now(),
+    });
+  });
+  const finish = (request: Request) => pending.delete(request);
+  page.on("requestfinished", finish);
+  page.on("requestfailed", finish);
+  return () => [...pending.values()].slice(0, 30).map((request) => ({
+    method: request.method,
+    path: request.path,
+    elapsedMs: Math.max(0, Math.round(performance.now() - request.startedAt)),
+  }));
+}
+
+/**
+ * This two-page test verifies cross-device staging through the real sync
+ * stream. The failed WebKit run showed six same-origin SSE requests staying
+ * open while staging PUTs waited; keep unrelated inventory streams quiet.
+ */
+async function keepInventoryEventStreamsQuiet(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const NativeEventSource = window.EventSource;
+    const quietEventSource = (
+      url: string | URL,
+      init?: EventSourceInit,
+    ): EventSource => {
+      const source = new EventTarget() as unknown as EventSource & {
+        onopen: ((event: Event) => void) | null;
+        onmessage: ((event: MessageEvent) => void) | null;
+        onerror: ((event: Event) => void) | null;
+      };
+      let readyState = EventSource.OPEN;
+      Object.defineProperties(source, {
+        CONNECTING: { value: EventSource.CONNECTING },
+        OPEN: { value: EventSource.OPEN },
+        CLOSED: { value: EventSource.CLOSED },
+        readyState: { get: () => readyState },
+        url: { value: new URL(url, location.href).href },
+        withCredentials: { value: Boolean(init?.withCredentials) },
+      });
+      source.onopen = null;
+      source.onmessage = null;
+      source.onerror = null;
+      source.close = () => { readyState = EventSource.CLOSED; };
+      queueMicrotask(() => {
+        if (readyState !== EventSource.OPEN) return;
+        const event = new Event("open");
+        source.dispatchEvent(event);
+        source.onopen?.(event);
+      });
+      return source;
+    };
+    window.EventSource = new Proxy(NativeEventSource, {
+      construct(target, args) {
+        const [url, init] = args as [string | URL, EventSourceInit?];
+        if (new URL(url, location.href).pathname === "/api/inventory/events") {
+          return quietEventSource(url, init);
+        }
+        return Reflect.construct(target, args);
+      },
+    });
+  });
+}
 
 const fixture = {
   ingredientId: uniqueTestId("warehouse_ingredient"),
@@ -112,12 +191,99 @@ async function openAuthenticated(page: Page, token: string): Promise<void> {
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
 }
 
+async function waitForSyncWritesToSettle(page: Page): Promise<void> {
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Confirmed",
+    { timeout: 25_000 },
+  );
+  await syncStatus.click();
+  await expect(
+    page.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 25_000 });
+  await syncStatus.click();
+}
+
+async function readSyncDatabaseWaitEvidence(): Promise<
+  | {
+      available: true;
+      sessions: Array<{
+        state: string | null;
+        waitEventType: string | null;
+        waitEvent: string | null;
+        activeMs: number | null;
+        blockerCount: number;
+      }>;
+    }
+  | { available: false; reason: string }
+> {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) return { available: false, reason: "database URL unavailable" };
+  const db = new Client({
+    connectionString,
+    connectionTimeoutMillis: 2_000,
+    query_timeout: 2_000,
+  });
+  try {
+    await db.connect();
+    const result = await db.query<{
+      state: string | null;
+      wait_event_type: string | null;
+      wait_event: string | null;
+      active_ms: number | null;
+      blocker_count: number;
+    }>(`
+      SELECT state, wait_event_type, wait_event,
+        CASE WHEN state = 'active' AND query_start IS NOT NULL
+          THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM clock_timestamp() - query_start) * 1000))::int
+          ELSE NULL
+        END AS active_ms,
+        CARDINALITY(pg_blocking_pids(pid))::int AS blocker_count
+      FROM pg_stat_activity
+      WHERE datname = current_database()
+        AND pid <> pg_backend_pid()
+      ORDER BY CASE WHEN state = 'active' THEN 0 ELSE 1 END, query_start NULLS LAST
+      LIMIT 24
+    `);
+    return {
+      available: true,
+      sessions: result.rows.map((row) => ({
+        state: row.state,
+        waitEventType: row.wait_event_type,
+        waitEvent: row.wait_event,
+        activeMs: row.active_ms,
+        blockerCount: row.blocker_count,
+      })),
+    };
+  } catch (error) {
+    return {
+      available: false,
+      reason: error instanceof Error ? error.name : "query failed",
+    };
+  } finally {
+    await db.end().catch(() => {});
+  }
+}
+
 async function openInventory(page: Page, expectCoverage = true): Promise<void> {
   await page.locator('button[title="More"]').click();
   await page.getByRole("menuitem", { name: "Inventory", exact: true }).click();
   if (expectCoverage) {
     await expect(page.getByTestId("warehouse-coverage")).toBeVisible();
   }
+}
+
+/**
+ * Keeps this device's edits from reaching the server, so the live stream keeps
+ * delivering totals computed from the values before the edit.
+ */
+async function holdSyncWrites(page: Page): Promise<() => Promise<void>> {
+  const pattern = "**/api/sync/**";
+  await page.route(pattern, (route) =>
+    route.request().method() === "GET" ? route.continue() : route.abort());
+  return () => page.unroute(pattern);
 }
 
 async function seedRun(page: Page, runId: string): Promise<void> {
@@ -219,6 +385,7 @@ async function seedRunningSwitchoverRun(
     pep2Type: "",
     pep1TypeB: "",
     pep2TypeB: "",
+    doughballsPerTray: 12,
   };
   const payload = {
     dayState: {
@@ -488,6 +655,7 @@ test("operator staging check and uncheck converge across devices and reload", as
 
   const browserErrors: string[] = [];
   const syncDiagnostics: Array<Record<string, string | number | boolean | null>> = [];
+  const pendingOperatorApiRequests = trackPendingApiRequests(page);
   const stageValueByRequest = new WeakMap<
     object,
     {
@@ -607,6 +775,7 @@ test("operator staging check and uncheck converge across devices and reload", as
     }
   });
   await page.setViewportSize({ width: 1440, height: 900 });
+  await keepInventoryEventStreamsQuiet(page);
   await openAuthenticated(page, staffToken);
   await expect(page.getByTestId("tab-warehouse")).toBeVisible();
   await page.getByTestId("tab-warehouse").click();
@@ -657,10 +826,13 @@ test("operator staging check and uncheck converge across devices and reload", as
       + `Sanitized sync evidence: ${JSON.stringify({ syncStatus, syncDiagnostics })}`,
     );
   }
+  await waitForSyncWritesToSettle(page);
 
   const peerContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
     const peerPage = await peerContext.newPage();
+    await keepInventoryEventStreamsQuiet(peerPage);
+    const pendingPeerApiRequests = trackPendingApiRequests(peerPage);
     await openAuthenticated(peerPage, staffToken);
     await peerPage.getByTestId("tab-warehouse").click();
     const peerDetails = peerPage.getByTestId("warehouse-run-details");
@@ -668,10 +840,124 @@ test("operator staging check and uncheck converge across devices and reload", as
     await peerDetails.locator("summary").click();
     const peerStageButton = peerPage.getByTestId(`stage-${runId}-${material}__lbs`);
     await expect(peerStageButton).toHaveAttribute("aria-pressed", "true");
+    await waitForSyncWritesToSettle(peerPage);
 
-    await peerStageButton.click();
-    await expect(peerStageButton).toHaveAttribute("aria-pressed", "false");
-    await expect.poll(readSavedStage, { timeout: 20_000 }).toBe("false");
+    const peerSyncDiagnostics: Array<Record<string, string | number | boolean | null>> = [];
+    const peerResponseEvidence: Promise<void>[] = [];
+    peerPage.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname !== "/api/sync/today" || request.method() !== "PUT") return;
+      try {
+        const body = request.postDataJSON() as {
+          syncMeta?: unknown;
+          payload?: {
+            baseSnapshotId?: unknown;
+            completeness?: unknown;
+            dayState?: {
+              stagedItems?: Record<string, unknown>;
+              stagedItemVersions?: Record<string, unknown>;
+            };
+          };
+        };
+        const stagedItems = body.payload?.dayState?.stagedItems;
+        const versions = body.payload?.dayState?.stagedItemVersions;
+        peerSyncDiagnostics.push({
+          event: "request",
+          stagePresent: !!stagedItems && Object.hasOwn(stagedItems, stagedKey),
+          stageValue: stagedItems && Object.hasOwn(stagedItems, stagedKey)
+            ? Boolean(stagedItems[stagedKey])
+            : null,
+          versionPresent: !!versions && Object.hasOwn(versions, stagedKey),
+          completeness: typeof body.payload?.completeness === "string"
+            ? body.payload.completeness
+            : null,
+          baseSnapshotPresent: typeof body.payload?.baseSnapshotId === "string",
+          syncMetaPresent: !!body.syncMeta,
+        });
+      } catch {
+        peerSyncDiagnostics.push({ event: "request", parseFailed: true });
+      }
+    });
+    peerPage.on("response", (response) => {
+      const url = new URL(response.url());
+      if (url.pathname !== "/api/sync/today" || response.request().method() !== "PUT") return;
+      peerResponseEvidence.push((async () => {
+        let reasonCode: string | null = null;
+        let partialFallback: boolean | null = null;
+        let stale: boolean | null = null;
+        let responseStageValue: boolean | null = null;
+        let responseStagePresent = false;
+        try {
+          const body = await response.json() as {
+            reasonCode?: unknown;
+            code?: unknown;
+            partialFallback?: unknown;
+            stale?: unknown;
+            data?: { dayState?: { stagedItems?: Record<string, unknown> } };
+          };
+          const code = body.reasonCode ?? body.code;
+          if (typeof code === "string") reasonCode = code;
+          if (typeof body.partialFallback === "boolean") partialFallback = body.partialFallback;
+          if (typeof body.stale === "boolean") stale = body.stale;
+          const stagedItems = body.data?.dayState?.stagedItems;
+          if (stagedItems && Object.hasOwn(stagedItems, stagedKey)) {
+            responseStagePresent = true;
+            responseStageValue = Boolean(stagedItems[stagedKey]);
+          }
+        } catch {
+          // Keep only protocol metadata when the response is not JSON.
+        }
+        peerSyncDiagnostics.push({
+          event: "response",
+          status: response.status(),
+          syncResponse: await response.headerValue("x-sync-response"),
+          convergence: await response.headerValue("x-sync-convergence"),
+          reasonCode,
+          partialFallback,
+          stale,
+          responseStagePresent,
+          responseStageValue,
+        });
+      })());
+    });
+    peerPage.on("requestfailed", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname !== "/api/sync/today" || request.method() !== "PUT") return;
+      peerSyncDiagnostics.push({
+        event: "request-failed",
+        failure: request.failure()?.errorText ?? "unknown network error",
+      });
+    });
+    try {
+      await peerStageButton.click();
+      await expect(peerStageButton).toHaveAttribute("aria-pressed", "false");
+      await expect.poll(readSavedStage, { timeout: 20_000 }).toBe("false");
+    } catch (error) {
+      await Promise.race([
+        Promise.all(peerResponseEvidence),
+        new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
+      ]);
+      const evidence = {
+        savedStage: await readSavedStage().catch((queryError: unknown) =>
+          `unavailable:${queryError instanceof Error ? queryError.name : "query failed"}`,
+        ),
+        peerButtonPressed: await peerStageButton.getAttribute("aria-pressed").catch(() => null),
+        peerSyncStatus: await peerPage.getByTestId("sync-status-button")
+          .getAttribute("aria-label").catch(() => null),
+        peerSyncDiagnostics,
+        pendingApiRequests: {
+          operator: pendingOperatorApiRequests(),
+          peer: pendingPeerApiRequests(),
+        },
+        databaseWaitEvidence: await readSyncDatabaseWaitEvidence(),
+      };
+      console.error("Warehouse peer staging sync evidence:", JSON.stringify(evidence));
+      await testInfo.attach("warehouse-peer-staging-sync-diagnostics.json", {
+        body: JSON.stringify(evidence, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     await expect(stageButton).toHaveAttribute("aria-pressed", "false");
 
     await stageButton.click();
@@ -831,6 +1117,24 @@ test("shows capped offsite transfer guidance and hides it when onsite stock cove
       path: testInfo.outputPath("warehouse-coverage-onsite-covered.png"),
       fullPage: true,
     });
+
+    // An ingredient swap on this device must win too: the server's run lines
+    // never include today's swaps.
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    await page.getByPlaceholder("Ingredient to replace").fill(fixture.ingredientName);
+    await page.getByRole("button", { name: "Apply substitution" }).click();
+    await expect(row).toBeHidden();
+    await page.getByRole("button", { name: "Remove substitution" }).click();
+    await expect(row).toContainText("Covered");
+
+    // A local edit must win over the server's cached consumption lines.
+    const releaseWrites = await holdSyncWrites(page);
+    await page.getByTestId("tab-run").click();
+    await page.getByTestId("input-casesNeeded").fill("10");
+    await page.getByTestId("input-casesNeeded").blur();
+    await openInventory(page);
+    await expect(row).toContainText("Short");
+    await releaseWrites();
     await verifyReloadDiagnostics(browserErrors, testInfo);
     expect(browserErrors).toEqual([]);
   } finally {
@@ -1226,6 +1530,29 @@ test("shows the Warehouse switchover handoff through real tab navigation", async
 
     await page.getByTestId("tab-run").click();
     await expect(banner).toBeHidden();
+
+    // A local edit must win over the server's cached live calculation, even
+    // while later server ticks still describe the values before the edit.
+    const traysNeeded = page.getByTestId("output-trays-needed");
+    await page.getByTestId("tab-dough").click();
+    await expect(traysNeeded).toHaveAttribute("data-calc-source", "server");
+    const traysBeforeEdit = Number((await traysNeeded.innerText()).replace(/,/g, ""));
+    const releaseWrites = await holdSyncWrites(page);
+    await page.getByTestId("tab-run").click();
+    await page.getByTestId("input-casesNeeded").fill("400");
+    await page.getByTestId("input-casesNeeded").blur();
+    await page.getByTestId("tab-dough").click();
+    // 200 more cases at one tray each; local math may also count dough on hand.
+    const expectUpdatedTrays = async () => {
+      await expect(traysNeeded).toHaveAttribute("data-calc-source", "local");
+      await expect.poll(async () => Number((await traysNeeded.innerText()).replace(/,/g, "")))
+        .toBeGreaterThan(traysBeforeEdit + 150);
+    };
+    await expectUpdatedTrays();
+    await page.waitForTimeout(12_000);
+    await expectUpdatedTrays();
+    await releaseWrites();
+    await page.getByTestId("tab-run").click();
 
     const stopButton = page.getByRole("button", { name: "STOP RUN", exact: true });
     await expect(stopButton).toBeVisible();

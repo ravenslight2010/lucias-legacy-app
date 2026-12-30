@@ -699,7 +699,7 @@ router.get("/reports/handoff", requireCapability("review-incidents"), async (req
   if (quality) {
     const exceptions = quality.filter((row) => row.status === "warn" || row.status === "fail");
     sources.quality = { availability: "available", itemCount: exceptions.length };
-     for (const row of exceptions) { const state = handoffAttention(row.status === "fail" ? "high" : "medium", "historical"); items.push({ id: `quality:${row.id}`, source: "quality", severity: row.status === "fail" ? "high" : "medium", status: "historical", title: `${row.productType} quality exception`, detail: row.summary || `${Array.isArray(row.issues) ? row.issues.length : 0} issue(s) recorded.`, affectedRun: null, affectedProduct: row.productType, occurredAt: safeDate(row.createdAt), sourcePath: "quality", historical: true, attentionState: state, nextAction: handoffNextAction(state, "historical") }); }
+     for (const row of exceptions) { const state = handoffAttention(row.status === "fail" ? "high" : "medium", "historical"); items.push({ id: `quality:${row.id}`, source: "quality", severity: row.status === "fail" ? "high" : "medium", status: "historical", title: `${row.productType} quality exception`, detail: row.summary || row.notes || `${Array.isArray(row.issues) ? row.issues.length : 0} issue(s) recorded.`, affectedRun: null, affectedProduct: row.productType, occurredAt: safeDate(row.createdAt), sourcePath: "quality", historical: true, attentionState: state, nextAction: handoffNextAction(state, "historical") }); }
   }
   if (inventory) {
     const [inventoryItems, lots, ledger] = inventory;
@@ -1059,7 +1059,7 @@ router.post(
       product: row.productType,
       status: row.status,
       issues: Array.isArray(row.issues) ? row.issues.length : 0,
-      summary: row.summary ?? "",
+      summary: row.summary || row.notes || "",
     })).sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id));
     const incidentDetailRows = incidentRows.map((row) => {
       const context = row.context && typeof row.context === "object"

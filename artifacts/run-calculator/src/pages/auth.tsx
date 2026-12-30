@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/useAuth";
 import {
+  checkSandboxAvailable,
   checkUsernameAvailable,
   forgotPasswordRequest,
   resetPasswordRequest,
@@ -230,6 +231,18 @@ function AuthForm({ mode }: { mode: Mode }) {
   const [accessCode, setAccessCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // The test-user shortcut is shown only when the server allows the sandbox
+  // (never on a production deployment). Hidden until the server answers.
+  const [sandboxAvailable, setSandboxAvailable] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (mode === "sign-up") return;
+    checkSandboxAvailable()
+      .then((r) => { if (!cancelled) setSandboxAvailable(r.available === true); })
+      .catch(() => { if (!cancelled) setSandboxAvailable(false); });
+    return () => { cancelled = true; };
+  }, [mode]);
 
   const logoUrl = `${import.meta.env.BASE_URL}logo.svg`;
   const isSignUp = mode === "sign-up";
@@ -451,7 +464,7 @@ function AuthForm({ mode }: { mode: Mode }) {
                   : "Sign in"}
             </Button>
 
-            {!isSignUp && (
+            {!isSignUp && sandboxAvailable && (
               <Button
                 type="button"
                 variant="outline"

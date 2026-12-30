@@ -13,9 +13,9 @@ const API_BASE =
     : `https://${process.env.REPLIT_DEV_DOMAIN}`);
 const PASSWORD = "TestPass123!";
 const TOUCH_PROJECTS = new Set([
-  "phone-safari",
-  "tablet-portrait-safari",
-  "tablet-landscape-safari",
+  "phone-webkit",
+  "tablet-portrait-webkit",
+  "tablet-landscape-webkit",
 ]);
 
 function signupCode(): string {
