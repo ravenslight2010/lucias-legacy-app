@@ -51,15 +51,20 @@ function set(next: boolean, capabilities: Capability[]): void {
 }
 
 export function startSupervisorUnlock(capabilities: Capability[]): void {
-  localStorage.setItem(OPEN_KEY, "1");
+  try { localStorage.setItem(OPEN_KEY, "1"); } catch { /* storage blocked */ }
   set(true, capabilities);
 }
 
 /** Tells the server only when an unlock was opened, including before a reload. */
 export function endSupervisorUnlock(): void {
+  let open = active;
   if (active) set(false, NONE);
-  if (!localStorage.getItem(OPEN_KEY)) return;
-  localStorage.removeItem(OPEN_KEY);
+  // Home calls this on load, so blocked storage must not throw.
+  try {
+    open ||= Boolean(localStorage.getItem(OPEN_KEY));
+    localStorage.removeItem(OPEN_KEY);
+  } catch { /* storage blocked */ }
+  if (!open) return;
   void Promise.resolve().then(() => post("end")).catch(() => {});
 }
 
