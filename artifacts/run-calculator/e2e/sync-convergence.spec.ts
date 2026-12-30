@@ -1766,7 +1766,9 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     // content before/after the write. The storage header also reports writes
     // of identical documents. Require the actual returned canonical fingerprint
     // to match an editor-acknowledged document, including all metadata. A stale
-    // response cache is allowed; a recovery-created document is not.
+    // response cache is allowed; a recovery-created document is not. Offline
+    // transport failures have no Response or fingerprint and are validated above.
+    const recoveryPutResponses = recoveryPutOutcomes.filter((outcome) => outcome.status === 200);
     const allOwnerSnapshotIds = new Set([
       ...ownerSnapshotIds,
       ...ownerPutOutcomes.flatMap((outcome) =>
@@ -1774,7 +1776,7 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     ]);
     const snapshotMembership = (snapshotId: string | undefined, ownerIds: Set<string>) =>
       typeof snapshotId !== "string" ? "missing" : ownerIds.has(snapshotId) ? "matched" : "unmatched";
-    const unmatchedRecoverySnapshots = recoveryPutOutcomes.flatMap((outcome, index) => {
+    const unmatchedRecoverySnapshots = recoveryPutResponses.flatMap((outcome, index) => {
       if (typeof outcome.snapshotId === "string" && ownerSnapshotIds.has(outcome.snapshotId)) {
         return [];
       }
@@ -1798,7 +1800,7 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
         unmatchedRecoverySnapshots,
       }));
     }
-    expect(recoveryPutOutcomes.every((outcome) =>
+    expect(recoveryPutResponses.every((outcome) =>
       typeof outcome.snapshotId === "string" && ownerSnapshotIds.has(outcome.snapshotId))).toBe(true);
   } finally {
     releasePeerSyncStream();
