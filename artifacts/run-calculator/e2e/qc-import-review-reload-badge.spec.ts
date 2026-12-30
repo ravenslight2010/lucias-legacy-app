@@ -296,7 +296,7 @@ test("retained import QC reload and badge deltas", async ({ browser, playwright,
     await expect(operatorPage.getByTestId("text-qc-import-badge-pending"))
       .toHaveText(`${baseline.pending - 1} pending`, { timeout: 45_000 });
     await expect(operatorPage.getByTestId("text-qc-import-badge-rejected"))
-      .toHaveText(`${baseline.rejected + 1} rejected`, { timeout: 45_000 });
+      .toHaveText(`${baseline.rejected + 1} flagged`, { timeout: 45_000 });
     badgeAfterReject = {
       pending: await getBadgeCount(operatorPage, "text-qc-import-badge-pending"),
       rejected: await getBadgeCount(operatorPage, "text-qc-import-badge-rejected"),
@@ -340,7 +340,7 @@ test("retained import QC reload and badge deltas", async ({ browser, playwright,
     browserPhase = "manager select rejected";
     await managerPage.getByTestId(`button-qc-import-item-${rejectedOperationId}`).click();
     let rejectedDetail = managerPage.getByTestId(`detail-qc-import-${rejectedOperationId}`);
-    await expect(rejectedDetail.getByTestId("status-qc-import-qc")).toHaveText("QC rejected");
+    await expect(rejectedDetail.getByTestId("status-qc-import-qc")).toHaveText("QC flagged");
     await expect(rejectedDetail.getByTestId("status-qc-import-apply")).toHaveText("Apply applied");
     await expect(rejectedDetail).toContainText(rejectedReason);
     await expect(rejectedDetail).not.toContainText("PRIVATE_SENTINEL");
@@ -368,7 +368,7 @@ test("retained import QC reload and badge deltas", async ({ browser, playwright,
     browserPhase = "manager post-reload select rejected";
     await managerPage.getByTestId(`button-qc-import-item-${rejectedOperationId}`).click();
     rejectedDetail = managerPage.getByTestId(`detail-qc-import-${rejectedOperationId}`);
-    await expect(rejectedDetail.getByTestId("status-qc-import-qc")).toHaveText("QC rejected");
+    await expect(rejectedDetail.getByTestId("status-qc-import-qc")).toHaveText("QC flagged");
     await expect(rejectedDetail.getByTestId("status-qc-import-apply")).toHaveText("Apply applied");
     await expect(rejectedDetail).toContainText(rejectedReason);
     await expect(rejectedDetail).not.toContainText("PRIVATE_SENTINEL");

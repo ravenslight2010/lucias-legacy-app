@@ -310,7 +310,7 @@ test("authenticated managers review committed imports with stale conflict, retry
     await detail2.getByTestId("button-qc-import-reject").click();
     const rejected = await (await rejectedPromise).json();
     expect(rejected.qcStatus).toBe("rejected");
-    await expect(detail2.getByTestId("status-qc-import-receipt")).toContainText("Decision saved: rejected");
+    await expect(detail2.getByTestId("status-qc-import-receipt")).toContainText("Decision saved: flagged");
 
     // These two decisions replace the same operation's status, so it leaves
     // Pending once. Refresh rather than waiting through another 30-second badge
@@ -319,7 +319,7 @@ test("authenticated managers review committed imports with stale conflict, retry
     await operatorPage.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await navigateQc(operatorPage);
     await expect(operatorPage.getByTestId("text-qc-import-badge-pending")).toHaveText(`${initialPending - 1} pending`, { timeout: 35_000 });
-    await expect(operatorPage.getByTestId("text-qc-import-badge-rejected")).toHaveText(`${initialRejected + 1} rejected`);
+    await expect(operatorPage.getByTestId("text-qc-import-badge-rejected")).toHaveText(`${initialRejected + 1} flagged`);
 
     // Second pending import: the first response is dropped only after route.fetch
     // commits it, so Retry must replay the exact immutable decision identity/body.
@@ -365,7 +365,7 @@ test("authenticated managers review committed imports with stale conflict, retry
     await operatorPage.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
     await navigateQc(operatorPage);
     await expect(operatorPage.getByTestId("text-qc-import-badge-pending")).toHaveText(`${initialPending - 2} pending`, { timeout: 35_000 });
-    await expect(operatorPage.getByTestId("text-qc-import-badge-rejected")).toHaveText(`${initialRejected + 1} rejected`);
+    await expect(operatorPage.getByTestId("text-qc-import-badge-rejected")).toHaveText(`${initialRejected + 1} flagged`);
 
     await page1.reload({ waitUntil: "domcontentloaded" });
     await openImportReview(page1, origin);
@@ -373,7 +373,7 @@ test("authenticated managers review committed imports with stale conflict, retry
     await statusFilter.selectOption("rejected");
     await page1.getByTestId(`button-qc-import-item-${operationId}`).click();
     const persistedRejected = page1.getByTestId(`detail-qc-import-${operationId}`);
-    await expect(persistedRejected.getByTestId("status-qc-import-qc")).toHaveText("QC rejected");
+    await expect(persistedRejected.getByTestId("status-qc-import-qc")).toHaveText("QC flagged");
     await expect(persistedRejected).toContainText("Synthetic rejection after refreshing the current committed revision.");
     await expect(persistedRejected.getByTestId("status-qc-import-apply")).toHaveText("Apply applied");
     await statusFilter.selectOption("all");

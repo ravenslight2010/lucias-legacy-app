@@ -34,6 +34,7 @@ export default function SubstitutionsManager({
   onClearAll,
   prefillIngredient,
   onPrefillConsumed,
+  canEdit = true,
 }: {
   substitutions: IngredientSubstitution[];
   ingredientOptions: string[];
@@ -42,6 +43,7 @@ export default function SubstitutionsManager({
   onClearAll: () => void;
   prefillIngredient?: string | null;
   onPrefillConsumed?: () => void;
+  canEdit?: boolean;
 }) {
   const [ingredient, setIngredient] = useState("");
   const [action, setAction] = useState<SubstitutionAction>("swap");
@@ -105,17 +107,17 @@ export default function SubstitutionsManager({
                 <span className="truncate text-amber-600 dark:text-amber-400">
                   {describeSubstitution(s)}
                 </span>
-                <button
+                {canEdit && <button
                   type="button"
                   aria-label="Remove substitution"
                   onClick={() => onRemove(s.id)}
                   className="shrink-0 p-1 rounded hover:bg-amber-500/20 text-amber-600 dark:text-amber-400"
                 >
                   <X className="w-3.5 h-3.5" />
-                </button>
+                </button>}
               </div>
             ))}
-            <div className="flex justify-end pt-0.5">
+            {canEdit && <div className="flex justify-end pt-0.5">
               <button
                 type="button"
                 onClick={onClearAll}
@@ -123,8 +125,12 @@ export default function SubstitutionsManager({
               >
                 Clear all
               </button>
-            </div>
+            </div>}
           </div>
+        )}
+
+        {!canEdit && (
+          <p className="text-xs text-muted-foreground">Only a supervisor, manager or QC manager can change substitutions.</p>
         )}
 
         {/* Add form */}
@@ -133,7 +139,7 @@ export default function SubstitutionsManager({
             <option key={n} value={n} />
           ))}
         </datalist>
-        <div className="space-y-2">
+        {canEdit && <div className="space-y-2">
           <div className="flex gap-2">
             {ACTIONS.map((a) => (
               <button
@@ -178,7 +184,7 @@ export default function SubstitutionsManager({
           <Button type="button" onClick={submit} disabled={!canAdd} className="w-full">
             Apply substitution
           </Button>
-        </div>
+        </div>}
       </CardContent>
     </Card>
   );

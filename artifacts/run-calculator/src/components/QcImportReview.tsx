@@ -19,6 +19,8 @@ import {
 import { QC_IMPORT_REVIEW_POLL_MS } from "./QcImportReviewBadge";
 
 type StatusFilter = "pending" | "verified" | "rejected" | "all";
+// The stored value stays "rejected"; the action only flags, it undoes nothing.
+const statusWord = (status: string) => (status === "rejected" ? "flagged" : status);
 type Frozen = { operationId: string; data: QcImportReviewDecisionInput };
 type Failure = { kind: "network" | "conflict" | "error"; message: string };
 
@@ -131,7 +133,7 @@ function DecisionForm({ detail, onRefresh }: { detail: QcImportReviewDetail; onR
   if (receipt) {
     return (
       <div role="status" data-testid="status-qc-import-receipt" className="rounded-lg border border-emerald-600/30 bg-emerald-600/10 p-3 text-sm text-emerald-900 dark:text-emerald-200">
-        <p className="flex items-center gap-2 font-semibold"><BadgeCheck className="h-4 w-4" /> Decision saved: {receipt.qcStatus}{receipt.replayed ? " (already recorded)" : ""}</p>
+        <p className="flex items-center gap-2 font-semibold"><BadgeCheck className="h-4 w-4" /> Decision saved: {statusWord(receipt.qcStatus)}{receipt.replayed ? " (already recorded)" : ""}</p>
         <p className="mt-1 text-xs">Revision {receipt.revision}. Hash <span className="font-mono">{receipt.resultHash.slice(0, 12)}…</span></p>
         <button type="button" className={`${quiet} mt-2`} onClick={onRefresh} data-testid="button-qc-import-reload-after-receipt">Reload review</button>
       </div>
@@ -175,7 +177,7 @@ function DecisionForm({ detail, onRefresh }: { detail: QcImportReviewDetail; onR
         </button>
         <button type="button" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 text-sm font-semibold text-rose-800 disabled:cursor-not-allowed disabled:opacity-50 dark:text-rose-200"
           disabled={locked || !reason.trim()} onClick={() => decide("rejected")} data-testid="button-qc-import-reject">
-          <ShieldAlert className="h-4 w-4" /> Reject
+          <ShieldAlert className="h-4 w-4" /> Flag for follow-up
         </button>
       </div>
     </div>
@@ -203,7 +205,7 @@ function ReviewDetail({ operationId }: { operationId: string }) {
   return (
     <div className="space-y-4 p-4 sm:p-5" data-testid={`detail-qc-import-${detail.operationId}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <Pill tone={qcTone(detail.qcStatus)} testId="status-qc-import-qc">{`QC ${detail.qcStatus}`}</Pill>
+        <Pill tone={qcTone(detail.qcStatus)} testId="status-qc-import-qc">{`QC ${statusWord(detail.qcStatus)}`}</Pill>
         <Pill tone={detail.applyStatus === "applied" ? "neutral" : "rose"} testId="status-qc-import-apply">{`Apply ${detail.applyStatus}`}</Pill>
         <span className="text-xs text-muted-foreground">Revision {detail.revision}</span>
         <button type="button" className={`${quiet} ml-auto min-h-8 text-xs`} onClick={refresh} data-testid="button-qc-import-detail-refresh">
@@ -254,7 +256,7 @@ function ReviewDetail({ operationId }: { operationId: string }) {
           <ol className="space-y-1.5">
             {detail.decisions.map((decision) => (
               <li key={decision.id} className="rounded-lg bg-muted/40 p-2 text-xs" data-testid={`row-qc-import-decision-${decision.id}`}>
-                <Pill tone={qcTone(decision.status)}>{decision.status}</Pill> <span className="text-muted-foreground">{formatTime(decision.createdAt)} · {decision.actorId}</span>
+                <Pill tone={qcTone(decision.status)}>{statusWord(decision.status)}</Pill> <span className="text-muted-foreground">{formatTime(decision.createdAt)} · {decision.actorId}</span>
                 <p className="mt-1 whitespace-pre-wrap break-words">{decision.reason}</p>
               </li>
             ))}
@@ -295,7 +297,7 @@ export default function QcImportReview({ canManageQc }: { canManageQc: boolean }
           <span className="sr-only">Filter by QC status</span>
           <select className="min-h-10 w-full rounded-lg border border-input bg-background px-3 text-sm" value={status}
             onChange={(event) => { setStatus(event.target.value as StatusFilter); setCursor(undefined); setCursorStack([]); }} data-testid="select-qc-import-status">
-            <option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Rejected</option><option value="all">All</option>
+            <option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Flagged</option><option value="all">All</option>
           </select>
         </label>
       </div>
@@ -317,7 +319,7 @@ export default function QcImportReview({ canManageQc }: { canManageQc: boolean }
                     className={`w-full px-4 py-3 text-left transition hover:bg-muted/50 ${selected === item.operationId ? "bg-muted/70" : ""}`} data-testid={`button-qc-import-item-${item.operationId}`}>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-sm font-semibold">{item.importType}</span>
-                      <Pill tone={item.evidenceAvailable ? qcTone(item.qcStatus) : "neutral"}>{item.evidenceAvailable ? item.qcStatus : "unreviewed · legacy"}</Pill>
+                      <Pill tone={item.evidenceAvailable ? qcTone(item.qcStatus) : "neutral"}>{item.evidenceAvailable ? statusWord(item.qcStatus) : "unreviewed · legacy"}</Pill>
                     </div>
                     <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">{item.operationId}</p>
                     <p className="text-[11px] text-muted-foreground">{formatTime(item.createdAt)} · Apply {item.applyStatus}</p>

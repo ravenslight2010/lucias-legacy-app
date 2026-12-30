@@ -103,6 +103,8 @@ function harness() {
     setDayState,
     saveDayState,
     setActiveSubstitutions,
+    hasCapability: () => bindings.canSubstitute !== false,
+    setWriteError: vi.fn(),
     lastLocalEditRef: { current: 0 },
     screenMode: null,
     document: { hidden: false },
@@ -323,6 +325,15 @@ describe("Run-order edits use the current snapshot", () => {
     expect(h.doFetch.mock.calls[0][0].substitutions).toEqual([{ id: "second" }]);
     expect(h.doFetch.mock.calls[0][0].substitutionLog.map((entry: { id: string }) => entry.id))
       .toEqual(["prior", "entry-one", "entry-two"]);
+  });
+
+  it("does not change substitutions for a role without review-incidents", () => {
+    const h = harness();
+    h.bindings.canSubstitute = false;
+    h.substitute([{ id: "swap-one" }], [{ id: "new", kind: "added" }]);
+    vi.runAllTimers();
+    expect(h.doFetch).not.toHaveBeenCalled();
+    expect(h.setActiveSubstitutions).not.toHaveBeenCalled();
   });
 
   it("dispatches the prep handoff effect before React adopts its new phase", () => {

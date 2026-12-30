@@ -136,6 +136,8 @@ const EVENT_SCHEMAS: Record<string, AuditEventSchema> = {
     required: ["outcome", "targetId", "targetType", "authorizedBy", "reasonCode"],
     allowed: ["outcome", "targetId", "targetType", "authorizedBy", "reasonCode"],
   },
+  supervisor_pin_unlock: { required: ["outcome"], allowed: ["outcome"] },
+  supervisor_pin_change: { required: ["outcome"], allowed: ["outcome"] },
   production_rules_updated: { required: ["outcome", "count"], allowed: ["outcome", "count"] },
   production_rules_deleted: { required: ["outcome", "count"], allowed: ["outcome", "count"] },
   manager_action_item_update: { required: ["outcome", "targetId"], allowed: ["outcome", "targetId", "status"] },

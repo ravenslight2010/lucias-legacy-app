@@ -9,6 +9,7 @@ import {
 import { SaveBrandProfilesBody, DeleteBrandProfilesBody } from "@workspace/api-zod";
 import { currentScope } from "../lib/requestScope";
 import { getUserCapabilities } from "../lib/roles";
+import { withPinCapabilities } from "../lib/pinUnlock";
 
 // Plain generic sauce category labels that imply the spec-sheet parenthetical
 // product name was silently dropped during import (e.g. a row reading
@@ -477,7 +478,7 @@ router.post("/brand-profiles", requireCapability("manage-profiles"), async (req:
   // Checked BEFORE any write so a mixed batch never half-applies then 403s.
   if ([...byKey.values()].some((i) => i.force)) {
     try {
-      const caps = req.userId ? await getUserCapabilities(req.userId) : [];
+      const caps = await withPinCapabilities(req, req.userId ? await getUserCapabilities(req.userId) : []);
       if (!caps.includes("manage-profiles")) {
         res.status(403).json({ error: "Missing capability: manage-profiles" });
         return;

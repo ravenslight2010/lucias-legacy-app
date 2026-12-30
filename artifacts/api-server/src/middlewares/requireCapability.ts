@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { getOrCreateUserRole, getRole, type Capability } from "../lib/roles";
 import { currentScope } from "../lib/requestScope";
+import { auditPinUse, withPinCapabilities } from "../lib/pinUnlock";
 
 type CapabilityMiddleware = ReturnType<typeof requireCapabilities>;
 const requiredCapabilitiesByMiddleware = new WeakMap<CapabilityMiddleware, readonly Capability[]>();
@@ -49,12 +50,23 @@ function requireCapabilities(capabilitiesRequired: readonly Capability[], match:
     try {
       const { role } = await getOrCreateUserRole(userId);
       const def = await getRole(role);
-      const capabilities = def?.capabilities ?? [];
+      let capabilities = def?.capabilities ?? [];
+      const allows = (held: Capability[]) => match === "all"
+        ? capabilitiesRequired.every((capability) => held.includes(capability))
+        : capabilitiesRequired.some((capability) => held.includes(capability));
+      let permitted = allows(capabilities);
+      if (!permitted) {
+        const elevated = await withPinCapabilities(req, capabilities);
+        if (allows(elevated)) {
+          permitted = true;
+          capabilities = elevated;
+          if (req.method !== "GET") {
+            await auditPinUse(req, "supervisor_pin_change", `${req.method} ${req.route?.path ?? req.path}`);
+          }
+        }
+      }
       req.role = role;
       req.capabilities = capabilities;
-      const permitted = match === "all"
-        ? capabilitiesRequired.every((capability) => capabilities.includes(capability))
-        : capabilitiesRequired.some((capability) => capabilities.includes(capability));
       if (!permitted) {
         res.status(403).json({
           error: match === "all"
