@@ -771,6 +771,9 @@ try {
   Assert ($updateRevision -ne $baselineSha) "The source revision did not change between the baseline and update."
   $stage = "running the simulated daily SYSTEM updater through Get-Legacy.cmd"
   Write-Output "Acceptance stage: $stage"
+  # An administrator-added staff subnet must survive the unattended update.
+  Set-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" `
+    -RemoteAddress "LocalSubnet", "10.99.0.0/24" -ErrorAction Stop
   Start-ScheduledHostUpdate
   Assert (Test-Path -LiteralPath $hostUpdateLog -PathType Leaf) "The host updater did not create its log."
   Assert ((Get-Content -LiteralPath $hostUpdateLog -Raw) -match [regex]::Escape("Host updated to $updateRevision.")) `
@@ -788,6 +791,10 @@ try {
     "The Windows acceptance install did not record its trusted local certificate authority."
   $sharedToolPaths = Get-SharedToolPaths
   Assert-InstalledAppResources
+  $updatedRemote = @(Get-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" |
+    Get-NetFirewallAddressFilter | ForEach-Object { $_.RemoteAddress })
+  Assert ($updatedRemote -contains "LocalSubnet" -and ($updatedRemote -match "^10\.99\.0\.0/")) `
+    "The update did not keep the administrator-added staff subnet."
   $preservedMarker = Invoke-InstallationDatabaseScalar `
     "SELECT value->>'marker' FROM factory_kv WHERE scope = 'live' AND key = '$databaseMarkerKey';"
   Assert ($preservedMarker -eq $databaseMarker) "The synthetic database record did not survive the successful update."

@@ -82,7 +82,16 @@ After setup, the host serves the app and API through Caddy on TCP 443. The API
 binds to loopback on TCP 8080; PostgreSQL stays local. The firewall removes the
 old web/API inbound rules and allows HTTPS from the local subnet on a Private
 or company Domain network. Local certificate mode also allows mDNS discovery on UDP 5353 from
-that local subnet; it does not carry app or API traffic. Do not manually open
+that local subnet; it does not carry app or API traffic. If staff devices are on a different private subnet from the host (for example
+a staff-only Wi-Fi), an administrator can add it. Updates keep private-range
+subnets added this way. The router must also allow TCP 443 between the two:
+
+```powershell
+Set-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" `
+  -RemoteAddress "LocalSubnet","10.0.20.0/24"
+```
+
+Do not add a guest network. Do not manually open
 8080, 5173, PostgreSQL, or port 80.
 
 The all-users startup folder launches a small native PowerShell tray app when a
