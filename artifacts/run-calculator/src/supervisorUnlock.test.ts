@@ -27,4 +27,17 @@ describe("supervisor PIN unlock on screen", () => {
     expect(result.current.active).toBe(true);
     expect(request.mock.calls.some((call: unknown[]) => call[0] === "/api/supervisor-pin/renew")).toBe(true);
   });
+
+  it("sends nothing on a tablet that never unlocked", async () => {
+    await act(async () => { endSupervisorUnlock(); });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("still ends an unlock left open before a reload", async () => {
+    vi.resetModules();
+    localStorage.setItem("run-calc-pin-unlock-open", "1");
+    const reloaded = await import("./supervisorUnlock");
+    await act(async () => { reloaded.endSupervisorUnlock(); });
+    expect(request.mock.calls.map((call: unknown[]) => call[0])).toEqual(["/api/supervisor-pin/end"]);
+  });
 });

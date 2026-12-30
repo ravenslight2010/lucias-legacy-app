@@ -9,6 +9,9 @@ const RENEW_EVERY_MS = 60_000;
 const CHECK_EVERY_MS = 10_000;
 const ACTIVITY = ["pointerdown", "keydown"] as const;
 const NONE: Capability[] = [];
+// Survives a reload, so a leftover cookie is still ended without sending a
+// request from tablets that never unlocked.
+const OPEN_KEY = "run-calc-pin-unlock-open";
 
 let granted: Capability[] = NONE;
 let active = false;
@@ -48,12 +51,15 @@ function set(next: boolean, capabilities: Capability[]): void {
 }
 
 export function startSupervisorUnlock(capabilities: Capability[]): void {
+  localStorage.setItem(OPEN_KEY, "1");
   set(true, capabilities);
 }
 
-/** Always tells the server, so a cookie left over from a reload is dropped too. */
+/** Tells the server only when an unlock was opened, including before a reload. */
 export function endSupervisorUnlock(): void {
   if (active) set(false, NONE);
+  if (!localStorage.getItem(OPEN_KEY)) return;
+  localStorage.removeItem(OPEN_KEY);
   void Promise.resolve().then(() => post("end")).catch(() => {});
 }
 
