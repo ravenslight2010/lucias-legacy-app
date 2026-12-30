@@ -386,14 +386,16 @@ function Assert-InstalledAppResources {
   }
   $httpsRule = Get-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" -ErrorAction SilentlyContinue
   Assert $httpsRule "The installed app is missing its HTTPS firewall rule."
-  Assert ($httpsRule.Profile.ToString() -match "Private") "The HTTPS firewall rule is not private-profile only."
+  Assert ($httpsRule.Profile.ToString() -match "Private" -and $httpsRule.Profile.ToString() -match "Domain" -and
+    $httpsRule.Profile.ToString() -notmatch "Public|Any") "The HTTPS firewall rule must cover only private and domain profiles."
   foreach ($ruleName in @("Lucia Legacy App 8080", "Lucia Legacy App 5173")) {
     Assert (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) `
       "An old HTTP/API firewall rule remains."
   }
   $mdnsRule = Get-NetFirewallRule -DisplayName "Lucia Legacy mDNS 5353" -ErrorAction SilentlyContinue
   Assert $mdnsRule "Local certificate mode is missing its mDNS firewall rule."
-  Assert ($mdnsRule.Profile.ToString() -match "Private") "The mDNS firewall rule is not private-profile only."
+  Assert ($mdnsRule.Profile.ToString() -match "Private" -and $mdnsRule.Profile.ToString() -match "Domain" -and
+    $mdnsRule.Profile.ToString() -notmatch "Public|Any") "The mDNS firewall rule must cover only private and domain profiles."
   $mdnsAddress = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $mdnsRule
   Assert ($mdnsAddress.RemoteAddress -contains "LocalSubnet") "The mDNS rule is not limited to the local subnet."
   foreach ($shortcut in Get-ShortcutPaths) {

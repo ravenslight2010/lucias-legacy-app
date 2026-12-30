@@ -953,13 +953,13 @@ function Open-Firewall {
     }
     Remove-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" -ErrorAction SilentlyContinue
     New-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" -Direction Inbound -Protocol TCP `
-      -LocalPort $ProxyPort -Profile Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
-    Info "Allowed HTTPS only from private network addresses on TCP 443."
+      -LocalPort $ProxyPort -Profile Domain,Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
+    Info "Allowed HTTPS only from local addresses on private or domain networks on TCP 443."
     Remove-NetFirewallRule -DisplayName "Lucia Legacy mDNS 5353" -ErrorAction SilentlyContinue
     if ($certificateMode -eq "local") {
       New-NetFirewallRule -DisplayName "Lucia Legacy mDNS 5353" -Direction Inbound -Protocol UDP `
-        -LocalPort 5353 -Profile Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
-      Info "Allowed local HTTPS name discovery only from private network addresses on UDP 5353."
+        -LocalPort 5353 -Profile Domain,Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
+      Info "Allowed local HTTPS name discovery only from local addresses on private or domain networks on UDP 5353."
     }
     return
   }
@@ -969,12 +969,12 @@ function Open-Firewall {
     $name = "Lucia Legacy App $port"
     $rule = Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue
     if ($rule) {
-      $rule | Set-NetFirewallRule -Profile Private -RemoteAddress LocalSubnet -ErrorAction Stop
+      $rule | Set-NetFirewallRule -Profile Domain,Private -RemoteAddress LocalSubnet -ErrorAction Stop
     } else {
       New-NetFirewallRule -DisplayName $name -Direction Inbound -Protocol TCP -LocalPort $port `
-        -Profile Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
+        -Profile Domain,Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
     }
-    Info "Kept the existing HTTP listener on private network TCP $port until an administrator switches this host to HTTPS."
+    Info "Kept the existing HTTP listener on private or domain network TCP $port until an administrator switches this host to HTTPS."
   }
 }
 
