@@ -109,10 +109,15 @@ export function useRunLifecycleManager(deps: {
   const pauseRunRef = useRef<() => void>(() => {});
   const resumeRunRef = useRef<() => void>(() => {});
   const endRunRef = useRef<(expectedRunId?: string) => void>(() => {});
+  // An unacknowledged write cannot settle while the browser is offline. Do not
+  // let that retry state prevent an operator command from reaching the durable
+  // offline outbox; online commands still wait for canonical adoption first.
+  const syncWriteBlocksLifecycle = () =>
+    deps.browserIsOnline() && (deps.syncWritePending?.() ?? false);
   const lifecycleBlocked = (runId: string, waitForAdoption = true) =>
     (waitForAdoption && (deps.operationalAdoptionInFlightRef?.current ?? 0) > 0) ||
     (deps.operationalIntentBlocksLifecycle?.(runId) ?? false) ||
-    (deps.syncWritePending?.() ?? false);
+    syncWriteBlocksLifecycle();
   const clearPendingControlForRun = (runId: string) => {
     if (deps.foregroundRunControlIntentRef.current?.runId !== runId) return;
     deps.foregroundRunControlIntentRef.current = null;
@@ -122,7 +127,7 @@ export function useRunLifecycleManager(deps: {
   const lifecycleBlockerLabels = (runId: string) => [
     (deps.operationalAdoptionInFlightRef?.current ?? 0) > 0 ? "server state adoption" : null,
     deps.operationalIntentBlocksLifecycle?.(runId) ? "pending operational action" : null,
-    deps.syncWritePending?.() ? "pending sync write" : null,
+    syncWriteBlocksLifecycle() ? "pending sync write" : null,
   ].filter((label): label is string => Boolean(label));
   const canonicalRevision = () => deps.operationalCanonicalRevisionRef?.current ?? 0;
   const queueForegroundRunControl = (
@@ -216,7 +221,7 @@ export function useRunLifecycleManager(deps: {
         deps.formHandoffRef.current ||
         (deps.operationalAdoptionInFlightRef?.current ?? 0) > 0 ||
         (deps.operationalIntentBlocksLifecycle?.(runId) ?? false) ||
-        (deps.syncWritePending?.() ?? false)
+        syncWriteBlocksLifecycle()
       ) {
         scheduleDeferredLifecyclePoll(poll, 25);
         return;

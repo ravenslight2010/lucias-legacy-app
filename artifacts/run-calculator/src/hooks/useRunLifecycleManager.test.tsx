@@ -89,6 +89,22 @@ describe("useRunLifecycleManager", () => {
     } finally { clock.mockRestore(); }
   });
 
+  it("queues offline Pause while an earlier sync write is still pending", () => {
+    const { deps, spies, syncPending } = setup(day([run("a", { startedAt: 1_000 })]));
+    deps.browserIsOnline.mockReturnValue(false);
+    syncPending.current = true;
+    const { result } = renderHook(() => useRunLifecycleManager(deps));
+
+    act(() => result.current.pauseRun());
+
+    expect(spies.queue).toHaveBeenCalledWith(expect.objectContaining({
+      action: "pause",
+      runId: "a",
+    }));
+    expect(deps.dayStateRef.current.runs[0].pausedAt).toBeTruthy();
+    expect(deps.setPendingForegroundRunControl).not.toHaveBeenCalled();
+  });
+
   it("keeps the pause-choice deadline on the local clock despite server clock skew", () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(180_000);
     try {
