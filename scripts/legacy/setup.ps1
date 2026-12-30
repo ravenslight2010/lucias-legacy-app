@@ -448,7 +448,9 @@ function Ensure-Postgres {
     Fail "Cannot log in as postgres. Put the PostgreSQL superuser password in $superFile and run the installer again."
   }
   Ensure-PostgresLoopback
-  $roleSql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'legacy') THEN CREATE ROLE legacy LOGIN PASSWORD '$pw'; END IF; END `$`$;"
+  # An earlier install may have left the role behind with a password that no
+  # longer matches the saved one, so set it either way.
+  $roleSql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'legacy') THEN CREATE ROLE legacy LOGIN PASSWORD '$pw'; ELSE ALTER ROLE legacy WITH LOGIN PASSWORD '$pw'; END IF; END `$`$;"
   & psql -U postgres -h 127.0.0.1 -d postgres -c $roleSql
   if ($LASTEXITCODE -ne 0) { Fail "Could not create role legacy" }
   $maintenanceRoleSql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'audit_maintenance') THEN CREATE ROLE audit_maintenance NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS; END IF; END `$`$;"
