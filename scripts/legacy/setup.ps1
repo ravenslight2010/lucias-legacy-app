@@ -951,9 +951,15 @@ function Open-Firewall {
     foreach ($ruleName in $legacyRules) {
       Remove-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue
     }
+    # The rule is rebuilt on every unattended update. Keep private-range
+    # subnets an administrator added, such as a separate staff Wi-Fi.
+    $addedSubnets = @(Get-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" -ErrorAction SilentlyContinue |
+      Get-NetFirewallAddressFilter |
+      ForEach-Object { $_.RemoteAddress } |
+      Where-Object { $_ -match '^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(/[\d.]+)?$' })
     Remove-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" -ErrorAction SilentlyContinue
     New-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" -Direction Inbound -Protocol TCP `
-      -LocalPort $ProxyPort -Profile Domain,Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
+      -LocalPort $ProxyPort -Profile Domain,Private -RemoteAddress (@("LocalSubnet") + $addedSubnets) -Action Allow -ErrorAction Stop | Out-Null
     Info "Allowed HTTPS only from local addresses on private or domain networks on TCP 443."
     Remove-NetFirewallRule -DisplayName "Lucia Legacy mDNS 5353" -ErrorAction SilentlyContinue
     if ($certificateMode -eq "local") {
