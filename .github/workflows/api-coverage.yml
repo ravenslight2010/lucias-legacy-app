@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   coverage:
@@ -14,7 +15,10 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: docker.io/library/postgres:16
+        image: ghcr.io/ravenslight2010/lucias-legacy-app-postgres:16
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

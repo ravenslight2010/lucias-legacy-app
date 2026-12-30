@@ -31,7 +31,13 @@ const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
 
 test("database CI services use the project-managed PostgreSQL image", () => {
-  const databaseWorkflows = new Set(["ci.yml", "playwright.yml", "api-load-workload.yml"]);
+  const databaseWorkflows = new Set([
+    "ci.yml",
+    "playwright.yml",
+    "api-load-workload.yml",
+    "api-coverage.yml",
+    "schema-drift.yml",
+  ]);
   const workflowNames = readdirSync(workflowDirectory).filter((name) => name.endsWith(".yml"));
   const managedImage = "ghcr.io/ravenslight2010/lucias-legacy-app-postgres:16";
   let databaseImageCount = 0;
@@ -1470,7 +1476,7 @@ test("new CI gates use the built PWA paths and an isolated API coverage database
   const coverage = read("api-coverage.yml");
   assert.match(pwa, /test -f dist\/public\/manifest\.webmanifest/);
   assert.match(pwa, /test -f dist\/public\/service-worker\.js/);
-  assert.match(coverage, /image: docker\.io\/library\/postgres:16/);
+  assert.match(coverage, /image: ghcr\.io\/ravenslight2010\/lucias-legacy-app-postgres:16/);
   assert.match(coverage, /POSTGRES_DB: run_calc_e2e/);
   assert.match(coverage, /DATABASE_URL: postgresql:\/\/postgres:postgres@127\.0\.0\.1:5432\/run_calc_e2e/);
   assert.match(coverage, /pnpm --filter @workspace\/db run push/);
