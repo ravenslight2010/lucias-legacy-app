@@ -1767,6 +1767,37 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     // of identical documents. Require the actual returned canonical fingerprint
     // to match an editor-acknowledged document, including all metadata. A stale
     // response cache is allowed; a recovery-created document is not.
+    const allOwnerSnapshotIds = new Set([
+      ...ownerSnapshotIds,
+      ...ownerPutOutcomes.flatMap((outcome) =>
+        typeof outcome.snapshotId === "string" ? [outcome.snapshotId] : []),
+    ]);
+    const snapshotMembership = (snapshotId: string | undefined, ownerIds: Set<string>) =>
+      typeof snapshotId !== "string" ? "missing" : ownerIds.has(snapshotId) ? "matched" : "unmatched";
+    const unmatchedRecoverySnapshots = recoveryPutOutcomes.flatMap((outcome, index) => {
+      if (typeof outcome.snapshotId === "string" && ownerSnapshotIds.has(outcome.snapshotId)) {
+        return [];
+      }
+      return [{
+        index,
+        status: outcome.status,
+        unchanged: outcome.unchanged,
+        canonicalOutcome: outcome.canonicalOutcome,
+        canonicalRevision: outcome.canonicalRevision,
+        requestedCasesNeeded: outcome.requestedCasesNeeded,
+        canonicalCasesNeeded: outcome.canonicalCasesNeeded,
+        responseWakeOwnerSnapshot: snapshotMembership(outcome.snapshotId, ownerSnapshotIds),
+        responseAnyOwnerSnapshot: snapshotMembership(outcome.snapshotId, allOwnerSnapshotIds),
+        requestBaseAnyOwnerSnapshot: snapshotMembership(outcome.requestedBaseSnapshotId, allOwnerSnapshotIds),
+      }];
+    });
+    if (unmatchedRecoverySnapshots.length > 0) {
+      console.error("[sync-convergence] Recovery snapshot membership", JSON.stringify({
+        ownerWakeSnapshotCount: ownerSnapshotIds.size,
+        ownerAnySnapshotCount: allOwnerSnapshotIds.size,
+        unmatchedRecoverySnapshots,
+      }));
+    }
     expect(recoveryPutOutcomes.every((outcome) =>
       typeof outcome.snapshotId === "string" && ownerSnapshotIds.has(outcome.snapshotId))).toBe(true);
   } finally {
