@@ -1,5 +1,5 @@
 Source: https://owasp.org/www-project-agentic-skills-top-10/checklist.html
-Title: 
+Title:
 Fetched: 2026-12-27T04:24:42.302Z
 
 # Skill Security Assessment Checklist

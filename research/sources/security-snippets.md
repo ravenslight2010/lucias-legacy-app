@@ -72,12 +72,12 @@ NVIDIA has adopted the OpenSSF Model Signing format, also known as OMS, for deta
   > ## AI-Generated Summary
 
 * [NVIDIA-verified agent skills](https://github.com/NVIDIA/skills) are portable instruction sets that teach AI agents how to use CUDA-X libraries, AI Blueprints, and platform tools correctly.
-* Each verified skill is cataloged daily from the owning product team, scanned for 
+* Each verified skill is cataloged daily from the owning product team, scanned for
 
 ## Search 3
 
 - **AI Agent Security - OWASP Cheat Sheet Series** — https://cheatsheetseries.owasp.org/cheatsheets/AI_Agent_Security_Cheat_Sheet.html
-  > 
+  >
 # AI Agent Security Cheat Sheet [¶](#ai-agent-security-cheat-sheet)
 
 ## Introduction [¶](#introduction)
@@ -87,12 +87,12 @@ AI agents are autonomous systems powered by Large Language Models (LLMs) that ca
 - **AST02 — Supply Chain Compromise | OWASP Foundation** — https://owasp.org/www-project-agentic-skills-top-10/ast02
   > # AST02 — Supply Chain Compromise
 
-**Severity** : Critical  
+**Severity** : Critical
 **Platforms Affected** : All
 
 ## Description
 
-Skill registries and distribution channels lack the provenance controls common in mature package ecosystems (npm, PyPI, Cargo). Attackers exploit this absence through coordinated mass uploads, 
+Skill registries and distribution channels lack the provenance controls common in mature package ecosystems (npm, PyPI, Cargo). Attackers exploit this absence through coordinated mass uploads,
 
 - **Skill Security Assessment Checklist - OWASP Foundation** — https://owasp.org/www-project-agentic-skills-top-10/checklist.html
   > ## AST01 — Malicious Skills `Critical`
@@ -114,7 +114,7 @@ A **prompt-injection vulnerability** occurs when input to a large language model
 
 # AST05 — Untrusted External Instructions
 
-**Severity** : High  
+**Severity** : High
 **Platforms Affected** : All
 
 ## Description
