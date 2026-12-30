@@ -52,7 +52,7 @@ function validatePath(fixtureData, guidePath, markdown) {
   });
 }
 
-test("selects tracked guides and app READMEs without generated or vendored files", () => {
+test("selects active project guides without generated, vendored, or snapshot files", () => {
   assert.deepEqual(
     selectProjectGuidePaths([
       "README.md",
@@ -60,6 +60,8 @@ test("selects tracked guides and app READMEs without generated or vendored files
       "replit.md",
       "docs/guide.md",
       "docs/testing/review.md",
+      "docs/skill-evaluation/snapshots/v2-browser-regression/SKILL.md",
+      "docs/skill-evaluation/snapshots/reading-uploaded-files/SKILL.md",
       "docs/generated/report.md",
       "docs/generated-artifacts/report.md",
       "docs/vendor/reference.md",

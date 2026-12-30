@@ -64,7 +64,12 @@ router.post("/supervisor-pin/verify", async (req: Request, res: Response) => {
       return;
     }
     res.status(verified ? 200 : 403).json({ verified });
-  } catch {
+  } catch (err) {
+    // Do not return the backing-store failure to the browser, but keep enough
+    // server-side evidence to distinguish a database/rate-limit outage from an
+    // incorrect PIN during browser and production diagnostics. The entered PIN
+    // has already been removed from req.body and is never logged.
+    req.log.error({ err }, "supervisor PIN verification failed");
     res.status(503).json({ error: "PIN verification is unavailable. Try again online." });
   } finally {
     // Do not leave the secret on the request for later middleware/diagnostics.

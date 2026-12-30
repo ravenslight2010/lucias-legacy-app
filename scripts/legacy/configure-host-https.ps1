@@ -23,20 +23,61 @@ function Ensure-Directory([string]$Path) {
   }
 }
 
-function Protect-Path([string]$Path, [bool]$IncludeUsers = $false, [bool]$Recursive = $false) {
+function Protect-Path(
+  [string]$Path,
+  [bool]$IncludeUsers = $false,
+  [bool]$Recursive = $false,
+  [bool]$IncludeCurrentUser = $true
+) {
   $isFile = Test-Path -LiteralPath $Path -PathType Leaf
   $permission = if ($isFile) { "F" } else { "(OI)(CI)F" }
   $readPermission = if ($isFile) { "RX" } else { "(OI)(CI)RX" }
   $rules = @("*S-1-5-18:$permission", "*S-1-5-32-544:$permission")
-  $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-  if ($installerSid -and $installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
-    $rules += "*${installerSid}:$permission"
-  }
   if ($IncludeUsers) { $rules += "*S-1-5-32-545:$readPermission" }
+  $currentSid = $null
+  $currentUserEntries = @()
+  if ($IncludeCurrentUser) {
+    # Preserve setup's elevated identity after removing inherited access.
+    $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    if ($currentSid -notmatch '^S-1-5-(?:\d+-)*\d+$') {
+      throw "Could not identify the installer account for protected host files."
+    }
+    if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+      if ($isFile) {
+        $rules += "*${currentSid}:F"
+      } else {
+        $rules += "*${currentSid}:(OI)(CI)F"
+      }
+    }
+    if ($Recursive -and (Test-Path -LiteralPath $Path -PathType Container)) {
+      $currentUserEntries = @(Get-ChildItem -LiteralPath $Path -Force -Recurse)
+    }
+  }
   $arguments = @($Path, "/inheritance:r", "/grant:r") + $rules
   if ($Recursive) { $arguments += @("/T", "/C") }
   & icacls.exe @arguments 1>$null
   if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to $Path." }
+  if ($IncludeCurrentUser) {
+    # Preserve direct access to this exact path as well as inheritable access
+    # for children; existing file ACLs may not inherit the directory ACE.
+    & icacls.exe $Path /grant "*${currentSid}:F" 1>$null
+    if ($LASTEXITCODE -ne 0) {
+      throw "Could not preserve installer access to protected host files."
+    }
+  }
+  # icacls applies inheritance flags while recursing, but existing files need
+  # a direct user ACE after their inherited permissions have been removed.
+  foreach ($entry in $currentUserEntries) {
+    $currentUserRule = if ($entry.PSIsContainer) {
+      "*${currentSid}:(OI)(CI)F"
+    } else {
+      "*${currentSid}:F"
+    }
+    & icacls.exe $entry.FullName /grant:r $currentUserRule 1>$null
+    if ($LASTEXITCODE -ne 0) {
+      throw "Could not preserve installer access to protected host files."
+    }
+  }
 }
 
 function Set-Setting([string]$Path, [string]$Name, [string]$Value) {
@@ -260,6 +301,7 @@ $configRoot = Join-Path $InstallRoot "config"
 if (-not (Test-Path -LiteralPath $configRoot -PathType Container)) {
   New-Item -ItemType Directory -Path $configRoot -Force | Out-Null
 }
+Protect-Path $configRoot $false $true $true
 
 $existingState = $null
 if (Test-Path -LiteralPath $statePath -PathType Leaf) {
@@ -323,14 +365,17 @@ if ($mode -eq "domain") {
 }
 
 Write-CaddyConfiguration $mode $domain $lanAddress
-# Windows PowerShell can turn any native stderr line into NativeCommandError
-# while preference is Stop, even when stderr is redirected. Caddy emits a
-# harmless formatting warning here; keep fatal exit-code validation without
-# allowing that warning to abort installation.
+# Caddy can emit a harmless formatting warning on stderr. Windows PowerShell 5.1
+# may turn native stderr into NativeCommandError while preference is Stop, so
+# preserve explicit exit-code checks while suppressing that preference behavior.
 $nativeErrorPreference = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 try {
-  $validationOutput = & $caddyPath adapt --config $caddyFile --adapter caddyfile 2>$null
+  $null = & $caddyPath fmt --overwrite $caddyFile 2>$null
+  if ($LASTEXITCODE -ne 0) {
+    throw "Caddy could not format the saved HTTPS configuration."
+  }
+  $validationOutput = & $caddyPath adapt --config $caddyFile --adapter caddyfile 2>&1
 } finally {
   $ErrorActionPreference = $nativeErrorPreference
 }
@@ -353,14 +398,16 @@ $hostState = [ordered]@{
   privateKeyPath = if ($mode -eq "domain") { Join-Path $root "lego\certificates\$domain.key" } else { "" }
 }
 Set-Content -LiteralPath $statePath -Value ($hostState | ConvertTo-Json) -Encoding UTF8
-Protect-Path $statePath $false
+Protect-Path -Path $statePath -IncludeCurrentUser $true
 $publicDirectory = Join-Path $root "public"
 Set-Content -LiteralPath (Join-Path $publicDirectory "host-address.txt") -Value $hostState.url -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $publicDirectory "host-addresses.json") `
   -Value (ConvertTo-Json -InputObject @($hostState.addresses) -Compress) -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $publicDirectory "certificate-mode.txt") -Value $mode -Encoding ASCII
-# The outer setup applies InstallRoot ACLs after firewall and application
-# verification. Do not lock config while those steps still read it.
+# Keep public host metadata readable by users without making it writable.
+Protect-Path -Path (Join-Path $publicDirectory "host-address.txt") -IncludeUsers $true -IncludeCurrentUser $true
+Protect-Path -Path (Join-Path $publicDirectory "host-addresses.json") -IncludeUsers $true -IncludeCurrentUser $true
+Protect-Path -Path (Join-Path $publicDirectory "certificate-mode.txt") -IncludeUsers $true -IncludeCurrentUser $true
 
 if ($mode -eq "domain") {
   if (-not (Test-Path -LiteralPath $renewScript -PathType Leaf)) {

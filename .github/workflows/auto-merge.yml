@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   auto-merge:
-    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' }}
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 210
     steps:
@@ -24,7 +24,7 @@ jobs:
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
-          pr_list=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$HEAD_BRANCH" --state open --json number,url,headRefOid)
+          pr_list=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$HEAD_BRANCH" --state open --json number,url,headRefOid,isDraft)
           pr=$(printf '%s\n' "$pr_list" | jq -c --arg sha "$HEAD_SHA" '[.[] | select(.headRefOid == $sha)] | .[0] // empty')
           if [ -z "$pr" ]; then
             echo "No open pull request matches the completed readiness revision."
@@ -32,10 +32,30 @@ jobs:
           fi
           pr_number=$(printf '%s\n' "$pr" | jq -r '.number')
           pr_url=$(printf '%s\n' "$pr" | jq -r '.url')
-          current=$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json headRefOid,state)
+          if [ "$(printf '%s\n' "$pr" | jq -r '.isDraft')" = "true" ]; then
+            echo "Draft pull requests are not auto-merged."
+            exit 0
+          fi
+          # A pull-request run executes the proposed gate definition. Changes to
+          # that definition or its test launchers need an independent human merge.
+          gate_changes=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$pr_number/files?per_page=100" --jq '.[] |
+            .filename | select(
+              startswith(".github/workflows/")
+              or startswith("scripts/")
+              or startswith("artifacts/run-calculator/scripts/")
+              or test("(^|/)playwright[^/]*\\.config\\.ts$")
+              or test("(^|/)package\\.json$")
+              or . == "pnpm-workspace.yaml"
+            )' | wc -l | tr -d ' ')
+          if [ "$gate_changes" != "0" ]; then
+            echo "CI, readiness, or test-launcher changes require a human merge; auto-merge was not enabled."
+            exit 0
+          fi
+          current=$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json headRefOid,state,isDraft)
           if [ "$(printf '%s\n' "$current" | jq -r '.headRefOid')" != "$HEAD_SHA" ] ||
-             [ "$(printf '%s\n' "$current" | jq -r '.state')" != "OPEN" ]; then
-            echo "The pull request changed or closed after readiness completed."
+             [ "$(printf '%s\n' "$current" | jq -r '.state')" != "OPEN" ] ||
+             [ "$(printf '%s\n' "$current" | jq -r '.isDraft')" = "true" ]; then
+            echo "The pull request changed, closed, or became a draft after readiness completed."
             exit 0
           fi
           echo "Readiness passed for $pr_url at $HEAD_SHA"
@@ -52,13 +72,14 @@ jobs:
             echo "Not enabling auto-merge; checks did not finish before the wait limit."
             exit 0
           fi
-          current=$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json headRefOid,state)
+          current=$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json headRefOid,state,isDraft)
           if [ "$(printf '%s\n' "$current" | jq -r '.headRefOid')" != "$HEAD_SHA" ] ||
-             [ "$(printf '%s\n' "$current" | jq -r '.state')" != "OPEN" ]; then
-            echo "The pull request changed or closed while checks were running."
+             [ "$(printf '%s\n' "$current" | jq -r '.state')" != "OPEN" ] ||
+             [ "$(printf '%s\n' "$current" | jq -r '.isDraft')" = "true" ]; then
+            echo "The pull request changed, closed, or became a draft while checks were running."
             exit 0
           fi
-          not_green=$(gh pr checks "$pr_url" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state != "SUCCESS" and .state != "SKIPPED")] | length')
+          not_green=$(gh pr checks "$pr_url" --json name,state --jq '[.[] | select(.name != "auto-merge") | select(.state != "SUCCESS")] | length')
           if [ "$not_green" != "0" ]; then
             echo "Not enabling auto-merge. $not_green check(s) are not green."
             exit 0

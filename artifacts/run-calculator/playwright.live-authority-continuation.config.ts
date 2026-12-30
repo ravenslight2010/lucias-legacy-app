@@ -19,19 +19,23 @@ const viewports = [
 const { name: remainingCase, plan: casePlan } =
   selectLiveAuthorityContinuationCase(process.env.LIVE_AUTHORITY_CASE);
 
-const allProjects = (["chromium", "webkit"] as const).flatMap((browserName) =>
-  viewports.map(([size, width, height]) => ({
-    name: `${browserName}-${size}`,
-    use: {
-      browserName,
-      viewport: { width, height },
-      launchOptions: browserName === "chromium"
-        ? { executablePath: resolveChromiumExecutable() }
-        : webkitLaunchOptions(),
-    },
-  })),
+const selectedBrowser = casePlan.project.startsWith("webkit-") ? "webkit" : "chromium";
+const selectedViewport = viewports.find(([size]) =>
+  casePlan.project === `${selectedBrowser}-${size}`,
 );
-const selectedProjects = allProjects.filter((project) => project.name === casePlan.project);
+if (!selectedViewport) {
+  throw new Error(`No viewport is configured for authority project ${casePlan.project}.`);
+}
+const selectedProjects = [{
+  name: casePlan.project,
+  use: {
+    browserName: selectedBrowser,
+    viewport: { width: selectedViewport[1], height: selectedViewport[2] },
+    launchOptions: selectedBrowser === "chromium"
+      ? { executablePath: resolveChromiumExecutable() }
+      : webkitLaunchOptions(),
+  },
+}];
 const evidenceId = process.env.LIVE_AUTHORITY_EVIDENCE_ID
   ?? new Date().toISOString().replace(/[^a-zA-Z0-9_-]/g, "_");
 if (!/^[a-zA-Z0-9_-]{1,100}$/.test(evidenceId)) {

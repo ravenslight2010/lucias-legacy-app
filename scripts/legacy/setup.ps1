@@ -833,22 +833,64 @@ function Protect-InstallFiles {
     (Join-Path $configRoot "postgres-password.txt"),
     (Join-Path $configRoot "postgres-superuser.txt")
   )
+  # Keep the setup identity able to verify the install after inheritance is removed.
+  $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  if ($currentSid -notmatch '^S-1-5-(?:\d+-)*\d+$') {
+    Fail "Could not identify the installer account for protected host files."
+  }
+  $configEntries = @(Get-ChildItem -LiteralPath $configRoot -Force -Recurse)
+  $logEntries = @(Get-ChildItem -LiteralPath $LogDir -Force -Recurse)
+  $protectedEntries = @($configEntries + $logEntries)
+  $configRules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
+  if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    $configRules += "*${currentSid}:(OI)(CI)F"
+  }
+  & icacls.exe $configRoot /inheritance:r /grant:r $configRules 1>$null
+  if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to server configuration." }
+  foreach ($entry in $configEntries) {
+    $entryRules = @("*S-1-5-18:F", "*S-1-5-32-544:F")
+    if ($entry.PSIsContainer) {
+      $entryRules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
+    }
+    if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+      $currentUserRule = if ($entry.PSIsContainer) {
+        "*${currentSid}:(OI)(CI)F"
+      } else {
+        "*${currentSid}:F"
+      }
+      $entryRules += $currentUserRule
+    }
+    & icacls.exe $entry.FullName /inheritance:r /grant:r $entryRules 1>$null
+    if ($LASTEXITCODE -ne 0) {
+      Fail "Could not preserve installer access to protected configuration and log files."
+    }
+  }
+  foreach ($entry in $protectedEntries) {
+    $currentUserRule = if ($entry.PSIsContainer) {
+      "*${currentSid}:(OI)(CI)F"
+    } else {
+      "*${currentSid}:F"
+    }
+    & icacls.exe $entry.FullName /grant:r $currentUserRule 1>$null
+    if ($LASTEXITCODE -ne 0) {
+      Fail "Could not preserve installer access to existing configuration and log files."
+    }
+  }
   # These are files, not directories. Directory inheritance flags on a file ACE
   # do not grant the authorized accounts access to the file itself.
   $rules = @("*S-1-5-18:F", "*S-1-5-32-544:F")
-  $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-  if ($installerSid -and $installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
-    $rules += "*${installerSid}:F"
+  if ($currentSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    $rules += "*${currentSid}:F"
   }
   foreach ($secretFile in $secretFiles) {
     if (-not (Test-Path -LiteralPath $secretFile -PathType Leaf)) { continue }
     & icacls.exe $secretFile /inheritance:r /grant:r $rules 1>$null
     if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to server secrets." }
   }
-  # Do not recursively ACL the application, PID files, or live logs. Those are
-  # operational files, not secrets, and locking them breaks startup and evidence.
+  # Do not reset the application, PID, or log ACL trees. Existing log permissions
+  # stay intact; only the current setup identity receives a direct ACE above.
   Set-Content -LiteralPath $markerPath -Value "Server secrets restricted to SYSTEM, Administrators, and the installing account." -Encoding ASCII
-  Info "Application files and logs retain normal access; server secrets are restricted."
+  Info "Application files and logs retain existing access; server secrets are restricted."
 }
 
 function New-AppShortcuts {
@@ -1107,11 +1149,17 @@ $deadline = (Get-Date).AddSeconds(25)
   $frontPort = if ($tlsEnabled) { $ProxyPort } else { $WebPort }
   while ((Get-Date) -lt $deadline -and -not ((Test-Listening $frontPort) -and (Test-Listening $ApiPort))) { Start-Sleep 1 }
   if (-not ((Test-Listening $frontPort) -and (Test-Listening $ApiPort))) {
-  Info "Scheduled task did not open the ports. Starting the app directly."
-  $startScript = Join-Path $InstallRoot "start-legacy.ps1"
-  Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$startScript`"" -WindowStyle Hidden
-  $deadline = (Get-Date).AddSeconds(25)
-    while ((Get-Date) -lt $deadline -and -not ((Test-Listening $frontPort) -and (Test-Listening $ApiPort))) { Start-Sleep 1 }
+  Info "Scheduled task did not open the ports. Recovering through the host supervisor."
+  $restartScript = Join-Path $InstallRoot "restart-host.ps1"
+  if (-not (Test-Path -LiteralPath $restartScript -PathType Leaf)) {
+    Fail "Startup recovery script is missing. See $LogDir"
+  }
+  $restartProcess = Start-Process -FilePath "powershell.exe" `
+    -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$restartScript`" -InstallRoot `"$InstallRoot`"" `
+    -PassThru -Wait
+  if ($restartProcess.ExitCode -ne 0) {
+    Fail "Startup recovery did not restore app readiness. See $(Join-Path $LogDir "host-restart.log")"
+  }
 }
   if (-not (Test-Listening $frontPort)) { Fail "The app front end is not listening on $frontPort. See $LogDir" }
   if (-not (Test-Listening $ApiPort)) { Fail "API is not listening on $ApiPort. See $LogDir" }

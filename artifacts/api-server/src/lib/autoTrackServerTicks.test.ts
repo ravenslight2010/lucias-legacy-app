@@ -871,6 +871,41 @@ describe("server auto-track claim builders", () => {
     expect(buildWallClockServerClaims(source, NOW)!.claims.some((c) => c.channel !== "case")).toBe(true);
   });
 
+  it("re-arms dough timers when an explicit resume follows a pause the worker never observed", () => {
+    const source = payload({ freezerTime: 0 });
+    (source as Record<string, unknown>).doughTimerControls = {
+      [RUN]: {
+        generation: `${RUN}:1`,
+        pausedAt: 0,
+        resumeAt: 0,
+        updatedAt: NOW,
+        controlRevision: 2,
+      },
+    };
+    (source as Record<string, unknown>).autoTrackServerState = {
+      wallClockBookkeeping: { [RUN]: {
+        lifecycleGeneration: `${RUN}:1`,
+        caseNextDueMs: NOW + 60_000,
+        trayConsNextDueMs: NOW - 1,
+        trayProdNextDueMs: NOW - 1,
+        batchConsNextDueMs: NOW - 1,
+        batchProdNextDueMs: NOW - 1,
+        hopperNextDueMs: NOW - 1,
+        doughPausedAtMs: 0,
+        doughResumeAtMs: 0,
+        appliedDoughControlUpdatedAt: NOW - 1,
+      } },
+    };
+
+    const resumed = buildWallClockServerClaims(source, NOW)!;
+
+    expect(resumed.bookkeeping.appliedDoughControlUpdatedAt).toBe(NOW);
+    expect(resumed.claims.filter((claim) => claim.channel !== "case")).toEqual([]);
+    expect(resumed.bookkeeping.trayConsNextDueMs).toBeGreaterThan(NOW);
+    expect(resumed.bookkeeping.batchProdNextDueMs).toBeGreaterThan(NOW);
+    expect(resumed.bookkeeping.batchConsNextDueMs).toBeGreaterThan(NOW);
+  });
+
   it("continues sequencing unattended server-owned wall-clock beats after restart", () => {
     const source = payload({ freezerTime: 0 });
     (source as Record<string, unknown>).autoTrackServerState = {

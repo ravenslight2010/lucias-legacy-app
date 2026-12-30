@@ -110,6 +110,31 @@ function Stop-AppListeners {
   }
 }
 
+function Write-StartupFailureDiagnostics {
+  $logRoot = Join-Path $installRoot "logs"
+  $latestSupervisorLog = Get-ChildItem -LiteralPath $logRoot -Filter "start-*.log" -File -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  $logs = @()
+  if ($latestSupervisorLog) { $logs += $latestSupervisorLog.FullName }
+  $logs += @((Join-Path $logRoot "api.err.log"), (Join-Path $logRoot "api.out.log"))
+  foreach ($path in $logs) {
+    $name = [IO.Path]::GetFileName($path)
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+      Write-Output "Startup diagnostic: $name is unavailable."
+      continue
+    }
+    Write-Output "Startup diagnostic: final $name lines (bounded and sanitized)."
+    Get-Content -LiteralPath $path -Tail 30 -ErrorAction SilentlyContinue | ForEach-Object {
+      $line = [string]$_
+      $line = $line -replace '(?i)postgres(?:ql)?://\S+', '[redacted-database-url]'
+      $line = $line -replace '(?i)bearer\s+\S+', 'Bearer [redacted]'
+      $line = $line -replace '(?i)(password|secret|token|authorization|cookie|api[-_]?key|database_url)\s*[:=]\s*\S+', '$1=[redacted]'
+      if ($line.Length -gt 500) { $line = $line.Substring(0, 500) }
+      Write-Output $line
+    }
+  }
+}
+
 function Wait-ForAppReady([int]$TimeoutSeconds) {
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
   while ((Get-Date) -lt $deadline) {
@@ -138,6 +163,7 @@ function Wait-ForAppReady([int]$TimeoutSeconds) {
     }
     Start-Sleep -Seconds 1
   }
+  Write-StartupFailureDiagnostics
   throw ("The SYSTEM startup task did not restore both listeners and database-backed readiness in time. " +
     "webListening=$webListening apiListening=$apiListening web=$webReady livez=$liveReady readyz=$databaseReady taskRunning=$taskRunning")
 }

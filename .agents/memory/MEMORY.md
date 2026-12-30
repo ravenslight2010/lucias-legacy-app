@@ -9,6 +9,7 @@
 - [Deterministic retry and lifecycle tests](deterministic-retry-lifecycle-tests.md) — stub retry jitter and wait for server-owned state before asserting active-run edits.
 - [Windows path aliases](windows-path-aliases.md) — short-name temporary roots and tool-reported long paths can identify the same physical directory.
 - [Windows TypeScript virtual files](windows-typescript-virtual-files.md) — normalize synthetic source paths because TypeScript may change Windows separators and casing.
+- [Windows installer PowerShell checks](windows-installer-powershell-checks.md) — use hosted Windows checks and fingerprint Lucia responses because HTTP.sys can answer generic HTTP 200s.
 - [Grouped dependency updates](grouped-dependency-updates.md) — integrate grouped upgrades on current main and recheck bundle budgets plus cross-platform tests before merging.
 - [TypeScript 7 API transition](typescript-7-api-transition.md) — its root package no longer exports the legacy compiler API; retain the v6 shim while consumers remain.
 - [Shared staff-device identity](shared-staff-device-identity.md) — audit attribution stays tied to each worker's signed-in account; the shared supervisor PIN is only a convenience unlock.
@@ -16,7 +17,7 @@
 - [Hidden worktree file serving](hidden-worktree-serving.md) — Express absolute sendFile paths fail under hidden worktrees; use an explicit root and relative filename.
 - [Sync mutation evidence](sync-mutation-evidence.md) — prove canonical changes; unchanged metadata and temporarily stale forms must not create local edits.
 - [Browser test commands](browser-test-invocation.md) — put specs before project options, isolate parallel outputs, and keep real-runner fixtures under their package root.
-- [Local WebKit runtime setup](replit-webkit-runtime.md) — browser launch needs Nix libraries plus GLVND/EGL and child-only OpenSSL setup; installation alone is not proof.
+- [Local Playwright browser runtime](replit-webkit-runtime.md) — Nix browser launch can fail before tests; system Chromium is not evidence for the pinned Playwright browser or screenshots.
 - [PWA activation and navigation](pwa-activation-navigation.md) — installed workers and registration.waiting can differ briefly; helper completion is not activation or permission to reload.
 - [Schedule re-import run snapshots](schedule-reimport-run-snapshots.md) — replace only untouched imported runs; retain manual runs and started or completed imports with their saved values.
 - [Legacy V1 active scope](legacy-v1-active-scope.md) — V1 is the chosen development target; that does not authorize production-data migration, live routing, or deployment.
@@ -33,3 +34,8 @@
 - [Playwright cache location](playwright-cache-location.md) — resolve the configured browser-cache path before cleanup; workspace caches may hold multiple engines.
 - [Server values vs unsent edits](unsent-edit-vs-server-values.md) — a newer snapshot does not mean the server has the edit; wait for write acceptance.
 - [TypeScript project-reference outputs](typescript-project-reference-outputs.md) — compare source exports with generated declarations before treating a dependent typecheck error as a source defect.
+- [Device usage estimate](device-usage-estimate.md) — prioritize iPhone-like WebKit, Pixel-like Chromium, and Windows coverage from the user's 40/30/30 estimate.
+- [Auto-merge gate](auto-merge-gate.md) — automatic merging should happen only when every check is green; skipped checks do not count as passing.
+- [Cross-platform calendar selectors](cross-platform-calendar-selectors.md) — use local ISO date keys for browser selectors, not locale-formatted labels or UTC-shifted dates.
+- [GitHub macOS runner capacity](github-macos-runner-capacity.md) — route canceled macOS browser jobs to Intel and verify native Safari separately with safaridriver.
+- [Sequential rebase conflicts](sequential-rebase-conflicts.md) — later replayed commits can conflict again in a file already resolved; recheck every round.

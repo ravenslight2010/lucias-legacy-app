@@ -545,6 +545,12 @@ export function buildWallClockServerClaims(
   const timedResume = matchingControl && number(control.pausedAt) > 0
     && number(control.resumeAt) > 0 && number(control.resumeAt) <= nowMs
     && number(old.appliedDoughControlUpdatedAt) !== number(control.updatedAt);
+  // An explicit pause and Resume can be accepted before the server worker
+  // observes the paused state. In that case doughPausedAtMs remains zero, so
+  // key the resume re-arm to the new canonical control timestamp as well.
+  const explicitResume = matchingControl && number(control.pausedAt) === 0
+    && number(control.updatedAt) > 0
+    && number(old.appliedDoughControlUpdatedAt) !== number(control.updatedAt);
   if (timedResume) {
     bookkeeping = {
       ...bookkeeping,
@@ -557,7 +563,11 @@ export function buildWallClockServerClaims(
       doughPausedAtMs: bookkeeping.doughPausedAtMs || number(control?.pausedAt),
       doughResumeAtMs: number(control?.resumeAt),
     };
-  } else if (matchingControl && number(control?.pausedAt) === 0 && bookkeeping.doughPausedAtMs > 0) {
+  } else if (
+    matchingControl
+    && number(control?.pausedAt) === 0
+    && (bookkeeping.doughPausedAtMs > 0 || explicitResume)
+  ) {
     bookkeeping = rearmWallClockTimers(bookkeeping, nowMs, timing);
   }
   const progress = payload.packagingProgress?.[plan.runId];
@@ -652,7 +662,7 @@ export function buildWallClockServerClaims(
     runId: plan.runId,
     bookkeeping: {
       ...tick.next, lifecycleGeneration: plan.generation, serverSequences,
-      appliedDoughControlUpdatedAt: timedResume
+      appliedDoughControlUpdatedAt: timedResume || explicitResume
         ? number(control?.updatedAt) : number(old.appliedDoughControlUpdatedAt),
       appliedPackagingCorrectionGeneration: correctionGeneration,
       appliedPackagingOverrideUntil: overrideUntil,
