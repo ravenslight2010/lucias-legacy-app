@@ -160,6 +160,15 @@ export async function releaseAndCaptureManualFetchGate(page: Page): Promise<Manu
     throw observed.error;
   }
   const response = observed.response;
+  // Playwright can observe the network response before WebKit settles the
+  // page's own fetch promise. Let the application receive that Response before
+  // Node reads the body; otherwise the test can assert while the correction is
+  // still pending even though the server has already returned a terminal 409.
+  await page.waitForFunction(() => {
+    const result = (window as Window & { __continuationManualGate?: any })
+      .__continuationManualGate?.result as ManualFetchGateResult | undefined;
+    return Boolean(result?.response || result?.transportError);
+  }, undefined, { timeout: 10_000 });
   let json: unknown;
   let jsonReadError: string | undefined;
   try {

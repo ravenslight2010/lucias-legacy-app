@@ -24,8 +24,8 @@ function safeDiagnostic(value: string): string {
     .slice(0, 260);
 }
 
-function attachBrowserDiagnostics(page: Page, errors: string[], routeFailures: string[]): void {
-  page.on("pageerror", (error) => errors.push(safeDiagnostic(`${error.name}: ${error.message}`)));
+function attachBrowserDiagnostics(page: Page, diagnostics: string[], routeFailures: string[]): void {
+  page.on("pageerror", (error) => diagnostics.push(safeDiagnostic(`${error.name}: ${error.message}`)));
   page.on("response", (response) => {
     const url = new URL(response.url());
     if (!url.pathname.startsWith("/api/qc/recipe-review") && !url.pathname.endsWith("/api/dough-recipes")) return;
