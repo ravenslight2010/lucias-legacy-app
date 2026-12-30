@@ -15,6 +15,8 @@ The WPE runner needs the `libwpe-fdo` backend. A minimal Playwright WebKit launc
 
 In the current Replit Nix workspace, the Playwright-managed Chromium browser also closed before a spec started, while the system-wrapped Chromium could run functional browser tests. A system-browser pass helps diagnose application behavior but does not validate the pinned Playwright browser or its screenshot baselines.
 
+In the current Replit Nix workspace, the Playwright-managed Chromium browser also closed before a spec started, while the system-wrapped Chromium could run functional browser tests. A system-browser pass helps diagnose application behavior but does not validate the pinned Playwright browser or its screenshot baselines.
+
 In a hidden Git worktree, Playwright may search the worktree's `.cache` and then `$HOME/.cache`, missing the browser already installed in the workspace-level cache. Set `PLAYWRIGHT_BROWSERS_PATH=/home/runner/workspace/.cache/ms-playwright` to reuse that installation; this fixes browser discovery, not a separate EGL launch failure.
 
 **Why:** Browser downloads, shared libraries, graphics initialization, and TLS modules are separate runtime requirements. A successful download or dependency install does not prove a Playwright browser can launch, and system-browser results do not prove pinned-browser screenshot behavior.

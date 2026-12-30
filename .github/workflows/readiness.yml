@@ -12,7 +12,6 @@ on:
 # Scope CodeQL writes to its reusable-workflow callers; other jobs stay read-only.
 permissions:
   contents: read
-  packages: read
 
 concurrency:
   group: legacy-readiness-${{ github.ref }}

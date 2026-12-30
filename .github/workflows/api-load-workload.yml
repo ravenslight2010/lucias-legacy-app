@@ -6,7 +6,6 @@ on:
 
 permissions:
   contents: read
-  packages: read
 
 concurrency:
   group: api-load-${{ github.workflow }}-${{ github.ref }}
@@ -19,10 +18,8 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: ghcr.io/ravenslight2010/lucias-legacy-app-postgres:16
-        credentials:
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        # Pull the official Docker Library image directly, not the hosted runner's ECR mirror.
+        image: docker.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: api-load-ci

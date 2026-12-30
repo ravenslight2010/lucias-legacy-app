@@ -30,7 +30,7 @@ import { startWindowsBrowserPostgresCluster } from "./start-windows-browser-post
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
 
-test("database CI services use the project-managed PostgreSQL image", () => {
+test("database CI services pull the explicit official Docker Hub PostgreSQL image", () => {
   const databaseWorkflows = new Set([
     "ci.yml",
     "playwright.yml",
@@ -39,7 +39,7 @@ test("database CI services use the project-managed PostgreSQL image", () => {
     "schema-drift.yml",
   ]);
   const workflowNames = readdirSync(workflowDirectory).filter((name) => name.endsWith(".yml"));
-  const managedImage = "ghcr.io/ravenslight2010/lucias-legacy-app-postgres:16";
+  const officialImage = "docker.io/library/postgres:16";
   let databaseImageCount = 0;
 
   for (const name of workflowNames) {
@@ -50,12 +50,10 @@ test("database CI services use the project-managed PostgreSQL image", () => {
 
     if (databaseWorkflows.has(name)) {
       assert.equal(postgresImageReferences.length, 1, `${name}: expected exactly one PostgreSQL service image`);
-      assert.equal(postgresImageReferences[0], managedImage, `${name}: use the project-managed image`);
-      assert.match(source, /packages: read/, `${name}: allow authenticated GHCR pulls`);
-      assert.match(source, /credentials:\s*\n\s+username: \$\{\{ github\.actor \}\}\n\s+password: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+      assert.equal(postgresImageReferences[0], officialImage, `${name}: use the explicit Docker Hub image`);
       assert.match(source, /--health-cmd "pg_isready -U postgres -d /, `${name}: retain PostgreSQL readiness checks`);
       assert.match(source, /--health-retries \d+/, `${name}: retain bounded health retries`);
-      assert.doesNotMatch(source, /docker\.io\/library\/postgres:16/, `${name}: do not pull Docker Hub during CI`);
+      assert.doesNotMatch(source, /^\s+image:\s*postgres:16\s*$/m, `${name}: avoid implicit registry routing`);
       databaseImageCount += postgresImageReferences.length;
     } else {
       assert.deepEqual(postgresImageReferences, [], `${name}: unexpected PostgreSQL service image`);
@@ -78,10 +76,6 @@ test("the PostgreSQL image sync verifies and records the upstream official-image
   assert.match(source, /packages:\s+write/);
   assert.match(source, /workflow_dispatch:/);
   assert.match(source, /schedule:/);
-});
-
-test("the readiness caller grants package-read access to reusable database workflows", () => {
-  assert.match(read("readiness.yml"), /packages: read/);
 });
 
 test("workflow actions are pinned and pull requests cannot use trusted-target execution", () => {
@@ -697,7 +691,7 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     browsers: "chromium webkit", browser_cache: "chromium-webkit",
   });
   assert.match(source, /fail-fast: false/);
-  assert.match(source, /image: ghcr\.io\/ravenslight2010\/lucias-legacy-app-postgres:16/);
+  assert.match(source, /image: docker\.io\/library\/postgres:16/);
   assert.match(source, /POSTGRES_DB: run_calc_e2e/);
   assert.match(source, /E2E_APPROVED_DESTRUCTIVE_MODE: "1"/);
   assert.match(source, /if: always\(\)/);
@@ -1476,7 +1470,7 @@ test("new CI gates use the built PWA paths and an isolated API coverage database
   const coverage = read("api-coverage.yml");
   assert.match(pwa, /test -f dist\/public\/manifest\.webmanifest/);
   assert.match(pwa, /test -f dist\/public\/service-worker\.js/);
-  assert.match(coverage, /image: ghcr\.io\/ravenslight2010\/lucias-legacy-app-postgres:16/);
+  assert.match(coverage, /image: docker\.io\/library\/postgres:16/);
   assert.match(coverage, /POSTGRES_DB: run_calc_e2e/);
   assert.match(coverage, /DATABASE_URL: postgresql:\/\/postgres:postgres@127\.0\.0\.1:5432\/run_calc_e2e/);
   assert.match(coverage, /pnpm --filter @workspace\/db run push/);
