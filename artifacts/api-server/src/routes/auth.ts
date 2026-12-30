@@ -1,3 +1,4 @@
+import { clearUnlock } from "../lib/pinUnlock";
 import { timingSafeEqual } from "node:crypto";
 import { Router, type IRouter, type RequestHandler } from "express";
 import {
@@ -254,6 +255,7 @@ router.post("/auth/sign-out", async (req, res): Promise<void> => {
     }
   }
   res.clearCookie(SESSION_COOKIE, { path: "/" });
+  clearUnlock(res);
   res.status(204).end();
 });
 

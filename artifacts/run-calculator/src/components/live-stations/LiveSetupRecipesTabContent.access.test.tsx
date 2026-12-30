@@ -4,6 +4,10 @@ import { cleanup, render, screen } from "@testing-library/react";
 
 const noop = vi.fn();
 
+vi.mock("../../useRole", () => ({
+  useMe: () => ({ me: undefined, hasCapability: () => true }),
+}));
+
 vi.mock("../../contexts/HomeTabCtx", () => ({
   useHomeTabCtx: () => ({
     addDoughIngredient: noop,

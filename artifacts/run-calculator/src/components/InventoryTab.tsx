@@ -371,6 +371,7 @@ export default function InventoryTab({
 
       {/* Temporary substitutions overlay (day-state, reverts at daily reset) */}
       <SubstitutionsManager
+        canEdit={hasCapability("review-incidents")}
         substitutions={substitutions}
         ingredientOptions={substitutionOptions}
         onAdd={onAddSubstitution}

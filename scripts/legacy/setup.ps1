@@ -448,7 +448,9 @@ function Ensure-Postgres {
     Fail "Cannot log in as postgres. Put the PostgreSQL superuser password in $superFile and run the installer again."
   }
   Ensure-PostgresLoopback
-  $roleSql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'legacy') THEN CREATE ROLE legacy LOGIN PASSWORD '$pw'; END IF; END `$`$;"
+  # An earlier install may have left the role behind with a password that no
+  # longer matches the saved one, so set it either way.
+  $roleSql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'legacy') THEN CREATE ROLE legacy LOGIN PASSWORD '$pw'; ELSE ALTER ROLE legacy WITH LOGIN PASSWORD '$pw'; END IF; END `$`$;"
   & psql -U postgres -h 127.0.0.1 -d postgres -c $roleSql
   if ($LASTEXITCODE -ne 0) { Fail "Could not create role legacy" }
   $maintenanceRoleSql = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'audit_maintenance') THEN CREATE ROLE audit_maintenance NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS; END IF; END `$`$;"
@@ -803,8 +805,6 @@ function Install-LocalRootTrust {
   [Array]::Clear($certificateBytes, 0, $certificateBytes.Length)
   $certificate = Import-Certificate -FilePath $derPath -CertStoreLocation "Cert:\LocalMachine\Root" -ErrorAction Stop
   Remove-Item -LiteralPath $derPath -Force -ErrorAction SilentlyContinue
-  $statePath = Join-Path $programDataRoot "private\host.json"
-  $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
   $thumbprint = [string]$certificate.Thumbprint
   if (-not $thumbprint -and $certificate.PSObject.Properties["Thumbprint"]) {
     $thumbprint = [string]$certificate.Thumbprint
@@ -812,28 +812,43 @@ function Install-LocalRootTrust {
   if ($thumbprint -notmatch "^[A-Fa-f0-9]{40}$") {
     Fail "The local certificate thumbprint could not be recorded for uninstall."
   }
-  $state | Add-Member -NotePropertyName rootThumbprint -NotePropertyValue $thumbprint -Force
-  Set-Content -LiteralPath $statePath -Value ($state | ConvertTo-Json) -Encoding UTF8
+  # A certificate thumbprint is public metadata. Keep it beside the public root
+  # certificate so setup and uninstall never need to reopen private host state.
+  Set-Content -LiteralPath (Join-Path $programDataRoot "public\root-thumbprint.txt") `
+    -Value $thumbprint -Encoding ASCII
   Info "Installed the local certificate authority for this host account; the public root certificate is available for client setup."
 }
 
 function Protect-InstallFiles {
   $markerPath = Join-Path $InstallRoot "config\permissions-secured.txt"
-  if (Test-Path -LiteralPath $markerPath -PathType Leaf) { return }
-  Step "Protecting host files and secrets"
-  $rules = @(
-    "*S-1-5-18:(OI)(CI)F",
-    "*S-1-5-32-544:(OI)(CI)F",
-    "*S-1-5-32-545:(OI)(CI)RX"
-  )
-  & icacls.exe $InstallRoot /inheritance:r /grant:r $rules /T /C 1>$null
-  if ($LASTEXITCODE -ne 0) { Fail "Could not restrict write access to the host installation." }
+  # Uninstall can reset inherited ACLs while retaining this marker and the
+  # configuration. Reapply protection on every setup instead of trusting it.
+  Step "Protecting server secrets"
   $configRoot = Join-Path $InstallRoot "config"
-  & icacls.exe $configRoot /inheritance:r /grant:r `
-    "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /T /C 1>$null
-  if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to server secrets." }
-  Set-Content -LiteralPath $markerPath -Value "SYSTEM and Administrators full; standard Users read/execute only." -Encoding ASCII
-  Info "Standard users can run the app and read logs, but cannot alter host files or read server secrets."
+  $secretFiles = @(
+    (Join-Path $configRoot ".env"),
+    (Join-Path $configRoot "auth-token-secret.txt"),
+    (Join-Path $configRoot "facility-code.txt"),
+    (Join-Path $configRoot "initial-manager.txt"),
+    (Join-Path $configRoot "postgres-password.txt"),
+    (Join-Path $configRoot "postgres-superuser.txt")
+  )
+  # These are files, not directories. Directory inheritance flags on a file ACE
+  # do not grant the authorized accounts access to the file itself.
+  $rules = @("*S-1-5-18:F", "*S-1-5-32-544:F")
+  $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  if ($installerSid -and $installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    $rules += "*${installerSid}:F"
+  }
+  foreach ($secretFile in $secretFiles) {
+    if (-not (Test-Path -LiteralPath $secretFile -PathType Leaf)) { continue }
+    & icacls.exe $secretFile /inheritance:r /grant:r $rules 1>$null
+    if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to server secrets." }
+  }
+  # Do not recursively ACL the application, PID files, or live logs. Those are
+  # operational files, not secrets, and locking them breaks startup and evidence.
+  Set-Content -LiteralPath $markerPath -Value "Server secrets restricted to SYSTEM, Administrators, and the installing account." -Encoding ASCII
+  Info "Application files and logs retain normal access; server secrets are restricted."
 }
 
 function New-AppShortcuts {
@@ -936,15 +951,21 @@ function Open-Firewall {
     foreach ($ruleName in $legacyRules) {
       Remove-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue
     }
+    # The rule is rebuilt on every unattended update. Keep private-range
+    # subnets an administrator added, such as a separate staff Wi-Fi.
+    $addedSubnets = @(Get-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" -ErrorAction SilentlyContinue |
+      Get-NetFirewallAddressFilter |
+      ForEach-Object { $_.RemoteAddress } |
+      Where-Object { $_ -match '^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(/[\d.]+)?$' })
     Remove-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" -ErrorAction SilentlyContinue
     New-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" -Direction Inbound -Protocol TCP `
-      -LocalPort $ProxyPort -Profile Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
-    Info "Allowed HTTPS only from private network addresses on TCP 443."
+      -LocalPort $ProxyPort -Profile Domain,Private -RemoteAddress (@("LocalSubnet") + $addedSubnets) -Action Allow -ErrorAction Stop | Out-Null
+    Info "Allowed HTTPS only from local addresses on private or domain networks on TCP 443."
     Remove-NetFirewallRule -DisplayName "Lucia Legacy mDNS 5353" -ErrorAction SilentlyContinue
     if ($certificateMode -eq "local") {
       New-NetFirewallRule -DisplayName "Lucia Legacy mDNS 5353" -Direction Inbound -Protocol UDP `
-        -LocalPort 5353 -Profile Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
-      Info "Allowed local HTTPS name discovery only from private network addresses on UDP 5353."
+        -LocalPort 5353 -Profile Domain,Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
+      Info "Allowed local HTTPS name discovery only from local addresses on private or domain networks on UDP 5353."
     }
     return
   }
@@ -954,12 +975,12 @@ function Open-Firewall {
     $name = "Lucia Legacy App $port"
     $rule = Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue
     if ($rule) {
-      $rule | Set-NetFirewallRule -Profile Private -RemoteAddress LocalSubnet -ErrorAction Stop
+      $rule | Set-NetFirewallRule -Profile Domain,Private -RemoteAddress LocalSubnet -ErrorAction Stop
     } else {
       New-NetFirewallRule -DisplayName $name -Direction Inbound -Protocol TCP -LocalPort $port `
-        -Profile Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
+        -Profile Domain,Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
     }
-    Info "Kept the existing HTTP listener on private network TCP $port until an administrator switches this host to HTTPS."
+    Info "Kept the existing HTTP listener on private or domain network TCP $port until an administrator switches this host to HTTPS."
   }
 }
 
@@ -1044,7 +1065,6 @@ if ($UpdateMode) {
   Progress "Legacy Update" 35 "Step 2 of 4" "Updating application"
   Install-App
   Install-Launchers
-  Protect-InstallFiles
   Progress "Legacy Update" 80 "Step 3 of 4" "Verifying installation"
   Register-StartupTask
   Verify
@@ -1069,7 +1089,6 @@ if ($UpdateMode) {
   New-AppShortcuts
   Configure-HostHttps
   Configure-HostBackups
-  Protect-InstallFiles
   Register-StartupTask
   Register-HostRestartTask
   Register-HostTray
@@ -1103,3 +1122,7 @@ $run = Join-Path $InstallRoot "run.ps1"
 if (Test-Path $run) { Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$run`""; Info "Launched run.ps1" }
 Progress-Done "Legacy Setup"
 Info "Setup complete. The app is running and will also start at system boot."
+# Apply restrictive ACLs only after setup has finished writing configuration,
+# logs, shortcuts, and verification output. SYSTEM tasks retain full access;
+# standard users keep read/execute access to the application and logs.
+Protect-InstallFiles

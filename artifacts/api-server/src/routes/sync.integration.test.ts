@@ -296,6 +296,36 @@ beforeEach(async () => {
   ]);
 });
 
+describe("who can change substitutions", () => {
+  it.each([
+    ["a user without review-incidents", USER, []],
+    ["a manager", MANAGER, [{ id: "swap" }]],
+  ])("%s", async (_label, userId, expected) => {
+    const DATE = "2030-03-10";
+    const headers = { authorization: `Bearer ${signLegacyTokenForTests(userId)}` };
+    const read = await fetch(`${baseUrl}/api/sync/today?today=${DATE}`, { headers });
+    const current = await read.json() as Record<string, any>;
+    const saved = await fetch(`${baseUrl}/api/sync/today?today=${DATE}&epoch=0`, {
+      method: "PUT",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({
+        senderId: "substitution-role",
+        payload: {
+          syncVersion: 1,
+          completeness: "complete",
+          baseSnapshotId: read.headers.get("X-Sync-Snapshot"),
+          dayState: { ...current.dayState, substitutions: [{ id: "swap" }] },
+          runValues: current.runValues ?? {},
+          runValuesUpdatedAt: current.runValuesUpdatedAt ?? {},
+        },
+      }),
+    });
+    expect(saved.status).toBe(200);
+    const after = await (await fetch(`${baseUrl}/api/sync/today?today=${DATE}`, { headers })).json() as Record<string, any>;
+    expect(after.dayState.substitutions ?? []).toEqual(expected);
+  });
+});
+
 describe("completed-run inventory corrections from sync writes", () => {
   const DATE = "2030-03-10";
   const RUN_VALUES = {

@@ -24,8 +24,15 @@ function Ensure-Directory([string]$Path) {
 }
 
 function Protect-Path([string]$Path, [bool]$IncludeUsers = $false, [bool]$Recursive = $false) {
-  $rules = @("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F")
-  if ($IncludeUsers) { $rules += "*S-1-5-32-545:(OI)(CI)RX" }
+  $isFile = Test-Path -LiteralPath $Path -PathType Leaf
+  $permission = if ($isFile) { "F" } else { "(OI)(CI)F" }
+  $readPermission = if ($isFile) { "RX" } else { "(OI)(CI)RX" }
+  $rules = @("*S-1-5-18:$permission", "*S-1-5-32-544:$permission")
+  $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  if ($installerSid -and $installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    $rules += "*${installerSid}:$permission"
+  }
+  if ($IncludeUsers) { $rules += "*S-1-5-32-545:$readPermission" }
   $arguments = @($Path, "/inheritance:r", "/grant:r") + $rules
   if ($Recursive) { $arguments += @("/T", "/C") }
   & icacls.exe @arguments 1>$null
@@ -60,10 +67,10 @@ function Get-VerifiedReleaseAsset([string]$Repository, [string]$Version, [string
     Invoke-WebRequest -Uri "$releaseBase/$Asset" -OutFile $archive -UseBasicParsing -TimeoutSec 120
     Invoke-WebRequest -Uri "$releaseBase/$ChecksumFile" -OutFile $checksums -UseBasicParsing -TimeoutSec 30
     $line = Get-Content -LiteralPath $checksums |
-      Where-Object { $_ -match ("^\s*([0-9a-fA-F]{64}|[0-9a-fA-F]{128})\s+\*?" + [regex]::Escape($Asset) + "\s*$") } |
+      Where-Object { $_ -match ("^\s*([0-9a-fA-F]{128}|[0-9a-fA-F]{64})\s+\*?" + [regex]::Escape($Asset) + "\s*$") } |
       Select-Object -First 1
     if (-not $line) { throw "The official checksum file did not list $Asset." }
-    $expected = [regex]::Match($line, "([0-9a-fA-F]{64}|[0-9a-fA-F]{128})").Groups[1].Value.ToLowerInvariant()
+    $expected = [regex]::Match($line, "([0-9a-fA-F]{128}|[0-9a-fA-F]{64})").Groups[1].Value.ToLowerInvariant()
     $algorithm = if ($expected.Length -eq 128) { "SHA512" } else { "SHA256" }
     $actual = (Get-FileHash -LiteralPath $archive -Algorithm $algorithm).Hash.ToLowerInvariant()
     if ($actual -ne $expected) { throw "The downloaded $Asset failed its official checksum check." }
@@ -246,13 +253,13 @@ Protect-Path $toolRoot $false
 Protect-Path $backupRoot $false $true
 Protect-Path $caddyData $false $true
 Protect-Path $logRoot $false $true
-Protect-Path (Join-Path $root "public") $true
+# Public LAN addresses and the public root certificate intentionally inherit
+# normal read access. Only private host state, tools, logs, and backups need ACLs.
 
 $configRoot = Join-Path $InstallRoot "config"
 if (-not (Test-Path -LiteralPath $configRoot -PathType Container)) {
   New-Item -ItemType Directory -Path $configRoot -Force | Out-Null
 }
-Protect-Path $configRoot $false $true
 
 $existingState = $null
 if (Test-Path -LiteralPath $statePath -PathType Leaf) {
@@ -316,7 +323,17 @@ if ($mode -eq "domain") {
 }
 
 Write-CaddyConfiguration $mode $domain $lanAddress
-$validationOutput = & $caddyPath adapt --config $caddyFile --adapter caddyfile 2>&1
+# Windows PowerShell can turn any native stderr line into NativeCommandError
+# while preference is Stop, even when stderr is redirected. Caddy emits a
+# harmless formatting warning here; keep fatal exit-code validation without
+# allowing that warning to abort installation.
+$nativeErrorPreference = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+try {
+  $validationOutput = & $caddyPath adapt --config $caddyFile --adapter caddyfile 2>$null
+} finally {
+  $ErrorActionPreference = $nativeErrorPreference
+}
 if ($LASTEXITCODE -ne 0) {
   throw "Caddy rejected the saved HTTPS configuration."
 }
@@ -342,9 +359,8 @@ Set-Content -LiteralPath (Join-Path $publicDirectory "host-address.txt") -Value 
 Set-Content -LiteralPath (Join-Path $publicDirectory "host-addresses.json") `
   -Value (ConvertTo-Json -InputObject @($hostState.addresses) -Compress) -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $publicDirectory "certificate-mode.txt") -Value $mode -Encoding ASCII
-Protect-Path (Join-Path $publicDirectory "host-address.txt") $true
-Protect-Path (Join-Path $publicDirectory "host-addresses.json") $true
-Protect-Path (Join-Path $publicDirectory "certificate-mode.txt") $true
+# The outer setup applies InstallRoot ACLs after firewall and application
+# verification. Do not lock config while those steps still read it.
 
 if ($mode -eq "domain") {
   if (-not (Test-Path -LiteralPath $renewScript -PathType Leaf)) {

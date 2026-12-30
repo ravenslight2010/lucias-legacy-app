@@ -42,6 +42,14 @@ export default defineConfig({
       },
     },
     {
+      name: "phone-touch-emulation",
+      testMatch: "phone-layout.spec.ts",
+      use: {
+        ...devices["Pixel 5"],
+        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
+      },
+    },
+    {
       name: "webkit-update-layout",
       testMatch: "phone-layout.spec.ts",
       grep: /update dialog fits each viewport and restores navigation; QC owns the allergen footprint/,

@@ -47,6 +47,8 @@ import {
 } from "@workspace/sync-contract";
 import { logAuditEvent } from "./auditLogs";
 import { healNaturalPepInValues, healNaturalPepList } from "../lib/dataHeals";
+import { withPinCapabilities } from "../lib/pinUnlock";
+import { getUserCapabilities } from "../lib/roles";
 import { requireCapability, requireLiveScope } from "../middlewares/requireCapability";
 import { detectConflicts, type ConflictInfo } from "../lib/syncConflict";
 import {
@@ -244,6 +246,7 @@ type ProtectedUpsertResult = {
   retries: number;
   canonicalRevision: number;
   serverTime: number;
+  resetEpoch?: number;
   staleEpoch?: number;
   legacyRejected?: boolean;
   operationalRejected?: boolean;
@@ -688,6 +691,7 @@ async function broadcast(
     outboxCursor?: number;
     force?: boolean;
     onlyClient?: SseClient;
+    resetEpoch?: number;
   } = {},
 ): Promise<void> {
   data = completeSyncData(data);
@@ -717,6 +721,12 @@ async function broadcast(
   for (const client of clients) {
     if (meta.onlyClient && client !== meta.onlyClient) continue;
     if (client.scope === scope && client.watchDate === date) {
+      // A detached broadcast can resume after /sync/reset has advanced the
+      // connection's reset epoch. Never deliver a pre-reset document to a
+      // client that has already adopted the newer reset.
+      if (typeof meta.resetEpoch === "number" && client.resetEpoch > meta.resetEpoch) {
+        continue;
+      }
       if (senderId && client.clientId === senderId) {
         // The sender adopts the canonical HTTP response rather than its own
         // SSE echo, but its connection baseline must advance in lockstep so
@@ -1580,6 +1590,18 @@ router.get(
   },
 );
 
+function withStoredSubstitutions(payload: unknown, existing: unknown): unknown {
+  const incoming = payload as { dayState?: Record<string, unknown> } | null;
+  if (!incoming?.dayState) return payload;
+  const stored = (existing as { dayState?: Record<string, unknown> } | undefined)?.dayState;
+  const dayState = { ...incoming.dayState };
+  for (const key of ["substitutions", "substitutionLog"]) {
+    if (stored?.[key] === undefined) delete dayState[key];
+    else dayState[key] = stored[key];
+  }
+  return { ...incoming, dayState };
+}
+
 async function upsertProtected(
   date: string,
   scope: Scope,
@@ -1590,6 +1612,7 @@ async function upsertProtected(
   clientIp?: string,
   rejectLegacyComplete = false,
   timings?: { acquisitionMs: number; lockReadMs: number; transactionMs: number },
+  keepStoredSubstitutions = false,
 ): Promise<ProtectedUpsertResult> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -1708,7 +1731,10 @@ async function upsertProtected(
         // Today's row must always be additive/tombstone-driven: a new device can
         // hold a newer local marker before it receives this row, but that marker
         // must never erase other operators' scheduled or live runs.
-        const serverOwnedPayload = capPackagingManualOverrideUntil(payloadForMerge, serverTime);
+        const serverOwnedPayload = capPackagingManualOverrideUntil(
+          keepStoredSubstitutions ? withStoredSubstitutions(payloadForMerge, canonicalExisting) : payloadForMerge,
+          serverTime,
+        );
         const operationalRejected = hasOperationalSnapshotMutation(serverOwnedPayload, canonicalExisting);
         const incomingDay = isSyncRecord(serverOwnedPayload)
           && isSyncRecord(serverOwnedPayload.dayState)
@@ -1821,6 +1847,7 @@ async function upsertProtected(
           retries: attempt,
           canonicalRevision,
           serverTime,
+          resetEpoch: serverEpoch,
         };
         });
       } finally {
@@ -2009,6 +2036,12 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
       reasonCode: "SYNC_PAYLOAD_TOO_LARGE",
     }); return;
   }
+  // Substitutions are limited to supervisors, managers and QC managers, the
+  // roles holding review-incidents. Other writers keep the stored list.
+  const day = (sanitized as { dayState?: Record<string, unknown> }).dayState;
+  const keepStoredSubstitutions = !!day
+    && ("substitutions" in day || "substitutionLog" in day)
+    && !(await withPinCapabilities(req, req.userId ? await getUserCapabilities(req.userId) : [])).includes("review-incidents");
   const sanitizedBytes = Buffer.byteLength(JSON.stringify(sanitized));
   const legacyUnversionedComplete = isLegacyUnversionedComplete(sanitized);
   if (legacyUnversionedComplete) setLegacySyncUpgradeHeaders(res);
@@ -2023,6 +2056,7 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
     req.ip,
     legacyCompleteWritesRejected(),
     timings,
+    keepStoredSubstitutions,
   );
   if (result.staleEpoch !== undefined) {
     res.setHeader("X-Sync-Response", "stale");
@@ -2067,7 +2101,17 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
   const merged = result.data;
   // Broadcast the merged result (not the raw push) so peers converge on the same
   // protected state the row was written with.
-  if (result.wrote) await broadcast(merged, senderId, scope, today, result);
+  // The database write above is the acknowledgement boundary. Do not hold the
+  // writer's HTTP response open while fanning out the SSE projection: broadcast
+  // computes station activity from a second set of database reads and can be
+  // delayed behind another concurrent sync writer. The sender already receives
+  // the canonical payload below, and peers can consume the broadcast when it
+  // completes.
+  if (result.wrote) {
+    void broadcast(merged, senderId, scope, today, result).catch((error) => {
+      req.log.warn({ err: error, event: "sync_broadcast" }, "Sync peer broadcast failed");
+    });
+  }
   if (result.inventoryChanged) broadcastInventoryChange(senderId, scope);
   const snapshotId = merged === null ? undefined : syncSnapshotId(merged);
   res.setHeader("X-Sync-Response", !result.partialFallback && snapshotId !== undefined && requestedId === snapshotId
@@ -2107,11 +2151,20 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
     durationMs: performance.now() - telemetryStartedAt,
   });
   if (legacyUnversionedComplete) recordLegacySyncWrite("accepted");
+  // Keep the write response independent of the optional station-activity
+  // evidence lookup. That evidence enriches peer frames; it is not required to
+  // acknowledge the canonical day-state write and must not make a client wait
+  // on a contended pool checkout.
   const liveState = merged
-    ? await computeServerLiveStateWithStationActivity(
-        merged, result.serverTime, result.canonicalRevision, scope, today,
-      )
+    ? computeServerLiveState(merged, result.serverTime, result.canonicalRevision)
     : null;
+  // Station activity is optional enrichment. The write acknowledgment must
+  // not replace a still-fresh client projection with a projection whose
+  // activity field is unavailable because the non-blocking evidence read was
+  // intentionally skipped.
+  const operationalProjection = liveState?.operationalProjection?.stationActivity != null
+    ? liveState.operationalProjection
+    : undefined;
   // Fixed names, numeric durations, no document identities or payload values.
   // acquisition includes BEGIN; lock-read includes its SQL round trips.
   const boundedDuration = (ms: number) => Math.min(600_000, Math.max(0, ms)).toFixed(1);
@@ -2123,7 +2176,7 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
   ].join(", "));
   res.json({
     ...responseBody,
-    operationalProjection: liveState?.operationalProjection ?? null,
+    ...(operationalProjection ? { operationalProjection } : {}),
     serverTime: result.serverTime,
     canonicalRevision: result.canonicalRevision,
   });

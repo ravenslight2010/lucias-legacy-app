@@ -1938,7 +1938,7 @@ export default function QcWorkflowTab({
             <Image className="h-4 w-4 text-[#548f80]" />
             <div>
               <h2 id="photo-history-separate-title" className="text-sm font-bold">Photo quality history</h2>
-              <p className="text-[11px] text-muted-foreground">Existing image assessments are kept separate from run QC evidence.</p>
+              <p className="text-[11px] text-muted-foreground">These checks are kept separate from run QC evidence.</p>
             </div>
           </div>
           <QualityHistoryTab />

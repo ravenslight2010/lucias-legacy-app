@@ -1,4 +1,5 @@
 import { useAuth } from "./useAuth";
+import { useSupervisorUnlock } from "./supervisorUnlock";
 import type { Capability, Role, StaffMember } from "./inventoryShared";
 
 // Current signed-in user's identity, role, and capabilities. AuthProvider owns
@@ -17,7 +18,9 @@ export function useMe(): {
 } {
   const { me, isLoading } = useAuth();
   const role = me?.role ?? null;
-  const capabilities = me?.capabilities ?? [];
+  const unlock = useSupervisorUnlock();
+  const own = me?.capabilities ?? [];
+  const capabilities = unlock.capabilities.length ? [...new Set([...own, ...unlock.capabilities])] : own;
   const hasCapability = (cap: Capability): boolean => capabilities.includes(cap);
   return {
     me,

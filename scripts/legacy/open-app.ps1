@@ -20,8 +20,12 @@ if ($tlsEnabled) {
 $ready = "http://127.0.0.1:$ApiPort/api/readyz"
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
 $up = $false
+# The local certificate authority publishes no revocation list, so Windows curl
+# rejects the connection unless that one check is skipped. The certificate chain
+# and host name are still verified.
+$tlsArgs = @(if ($tlsEnabled -and $mode -eq "local") { "--ssl-no-revoke" })
 do {
-  $webCode = & curl.exe -sS -m 2 -o NUL -w "%{http_code}" $web 2>$null
+  $webCode = & curl.exe @tlsArgs -sS -m 2 -o NUL -w "%{http_code}" $web 2>$null
   $apiCode = & curl.exe -sS -m 2 -o NUL -w "%{http_code}" $ready 2>$null
   if ($webCode -eq "200" -and $apiCode -eq "200") { $up = $true; break }
   Start-Sleep -Milliseconds 500

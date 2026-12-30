@@ -956,7 +956,7 @@ test.describe("intentional visual regression baselines", () => {
     });
     await expect(page.getByTestId("text-qc-import-badge-pending")).toBeVisible();
     await expect(page.getByRole("button", {
-      name: "Open Import QC review: 1 pending, 0 rejected",
+      name: "Open Import QC review: 1 pending, 0 flagged",
       exact: true,
     })).toBeVisible();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -1034,7 +1034,7 @@ test.describe("intentional visual regression baselines", () => {
     );
     await expect(confirmedSyncStatus).toContainText("Confirmed");
     await expect(page.getByRole("button", {
-      name: "Open Import QC review: 1 pending, 0 rejected",
+      name: "Open Import QC review: 1 pending, 0 flagged",
       exact: true,
     })).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveScreenshot("compact-run-tablet.png", {
@@ -1061,7 +1061,7 @@ test.describe("intentional visual regression baselines", () => {
     });
     await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Confirmed");
     await expect(page.getByRole("button", {
-      name: "Open Import QC review: 1 pending, 0 rejected",
+      name: "Open Import QC review: 1 pending, 0 flagged",
       exact: true,
     })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("operational-state-badge")).toBeVisible();
@@ -1189,7 +1189,7 @@ test.describe("intentional visual regression baselines", () => {
     });
     await expect(syncStatus).toHaveAttribute("aria-label", "Sync status: Confirmed");
     await expect(page.getByRole("button", {
-      name: "Open Import QC review: 1 pending, 0 rejected",
+      name: "Open Import QC review: 1 pending, 0 flagged",
       exact: true,
     })).toBeVisible({ timeout: 15_000 });
     // Foreground reconciliation can display an outcome notice after Start.

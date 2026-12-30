@@ -193,6 +193,21 @@ async function post(items: ApiRecipe[]): Promise<ApiRecipe[]> {
   return ((await res.json()) as { items: ApiRecipe[] }).items;
 }
 
+describe("cheese recipe write permission", () => {
+  it.each([
+    ["edit-production-rules", 200],
+    ["review-incidents", 403],
+  ])("a role holding only %s gets %i", async (capability, status) => {
+    await db.insert(rolesTable).values({ name: "only-one", capabilities: [capability] });
+    await db.insert(usersTable).values({ id: "only-one-user", username: "only-one", passwordHash: "x" });
+    await db.insert(userRolesTable).values({ userId: "only-one-user", role: "only-one" });
+    const res = await rawPost([recipe("rules-only", "Rules Only")], {
+      authorization: `Bearer ${signLegacyTokenForTests("only-one-user")}`,
+    });
+    expect(res.status).toBe(status);
+  });
+});
+
 describe("cheese recipe audit attribution", () => {
   it("records actor, recipe, changed fields, timestamp, and server correlation without values", async () => {
     const original = recipe("audit-recipe-id", "PRIVATE_RECIPE_NAME", {

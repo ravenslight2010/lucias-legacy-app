@@ -61,7 +61,7 @@ client devices if the facility switches to domain mode or uninstalls the host.
 ## Host setup
 
 Use a dedicated, administrator-managed Windows PC on the facility's **Private**
-network profile. Connect it by Ethernet where possible, prevent sleep and
+or company **Domain** network profile. Connect it by Ethernet where possible, prevent sleep and
 hibernation while plugged in, and arrange a reserved LAN address with the
 network administrator before clients depend on it. Router/DHCP changes are
 owner-managed and are not made by the installer. Keep Windows and the facility
@@ -81,8 +81,17 @@ by rerunning the installer interactively.
 After setup, the host serves the app and API through Caddy on TCP 443. The API
 binds to loopback on TCP 8080; PostgreSQL stays local. The firewall removes the
 old web/API inbound rules and allows HTTPS from the local subnet on a Private
-network. Local certificate mode also allows mDNS discovery on UDP 5353 from
-that private subnet; it does not carry app or API traffic. Do not manually open
+or company Domain network. Local certificate mode also allows mDNS discovery on UDP 5353 from
+that local subnet; it does not carry app or API traffic. If staff devices are on a different private subnet from the host (for example
+a staff-only Wi-Fi), an administrator can add it. Updates keep private-range
+subnets added this way. The router must also allow TCP 443 between the two:
+
+```powershell
+Set-NetFirewallRule -DisplayName "Lucia Legacy HTTPS 443" `
+  -RemoteAddress "LocalSubnet","10.0.20.0/24"
+```
+
+Do not add a guest network. Do not manually open
 8080, 5173, PostgreSQL, or port 80.
 
 The all-users startup folder launches a small native PowerShell tray app when a
@@ -158,7 +167,7 @@ perform a real computer reboot, and do not test real phones.
 Do these checks on a disposable Windows VM first. Only after they pass should
 the owner separately approve any facility-host installation.
 
-1. Confirm the Windows network profile is Private, the machine does not sleep,
+1. Confirm the Windows network profile is Private or DomainAuthenticated, the machine does not sleep,
    the LAN address is reserved, and its host firewall has no public-profile
    Lucia rule. Do not add router port forwarding.
 2. Install each chosen certificate mode. For domain mode, confirm the hostname

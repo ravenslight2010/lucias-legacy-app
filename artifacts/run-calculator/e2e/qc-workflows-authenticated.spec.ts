@@ -359,7 +359,7 @@ test("QC operator and manager complete scoped evidence workflows in authenticate
     manager = await fixtures.createAccount({
       username: managerUsername,
       password: PASSWORD,
-      capabilities: ["record-qc", "manage-qc"],
+      capabilities: ["record-qc", "manage-qc", "review-incidents"],
       onboardingSeen: true,
     });
 
@@ -376,7 +376,7 @@ test("QC operator and manager complete scoped evidence workflows in authenticate
     expect(roleRows.rows.find((row) => row.username === operatorUsername)?.capabilities)
       .toEqual(["record-qc"]);
     expect(roleRows.rows.find((row) => row.username === managerUsername)?.capabilities)
-      .toEqual(["record-qc", "manage-qc"]);
+      .toEqual(["record-qc", "manage-qc", "review-incidents"]);
 
     await db.query(
       `INSERT INTO ingredients
@@ -1140,7 +1140,7 @@ test("QC operator and manager complete scoped evidence workflows in authenticate
       runId: "[masked-synthetic-fixture]",
       roleCapabilities: {
         operator: ["record-qc"],
-        manager: ["record-qc", "manage-qc"],
+        manager: ["record-qc", "manage-qc", "review-incidents"],
       },
       operatorSawSignoff,
       operatorSignoffStatus,
@@ -1205,7 +1205,7 @@ test("QC manager targets and operator checks fit phone and tablet layouts", asyn
     const manager = await fixtures.createAccount({
       username: managerUsername,
       password: PASSWORD,
-      capabilities: ["record-qc", "manage-qc"],
+      capabilities: ["record-qc", "manage-qc", "review-incidents"],
       onboardingSeen: true,
     });
     const operator = await fixtures.createAccount({

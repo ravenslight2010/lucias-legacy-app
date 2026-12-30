@@ -243,7 +243,7 @@ describe("server-only PIN verification", () => {
     expect((await pinRequest(staff, "POST", "1")).status).toBe(400);
     expect((await pinRequest(staff, "POST", "1111")).status).toBe(403);
     const correct = await pinRequest(staff, "POST", "6372");
-    expect(correct.status).toBe(200); expect(await correct.json()).toEqual({ verified: true });
+    expect(correct.status).toBe(200); expect(await correct.json()).toMatchObject({ verified: true });
     expect(await (await pinRequest(manager, "PUT", "")).json()).toEqual({ configured: false });
     expect(await (await pinRequest(staff, "GET")).json()).toEqual({ configured: false });
     expect((await pinRequest(staff, "POST", "1111")).status).toBe(200);

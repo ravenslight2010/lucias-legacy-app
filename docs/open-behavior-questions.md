@@ -4,26 +4,19 @@ These are the questions from the December 2026 review (`REVIEW.md`, now removed)
 
 The check was done by reading the code, not by using the running app.
 
-## Saves and sync
+All twelve were answered on December 30, 2026.
 
-1. Merging ingredients: clearing a "merged away" name ignores a failed server delete, so the name can disappear again after the next sync. (`clearMergedAwayBoth` in `artifacts/run-calculator/src/pages/home.tsx`)
-2. The sync failure banner's Dismiss button hides the written error while the unsent edits can remain. Is that intended?
-3. The "Latest production snapshot received. Unsaved edits are not confirmed" notice hides itself after six seconds. Should it wait for a tap? (`hooks/useHomeSyncCoordination.ts`)
-
-## Who is allowed to do what
-
-4. With the facility PIN turned off, every signed-in person is a supervisor. Is that intended on a shared tablet? (`isSupervisor` in `pages/home.tsx`)
-5. A person whose role is "supervisor" never types the PIN; others must, and must be online. Is that intended?
-6. Someone with only "edit production rules" still cannot edit recipe setup unless in supervisor mode. Is that intended? (`components/SetupRecipesRoleGate.tsx`)
-7. Quality photo history requires the inventory permission, not a quality permission. (`canViewPhotos={canManageInventory}` in `pages/home.tsx`)
-8. Every signed-in person can record substitutions, while transfers and adjustments are restricted. Is that intended? (`components/InventoryTab.tsx`)
-
-## Quality decisions
-
-9. Rejecting a recipe change in quality review leaves it in production. The screen says so; should the action be named differently? (`components/QcRecipeReview.tsx`)
-10. Rejecting an import in quality review does not undo the import. Same question. (`components/QcImportReview.tsx`)
-
-## Easy-to-miss choices
-
-11. Closing "Case counts changed" with the X drops the choice without a reminder. (`pages/home.tsx`)
-12. A multi-file workbook review lives only in the browser tab and is lost on reload or sign-out. The screen says so; should it be kept? (`components/MixedImportReviewQueue.tsx`)
+| # | Question | Decision |
+|---|---|---|
+| 1 | A failed delete could remove a restored ingredient name again | Fixed: the restore is retried until the server accepts it |
+| 2 | Dismissing a sync error could hide unsent edits | The unsent warning stays; Dismiss only clears other errors |
+| 3 | "Unsaved edits are not confirmed" hid after six seconds | Stays until confirmed or tapped |
+| 4 | PIN off made everyone a supervisor | With no PIN, only supervisor roles are supervisors. The PIN gives temporary supervisor permissions (not password-reset approval) until exit or five idle minutes; one shared PIN |
+| 5 | Supervisor accounts never type the PIN | Kept |
+| 6 | "Edit production rules" could not edit recipe setup | It can now |
+| 7 | Quality photo history needed the inventory permission | Inventory or quality management permission |
+| 8 | Anyone could record substitutions | Supervisor, manager or QC manager (the review incidents permission) |
+| 9 | Rejecting a recipe change left it in production | Renamed to "Flag for follow-up" |
+| 10 | Rejecting an import did not undo it | Renamed the same way |
+| 11 | Closing "Case counts changed" dropped the choice | A reminder stays until a choice is made |
+| 12 | Multi-file review was lost on reload | Kept on the device until finished or sign-out |

@@ -174,9 +174,11 @@ evidence.
 The workspace summaries classify known private-workbook, source-library,
 opt-in workbook-audit and omitted Docker/Caddy cases. Browser shard summaries
 include skipped counts and Playwright skip annotations; any skipped assigned
-case still makes full-shard coverage incomplete. There are no physical-device
-checks; phone coverage is browser emulation only. Failures to run required jobs
-or tests remain workflow failures;
+case still makes full-shard coverage incomplete. The macOS WebKit PWA summary
+also reports skipped counts and annotations, identifying a skipped case when
+the test did not provide one. There are no physical-device checks; phone
+coverage is browser emulation only. Failures to run required jobs or tests
+remain workflow failures;
 these reporting steps do not change the readiness gate.
 - The Docker/Caddy deployment harness and optional mockup sandbox require files
   intentionally omitted from the archive.
