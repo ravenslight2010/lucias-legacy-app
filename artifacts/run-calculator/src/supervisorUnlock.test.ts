@@ -40,4 +40,14 @@ describe("supervisor PIN unlock on screen", () => {
     await act(async () => { reloaded.endSupervisorUnlock(); });
     expect(request.mock.calls.map((call: unknown[]) => call[0])).toEqual(["/api/supervisor-pin/end"]);
   });
+
+  it("does not throw when storage is blocked", async () => {
+    vi.resetModules();
+    const module = await import("./supervisorUnlock");
+    const blocked = () => { throw new DOMException("blocked", "SecurityError"); };
+    const spies = (["getItem", "setItem", "removeItem"] as const).map((name) =>
+      vi.spyOn(Storage.prototype, name).mockImplementation(blocked));
+    expect(() => module.endSupervisorUnlock()).not.toThrow();
+    spies.forEach((spy) => spy.mockRestore());
+  });
 });
