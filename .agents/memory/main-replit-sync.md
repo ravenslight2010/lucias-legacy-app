@@ -7,6 +7,8 @@ The user created a remote `Replit` branch to help keep GitHub `main` and local `
 
 When the local `Replit` branch contains unrelated commits ahead of its remote, create a task-only review branch from the intended remote base instead of pushing the local branch history.
 
-**Why:** the user described the bridge's purpose, and pushing unrelated ahead commits can expose work from a separate task in a focused review.
+For a local-only sync, merge local `Replit` into local `main`, then fast-forward local `Replit` to the resulting commit. Keep this separate from remote reconciliation and do not push.
 
-**How to apply:** When reconciling these refs, use the bridge and preserve commit ancestry; verify local `main` and GitHub `main` end at the same commit. Before pushing a focused review, compare the intended remote base with the local branch and isolate only the requested task changes when they diverge.
+**Why:** the user wants local Replit changes available on local `main` while keeping remote publication separate; pushing unrelated ahead commits can expose other task work.
+
+**How to apply:** For local-only sync, back up both tips, merge preserving ancestry, resolve and test conflicts, then verify local `main` and `Replit` identify the same clean commit. Leave remote refs unchanged. For GitHub reconciliation, verify local `main` and GitHub `main` end at the same checked commit. Before pushing a focused review, compare the intended remote base with local history and isolate only the requested changes.
