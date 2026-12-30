@@ -506,6 +506,7 @@ export function useAutoTrack({
   const previousPackagingClockMsRef = useRef(nowTime.getTime());
   const packagingClockRollbackUntilMsRef = useRef<number | null>(null);
   const previousRunStatusRef = useRef<RunStatus | null>(null);
+  const previousLifecycleGenerationRef = useRef({ runId, runGeneration });
   const resumeRearmPendingRef = useRef(false);
   const coordinationSequenceRef = useRef<Partial<Record<AutoTrackChannel, number>>>({});
   const coordinationRetryEventRef = useRef<Partial<Record<AutoTrackChannel, string>>>({});
@@ -1129,14 +1130,19 @@ useEffect(() => {
   // incremental delta is never computed against another run's numbers, and a run
   // we switch or reload into is not double-counted.
   useEffect(() => {
+    const previousLifecycle = previousLifecycleGenerationRef.current;
+    const sameRunGenerationChanged =
+      previousLifecycle.runId === runId
+      && previousLifecycle.runGeneration !== runGeneration;
+    previousLifecycleGenerationRef.current = { runId, runGeneration };
     const rearmAfterResumeStamp =
       resumeRearmPendingRef.current && runStatus === "running";
     resetBookkeeping();
-    // A resume updates the run lifecycle stamp asynchronously. If that stamp
-    // arrives after the paused → running transition already re-armed the
-    // timers, do not leave the second reset with zero due refs: that would
-    // replay the paused interval on the next visible clock tick.
-    if (rearmAfterResumeStamp) {
+    // A resume can produce more than one delayed canonical lifecycle stamp.
+    // Every same-run generation change must re-arm from a full interval;
+    // clearing the due refs without re-arming makes the next tick write early.
+    // Initial mount and run switches retain the normal first-tick setup.
+    if (runStatus === "running" && (rearmAfterResumeStamp || sameRunGenerationChanged)) {
       const nowMs = Date.now();
       rearmCaseTimer(nowMs);
       rearmDoughTimers(nowMs);
