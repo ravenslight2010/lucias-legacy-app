@@ -342,6 +342,7 @@ import ApplicatorEvidenceReview from "../components/ApplicatorEvidenceReview";
 import { RecipeShareButtons } from "../components/RecipeShareButtons";
 import AlertSettingsDialog from "../components/AlertSettingsDialog";
 import { SetupRecipesRoleGate } from "../components/SetupRecipesRoleGate";
+import { cancelPendingRestores, flushMergedAwayRestores, restoreMergedAwayName, withoutPendingRestores } from "../mergedAwayRestore";
 import { TickBar } from "../components/TickBar";
 import { LineSetupRoleGate } from "../components/LineSetupRoleGate";
 import { DoughRoleGate } from "../components/DoughRoleGate";
@@ -474,7 +475,7 @@ import {
   type Allergen,
   type AllergenSequenceItem,
 } from "@workspace/allergen";
-import { denyMerge, fetchMergedAwayNames, deleteMergedAwayNames, fetchPendingDuplicateReviews, resolvePendingDuplicateReview, duplicateReviewGroupKey, fetchDeniedMerges, restoreDeniedMerges, type ReviewedMergeSuggestion, type MergeSuggestCategory, type DeniedMerge } from "../mergeSuggest";
+import { denyMerge, fetchMergedAwayNames, fetchPendingDuplicateReviews, resolvePendingDuplicateReview, duplicateReviewGroupKey, fetchDeniedMerges, restoreDeniedMerges, type ReviewedMergeSuggestion, type MergeSuggestCategory, type DeniedMerge } from "../mergeSuggest";
 import { saveAiCorrections } from "../aiCorrections";
 import { AppSlotMathBadge } from "../components/AppSlotMathBadge";
 import { detectAppSlotConflicts } from "@workspace/setup-math-check";
@@ -1677,6 +1678,8 @@ function emitProductionRunSaveOutcome(
   });
 }
 
+const UNCONFIRMED_EDITS_NOTICE = "Latest production snapshot received. Unsaved edits are not confirmed by this refresh; resolve any section warning before saving again.";
+
 export default function Home() {
   const directoryReady = useSyncExternalStore(subscribeFactoryDirectory,
     () => factoryDirectoryState().status === "ready", () => false);
@@ -2065,8 +2068,17 @@ export default function Home() {
   function clearMergedAwayBoth(name: string) {
     clearMergedAway(name);
     setMergedAwayTomb(loadMergedAway());
-    void deleteMergedAwayNames([name]).catch(() => {});
+    void restoreMergedAwayName(name).catch(() => {
+      setWriteError(`"${name}" was added on this device, but the server has not restored it yet. It will be retried when this device reconnects.`);
+    });
   }
+
+  useEffect(() => {
+    const retry = () => { void flushMergedAwayRestores().catch(() => {}); };
+    retry();
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, []);
 
   function addIngredientType(name: string) {
     const trimmed = name.trim();
@@ -2558,6 +2570,7 @@ export default function Home() {
   // run, and its autosave effects would otherwise write the pre-merge names back
   // to storage and silently undo the merge.
   function refreshAfterMerge() {
+    cancelPendingRestores(loadMergedAway());
     reloadMasterData();
     setMergedAwayTomb(loadMergedAway());
     setHistory(loadHistory());
@@ -4265,18 +4278,14 @@ export default function Home() {
   const [pinVerifying, setPinVerifying] = useState(false);
   pinIdentityRef.current = `${me?.userId}:${me?.sandbox}`;
   // Managers (server role) always have supervisor access without entering the
-  // PIN; the PIN remains for operators on shared, logged-in devices. An empty
-  // facility PIN ("") means "no gate" — every signed-in user is a supervisor
-  // (mirrors the mobile no-PIN unlocked state for parity). We resolve from the
-  // live server value when loaded, else the offline cache, so a cleared PIN
-  // unlocks here even before the query resolves (matching mobile's local read).
+  // PIN; the PIN remains for operators on shared, logged-in devices. With no
+  // facility PIN set, supervisor access comes only from the account's role.
   const noFacilityPin = serverPin?.configured === false;
   const isSupervisor =
     isManager ||
     serverRole === "supervisor" ||
     me?.role === "supervisor" ||
-    role === "supervisor" ||
-    noFacilityPin;
+    role === "supervisor";
 
   const [showFloorMode, setShowFloorMode] = useState(false);
   // Combined per-user "Alerts & Floor Mode" settings panel (header menu).
@@ -5889,6 +5898,9 @@ export default function Home() {
   // Re-import case-count offers for in-progress runs, awaiting the user's
   // per-run Accept/Keep choice (null = no dialog). Never auto-applied.
   const [caseUpdatePrompt, setCaseUpdatePrompt] = useState<CaseUpdateOffer[] | null>(null);
+  // Closing with the X only hides the choice; a reminder stays until it is made.
+  const [caseUpdateHidden, setCaseUpdateHidden] = useState(false);
+  useEffect(() => { setCaseUpdateHidden(false); }, [caseUpdatePrompt]);
   const [caseUpdateAccepted, setCaseUpdateAccepted] = useState<Record<string, boolean>>({});
   // ── Spec-sheet importer (AI-interpreted brand/flavor profiles + recipes) ──
   const [showPasswordDialog, setShowPasswordDialog] = useState(false);
@@ -6560,6 +6572,18 @@ export default function Home() {
     }
     setForegroundRecoveryNotice({ kind, message, autoDismiss });
   }
+  // The unconfirmed-edits notice stays until tapped or until a later save is
+  // confirmed by the server.
+  const unconfirmedSinceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (foregroundRecoveryNotice?.message !== UNCONFIRMED_EDITS_NOTICE) {
+      unconfirmedSinceRef.current = null;
+    } else if (unconfirmedSinceRef.current === null) {
+      unconfirmedSinceRef.current = lastAcknowledgedAt ?? 0;
+    } else if ((lastAcknowledgedAt ?? 0) > unconfirmedSinceRef.current) {
+      setForegroundRecoveryNotice(null);
+    }
+  }, [foregroundRecoveryNotice, lastAcknowledgedAt, setForegroundRecoveryNotice]);
   function dismissForegroundRecoveryNotice() {
     if (foregroundRecoveryNoticeTimerRef.current) {
       clearTimeout(foregroundRecoveryNoticeTimerRef.current);
@@ -8109,7 +8133,7 @@ export default function Home() {
           // local cache instead of unioning it: union would make a remote
           // un-merge impossible to observe because the stale local name would
           // be added straight back.
-          const canonicalTomb = [...new Set(remoteNames)];
+          const canonicalTomb = withoutPendingRestores([...new Set(remoteNames)]);
           if (!deepEqual(loadMergedAway(), canonicalTomb)) saveMergedAway(canonicalTomb);
           setMergedAwayTomb(canonicalTomb);
           const tombSet = new Set(canonicalTomb.map(n => n.trim().toLowerCase()));
@@ -8792,7 +8816,7 @@ export default function Home() {
                       );
                     }
                   } else {
-                  showForegroundRecoveryNotice("outcome", "Latest production snapshot received. Unsaved edits are not confirmed by this refresh; resolve any section warning before saving again.", true);
+                  showForegroundRecoveryNotice("outcome", UNCONFIRMED_EDITS_NOTICE);
                   }
                }
              if (!cancelled) {
@@ -8887,7 +8911,7 @@ export default function Home() {
       if (cancelled) return;
       // The canonical empty list is meaningful: it clears names that a manager
       // deliberately restored on another station.
-      const canonicalTomb = [...new Set(remoteNames)];
+      const canonicalTomb = withoutPendingRestores([...new Set(remoteNames)]);
       if (!deepEqual(loadMergedAway(), canonicalTomb)) saveMergedAway(canonicalTomb);
       setMergedAwayTomb(canonicalTomb);
       const tombSet = new Set(canonicalTomb.map(n => n.trim().toLowerCase()));
@@ -11226,6 +11250,10 @@ export default function Home() {
     subs: IngredientSubstitution[],
     logEntries: SubstitutionLogEntry[] = [],
   ) {
+    if (!hasCapability("review-incidents")) {
+      setWriteError("Only a supervisor, manager or QC manager can change substitutions.");
+      return;
+    }
     const prevLog = dayStateRef.current.substitutionLog ?? [];
     const nextLog = logEntries.length ? [...prevLog, ...logEntries] : prevLog;
     const newDs = { ...dayStateRef.current, substitutions: subs, substitutionLog: nextLog };
@@ -14351,6 +14379,8 @@ export default function Home() {
                 if (isManager) return;
                 if (isSupervisor) {
                   setRole("operator");
+                } else if (noFacilityPin) {
+                  setWriteError("No supervisor PIN is set. A manager can give your account the supervisor role.");
                 } else {
                   setPinInput("");
                   setPinError("");
@@ -14585,13 +14615,15 @@ export default function Home() {
                     </button>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setWriteError(null)}
-                  className="shrink-0 text-red-300 hover:text-red-100 text-xs font-semibold"
-                >
-                  Dismiss
-                </button>
+                {writeError && (
+                  <button
+                    type="button"
+                    onClick={() => setWriteError(null)}
+                    className="shrink-0 text-red-300 hover:text-red-100 text-xs font-semibold"
+                  >
+                    Dismiss
+                  </button>
+                )}
               </div>
             )}
             {foregroundRecoveryNotice && (
@@ -14686,7 +14718,7 @@ export default function Home() {
                   stagedIngredients={qcStagedIngredients}
                   canRecordQc={canRecordQc}
                   canManageQc={canManageQc}
-                  canViewPhotos={canManageInventory}
+                  canViewPhotos={canManageInventory || hasCapability("manage-qc")}
                   openImportReviewRequestId={openImportReviewRequestId}
                 />
               </TabsContent>}
@@ -14778,12 +14810,18 @@ export default function Home() {
         />
 
         {/* ── Re-import case-count offer: per-run Accept / Keep ────────────── */}
-        {caseUpdatePrompt && caseUpdatePrompt.length > 0 && (
+        {caseUpdatePrompt && caseUpdatePrompt.length > 0 && caseUpdateHidden && (
+          <div role="status" className="print:hidden fixed inset-x-3 bottom-20 z-40 mx-auto flex max-w-md items-center gap-3 rounded-md border border-amber-500/60 bg-background px-3 py-2 text-sm shadow-lg">
+            <span className="min-w-0 flex-1">Case count changes still need a decision.</span>
+            <button type="button" onClick={() => setCaseUpdateHidden(false)} className="min-h-10 shrink-0 rounded-md bg-amber-600 px-3 text-xs font-semibold text-white">Review</button>
+          </div>
+        )}
+        {caseUpdatePrompt && caseUpdatePrompt.length > 0 && !caseUpdateHidden && (
           <div className={HOME_DIALOG_OVERLAY_CLASS}>
             <div role="dialog" aria-modal="true" aria-labelledby="case-counts-dialog-title" className={`${HOME_DIALOG_CARD_SCROLL_CLASS} bg-background border border-border rounded-xl shadow-2xl w-full max-w-md p-6 space-y-4`}>
               <div className="flex items-center gap-2">
                 <h2 id="case-counts-dialog-title" className="text-base font-bold">Case counts changed</h2>
-                <button type="button" aria-label="Close case counts dialog" onClick={() => setCaseUpdatePrompt(null)} className="ml-auto text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button>
+                <button type="button" aria-label="Close case counts dialog" onClick={() => setCaseUpdateHidden(true)} className="ml-auto text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button>
               </div>
               <p className="text-sm text-muted-foreground">
                 The re-imported schedule lists {caseUpdatePrompt.length === 1 ? "a different case count for a run that's" : `different case counts for ${caseUpdatePrompt.length} runs that are`} already going. Choose what to do for each run — progress is kept either way.

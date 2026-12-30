@@ -1138,7 +1138,7 @@ export default function ManageSettingsDialog(): ReactElement {
                         Remove PIN lock
                       </button>
                     ) : (
-                      <p className="text-xs text-center text-muted-foreground">{serverPin?.configured === false ? "No PIN set — all settings are unlocked." : "PIN status unavailable. Connect online and retry."}</p>
+                      <p className="text-xs text-center text-muted-foreground">{serverPin?.configured === false ? "No PIN set — only supervisor and manager accounts can edit." : "PIN status unavailable. Connect online and retry."}</p>
                     )}
                   </div>
                 )}

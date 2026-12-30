@@ -227,13 +227,13 @@ function QualityRow({ check }: { check: QualityCheckRecord }) {
 
 export default function QualityHistoryTab() {
   const { hasCapability } = useMe();
-  const canManageInventory = hasCapability("manage-inventory");
+  const canUseHistory = hasCapability("manage-inventory") || hasCapability("manage-qc");
   const [product, setProduct] = useState<ProductFilter>("all");
   const [status, setStatus] = useState<StatusFilter>("all");
 
   const query = useQuery({
     queryKey: ["qualityChecks", product, status],
-    enabled: canManageInventory,
+    enabled: canUseHistory,
     queryFn: () =>
       fetchQualityChecks({
         productType: product === "all" ? undefined : product,
@@ -241,12 +241,12 @@ export default function QualityHistoryTab() {
       }),
   });
 
-  if (!canManageInventory) {
+  if (!canUseHistory) {
     return (
       <div className="max-w-2xl mx-auto px-4 py-10 text-center">
         <Lock className="w-8 h-8 mx-auto text-muted-foreground mb-3" />
         <p className="text-sm text-muted-foreground">
-          Quality history is available to managers only.
+          Quality history is available to inventory and QC managers only.
         </p>
       </div>
     );

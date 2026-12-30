@@ -5,6 +5,7 @@ import {
   type MixedImportStatus, type WorkbookFileSelection,
 } from "../mixedImportQueue";
 import { readPendingImportOperations } from "../importOperations";
+import { loadImportQueue, saveImportQueue } from "../mixedImportStore";
 
 export type ImporterReviewState = {
   open: boolean;
@@ -20,7 +21,7 @@ type Options = {
   start: Record<MixedImportType, (event: WorkbookFileSelection) => Promise<void>>;
 };
 
-/** Session memory only. This coordinates navigation, never commits or replays writes. */
+/** Files are kept on this device until sign-out. This coordinates navigation, never commits or replays writes. */
 export function useMixedImportQueue(options: Options) {
   const [items, setItems] = useState<MixedImportItem[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -43,6 +44,24 @@ export function useMixedImportQueue(options: Options) {
     setItems([]);
     setMessage(null);
   }, [options.identity]);
+
+  // Restore this account's queued files, then keep the saved copy current.
+  const loadedFor = useRef<string | null>(null);
+  const owner = options.identity.split(":").slice(0, 2).join(":");
+  useEffect(() => {
+    let cancelled = false;
+    loadedFor.current = null;
+    void loadImportQueue(owner).then((saved) => {
+      if (cancelled) return;
+      loadedFor.current = options.identity;
+      sequence.current = Math.max(sequence.current, ...saved.map((item) => Number(item.id.replace("review-", "")) || 0));
+      setItems((previous) => (previous.length ? previous : saved));
+    });
+    return () => { cancelled = true; };
+  }, [options.identity, owner]);
+  useEffect(() => {
+    if (loadedFor.current === options.identity) void saveImportQueue(owner, items);
+  }, [items, options.identity, owner]);
 
   // Importers remain the source of progress and error state. Never interpret
   // a closed dialog as a successful save.

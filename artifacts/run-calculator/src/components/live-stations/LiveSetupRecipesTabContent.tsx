@@ -760,6 +760,7 @@ import { DeferredSurface } from "../../departments/DeferredDepartmentSurface";
 import { PauseTunnelDecision, OperationalStateBadge, ElapsedTimeBadge, PerRunMixSlotBadge, NumField, DoughRecipeCard, FrontlineRecipeCard, CheesePickCard, MixRecipeCard, TypeDropdown, NotesTextarea, aggregatePackagingNeeds } from "../../pages/liveTabsSupport";
 export const LiveSetupRecipesTabContent = memo(function LiveSetupRecipesTabContent() {
   const hx = useHomeTabCtx();
+  const canEditRules = useMe().hasCapability("edit-production-rules");
   const {
     addDoughIngredient, addDoughRecipeName, addFrontlineIngredient, addFrontlineRecipeName,
     addIngredientType, addPepType, appendCheese1, appendCheese2,
@@ -784,7 +785,7 @@ export const LiveSetupRecipesTabContent = memo(function LiveSetupRecipesTabConte
   const { calc } = useLiveRun();
   return (
     <>
-                <SetupRecipesRoleGate isSupervisor={!!isSupervisor}>
+                <SetupRecipesRoleGate isSupervisor={!!isSupervisor || canEditRules}>
                 <div className="space-y-5">
                   <DoughRecipeCard
                     recipePickerLabel="Dough recipe"

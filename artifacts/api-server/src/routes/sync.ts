@@ -47,6 +47,7 @@ import {
 } from "@workspace/sync-contract";
 import { logAuditEvent } from "./auditLogs";
 import { healNaturalPepInValues, healNaturalPepList } from "../lib/dataHeals";
+import { getUserCapabilities } from "../lib/roles";
 import { requireCapability, requireLiveScope } from "../middlewares/requireCapability";
 import { detectConflicts, type ConflictInfo } from "../lib/syncConflict";
 import {
@@ -1588,6 +1589,18 @@ router.get(
   },
 );
 
+function withStoredSubstitutions(payload: unknown, existing: unknown): unknown {
+  const incoming = payload as { dayState?: Record<string, unknown> } | null;
+  if (!incoming?.dayState) return payload;
+  const stored = (existing as { dayState?: Record<string, unknown> } | undefined)?.dayState;
+  const dayState = { ...incoming.dayState };
+  for (const key of ["substitutions", "substitutionLog"]) {
+    if (stored?.[key] === undefined) delete dayState[key];
+    else dayState[key] = stored[key];
+  }
+  return { ...incoming, dayState };
+}
+
 async function upsertProtected(
   date: string,
   scope: Scope,
@@ -1598,6 +1611,7 @@ async function upsertProtected(
   clientIp?: string,
   rejectLegacyComplete = false,
   timings?: { acquisitionMs: number; lockReadMs: number; transactionMs: number },
+  keepStoredSubstitutions = false,
 ): Promise<ProtectedUpsertResult> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -1716,7 +1730,10 @@ async function upsertProtected(
         // Today's row must always be additive/tombstone-driven: a new device can
         // hold a newer local marker before it receives this row, but that marker
         // must never erase other operators' scheduled or live runs.
-        const serverOwnedPayload = capPackagingManualOverrideUntil(payloadForMerge, serverTime);
+        const serverOwnedPayload = capPackagingManualOverrideUntil(
+          keepStoredSubstitutions ? withStoredSubstitutions(payloadForMerge, canonicalExisting) : payloadForMerge,
+          serverTime,
+        );
         const operationalRejected = hasOperationalSnapshotMutation(serverOwnedPayload, canonicalExisting);
         const incomingDay = isSyncRecord(serverOwnedPayload)
           && isSyncRecord(serverOwnedPayload.dayState)
@@ -2018,6 +2035,12 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
       reasonCode: "SYNC_PAYLOAD_TOO_LARGE",
     }); return;
   }
+  // Substitutions are limited to supervisors, managers and QC managers, the
+  // roles holding review-incidents. Other writers keep the stored list.
+  const day = (sanitized as { dayState?: Record<string, unknown> }).dayState;
+  const keepStoredSubstitutions = !!day
+    && ("substitutions" in day || "substitutionLog" in day)
+    && !(req.userId ? await getUserCapabilities(req.userId) : []).includes("review-incidents");
   const sanitizedBytes = Buffer.byteLength(JSON.stringify(sanitized));
   const legacyUnversionedComplete = isLegacyUnversionedComplete(sanitized);
   if (legacyUnversionedComplete) setLegacySyncUpgradeHeaders(res);
@@ -2032,6 +2055,7 @@ router.put("/sync/today", async (req: Request, res: Response): Promise<void> => 
     req.ip,
     legacyCompleteWritesRejected(),
     timings,
+    keepStoredSubstitutions,
   );
   if (result.staleEpoch !== undefined) {
     res.setHeader("X-Sync-Response", "stale");

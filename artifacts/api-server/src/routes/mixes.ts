@@ -5,7 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, mixesTable, qcWorkflowEventsTable, type MixRow } from "@workspace/db";
 import { SaveMixesBody, DeleteMixesBody } from "@workspace/api-zod";
 import { normalizeMix, type Mix } from "@workspace/mixes";
-import { requireCapability } from "../middlewares/requireCapability";
+import { requireAnyCapability } from "../middlewares/requireCapability";
 import { currentScope } from "../lib/requestScope";
 import { buildRecipeQcCapture, lockRecipeQcFamily } from "../lib/recipeQcReview";
 import { writeAuditEvent } from "./auditLogs";
@@ -132,7 +132,7 @@ router.get("/mixes", async (req: Request, res: Response) => {
 
 router.post(
   "/mixes",
-  requireCapability("manage-inventory"),
+  requireAnyCapability(["manage-inventory", "edit-production-rules"]),
   async (req: Request, res: Response) => {
     const parsed = SaveMixesBody.safeParse(req.body);
     if (!parsed.success) {
@@ -278,7 +278,7 @@ router.post(
 
 router.delete(
   "/mixes",
-  requireCapability("manage-inventory"),
+  requireAnyCapability(["manage-inventory", "edit-production-rules"]),
   async (req: Request, res: Response) => {
     const parsed = DeleteMixesBody.safeParse(req.body);
     if (!parsed.success) {

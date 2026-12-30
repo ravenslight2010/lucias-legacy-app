@@ -39,6 +39,9 @@ function timeLabel(value: string): string {
     : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
+// The stored value stays "rejected"; the action only flags, it changes nothing.
+const statusWord = (status: string) => (status === "rejected" ? "flagged" : status);
+
 function statusTone(status: string): string {
   if (status === "verified") return "border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-200";
   if (status === "rejected" || status === "deleted") return "border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-200";
@@ -49,7 +52,7 @@ function statusTone(status: string): string {
 function StatusPill({ status }: { status: string }) {
   return (
     <span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.1em] ${statusTone(status)}`}>
-      {status.replaceAll("-", " ")}
+      {statusWord(status).replaceAll("-", " ")}
     </span>
   );
 }
@@ -150,7 +153,7 @@ export default function QcRecipeReview({ canManageQc }: { canManageQc: boolean }
           setReason("");
           setDecisionNotice(result.replayed
             ? "The original decision receipt was confirmed."
-            : `Recipe revision ${result.status} and saved. The recipe remains applied.`);
+            : `Recipe revision ${statusWord(result.status)} and saved. The recipe remains applied.`);
           await refreshReview();
         },
         onError: (error) => {
@@ -246,7 +249,7 @@ export default function QcRecipeReview({ canManageQc }: { canManageQc: boolean }
                 aria-label="Recipe review queue status"
               >
                 {["pending", "verified", "rejected", "superseded", "deleted", "all"].map((value) => (
-                  <option key={value} value={value}>{value === "all" ? "All revisions" : value}</option>
+                  <option key={value} value={value}>{statusWord(value) === "all" ? "All revisions" : statusWord(value)}</option>
                 ))}
               </select>
             </label>
@@ -366,7 +369,7 @@ export default function QcRecipeReview({ canManageQc }: { canManageQc: boolean }
                       <ol className="space-y-2">
                         {detail.decisions.map((decision) => (
                           <li key={decision.id} className="flex min-w-0 flex-wrap items-start justify-between gap-2 text-xs">
-                            <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]"><strong className="capitalize">{decision.status}</strong> · {decision.actorId} · {timeLabel(decision.createdAt)}<span className="block break-words text-muted-foreground [overflow-wrap:anywhere]">{decision.reason}</span></span>
+                            <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]"><strong className="capitalize">{statusWord(decision.status)}</strong> · {decision.actorId} · {timeLabel(decision.createdAt)}<span className="block break-words text-muted-foreground [overflow-wrap:anywhere]">{decision.reason}</span></span>
                             <span className="max-w-full break-all font-mono text-muted-foreground">#{decision.id}</span>
                           </li>
                         ))}
@@ -375,13 +378,13 @@ export default function QcRecipeReview({ canManageQc }: { canManageQc: boolean }
                   </div>
                   {detail.status !== "superseded" && detail.status !== "deleted" && (
                     <div className="min-w-0 space-y-3 rounded-lg border border-border/70 p-3">
-                      <p className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">A decision records this revision only. Rejecting it does not change the saved recipe.</p>
+                      <p className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">A decision records this revision only. Flagging it does not change the saved recipe.</p>
                       <div className="grid min-w-0 gap-3 sm:grid-cols-[12rem_1fr]">
                         <label className="min-w-0 text-xs font-medium">
                           Decision
                           <select className={`${field} mt-1`} value={decisionStatus} onChange={(event) => setDecisionStatus(event.target.value as "verified" | "rejected")} disabled={!!pendingDecision}>
                             <option value="verified">Verify this revision</option>
-                            <option value="rejected">Reject this revision</option>
+                            <option value="rejected">Flag for follow-up</option>
                           </select>
                         </label>
                         <label className="min-w-0 text-xs font-medium">

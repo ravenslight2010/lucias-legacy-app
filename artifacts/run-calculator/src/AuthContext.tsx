@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { clearImportQueues } from "./mixedImportStore";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   changePasswordRequest,
@@ -263,6 +264,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     freshSessionRef.current = false;
     setSessionEndedReason(null);
     try {
+      await clearImportQueues();
       await signOutRequest();
     } finally {
       if (transitionEpoch === authEpochRef.current) await resetCacheTo(null);
