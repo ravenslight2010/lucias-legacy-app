@@ -29,7 +29,14 @@ export async function installManualFetchGate(page: Page): Promise<void> {
     const original = window.fetch.bind(window);
     let release!: () => void;
     const released = new Promise<void>((resolve) => { release = resolve; });
-    const gate: any = { original, release, released, request: undefined, result: undefined };
+    const gate: any = {
+      original,
+      release,
+      released,
+      request: undefined,
+      result: undefined,
+      phase: "installed",
+    };
     target.__continuationManualGate = gate;
     window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const inputRequest = input instanceof Request ? input : undefined;
@@ -40,12 +47,15 @@ export async function installManualFetchGate(page: Page): Promise<void> {
         // argument shape seen by the application's installed fetch wrappers.
         const request = new Request(input instanceof Request ? input.clone() : input, init);
         const body = JSON.parse(await request.clone().text());
+        gate.phase = "captured";
         gate.request = {
           path: url.pathname,
           method: request.method,
           body,
         };
+        gate.phase = "awaiting-release";
         await released;
+        gate.phase = "original-started";
         const identity = {
           path: url.pathname,
           method: request.method,
@@ -55,6 +65,7 @@ export async function installManualFetchGate(page: Page): Promise<void> {
         };
         try {
           const response = await original(input, init);
+          gate.phase = "original-settled";
           // Record transport metadata before handing the real response back.
           // Playwright reads the delivered response body in Node, avoiding a
           // second page-side stream consumer that can stall WebKit.
@@ -68,6 +79,7 @@ export async function installManualFetchGate(page: Page): Promise<void> {
           };
           return response;
         } catch (error) {
+          gate.phase = "original-rejected";
           gate.result = {
             request: identity,
             transportError: {
@@ -164,11 +176,32 @@ export async function releaseAndCaptureManualFetchGate(page: Page): Promise<Manu
   // page's own fetch promise. Let the application receive that Response before
   // Node reads the body; otherwise the test can assert while the correction is
   // still pending even though the server has already returned a terminal 409.
-  await page.waitForFunction(() => {
-    const result = (window as Window & { __continuationManualGate?: any })
-      .__continuationManualGate?.result as ManualFetchGateResult | undefined;
-    return Boolean(result?.response || result?.transportError);
-  }, undefined, { timeout: 10_000 });
+  try {
+    await page.waitForFunction(() => {
+      const result = (window as Window & { __continuationManualGate?: any })
+        .__continuationManualGate?.result as ManualFetchGateResult | undefined;
+      return Boolean(result?.response || result?.transportError);
+    }, undefined, { timeout: 10_000 });
+  } catch (error) {
+    const observedPhase = await page.evaluate(() => {
+      const phase = (window as Window & { __continuationManualGate?: any })
+        .__continuationManualGate?.phase;
+      return typeof phase === "string" ? phase : "not-set";
+    }).catch(() => "unavailable");
+    const knownPhases = new Set([
+      "installed",
+      "captured",
+      "awaiting-release",
+      "original-started",
+      "original-settled",
+      "original-rejected",
+    ]);
+    const phase = knownPhases.has(observedPhase) ? observedPhase : "unknown";
+    throw new Error(
+      `The page-side manual fetch gate did not publish a result (phase: ${phase}).`,
+      { cause: error },
+    );
+  }
   let json: unknown;
   let jsonReadError: string | undefined;
   try {

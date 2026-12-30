@@ -2229,6 +2229,74 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await page.evaluate((ms) => {
         (window as unknown as Record<string, unknown>).__testFakeMs = ms;
       }, activeBaseMs);
+      const doughClaimChannels = new Set([
+        "tray-consume",
+        "tray-produce",
+        "batch-consume",
+        "batch-produce",
+        "hopper",
+      ]);
+      const autoTrackClaimEvidence: Array<Record<string, unknown>> = [];
+      const autoTrackClaimResponseTasks: Promise<void>[] = [];
+      const doughClaimRequestEvidence = (
+        request: Request,
+        phase: "request" | "response",
+      ): Record<string, unknown> | undefined => {
+        if (
+          request.method() !== "POST"
+          || new URL(request.url()).pathname !== "/api/sync/auto-track/claim"
+        ) return undefined;
+        try {
+          const claim = (request.postDataJSON() as {
+            claim?: {
+              eventId?: string;
+              channel?: string;
+              sequence?: number;
+              dueAt?: number;
+              nextDueAt?: number;
+            };
+          }).claim;
+          if (!claim?.channel || !doughClaimChannels.has(claim.channel)) return undefined;
+          return {
+            phase,
+            observedAt: Date.now(),
+            eventId: claim.eventId,
+            channel: claim.channel,
+            sequence: claim.sequence,
+            dueAt: claim.dueAt,
+            nextDueAt: claim.nextDueAt,
+          };
+        } catch {
+          return undefined;
+        }
+      };
+      const recordDoughClaimRequest = (request: Request) => {
+        const evidence = doughClaimRequestEvidence(request, "request");
+        if (evidence) autoTrackClaimEvidence.push(evidence);
+      };
+      const recordDoughClaimResponse = (response: Response) => {
+        const evidence = doughClaimRequestEvidence(response.request(), "response");
+        if (!evidence) return;
+        const task = (async () => {
+          let result: {
+            outcome?: string;
+            state?: { sequence?: number; nextDueAt?: number };
+          } = {};
+          try {
+            result = await response.json() as typeof result;
+          } catch {}
+          autoTrackClaimEvidence.push({
+            ...evidence,
+            status: response.status(),
+            outcome: result.outcome,
+            stateSequence: result.state?.sequence,
+            stateNextDueAt: result.state?.nextDueAt,
+          });
+        })();
+        autoTrackClaimResponseTasks.push(task);
+      };
+      page.on("request", recordDoughClaimRequest);
+      page.on("response", recordDoughClaimResponse);
       await setupResume.click();
       await expect
         .poll(async () => (await readLiveRunMeta(page)).pausedAt ?? 0)
@@ -2250,9 +2318,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       const firstBatchTarget = beforeFirstCorrection.batches > 0
         ? beforeFirstCorrection.batches - 1
         : beforeFirstCorrection.batches + 1;
+      const manualCorrectionStartedAt = Date.now();
       await writeDoughCounter(page, "batchesReady", firstBatchTarget, 0);
       const firstAutoResume = page.getByRole("button", { name: /resume auto tracking/i });
       await expect(firstAutoResume).toBeVisible();
+      const firstAutoResumeClickedAt = Date.now();
       await firstAutoResume.click();
       await page.waitForTimeout(400);
       const firstCorrection = {
@@ -2265,6 +2335,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           firstCorrection,
         );
       } catch (error) {
+        page.off("request", recordDoughClaimRequest);
+        page.off("response", recordDoughClaimResponse);
+        await Promise.all(autoTrackClaimResponseTasks);
         const snapshot = await readLiveRunSnapshot(page).catch(() => null);
         console.error("[screen-off-wake] First Auto Resume diagnostics", JSON.stringify({
           beforeFirstCorrection,
@@ -2272,6 +2345,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           observed: firstObserved,
           fakeNow: await page.evaluate(() => Date.now()),
           hidden: await page.evaluate(() => document.hidden),
+          manualCorrectionStartedAt,
+          firstAutoResumeClickedAt,
+          autoTrackClaims: autoTrackClaimEvidence.slice(-16),
           canonical: snapshot ? {
             revision: snapshot.canonicalRevision,
             runValuesUpdatedAt: snapshot.runValuesUpdatedAt,
@@ -2283,6 +2359,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         }));
         throw error;
       }
+      page.off("request", recordDoughClaimRequest);
+      page.off("response", recordDoughClaimResponse);
+      await Promise.all(autoTrackClaimResponseTasks);
       await waitForDoughCountersAcknowledged(page, firstCorrection);
 
       await writeDoughCounter(page, "traysOnLine", 3);

@@ -40,12 +40,20 @@ async function waitForService(url, child, label, timeoutMs = 60_000) {
 }
 
 async function webdriver(method, route, body) {
-  const response = await fetch(`${webdriverUrl}${route}`, {
-    method,
-    headers: body ? { "content-type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(30_000),
-  });
+  let response;
+  try {
+    response = await fetch(`${webdriverUrl}${route}`, {
+      method,
+      headers: body ? { "content-type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "request failed";
+    throw new Error(`Safari WebDriver ${method} ${route} request failed: ${message}`, {
+      cause: error,
+    });
+  }
   let result;
   try {
     result = await response.json();
