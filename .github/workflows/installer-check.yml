@@ -53,7 +53,7 @@ jobs:
             Write-Error "setup.ps1 Node pin does not match .nvmrc ($node)"
             exit 1
           }
-          if ($setup -notmatch "pnpm@10\.26\.1") {
-            Write-Error "setup.ps1 is not pinned to pnpm 10.26.1"
+          if ($setup -notmatch "pnpm@10\.34\.10") {
+            Write-Error "setup.ps1 is not pinned to pnpm 10.34.10"
             exit 1
           }

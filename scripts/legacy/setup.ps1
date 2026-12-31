@@ -367,12 +367,12 @@ function Ensure-PostgresLoopback {
 }
 
 function Ensure-Pnpm {
-  Step "pnpm 10.26.1"
+  Step "pnpm 10.34.10"
   if ($TestMode) { Info "Test mode substituted pnpm setup"; return }
   Remove-BrokenPnpmShim
   if (Test-Pnpm) { Info "pnpm already works"; return }
   Info "Installing pnpm with npm"
-  & npm install -g pnpm@10.26.1
+  & npm install -g pnpm@10.34.10
   Refresh-Path
   if (-not (Test-Pnpm)) { Fail "pnpm is not usable after install" }
   $bin = Join-Path $InstallRoot "bin"

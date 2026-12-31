@@ -14,7 +14,7 @@ and its supporting API; it is not the separate V2 application.
 
 ## Install, test, and build
 
-Requires Node.js 26 and pnpm 10.26.1. The repository includes `.nvmrc` with the
+Requires Node.js 26 and pnpm 10.34.10. The repository includes `.nvmrc` with the
 required Node major version, and the root `package.json` pins the pnpm version.
 
 ```sh

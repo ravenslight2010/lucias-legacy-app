@@ -7,7 +7,7 @@ being prepared. No production data or credentials belong in the repository.
 
 ## Runtime and commands
 
-- Node.js 26 (configured in `.replit`), pnpm 10.26.1.
+- Node.js 26 (configured in `.replit`), pnpm 10.34.10.
 - Run workspace commands through `bash scripts/src/run-project-pnpm.sh`.
   The helper disables pnpm auto-version-management and runs the workspace-aligned pnpm release.
 - Install: `bash scripts/src/run-project-pnpm.sh install --frozen-lockfile`.

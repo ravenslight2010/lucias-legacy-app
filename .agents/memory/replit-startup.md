@@ -13,7 +13,7 @@ legitimate development startup. Replit's documentation confirms the distinction.
 **How to apply:** Keep development-command safety guards tied to actual app
 deployment markers, not the Replit platform's own environment.
 
-The Nix-provided pnpm (10.26.1) recursively invokes its own automatic version
+The Nix-provided pnpm (10.26.1 at the time) recursively invokes its own automatic version
 installer when `packageManager` requests a newer major version (such as pnpm 12),
 and Replit Publishing runs bare `pnpm install` using the Nix binary directly
 without calling `scripts/src/run-project-pnpm.sh`. In addition, pnpm 12 writes a
@@ -25,8 +25,8 @@ Publishing failed at package installation, and even with auto-management
 disabled, `engines.pnpm >= 12` and the two-document lockfile broke pnpm 10.26.1.
 
 **How to apply:** Keep `manage-package-manager-versions=false` in `.npmrc`,
-align `packageManager` and `engines.pnpm` with the Nix-provided pnpm 10.26.1
-major/minor series, and keep `pnpm-lock.yaml` single-document so Replit
+align `packageManager` with the Nix-provided pnpm (check `pnpm --version`;
+10.34 series since late 2026) and keep `pnpm-lock.yaml` single-document so Replit
 Publishing's bare `pnpm install` succeeds natively.
 
 Successful outer package-manager execution does not establish that nested
