@@ -7,7 +7,6 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const helper = path.join(repoRoot, "scripts/src/isolated-postgres.sh");
 
 function executable(file, content) {
   writeFileSync(file, content, { mode: 0o755 });
@@ -27,7 +26,8 @@ for (const outcome of [
       executable(path.join(bin, "pg_ctl"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FAKE_PG_CTL_LOG\"\nexit 0\n");
 
       const command = [
-        `source ${JSON.stringify(helper)}`,
+        "if command -v cygpath >/dev/null 2>&1; then export TMPDIR=\"$(cygpath -u \"$TMPDIR\")\"; FAKE_PG_BIN=\"$(cygpath -u \"$FAKE_PG_BIN\")\"; FAKE_PG_CTL_LOG=\"$(cygpath -u \"$FAKE_PG_CTL_LOG\")\"; fi",
+        "source scripts/src/isolated-postgres.sh",
         "isolated_postgres_resolve_tools() { printf '%s\\t%s\\t%s\\n' \"$FAKE_PG_BIN/initdb\" \"$FAKE_PG_BIN/pg_ctl\" \"$FAKE_PG_BIN/createdb\"; }",
         "isolated_postgres_prepare lifecycle-test || exit 90",
         "ports=$(isolated_postgres_allocate_ports 1) || exit 91",
