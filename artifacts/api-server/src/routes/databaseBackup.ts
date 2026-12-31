@@ -13,7 +13,7 @@ const MIN_PASSPHRASE = 16;
 const MAX_SECRET_LENGTH = 1024;
 const MAX_ENCODED_SECRET_LENGTH = 8192;
 const BACKUP_RATE_WINDOW_MS = 15 * 60_000;
-const backupRateLimit = rateLimit({
+export const databaseBackupRateLimit = rateLimit({
   windowMs: BACKUP_RATE_WINDOW_MS,
   max: 5,
   keyGenerator: (req) => `database-backup:${req.userId ?? req.ip ?? "unknown"}`,
@@ -67,7 +67,7 @@ router.get("/database-backup", ...managerOnly, (_req: Request, res: Response) =>
   res.json({ supported: true });
 });
 
-router.post("/database-backup/download", ...managerOnly, backupRateLimit, async (req: Request, res: Response) => {
+router.post("/database-backup/download", ...managerOnly, databaseBackupRateLimit, async (req: Request, res: Response) => {
   const passphrase: unknown = (req.body as { passphrase?: unknown } | undefined)?.passphrase;
   if (
     typeof passphrase !== "string"
@@ -97,7 +97,7 @@ router.post("/database-backup/download", ...managerOnly, backupRateLimit, async 
 router.post(
   "/database-backup/restore",
   ...managerOnly,
-  backupRateLimit,
+  databaseBackupRateLimit,
   express.raw({ type: "application/octet-stream", limit: "256mb" }),
   async (req: Request, res: Response) => {
     try {
