@@ -41,3 +41,4 @@
 - [Sequential rebase conflicts](sequential-rebase-conflicts.md) — later replayed commits can conflict again in a file already resolved; recheck every round.
 - [CodeQL analysis categories](codeql-analysis-categories.md) — retiring a duplicate workflow may leave stale base-branch categories that keep the PR CodeQL check neutral.
 - [Completed-history polling events](completed-history-polling.md) — hydration emits the outbox event; keep it local-only or reconciliation can recurse.
+- [Restoring work from old branches](restoring-from-old-branches.md) — selective ports can undo deliberate retirements; main tests are the current decision.
