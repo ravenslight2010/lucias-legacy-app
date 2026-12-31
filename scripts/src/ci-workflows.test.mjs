@@ -444,11 +444,21 @@ test("one automatic orchestrator runs all gates on pull requests and main pushes
   }
 });
 
-test("advanced CodeQL scans include GitHub Actions and use the custom query config", () => {
-  for (const name of ["codeql.yml", "security.yml"]) {
+test("advanced CodeQL scans preserve their configured categories and custom query config", () => {
+  const expectedCategories = new Map([
+    ["codeql.yml", ".github/workflows/codeql.yml:analyze"],
+    ["security.yml", ".github/workflows/security.yml:codeql"],
+  ]);
+
+  for (const [name, category] of expectedCategories) {
     const source = read(name);
     assert.match(source, /languages:\s*javascript-typescript,\s*actions/);
     assert.match(source, /config-file:\s*\.\/\.github\/codeql\/codeql-config\.yml/);
+    assert.match(
+      source,
+      new RegExp(`category:\\s*["']?${category.replaceAll(".", "\\.")}["']?`),
+      `${name}: preserve the CodeQL analysis category GitHub expects`,
+    );
   }
 });
 
