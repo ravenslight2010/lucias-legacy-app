@@ -4972,7 +4972,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
 
   test("E. one device keeps a paired Packaging correction through wake and reload", async ({
     page,
-  }) => {
+  }, testInfo) => {
     test.slow();
     await blockSyncEventStream(page);
     const autoTrackClaimChannels: string[] = [];
@@ -6034,7 +6034,12 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       finalCanonicalProgress.skidsCompleted * 48
         + finalCanonicalProgress.casesOnCurrentSkid,
     ).toBeGreaterThanOrEqual(48);
-    await expect.poll(async () => page.evaluate((runId) => {
+    type PackagingDisplayCheck = {
+      visibleCases: number | null;
+      acknowledgedCases: number | null;
+      consistent: boolean;
+    };
+    const readPackagingDisplayCheck = () => page.evaluate((runId) => {
       const progress = JSON.parse(
         localStorage.getItem("run-calc-packaging-progress") ?? "{}",
       ) as Record<string, { casesOnCurrentSkid?: unknown }>;
@@ -6053,10 +6058,31 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           && Number.isFinite(visibleCases)
           && visibleCases === acknowledged,
       };
-    }, canonicalRunId), {
-      timeout: 10_000,
-      message: "the Packaging display must match the exact locally adopted progress register",
-    }).toMatchObject({ consistent: true });
+    }, canonicalRunId);
+    let lastPackagingDisplayCheck: PackagingDisplayCheck | null = null;
+    try {
+      await expect.poll(async () => {
+        lastPackagingDisplayCheck = await readPackagingDisplayCheck();
+        return lastPackagingDisplayCheck.consistent;
+      }, {
+        timeout: 10_000,
+        message: "the Packaging display must match the exact locally adopted progress register",
+      }).toBe(true);
+    } catch (error) {
+      const latestPackagingDisplayCheck = await readPackagingDisplayCheck().catch(() => null);
+      await testInfo.attach("packaging-display-register-diagnostic.json", {
+        body: Buffer.from(JSON.stringify({
+          expectedCanonicalProgress: {
+            skidsCompleted: expectedFinalSkids,
+            casesOnCurrentSkid: expectedFinalCases,
+          },
+          lastPackagingDisplayCheck,
+          latestPackagingDisplayCheck,
+        }, null, 2)),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     // A direct API read above is intentionally not treated as a frame the page
     // adopted. The displayed count is compared with the client register instead;
     // a newer canonical server frame is checked after the reload boundary below.

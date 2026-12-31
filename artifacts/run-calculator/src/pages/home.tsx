@@ -2275,6 +2275,10 @@ export default function Home() {
   // profile-referenced dies are healed locally so a die deleted on another
   // device isn't resurrected from this device's stale cache.
   useEffect(() => {
+    // Master-data endpoints require an authenticated session. Home can mount
+    // while /api/me is still resolving, so wait for identity and retry when a
+    // session becomes available instead of permanently keeping an empty cache.
+    if (!me?.userId) return;
     let cancelled = false;
     (async () => {
       try {
@@ -2287,7 +2291,7 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [reconcileServerDieTypes]);
+  }, [me?.sandbox, me?.userId, reconcileServerDieTypes]);
 
   function addDieType(name: string) {
     const trimmed = name.trim();

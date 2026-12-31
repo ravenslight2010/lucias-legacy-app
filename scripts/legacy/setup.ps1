@@ -1139,6 +1139,11 @@ if ($UpdateMode) {
   Open-Firewall
   Show-LanUrl
 }
+# Restrict protected files before the SYSTEM startup task reads the environment.
+# This gives the task an explicit file-level ACE even when an existing config
+# file did not inherit the config directory's newly-applied ACL.
+Protect-InstallFiles
+
 try { Start-ScheduledTask -TaskName "LuciaLegacyApp" -ErrorAction Stop; Info "Started LuciaLegacyApp task" } catch { Info "Could not start task" }
 
 function Test-Listening([int]$Port) {
@@ -1170,7 +1175,3 @@ $run = Join-Path $InstallRoot "run.ps1"
 if (Test-Path $run) { Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$run`""; Info "Launched run.ps1" }
 Progress-Done "Legacy Setup"
 Info "Setup complete. The app is running and will also start at system boot."
-# Apply restrictive ACLs only after setup has finished writing configuration,
-# logs, shortcuts, and verification output. SYSTEM tasks retain full access;
-# standard users keep read/execute access to the application and logs.
-Protect-InstallFiles

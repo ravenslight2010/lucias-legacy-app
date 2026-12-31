@@ -161,27 +161,22 @@ test.describe("run-form die defaults and split timer", () => {
   test("fills 7-inch values, switches to 12-inch values, and preserves typed time", async ({
     page,
   }) => {
-    // The fresh test account has no factory die pool yet. Seed only the
-    // browser-local picker list; the app's normal reconciliation then exposes
-    // these exact options in the rendered form.
-    await page.addInitScript(() => {
-      window.localStorage.setItem(
-        "run-calc-die-types",
-        JSON.stringify(['7" Dies', '12"']),
-      );
-    });
-
     const username = uid();
     testUsernames.add(username);
-    await signUpAndDismissOnboarding(page, username, "TestPass123!");
-    // Seed through the disposable database because a later serial-suite user
-    // is correctly denied the manager-only master-data endpoint.
+    // Populate the server-owned factory pool before the page's first
+    // reconciliation so the rendered picker proves fresh-device loading.
     await seedDieTypes();
-    await page.reload({ waitUntil: "domcontentloaded" });
-    const dieTypesResponse = await page.request.get("/api/die-types");
-    expect(dieTypesResponse.ok()).toBe(true);
-    const dieTypesBody = await dieTypesResponse.json() as { names?: unknown };
+    const appDieTypesResponsePromise = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/die-types" && response.request().method() === "GET";
+    });
+    await signUpAndDismissOnboarding(page, username, "TestPass123!");
+    const appDieTypesResponse = await appDieTypesResponsePromise;
+    expect(appDieTypesResponse.ok()).toBe(true);
+    const dieTypesBody = await appDieTypesResponse.json() as { names?: unknown };
     expect(dieTypesBody.names).toEqual(expect.arrayContaining(['7" Dies', '12"']));
+    // The Home shell can render while /api/me is still resolving. Wait for
+    // identity hydration before checking the auth-gated master-data merge.
     await openRunForm(page);
 
     const pressOven = page.getByLabel("Press / Oven transit (min)");

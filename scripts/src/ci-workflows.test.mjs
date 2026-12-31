@@ -195,6 +195,12 @@ test("Windows setup reapplies secret ACLs after retained uninstall markers", () 
   assert.match(protection, /permissions-secured\.txt/);
   assert.ok(!protection.includes("if (Test-Path -LiteralPath $markerPath -PathType Leaf) { return }"));
   assert.match(protection, /icacls\.exe \$secretFile \/inheritance:r \/grant:r/);
+  const protectionCall = setup.indexOf("\nProtect-InstallFiles\n");
+  const startupCall = setup.indexOf('Start-ScheduledTask -TaskName "LuciaLegacyApp"');
+  assert.ok(
+    protectionCall >= 0 && protectionCall < startupCall,
+    "the SYSTEM app task must not start before protected config receives explicit file ACLs",
+  );
 });
 
 test("Windows installer detects calculator responses over plaintext HTTP without treating HTTP.sys as the app", () => {
