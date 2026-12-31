@@ -62,6 +62,14 @@ describe("capability route registration", () => {
         capabilityMatch: "all",
         scope: "live-only",
       }),
+      expect.objectContaining({
+        method: "GET",
+        path: "/database-backup",
+        capabilities: ["manage-staff"],
+        capabilityMatch: "all",
+        managerRole: true,
+        scope: "live-only",
+      }),
     ]));
   });
 

@@ -16,7 +16,7 @@ export async function fetchRestoreState(): Promise<RestoreState | null> {
   }
 }
 
-/** True when this device held data from before a restore and has now cleared it. */
+/** True when this device adopts a newer restored snapshot and should reload. */
 export function adoptRestoreGeneration(generation: number, storage: Storage = localStorage): boolean {
   if (generation <= Number(storage.getItem(RESTORE_GENERATION_KEY) ?? 0)) return false;
   blockDayStatePersistenceForReset();
@@ -24,5 +24,5 @@ export function adoptRestoreGeneration(generation: number, storage: Storage = lo
     .filter((key) => key.startsWith("run-calc"));
   for (const key of stale) storage.removeItem(key);
   storage.setItem(RESTORE_GENERATION_KEY, String(generation));
-  return stale.length > 0;
+  return true;
 }

@@ -291,7 +291,10 @@ Ensure-Directory (Join-Path $root "public")
 Protect-Path $root $true
 Protect-Path $privateRoot $false $true
 Protect-Path $toolRoot $false
-Protect-Path $backupRoot $false $true
+# Encrypted backup archives are created by the service account and can retain
+# protected file ACLs across reinstalls. SYSTEM and Administrators own recovery;
+# do not try to grant the interactive installer identity on each existing file.
+Protect-Path -Path $backupRoot -IncludeUsers $false -Recursive $true -IncludeCurrentUser $false
 Protect-Path $caddyData $false $true
 Protect-Path $logRoot $false $true
 # Public LAN addresses and the public root certificate intentionally inherit

@@ -8,6 +8,8 @@ import { liveRunIsRunning } from "../lib/hostUpdate";
 import { seedRoles } from "../lib/roles";
 
 const MIN_PASSPHRASE = 16;
+const MAX_SECRET_LENGTH = 1024;
+const MAX_ENCODED_SECRET_LENGTH = 8192;
 
 /** Mounted before sign-in: tells every device about a restore, and holds other requests during one. */
 export const databaseRestoreGate: IRouter = Router();
@@ -28,7 +30,19 @@ const router: IRouter = Router();
 const managerOnly = [requireLiveScope, requireCapability("manage-staff"), requireManagerRole];
 
 function header(req: Request, name: string): string {
-  return Buffer.from(req.get(name) ?? "", "base64").toString("utf8");
+  const encoded = req.get(name) ?? "";
+  if (
+    encoded.length > MAX_ENCODED_SECRET_LENGTH
+    || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(encoded)
+  ) return "";
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.toString("base64") !== encoded) return "";
+  try {
+    const value = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return value.length <= MAX_SECRET_LENGTH ? value : "";
+  } catch {
+    return "";
+  }
 }
 
 async function audit(req: Request, action: string): Promise<void> {
@@ -44,8 +58,14 @@ router.get("/database-backup", ...managerOnly, (_req: Request, res: Response) =>
 
 router.post("/database-backup/download", ...managerOnly, async (req: Request, res: Response) => {
   const passphrase: unknown = (req.body as { passphrase?: unknown } | undefined)?.passphrase;
-  if (typeof passphrase !== "string" || passphrase.length < MIN_PASSPHRASE) {
-    res.status(400).json({ error: `Use a passphrase of at least ${MIN_PASSPHRASE} characters` });
+  if (
+    typeof passphrase !== "string"
+    || passphrase.length < MIN_PASSPHRASE
+    || passphrase.length > MAX_SECRET_LENGTH
+  ) {
+    res.status(400).json({
+      error: `Use a passphrase between ${MIN_PASSPHRASE} and ${MAX_SECRET_LENGTH} characters`,
+    });
     return;
   }
   try {

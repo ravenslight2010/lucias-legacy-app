@@ -189,11 +189,11 @@ export async function restoreDataInPlace({ inputPath, env = process.env, clientT
     // COMMIT is sent only after the whole archive decrypted and authenticated.
     session.child.stdin.end(epilogue(tables, foreignKeys));
     if (await session.exit !== 0) throw new Error("The database rejected the restore.");
-  } catch (error) {
+  } catch {
     sql.child.kill();
     session.child.kill();
     await session.exit.catch(() => {});
-    throw new Error(`Restore failed and nothing was changed. ${error.message}`);
+    throw new Error("Restore failed and nothing was changed.");
   }
   return { restored: true, tables: tables.length };
 }

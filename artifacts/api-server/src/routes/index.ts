@@ -90,6 +90,7 @@ export type ReadAuthorization = {
   path: string;
   capabilities: readonly Capability[];
   capabilityMatch: "all" | "any";
+  managerRole?: boolean;
   scope: "scoped" | "live-only";
 };
 
@@ -157,7 +158,14 @@ export const readAuthorizationInventory: readonly ReadAuthorization[] = [
     "/import-operations/distillation-evidence",
   ]),
   ...reads(["manage-factory-settings"], "all", "scoped", ["/factory-data"]),
-  ...reads(["manage-factory-settings"], "all", "scoped", ["/master-data-operations"]),
+  {
+    method: "GET",
+    path: "/master-data-operations",
+    capabilities: ["manage-factory-settings"],
+    capabilityMatch: "all",
+    managerRole: true,
+    scope: "scoped",
+  },
   ...reads(["manage-factory-settings"], "all", "scoped", [
     "/sync/schedule-swap-eligibility",
   ]),
@@ -172,6 +180,14 @@ export const readAuthorizationInventory: readonly ReadAuthorization[] = [
   ...reads(["manage-staff"], "all", "live-only", [
     "/roles", "/users", "/signup-code/status", "/staff-invitations",
   ]),
+  {
+    method: "GET",
+    path: "/database-backup",
+    capabilities: ["manage-staff"],
+    capabilityMatch: "all",
+    managerRole: true,
+    scope: "live-only",
+  },
   ...reads(["approve-password-resets"], "all", "live-only", ["/password-reset-requests"]),
   ...reads(["manage-staff"], "all", "live-only", [
     "/audit-logs/profile-name-link-cleanup", "/audit-logs", "/audit-logs/export.csv",
@@ -583,6 +599,7 @@ export function validateReadAuthorizationInventory(
           match: "all" | "any";
         } => !!item.capabilities && !!item.match);
       const liveScope = layer.route.stack.some(({ handle }) => isRequireLiveScope(handle));
+      const managerRole = layer.route.stack.some(({ handle }) => isRequireManagerRole(handle));
 
       // Ordinary authenticated GETs are intentionally outside this inventory.
       if (capabilityMiddleware.length === 0 && !liveScope) continue;
@@ -599,7 +616,7 @@ export function validateReadAuthorizationInventory(
             actual.capabilities.length === entry.capabilities.length &&
             entry.capabilities.every((capability) => actual.capabilities.includes(capability));
           const scopeMatches = entry.scope === "live-only" ? liveScope : !liveScope;
-          return capabilityMatches && scopeMatches;
+          return capabilityMatches && scopeMatches && managerRole === Boolean(entry.managerRole);
         });
         if (!matches) {
           throw new Error(`${owner} protected read GET ${path} does not match its inventory authorization middleware`);

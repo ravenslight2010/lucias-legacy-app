@@ -98,8 +98,9 @@ export function DatabaseBackupPanel() {
     <section className="space-y-2 border-t border-border/70 pt-3 text-sm" data-testid="database-backup-panel">
       <h3 className="font-semibold">Database backup</h3>
       <label className="block space-y-1">
-        <span>Backup passphrase (16 characters or more)</span>
+        <span>Backup passphrase (16–1024 characters)</span>
         <input type="password" autoComplete="off" className={field} value={passphrase}
+          maxLength={1024}
           onChange={(event) => setPassphrase(event.target.value)} />
       </label>
       <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
@@ -124,6 +125,7 @@ export function DatabaseBackupPanel() {
           <label className="block space-y-1">
             <span>Your account password</span>
             <input type="password" autoComplete="current-password" className={field} value={password}
+              maxLength={1024}
               onChange={(event) => setPassword(event.target.value)} />
           </label>
           <label className="block space-y-1">
