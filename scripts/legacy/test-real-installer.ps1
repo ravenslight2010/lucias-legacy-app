@@ -86,6 +86,31 @@ function Assert($Condition, [string]$Message) {
   if (-not $Condition) { throw $Message }
 }
 
+function Write-SanitizedInstallerLogTail([string]$Path) {
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+    Write-Output "Installer setup did not create its log file."
+    return
+  }
+  Write-Output "Installer setup log tail (sensitive values redacted):"
+  $redactions = @(
+    $databasePassword,
+    $acceptancePassword,
+    $acceptanceToken,
+    $restoreDatabaseAdminPassword,
+    $env:GITHUB_TOKEN
+  ) | Where-Object { -not [string]::IsNullOrEmpty([string]$_) } | Select-Object -Unique
+  foreach ($line in (Get-Content -LiteralPath $Path -Tail 80)) {
+    $safeLine = [string]$line
+    foreach ($secret in $redactions) {
+      $safeLine = $safeLine.Replace([string]$secret, "[REDACTED]")
+    }
+    $safeLine = $safeLine -replace '(?i)(\b(?:password|token|secret|cookie)\b\s*[:=]\s*)("[^"]*"|''[^'']*''|[^\s,;]+)', '$1[REDACTED]'
+    $safeLine = $safeLine -replace '(?i)(postgres(?:ql)?://[^:/\s]+:)[^@\s/]+@', '$1[REDACTED]@'
+    $safeLine = $safeLine -replace '(?i)(authorization\s*:\s*(?:bearer|basic)\s+)[^\s]+', '$1[REDACTED]'
+    Write-Output $safeLine
+  }
+}
+
 function Assert-NoStandardUserAccess([string]$Path) {
   Assert (Test-Path -LiteralPath $Path -PathType Leaf) "A required protected file is missing."
   $acl = Get-Acl -LiteralPath $Path
@@ -1313,6 +1338,9 @@ if (process.env.LUCIA_ACCEPTANCE_FAIL_SCHEMA_PUSH === "1") {
         Set-Content -LiteralPath $pendingRevisionPath -Value $headSha -Encoding ASCII
         $reinstallExit = Invoke-InstallerPowerShell (Join-Path $sourcePath "scripts\legacy\setup.ps1") `
           @("-RepoRoot", $sourcePath, "-InstallRoot", $installRoot) $reinstallLog
+        if ($reinstallExit -ne 0) {
+          Write-SanitizedInstallerLogTail $reinstallLog
+        }
         Assert ($reinstallExit -eq 0) "The real reinstall against retained PostgreSQL failed."
         $reinstallRevisionExit = Invoke-InstallerPowerShell `
           (Join-Path $workspace "scripts\legacy\commit-source-revision.ps1") `

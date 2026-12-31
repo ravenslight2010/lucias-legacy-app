@@ -3238,10 +3238,14 @@ router.post("/sync/e2e/auto-track-tick", async (req: Request, res: Response): Pr
   const startOffsetMs = req.body?.startOffsetMs === undefined
     ? 0
     : Number(req.body.startOffsetMs);
+  // This endpoint is enabled only for approved disposable E2E databases. Keep
+  // the fixture bounded while allowing the 24.5-minute packaging correction
+  // scenario to seed its long-running baseline in one request.
+  const maxStartOffsetMs = 30 * 60_000;
   if (
     !Number.isSafeInteger(startOffsetMs)
     || startOffsetMs < 0
-    || startOffsetMs > 15 * 60_000
+    || startOffsetMs > maxStartOffsetMs
     || (startOffsetMs > 0 && req.body?.rearm !== true)
   ) {
     res.status(400).json({ error: "A valid E2E run start offset is required" });
