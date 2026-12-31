@@ -30,6 +30,7 @@
  *   pnpm --filter @workspace/run-calculator exec playwright test run-insights
  */
 
+import { randomUUID } from "node:crypto";
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { Client } from "pg";
 import { seedRunInsightsBrowserState } from "../src/test/runInsightsBrowserSeed";
@@ -43,7 +44,7 @@ import {
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 function uid(): string {
-  return `e2e_ri_${Math.random().toString(36).slice(2, 9)}`;
+  return `e2e_ri_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
 }
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";

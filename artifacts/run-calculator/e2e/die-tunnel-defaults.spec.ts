@@ -8,12 +8,13 @@
  */
 
 import { test, expect, type Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { cleanupTestUsers, requireIsolatedTestDatabase } from "./isolation";
 import { signUpAndHandleOnboarding } from "./onboarding";
 
 function uid(): string {
-  return `e2edie${Math.random().toString(36).slice(2, 9)}`;
+  return `e2edie${randomUUID().replace(/-/g, "").slice(0, 12)}`;
 }
 
 function localDate(): string {

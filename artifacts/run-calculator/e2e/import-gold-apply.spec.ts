@@ -361,7 +361,10 @@ test("development-only synthetic local scoring retains a safe unavailable result
   page,
   playwright,
 }) => {
-  test.skip(LIVE_LOCAL_SCORER, "Use the live-evaluator journey when IMPORT_GOLD_LOCAL_LIVE=true.");
+  test.skip(
+    LIVE_LOCAL_SCORER,
+    "[skip condition: LIVE_LOCAL_SCORER] Use the live-evaluator journey when IMPORT_GOLD_LOCAL_LIVE=true.",
+  );
   test.setTimeout(120_000);
   await runSyntheticLocalScoringJourney(page, playwright, "unavailable");
 });
@@ -370,7 +373,10 @@ test("development-only synthetic local scoring persists a score from the private
   page,
   playwright,
 }) => {
-  test.skip(!LIVE_LOCAL_SCORER, "Requires the private evaluator and IMPORT_GOLD_LOCAL_LIVE=true.");
+  test.skip(
+    !LIVE_LOCAL_SCORER,
+    "[skip condition: !LIVE_LOCAL_SCORER] Requires the private evaluator and IMPORT_GOLD_LOCAL_LIVE=true.",
+  );
   test.setTimeout(240_000);
   await runSyntheticLocalScoringJourney(page, playwright, "scored");
 });
@@ -481,7 +487,10 @@ test("source-bound Gold capture remains unavailable until an approval picker exi
   page,
   playwright,
 }) => {
-  test.skip(true, "Real-source capture remains hidden until a verified approval can be bound to the reviewed input.");
+  test.skip(
+    true,
+    "[skip condition: true] Real-source capture remains hidden until a verified approval can be bound to the reviewed input.",
+  );
   test.setTimeout(180_000);
 
   const fixtures = await AuthorizedBrowserFixtures.create(playwright, API_BASE, SIGNUP_CODE);
