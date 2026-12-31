@@ -98,7 +98,7 @@ async function selectSettingsSubtab(
     await expect(tab).toHaveClass(/bg-primary\/15/);
     await expect(destination).toBeVisible();
   } catch (error) {
-    let navigation: Record<string, unknown> = { diagnostic: "unavailable" };
+    let navigation: Record<string, unknown>;
     try {
       navigation = await dialog.evaluate((element, targetLabel) => {
         const knownTabs = new Set(["Dough", "Sauce", "Cheese", "Mix Recipes"]);

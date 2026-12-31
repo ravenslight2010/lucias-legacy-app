@@ -32,7 +32,7 @@ for (const outcome of [
         "isolated_postgres_prepare lifecycle-test || exit 90",
         "ports=$(isolated_postgres_allocate_ports 1) || exit 91",
         "isolated_postgres_start lifecycle_test \"$ports\" || exit 92",
-        "printf 'LIFECYCLE_TMP_DIR=%s\\n' \"$ISOLATED_POSTGRES_TMP_DIR\"",
+        "if command -v cygpath >/dev/null 2>&1; then printf 'LIFECYCLE_TMP_DIR=%s\\n' \"$(cygpath -w \"$ISOLATED_POSTGRES_TMP_DIR\")\"; else printf 'LIFECYCLE_TMP_DIR=%s\\n' \"$ISOLATED_POSTGRES_TMP_DIR\"; fi",
         `exit ${outcome.exitCode}`,
       ].join("; ");
       const result = spawnSync("bash", ["-c", command], {
