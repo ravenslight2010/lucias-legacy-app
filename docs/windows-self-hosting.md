@@ -215,3 +215,24 @@ configuration contents to CI.
 The application role is `legacy`. It must not have `CREATEROLE`. The separate
 `audit_maintenance` role is `NOLOGIN`, `NOSUPERUSER`, `NOCREATEDB`,
 `NOCREATEROLE`, `NOINHERIT`, `NOREPLICATION`, and `NOBYPASSRLS`.
+
+## Updating the server from the app
+
+Supervisors and managers can open **App updates** on any signed-in device. The
+**Server** section shows the installed version, whether GitHub `main` is newer,
+and an **Update server** button.
+
+- The button starts the same `LuciaLegacyHostUpdate` task as the nightly update.
+- Updates wait while a run is running. A paused or ended run does not block them.
+- A version installs only when its `Legacy automated readiness result` check
+  passed. The nightly 3:00 AM update skips other versions. In the app, a
+  supervisor or manager can read the warning and choose **Proceed** for that
+  exact version, or **Cancel**.
+- A temporary Supervisor PIN unlock does not allow server updates.
+
+The app and the updater communicate through `config\run-state.json`,
+`config\update-request.json` and `config\update-status.json` under the install
+folder. Details of each attempt are in `logs\host-update.log`.
+
+The first update that adds this feature is installed the old way (nightly, or by
+starting the `LuciaLegacyHostUpdate` task).

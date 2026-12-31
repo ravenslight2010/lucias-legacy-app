@@ -920,6 +920,58 @@ try {
   Assert ($syncedRun -and $syncedRun.startedAt) "The started run did not sync back through the secure cookie session."
   Write-Output "Secure sign-in, cookie session reuse, and authenticated run sync passed over HTTPS."
 
+  # The run started above is still running, so an in-app update request must
+  # start the SYSTEM updater and leave it waiting instead of restarting the app.
+  $stage = "requesting an in-app server update while a run is running"
+  Write-Output "Acceptance stage: $stage"
+  $runStatePath = Join-Path $configRoot "run-state.json"
+  $updateStatusPath = Join-Path $configRoot "update-status.json"
+  Start-Sleep -Seconds 25
+  Assert ((Get-Content -LiteralPath $runStatePath -Raw | ConvertFrom-Json).running -eq $true) `
+    "The app did not report the running run to the host updater."
+  Invoke-InstallationDatabaseScalar `
+    "UPDATE user_roles SET role = 'manager' WHERE user_id = '$acceptanceUserId' RETURNING role;" | Out-Null
+  $recordedRevision = (Get-Content -LiteralPath $installedRevisionPath -Raw).Trim()
+  # Pretend to be behind so main is always newer than what is installed.
+  Set-Content -LiteralPath $installedRevisionPath -Value ("0" * 40) -Encoding ASCII
+  try {
+    $startUri = "$script:lanClientUrl/api/host-update/start"
+    $startBody = "{}"
+    $startStatus = 0
+    foreach ($attempt in 1..2) {
+      try {
+        $startStatus = (Invoke-WebRequest -Method Post -Uri $startUri -ContentType "application/json" `
+          -Body $startBody -WebSession $acceptanceWebSession -UseBasicParsing -TimeoutSec 60).StatusCode
+        break
+      } catch {
+        $startStatus = [int]$_.Exception.Response.StatusCode
+        if ($startStatus -ne 409) { break }
+        # main has not passed its checks: approve that exact version.
+        $refusal = $_.ErrorDetails.Message | ConvertFrom-Json
+        $startBody = @{ approvedSha = $refusal.latestSha } | ConvertTo-Json -Compress
+      }
+    }
+    if ($startStatus -eq 503) {
+      Write-Warning "GitHub was unreachable, so the in-app update request was not exercised."
+    } else {
+      Assert ($startStatus -eq 202) "The in-app update request returned HTTP $startStatus."
+      $deadline = (Get-Date).AddMinutes(3)
+      $updateState = ""
+      while ($updateState -ne "waiting" -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds 5
+        $updateState = (Get-Content -LiteralPath $updateStatusPath -Raw | ConvertFrom-Json).state
+      }
+      Assert ($updateState -eq "waiting") "The app did not start the updater, or it did not wait for the run."
+      Write-Output "The in-app update request started the SYSTEM updater, which waited for the running run."
+    }
+  } finally {
+    Stop-ScheduledTask -TaskName "LuciaLegacyHostUpdate" -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $updateStatusPath, (Join-Path $configRoot "update-request.json") -Force -ErrorAction SilentlyContinue
+    Set-Content -LiteralPath $installedRevisionPath -Value $recordedRevision -Encoding ASCII
+    Invoke-InstallationDatabaseScalar `
+      "UPDATE user_roles SET role = 'operator' WHERE user_id = '$acceptanceUserId' RETURNING role;" | Out-Null
+  }
+
   $stage = "creating and restoring the encrypted SYSTEM backup"
   Write-Output "Acceptance stage: $stage"
   Invoke-HostBackupRestoreAcceptance

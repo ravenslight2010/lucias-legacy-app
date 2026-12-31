@@ -25,7 +25,8 @@ jobs:
             "scripts/legacy/open-app.ps1",
             "scripts/legacy/uninstall.ps1",
             "scripts/legacy/tests/test-postgres-service-selection.ps1",
-            "scripts/legacy/tests/test-startup-fallback.ps1"
+            "scripts/legacy/tests/test-startup-fallback.ps1",
+            "scripts/legacy/tests/test-host-update-gate.ps1"
           )
           foreach ($file in $files) {
             if (-not (Test-Path $file)) { continue }
@@ -40,6 +41,7 @@ jobs:
           }
           & ./scripts/legacy/tests/test-postgres-service-selection.ps1
           & ./scripts/legacy/tests/test-startup-fallback.ps1
+          & ./scripts/legacy/tests/test-host-update-gate.ps1
           $cmd = Get-Content -Raw Get-Legacy.cmd
           if ($cmd -match "Expand-Archive") {
             Write-Error "Get-Legacy.cmd still uses Expand-Archive. Use tar.exe."

@@ -16,6 +16,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { ToastAction } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
+import { HostUpdateBanner } from "@/components/HostUpdateBanner";
 import { AuthProvider } from "@/AuthContext";
 import { useAuth } from "@/useAuth";
 import ErrorBoundary from "@/components/ErrorBoundary";
@@ -247,6 +248,7 @@ function HomeGate() {
   return isAuthenticated ? (
     <MasterDataPolling>
       <QcImportReviewBadge key={userId ?? "anonymous"} />
+      <HostUpdateBanner />
       <Suspense fallback={<AppLoadingSurface />}>
         <LazyHome />
       </Suspense>
