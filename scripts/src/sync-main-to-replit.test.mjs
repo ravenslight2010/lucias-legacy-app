@@ -3,9 +3,10 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
-const scriptPath = new URL("./sync-main-to-replit.mjs", import.meta.url);
+const scriptPath = fileURLToPath(new URL("./sync-main-to-replit.mjs", import.meta.url));
 const git = (cwd, args, env = {}) => execFileSync("git", args, {
   cwd,
   encoding: "utf8",
@@ -60,7 +61,7 @@ test("Replit sync merges main, preserves both histories, and does not create ano
   const fixture = createFixture();
   try {
     const initialReplit = git(fixture.worker, ["ls-remote", "origin", "refs/heads/Replit"]).split(/\s+/)[0];
-    execFileSync(process.execPath, [scriptPath.pathname], { cwd: fixture.worker, env: { ...process.env, ...fixture.env } });
+    execFileSync(process.execPath, [scriptPath], { cwd: fixture.worker, env: { ...process.env, ...fixture.env } });
 
     const mergeLine = git(fixture.worker, ["ls-remote", "origin", "refs/heads/Replit"]);
     const mergedTip = mergeLine.split(/\s+/)[0];
@@ -72,7 +73,7 @@ test("Replit sync merges main, preserves both histories, and does not create ano
     assert.match(readFileSync(fixture.summary, "utf8"), /Replit sync: updated/);
     assert.match(readFileSync(fixture.output, "utf8"), /updated=true/);
 
-    execFileSync(process.execPath, [scriptPath.pathname], { cwd: fixture.worker, env: { ...process.env, ...fixture.env } });
+    execFileSync(process.execPath, [scriptPath], { cwd: fixture.worker, env: { ...process.env, ...fixture.env } });
     assert.equal(git(fixture.worker, ["ls-remote", "origin", "refs/heads/Replit"]).split(/\s+/)[0], mergedTip);
     assert.match(readFileSync(fixture.summary, "utf8"), /Replit sync: already current/);
     assert.match(readFileSync(fixture.output, "utf8"), /updated=false/);
@@ -87,7 +88,7 @@ test("Replit sync aborts conflicts and leaves the remote bridge untouched", () =
     const initialReplit = git(fixture.worker, ["ls-remote", "origin", "refs/heads/Replit"]).split(/\s+/)[0];
     let failure;
     try {
-      execFileSync(process.execPath, [scriptPath.pathname], { cwd: fixture.worker, env: { ...process.env, ...fixture.env } });
+      execFileSync(process.execPath, [scriptPath], { cwd: fixture.worker, env: { ...process.env, ...fixture.env } });
     } catch (error) {
       failure = error;
     }
@@ -142,7 +143,7 @@ test("Replit sync stops when the target branch moves after fetch", {
     };
     let failure;
     try {
-      execFileSync(process.execPath, [scriptPath.pathname], { cwd: fixture.worker, env: staleTipEnv });
+      execFileSync(process.execPath, [scriptPath], { cwd: fixture.worker, env: staleTipEnv });
     } catch (error) {
       failure = error;
     }
