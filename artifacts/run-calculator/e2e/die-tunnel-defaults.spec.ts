@@ -178,6 +178,10 @@ test.describe("run-form die defaults and split timer", () => {
     // is correctly denied the manager-only master-data endpoint.
     await seedDieTypes();
     await page.reload({ waitUntil: "domcontentloaded" });
+    const dieTypesResponse = await page.request.get("/api/die-types");
+    expect(dieTypesResponse.ok()).toBe(true);
+    const dieTypesBody = await dieTypesResponse.json() as { names?: unknown };
+    expect(dieTypesBody.names).toEqual(expect.arrayContaining(['7" Dies', '12"']));
     await openRunForm(page);
 
     const pressOven = page.getByLabel("Press / Oven transit (min)");
@@ -186,6 +190,7 @@ test.describe("run-form die defaults and split timer", () => {
     const die7 = page.getByRole("button", { name: '7" Dies', exact: true });
     const die12 = page.getByRole("button", { name: '12"', exact: true });
 
+    await expect(die7).toBeVisible({ timeout: 15_000 });
     await die7.click();
     await expect(pressOven).toHaveValue("1.75");
     await expect(frontline).toHaveValue("1.75");

@@ -446,8 +446,8 @@ test("one automatic orchestrator runs all gates on pull requests and main pushes
 
 test("advanced CodeQL scans preserve their configured categories and custom query config", () => {
   const expectedCategories = new Map([
-    ["codeql.yml", ".github/workflows/codeql.yml:analyze"],
-    ["security.yml", ".github/workflows/security.yml:codeql"],
+    ["codeql.yml", ".github/workflows/readiness.yml:analyze"],
+    ["security.yml", ".github/workflows/readiness.yml:codeql"],
   ]);
 
   for (const [name, category] of expectedCategories) {

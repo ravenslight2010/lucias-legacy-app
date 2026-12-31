@@ -2388,6 +2388,12 @@ test.describe("PWA update handoff", () => {
     let releaseHeldSyncWrite: (() => void) | undefined;
 
     try {
+      // Keep automatic idle handoff from racing the explicit update setup.
+      // The test below queues an update while a sync write is held, then
+      // verifies that acknowledgement is the event that permits activation.
+      await page.addInitScript(() => {
+        setInterval(() => window.dispatchEvent(new Event("mousedown")), 250);
+      });
       await openHealthyControlledHome(page, server);
       await installNewBuild(page, server);
       await page.getByRole("tab", { name: "Run", exact: true }).click();
