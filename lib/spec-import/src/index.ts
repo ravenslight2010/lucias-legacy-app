@@ -1684,11 +1684,11 @@ export type SpecCheeseRecipeDraft = {
   /** Flavors of that brand this recipe is assigned to (may be empty). */
   flavors: string[];
   /**
-   * Component ingredients for the blend. `lbs` is always 0 — spec sheets carry
-   * per-pizza ounces (not batch pounds), and storing oz as lbs would pollute
-   * batch-weight calculations everywhere. `sharePct` (0–100, 2dp) is derived
-   * from the oz proportions so blend ratios are preserved without corrupting
-   * the per-batch pound field. Managers fill in real batch lbs in the editor.
+   * Component ingredients for the blend. `lbs` is normally 0 because spec
+   * sheets usually carry per-pizza ounces, not batch pounds. A manager's
+   * explicit pounds confirmation is the exception: those values are batch
+   * pounds and can be saved as such. `sharePct` (0–100, 2dp) preserves the
+   * relative proportions in either case.
    */
   components: Array<{ ingredient: string; lbs: number; sharePct?: number }>;
 };
@@ -1732,26 +1732,32 @@ export function collectSpecImportCheeseRecipes(
       flavors.push(f);
     }
     const ingSeen = new Set<string>();
-    // row.lbs holds the sheet's per-pizza OUNCES (parser quirk). Collected as
-    // raw oz values so we can compute proportional sharePct. These must NOT be
-    // stored in component.lbs — lbs is a per-batch pound field consumed by the
-    // recipe editor, profileAutofill, and run hydration as actual batch weight.
-    const rawRows: Array<{ ingredient: string; oz: number }> = [];
+    // Parsed row.lbs usually holds per-pizza OUNCES (parser quirk), so it is
+    // only a ratio seed unless a manager explicitly confirmed pounds during
+    // review. Batch pounds feed the recipe editor and run hydration and must
+    // never be inferred from an unconfirmed or ounce-valued spec.
+    const confirmedBatchPounds = r.confirmedRowsUnit === "lbs";
+    const rawRows: Array<{ ingredient: string; amount: number }> = [];
     for (const row of r.rows) {
       const ing = (row.ingredient ?? "").trim();
       if (!ing) continue;
       const k = ing.toLowerCase();
       if (ingSeen.has(k)) continue;
       ingSeen.add(k);
-      rawRows.push({ ingredient: ing, oz: Math.max(0, row.lbs) });
+      const amount = Number.isFinite(row.lbs) ? Math.max(0, row.lbs) : 0;
+      rawRows.push({ ingredient: ing, amount });
     }
-    // Derive sharePct from oz proportions so the blend ratio is preserved
-    // without polluting the batch-pound field. lbs is left 0 — managers fill
-    // in real batch pounds in the recipe editor.
-    const totalOz = rawRows.reduce((s, c) => s + c.oz, 0);
+    // Derive shares from the reported amounts. Keep batch lbs at zero unless
+    // the manager explicitly confirmed the source values are pounds.
+    const totalAmount = rawRows.reduce((s, c) => s + c.amount, 0);
     const components: SpecCheeseRecipeDraft["components"] = rawRows.map((c) => {
-      const pct = totalOz > 0 ? Math.round((c.oz / totalOz) * 10000) / 100 : 0;
-      return pct > 0 ? { ingredient: c.ingredient, lbs: 0, sharePct: pct } : { ingredient: c.ingredient, lbs: 0 };
+      const pct = totalAmount > 0
+        ? Math.round((c.amount / totalAmount) * 10000) / 100
+        : 0;
+      const lbs = confirmedBatchPounds ? c.amount : 0;
+      return pct > 0
+        ? { ingredient: c.ingredient, lbs, sharePct: pct }
+        : { ingredient: c.ingredient, lbs };
     });
     out.push({ name, brand, flavors, components });
   }

@@ -1253,10 +1253,10 @@ export default function SpecImportDialog({
         // rows. No "update it" opt-in anymore; the spec sheet is the source of
         // truth for recipe content. Mixes also update when the sheet has usable
         // ingredient rows: their components and per-pizza ounces come from the
-        // spec, while operational fields remain manager-controlled. Cheese is a
-        // units mismatch (spec sheets are per-PIZZA ounces, the cheese pool is
-        // per-BATCH pounds — the cheese workbook importer owns those updates);
-        // cheese links stay reference-only.
+        // spec, while operational fields remain manager-controlled. Cheese
+        // links stay reference-only because spec sheets usually carry per-PIZZA
+        // ounces and the pool stores per-BATCH pounds; an explicit pounds
+        // confirmation is the only spec-sheet exception.
         const wantsUpdate =
           !!linked &&
           (r.kind === "dough" || r.kind === "sauce" || r.kind === "mix") &&
@@ -2502,9 +2502,9 @@ function RecipeRow({
   // follow the same explicit update decision: sheet components and per-pizza
   // ounces replace saved mix components, but manager-controlled operational
   // fields remain intact. Cheese is a UNITS mismatch: spec sheets carry
-  // per-PIZZA ounces while the saved cheese recipes store per-BATCH pounds —
-  // updating would overwrite good batch pounds with per-pizza numbers. Cheese
-  // batch pounds update via the Cheese Mix Recipe Specs workbook importer instead.
+  // per-PIZZA ounces while the saved cheese recipes store per-BATCH pounds.
+  // Never overwrite batch weights with unconfirmed/ounce values; explicit
+  // pounds confirmation is the exception.
   // Recipes attach by NAME only — profiles link a dough/sauce recipe name (or
   // a cheese/mix applicator-slot name) and hydrate from the library by that
   // name. There is no brand/flavor attach editor anymore: showing where a
