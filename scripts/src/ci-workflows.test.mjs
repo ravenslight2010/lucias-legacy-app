@@ -23,12 +23,137 @@ import {
   browserCiWindowsMatrix,
 } from "./browser-ci-matrix.mjs";
 import { POSTGRES_CI_IMAGE } from "./postgres-ci-image.mjs";
+import {
+  BranchDriftCheckError,
+  checkBranchDrift,
+  formatCountSummary,
+  parseRevListCounts,
+} from "./check-branch-drift.mjs";
 import { renderBrandedChromeSummary } from "./report-branded-chrome.mjs";
 import { renderPlaywrightMobileSummary } from "./report-playwright-mobile.mjs";
 import { startWindowsBrowserPostgresCluster } from "./start-windows-browser-postgres.mjs";
 
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
+
+test("branch drift formatting reports local ahead and behind counts", () => {
+  assert.deepEqual(parseRevListCounts("3\t7\n"), { leftOnly: 3, rightOnly: 7 });
+  assert.equal(
+    formatCountSummary({
+      leftName: "local main",
+      rightName: "origin/main",
+      leftOnly: 3,
+      rightOnly: 7,
+    }),
+    "local main ahead: 3; behind: 7 (origin/main)",
+  );
+});
+
+test("branch drift check fails clearly when a required ref is missing", () => {
+  const git = (args) => {
+    if (args[0] === "fetch") return "";
+    if (
+      args[0] === "rev-parse" &&
+      args[2] === "refs/remotes/origin/Replit^{commit}"
+    ) {
+      throw new Error("unknown revision");
+    }
+    if (args[0] === "rev-parse") return "a".repeat(40);
+    if (args[0] === "rev-list") return "0\t0";
+    throw new Error(`Unexpected git command: ${args.join(" ")}`);
+  };
+
+  assert.throws(
+    () => checkBranchDrift({ mode: "remote", git }),
+    (error) =>
+      error instanceof BranchDriftCheckError &&
+      /Required branch ref is missing or invalid: refs\/remotes\/origin\/Replit/.test(
+        error.message,
+      ),
+  );
+});
+
+test("remote branch drift report includes both SHAs and left-right counts", () => {
+  const calls = [];
+  const shas = new Map([
+    ["refs/remotes/origin/main", "a".repeat(40)],
+    ["refs/remotes/origin/Replit", "b".repeat(40)],
+  ]);
+  const git = (args) => {
+    calls.push(args);
+    if (args[0] === "fetch") return "";
+    if (args[0] === "rev-parse")
+      return shas.get(args[2].replace(/\^\{commit\}$/, ""));
+    if (args[0] === "rev-list") return "4\t9";
+    throw new Error(`Unexpected git command: ${args.join(" ")}`);
+  };
+  const report = checkBranchDrift({ mode: "remote", git });
+
+  assert.match(report, new RegExp(`origin/main: ${"a".repeat(40)}`));
+  assert.match(report, new RegExp(`origin/Replit: ${"b".repeat(40)}`));
+  assert.match(report, /main-only \(ahead of Replit\): 4/);
+  assert.match(report, /Replit-only \(ahead of main\): 9/);
+  assert.deepEqual(calls[0], [
+    "fetch",
+    "--no-tags",
+    "origin",
+    "refs/heads/main:refs/remotes/origin/main",
+    "refs/heads/Replit:refs/remotes/origin/Replit",
+  ]);
+});
+
+test("local pre-sync report includes both local tips and their fetched remotes", () => {
+  const shas = new Map([
+    ["refs/remotes/origin/main", "a".repeat(40)],
+    ["refs/remotes/origin/Replit", "b".repeat(40)],
+    ["refs/heads/main", "c".repeat(40)],
+    ["refs/heads/Replit", "d".repeat(40)],
+  ]);
+  const git = (args) => {
+    if (args[0] === "fetch") return "";
+    if (args[0] === "rev-parse")
+      return shas.get(args[2].replace(/\^\{commit\}$/, ""));
+    if (args[0] === "rev-list")
+      return args[3].startsWith("refs/heads/") ? "2\t1" : "5\t3";
+    throw new Error(`Unexpected git command: ${args.join(" ")}`);
+  };
+  const report = checkBranchDrift({ mode: "local", git });
+
+  assert.match(report, new RegExp(`local main: ${"c".repeat(40)}`));
+  assert.match(report, new RegExp(`origin/main: ${"a".repeat(40)}`));
+  assert.match(report, /local main ahead: 2; behind: 1/);
+  assert.match(report, new RegExp(`local Replit: ${"d".repeat(40)}`));
+  assert.match(report, new RegExp(`origin/Replit: ${"b".repeat(40)}`));
+  assert.match(report, /local Replit ahead: 2; behind: 1/);
+  assert.match(report, /remote main-only \(ahead of Replit\): 5/);
+  assert.match(report, /remote Replit-only \(ahead of main\): 3/);
+});
+
+test("branch drift check fails closed when fetching remote refs fails", () => {
+  assert.throws(
+    () =>
+      checkBranchDrift({
+        mode: "remote",
+        git(args) {
+          if (args[0] === "fetch") throw new Error("synthetic network failure");
+          throw new Error(`Unexpected git command: ${args.join(" ")}`);
+        },
+      }),
+    (error) =>
+      error instanceof BranchDriftCheckError &&
+      /Could not fetch origin\/main and origin\/Replit/.test(error.message),
+  );
+});
+
+test("branch drift workflow is read-only and checks daily, manually, and on branch pushes", () => {
+  const source = read("branch-drift.yml");
+  assert.match(source, /workflow_dispatch:/);
+  assert.match(source, /schedule:\s*\n\s+- cron:/);
+  assert.match(source, /push:\s*\n\s+branches:\s*\n\s+- main\s*\n\s+- Replit/);
+  assert.match(source, /permissions:\s*\n\s+contents: read/);
+  assert.match(source, /check-branch-drift\.mjs --remote/);
+  assert.doesNotMatch(source, /\bgit push\b/);
+});
 
 test("database CI services pull the explicit official Docker Hub PostgreSQL image", () => {
   const databaseWorkflows = new Set([

@@ -137,6 +137,10 @@ To scan leaked credentials before they enter Git history, also enable
 GitHub secret scanning and push protection in the repository's Security
 settings when available. GitHub branch-protection rules for required checks
 must be enabled separately in repository settings.
+To review GitHub `main`/`Replit` drift and local commits before syncing, run
+`pnpm run check:branch-drift`. The read-only [Branch drift workflow](.github/workflows/branch-drift.yml)
+also reports remote branch SHAs and ahead/behind counts daily, manually, and on
+pushes to either branch.
 
 ## PostgreSQL backup and recovery
 
