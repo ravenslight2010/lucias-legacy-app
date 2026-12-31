@@ -137,6 +137,7 @@ function Write-StartupFailureDiagnostics {
 
 function Wait-ForAppReady([int]$TimeoutSeconds) {
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  $environmentLoaded = $false
   while ((Get-Date) -lt $deadline) {
     $webReady = $false
     $liveReady = $false
@@ -158,14 +159,24 @@ function Wait-ForAppReady([int]$TimeoutSeconds) {
     $webListening = @(Get-ListeningConnections 443).Count -gt 0
     $apiListening = @(Get-ListeningConnections 8080).Count -gt 0
     $taskRunning = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -eq "Running"
-    if ($webListening -and $apiListening -and $webReady -and $liveReady -and $databaseReady -and $taskRunning) {
+    $latestSupervisorLog = Get-ChildItem -LiteralPath (Join-Path $installRoot "logs") `
+      -Filter "start-*.log" -File -ErrorAction SilentlyContinue |
+      Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($latestSupervisorLog) {
+      $environmentLoaded = Select-String -LiteralPath $latestSupervisorLog.FullName `
+        -Pattern "Loaded protected environment config \(DATABASE_URL present; value not recorded\)" `
+        -Quiet -ErrorAction SilentlyContinue
+    }
+    if ($webListening -and $apiListening -and $webReady -and $liveReady -and
+        $databaseReady -and $taskRunning -and $environmentLoaded) {
       return
     }
     Start-Sleep -Seconds 1
   }
   Write-StartupFailureDiagnostics
   throw ("The SYSTEM startup task did not restore both listeners and database-backed readiness in time. " +
-    "webListening=$webListening apiListening=$apiListening web=$webReady livez=$liveReady readyz=$databaseReady taskRunning=$taskRunning")
+    "webListening=$webListening apiListening=$apiListening web=$webReady livez=$liveReady " +
+    "readyz=$databaseReady taskRunning=$taskRunning environmentLoaded=$environmentLoaded")
 }
 
 function Wait-ForApiCrashRecovery([int]$CrashedApiProcessId, [int]$ExpectedWebProcessId, [int]$TimeoutSeconds) {

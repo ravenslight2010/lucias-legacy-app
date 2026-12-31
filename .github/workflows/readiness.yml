@@ -24,9 +24,6 @@ jobs:
     uses: ./.github/workflows/security.yml
     permissions:
       contents: read
-      security-events: write
-      actions: read
-      pull-requests: read
   browser:
     uses: ./.github/workflows/playwright.yml
   api-load:

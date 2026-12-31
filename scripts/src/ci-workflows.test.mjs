@@ -415,7 +415,7 @@ test("one automatic orchestrator runs all gates on pull requests and main pushes
   const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());
   assert.deepEqual(needs?.sort(), [...REQUIRED_GATES].sort(),
     "The summary evaluator must require every workflow dependency");
-  assert.match(source, /  security:\n    uses: \.\/\.github\/workflows\/security\.yml\n    permissions:\n      contents: read\n      security-events: write\n      actions: read\n      pull-requests: read/);
+  assert.match(source, /  security:\n    uses: \.\/\.github\/workflows\/security\.yml\n    permissions:\n      contents: read/);
   assert.match(source, /  codeql:\n    uses: \.\/\.github\/workflows\/codeql\.yml\n    permissions:\n      security-events: write\n      packages: read/);
   assert.doesNotMatch(source.split("jobs:")[0], /security-events: write/,
     "CodeQL write permission must not be granted to every readiness job");
@@ -447,7 +447,6 @@ test("one automatic orchestrator runs all gates on pull requests and main pushes
 test("advanced CodeQL scans preserve their configured categories and custom query config", () => {
   const expectedCategories = new Map([
     ["codeql.yml", ".github/workflows/readiness.yml:analyze"],
-    ["security.yml", ".github/workflows/readiness.yml:codeql"],
   ]);
 
   for (const [name, category] of expectedCategories) {
@@ -460,6 +459,8 @@ test("advanced CodeQL scans preserve their configured categories and custom quer
       `${name}: preserve the CodeQL analysis category GitHub expects`,
     );
   }
+  assert.doesNotMatch(read("security.yml"), /^\s+codeql:\s*$/m,
+    "security workflow must not publish a duplicate CodeQL analysis");
 });
 
 test("Firefox runs the isolated authenticated lifecycle and reconnect scenarios", () => {

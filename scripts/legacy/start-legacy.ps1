@@ -11,13 +11,37 @@ Log "Lucia Legacy start (user: $env:USERNAME)"
 Set-Content -LiteralPath (Join-Path $InstallRoot "config\supervisor.pid") -Value $PID -Encoding ASCII
 
 $EnvFile = Join-Path $InstallRoot "config\.env"
-if (Test-Path $EnvFile) {
-  Get-Content $EnvFile | ForEach-Object {
-    if ($_ -match '^\s*([^#=]+)=(.*)$') {
-      [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), "Process")
-    }
-  }
+$databaseUrlLoaded = $false
+if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) {
+  Log "FAIL: protected environment file not found"
+  exit 1
 }
+foreach ($line in [IO.File]::ReadAllLines($EnvFile)) {
+  if ([string]::IsNullOrWhiteSpace($line) -or $line.TrimStart().StartsWith("#")) {
+    continue
+  }
+  $separator = $line.IndexOf("=")
+  if ($separator -le 0) { continue }
+  $name = $line.Substring(0, $separator).Trim()
+  if ($name -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { continue }
+  $value = $line.Substring($separator + 1).Trim()
+  [Environment]::SetEnvironmentVariable(
+    $name,
+    $value,
+    [EnvironmentVariableTarget]::Process
+  )
+  if ($name -eq "DATABASE_URL") { $databaseUrlLoaded = -not [string]::IsNullOrWhiteSpace($value) }
+}
+if (-not $databaseUrlLoaded) {
+  Log "FAIL: DATABASE_URL is missing from the protected environment file"
+  exit 1
+}
+$databaseUrl = [Environment]::GetEnvironmentVariable("DATABASE_URL", [EnvironmentVariableTarget]::Process)
+if ([string]::IsNullOrWhiteSpace($databaseUrl)) {
+  Log "FAIL: DATABASE_URL was not available to the supervisor process"
+  exit 1
+}
+Log "Loaded protected environment config (DATABASE_URL present; value not recorded)"
 
 # Lets the API show and start in-app server updates on this PC.
 $env:LUCIA_HOST_INSTALL_ROOT = $InstallRoot
