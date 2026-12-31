@@ -217,7 +217,7 @@ test("main-to-Replit sync serializes safe merges and explicitly runs CI after GI
   assert.match(workflow, /persist-credentials: true/);
   assert.match(workflow, /GH_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
   assert.match(workflow, /gh workflow run readiness\.yml --repo "\$GH_REPO" --ref Replit/);
-  assert.match(workflow, /does not start ordinary push workflows for a push made with `GITHUB_TOKEN`/);
+  assert.match(workflow, /does not start ordinary push workflows for a push made with \\`GITHUB_TOKEN\\`/);
   assert.ok(script.includes('git([\n    "fetch",\n    "--no-tags",'));
   assert.match(script, /merge\", \"--no-ff\", \"--no-edit\"/);
   assert.ok(script.includes('git(["ls-remote", "--heads", "origin", mainRef, replitRef])'));
