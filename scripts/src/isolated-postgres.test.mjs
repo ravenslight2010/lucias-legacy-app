@@ -22,16 +22,16 @@ for (const outcome of [
     try {
       const bin = path.join(root, "bin");
       mkdirSync(bin);
-      executable(path.join(bin, "pg_config"), `#!/bin/sh\nprintf '%s\\n' '${bin}'\n`);
       executable(path.join(bin, "initdb"), "#!/bin/sh\nmkdir -p \"$2\"\n");
       executable(path.join(bin, "createdb"), "#!/bin/sh\nexit 0\n");
       executable(path.join(bin, "pg_ctl"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FAKE_PG_CTL_LOG\"\nexit 0\n");
 
       const command = [
         `source ${JSON.stringify(helper)}`,
-        "isolated_postgres_prepare lifecycle-test",
-        "ports=$(isolated_postgres_allocate_ports 1)",
-        "isolated_postgres_start lifecycle_test \"$ports\"",
+        "isolated_postgres_resolve_tools() { printf '%s\\t%s\\t%s\\n' \"$FAKE_PG_BIN/initdb\" \"$FAKE_PG_BIN/pg_ctl\" \"$FAKE_PG_BIN/createdb\"; }",
+        "isolated_postgres_prepare lifecycle-test || exit 90",
+        "ports=$(isolated_postgres_allocate_ports 1) || exit 91",
+        "isolated_postgres_start lifecycle_test \"$ports\" || exit 92",
         "printf 'LIFECYCLE_TMP_DIR=%s\\n' \"$ISOLATED_POSTGRES_TMP_DIR\"",
         `exit ${outcome.exitCode}`,
       ].join("; ");
@@ -42,6 +42,7 @@ for (const outcome of [
           ...process.env,
           PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
           TMPDIR: root,
+          FAKE_PG_BIN: bin,
           FAKE_PG_CTL_LOG: path.join(root, "pg-ctl.log"),
         },
       });

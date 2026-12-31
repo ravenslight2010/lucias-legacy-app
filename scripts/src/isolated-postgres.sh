@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 
+isolated_postgres_resolve_tools() {
+  local postgres_tools
+  postgres_tools="$(node --input-type=module -e '
+    import { resolvePostgresTools } from "./scripts/src/postgres-tools.mjs";
+    const tools = resolvePostgresTools();
+    console.log([tools.initdb, tools.pg_ctl, tools.createdb].join("\t"));
+  ')"
+  printf '%s\n' "$postgres_tools"
+}
+
 isolated_postgres_prepare() {
   local prefix="${1:-isolated-postgres}"
   if [[ ! "$prefix" =~ ^[A-Za-z0-9._-]+$ ]]; then
@@ -8,11 +18,7 @@ isolated_postgres_prepare() {
   fi
 
   local postgres_tools
-  postgres_tools="$(node --input-type=module -e '
-    import { resolvePostgresTools } from "./scripts/src/postgres-tools.mjs";
-    const tools = resolvePostgresTools();
-    console.log([tools.initdb, tools.pg_ctl, tools.createdb].join("\t"));
-  ')"
+  postgres_tools="$(isolated_postgres_resolve_tools)"
   read -r ISOLATED_POSTGRES_INITDB ISOLATED_POSTGRES_PG_CTL \
     ISOLATED_POSTGRES_CREATEDB <<<"$postgres_tools"
   for local_tool in "$ISOLATED_POSTGRES_INITDB" "$ISOLATED_POSTGRES_PG_CTL" \
