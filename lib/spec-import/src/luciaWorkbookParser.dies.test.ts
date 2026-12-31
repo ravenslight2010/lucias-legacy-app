@@ -22,4 +22,13 @@ describe("Lucia spec sheet die types", () => {
   it("leaves the die blank when the sheet names none", () => {
     expect(parse("Parbake Crust (Brand Recipe)").dieType).toBeUndefined();
   });
+
+  it.each([
+    'Parbake Crust (Bonici 12")',
+    'Parbake Crust (BONiCi 9")',
+    'Pinsa 12" Crust - Pedone (WBF-1200-R)',
+    'Pedone Crust 7"x12" Oval',
+  ])("gives a pre-made crust no die: %s", (crust) => {
+    expect(parse(crust).dieType).toBeUndefined();
+  });
 });

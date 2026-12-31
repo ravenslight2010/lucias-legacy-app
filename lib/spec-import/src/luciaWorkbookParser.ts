@@ -90,13 +90,13 @@ function parseStickRow(label: string, val: string): { sticks: number; ozPerPizza
 const NAMED_DIE_RE = /\s*[-–—]\s*([a-z][a-z ]*?)\s+dies?\s*(?=\)|$)/i;
 
 function extractDieFromCrustLabel(label: string): string | undefined {
-  // e.g. `Parbake crust (Aldo's recipe - 12" Dies)` or `Parbake Crust (Bonici 9")`
+  // e.g. `Parbake crust (Aldo's recipe - 12" Dies)`
   const dieMatch = label.match(/\b(\d+(?:\.\d+)?)\s*(?:"|''|in(?:ch)?\.?)\s*dies?\b/i);
   if (dieMatch) return `${dieMatch[1]}"`;
   const namedMatch = label.match(NAMED_DIE_RE);
   if (namedMatch) return `${namedMatch[1].trim()} Dies`;
-  const sizeMatch = label.match(/\b(\d+(?:\.\d+)?)\s*(?:"|'')/);
-  if (sizeMatch) return `${sizeMatch[1]}"`;
+  // A size alone (a bought, pre-made crust) is not a die: it never goes
+  // through the press.
   return undefined;
 }
 
