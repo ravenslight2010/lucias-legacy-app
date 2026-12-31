@@ -28,3 +28,31 @@ mtime_ms = 1798346138102
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:1a1a8163-2b25-49f9-b10d-69dff48c5f35/a061fa34-7e93-49c3-8a13-e4506b03640d/a7e8a9f6-12e9-4d6b-9185-637982f210d9"
 storage_version_token = "1798346170475258"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "Ipc-284ASFErWLJO5THS9"
+uri = "file://research/github-branch-divergence/notes.md"
+type = "text"
+title = "Research Notes: GitHub Branch Alignment"
+description = "Research plan and findings on safe branch-sync automation for the local main and GitHub Replit branches."
+logical_id = "7eeac070-15e5-4cd4-b047-af0c9dbeafce"
+content_hash = "sha256:499eb239a2a54c15a6f1d4b9a852bd1b0de5a0a694bb3be93279f90c8a555467"
+size = 2648
+mtime_ms = 1798725178607
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:1a1a8163-2b25-49f9-b10d-69dff48c5f35/7eeac070-15e5-4cd4-b047-af0c9dbeafce/4b558c40-c596-4586-baba-713510e0c8ea"
+storage_version_token = "1798725184029440"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "yI-SKFz2WeHhkyGF-apq9"
+uri = "file://research/github-branch-divergence.md"
+type = "text"
+title = "Research: Keeping GitHub Branches Aligned"
+description = "Evidence-backed recommendation on skills, GitHub settings, monitoring, and safe branch-sync automation."
+logical_id = "93c921ea-a7a4-4fb6-86dd-970b596523d4"
+content_hash = "sha256:31a499d1f51601b865cd076ca38a34f0e5991816e6f306b838da48a7641235e1"
+size = 15805
+mtime_ms = 1798725833610
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:1a1a8163-2b25-49f9-b10d-69dff48c5f35/93c921ea-a7a4-4fb6-86dd-970b596523d4/d2687263-626f-42df-bb73-d8e24dd81cb9"
+storage_version_token = "1798725867238877"
+content_type = "text/markdown"

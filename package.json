@@ -16,6 +16,7 @@
     "build": "pnpm run prepare:publish && pnpm run build:api && pnpm run build:web && pnpm run finalize:build",
     "start": "pnpm --filter @workspace/api-server run start",
     "test:build-identity": "node --test scripts/src/build-source-identity.test.mjs",
+    "check:branch-drift": "node scripts/src/check-branch-drift.mjs --local",
     "check:agent-guide-references": "node scripts/src/validate-agent-guide-references.mjs",
     "check:project-guide-references": "node scripts/src/validate-agent-guide-references.mjs --project-guides",
     "test:agent-guide-references": "node --test scripts/src/validate-agent-guide-references.test.mjs",

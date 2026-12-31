@@ -23,12 +23,138 @@ import {
   browserCiWindowsMatrix,
 } from "./browser-ci-matrix.mjs";
 import { POSTGRES_CI_IMAGE } from "./postgres-ci-image.mjs";
+import {
+  BranchDriftCheckError,
+  checkBranchDrift,
+  formatCountSummary,
+  parseRevListCounts,
+} from "./check-branch-drift.mjs";
 import { renderBrandedChromeSummary } from "./report-branded-chrome.mjs";
 import { renderPlaywrightMobileSummary } from "./report-playwright-mobile.mjs";
 import { startWindowsBrowserPostgresCluster } from "./start-windows-browser-postgres.mjs";
+import "./sync-main-to-replit.test.mjs";
 
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
+
+test("branch drift formatting reports local ahead and behind counts", () => {
+  assert.deepEqual(parseRevListCounts("3\t7\n"), { leftOnly: 3, rightOnly: 7 });
+  assert.equal(
+    formatCountSummary({
+      leftName: "local main",
+      rightName: "origin/main",
+      leftOnly: 3,
+      rightOnly: 7,
+    }),
+    "local main ahead: 3; behind: 7 (origin/main)",
+  );
+});
+
+test("branch drift check fails clearly when a required ref is missing", () => {
+  const git = (args) => {
+    if (args[0] === "fetch") return "";
+    if (
+      args[0] === "rev-parse" &&
+      args[2] === "refs/remotes/origin/Replit^{commit}"
+    ) {
+      throw new Error("unknown revision");
+    }
+    if (args[0] === "rev-parse") return "a".repeat(40);
+    if (args[0] === "rev-list") return "0\t0";
+    throw new Error(`Unexpected git command: ${args.join(" ")}`);
+  };
+
+  assert.throws(
+    () => checkBranchDrift({ mode: "remote", git }),
+    (error) =>
+      error instanceof BranchDriftCheckError &&
+      /Required branch ref is missing or invalid: refs\/remotes\/origin\/Replit/.test(
+        error.message,
+      ),
+  );
+});
+
+test("remote branch drift report includes both SHAs and left-right counts", () => {
+  const calls = [];
+  const shas = new Map([
+    ["refs/remotes/origin/main", "a".repeat(40)],
+    ["refs/remotes/origin/Replit", "b".repeat(40)],
+  ]);
+  const git = (args) => {
+    calls.push(args);
+    if (args[0] === "fetch") return "";
+    if (args[0] === "rev-parse")
+      return shas.get(args[2].replace(/\^\{commit\}$/, ""));
+    if (args[0] === "rev-list") return "4\t9";
+    throw new Error(`Unexpected git command: ${args.join(" ")}`);
+  };
+  const report = checkBranchDrift({ mode: "remote", git });
+
+  assert.match(report, new RegExp(`origin/main: ${"a".repeat(40)}`));
+  assert.match(report, new RegExp(`origin/Replit: ${"b".repeat(40)}`));
+  assert.match(report, /main-only \(ahead of Replit\): 4/);
+  assert.match(report, /Replit-only \(ahead of main\): 9/);
+  assert.deepEqual(calls[0], [
+    "fetch",
+    "--no-tags",
+    "origin",
+    "refs/heads/main:refs/remotes/origin/main",
+    "refs/heads/Replit:refs/remotes/origin/Replit",
+  ]);
+});
+
+test("local pre-sync report includes both local tips and their fetched remotes", () => {
+  const shas = new Map([
+    ["refs/remotes/origin/main", "a".repeat(40)],
+    ["refs/remotes/origin/Replit", "b".repeat(40)],
+    ["refs/heads/main", "c".repeat(40)],
+    ["refs/heads/Replit", "d".repeat(40)],
+  ]);
+  const git = (args) => {
+    if (args[0] === "fetch") return "";
+    if (args[0] === "rev-parse")
+      return shas.get(args[2].replace(/\^\{commit\}$/, ""));
+    if (args[0] === "rev-list")
+      return args[3].startsWith("refs/heads/") ? "2\t1" : "5\t3";
+    throw new Error(`Unexpected git command: ${args.join(" ")}`);
+  };
+  const report = checkBranchDrift({ mode: "local", git });
+
+  assert.match(report, new RegExp(`local main: ${"c".repeat(40)}`));
+  assert.match(report, new RegExp(`origin/main: ${"a".repeat(40)}`));
+  assert.match(report, /local main ahead: 2; behind: 1/);
+  assert.match(report, new RegExp(`local Replit: ${"d".repeat(40)}`));
+  assert.match(report, new RegExp(`origin/Replit: ${"b".repeat(40)}`));
+  assert.match(report, /local Replit ahead: 2; behind: 1/);
+  assert.match(report, /remote main-only \(ahead of Replit\): 5/);
+  assert.match(report, /remote Replit-only \(ahead of main\): 3/);
+});
+
+test("branch drift check fails closed when fetching remote refs fails", () => {
+  assert.throws(
+    () =>
+      checkBranchDrift({
+        mode: "remote",
+        git(args) {
+          if (args[0] === "fetch") throw new Error("synthetic network failure");
+          throw new Error(`Unexpected git command: ${args.join(" ")}`);
+        },
+      }),
+    (error) =>
+      error instanceof BranchDriftCheckError &&
+      /Could not fetch origin\/main and origin\/Replit/.test(error.message),
+  );
+});
+
+test("branch drift workflow is read-only and checks daily, manually, and on branch pushes", () => {
+  const source = read("branch-drift.yml");
+  assert.match(source, /workflow_dispatch:/);
+  assert.match(source, /schedule:\s*\n\s+- cron:/);
+  assert.match(source, /push:\s*\n\s+branches:\s*\n\s+- main\s*\n\s+- Replit/);
+  assert.match(source, /permissions:\s*\n\s+contents: read/);
+  assert.match(source, /check-branch-drift\.mjs --remote/);
+  assert.doesNotMatch(source, /\bgit push\b/);
+});
 
 test("database CI services pull the explicit official Docker Hub PostgreSQL image", () => {
   const databaseWorkflows = new Set([
@@ -78,6 +204,34 @@ test("the PostgreSQL image sync verifies and records the upstream official-image
   assert.match(source, /schedule:/);
 });
 
+test("main-to-Replit sync serializes safe merges and explicitly runs CI after GITHUB_TOKEN pushes", () => {
+  const workflow = read("sync-main-to-replit.yml");
+  const script = readFileSync(new URL("./sync-main-to-replit.mjs", import.meta.url), "utf8");
+  const documentation = readFileSync(new URL("../../docs/main-replit-sync.md", import.meta.url), "utf8");
+
+  assert.match(workflow, /push:\s*\n\s+branches: \["main"\]/);
+  assert.match(workflow, /schedule:\s*\n\s+- cron: "17 \*\/6 \* \* \*"/);
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /concurrency:[\s\S]*?group: sync-main-to-replit[\s\S]*?cancel-in-progress: false/);
+  assert.match(workflow, /permissions:\s*\n\s+actions: write\s*\n\s+contents: write/);
+  assert.match(workflow, /persist-credentials: true/);
+  assert.match(workflow, /GH_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+  assert.match(workflow, /gh workflow run readiness\.yml --repo "\$GH_REPO" --ref Replit/);
+  assert.match(workflow, /does not start ordinary push workflows for a push made with `GITHUB_TOKEN`/);
+  assert.ok(script.includes('git([\n    "fetch",\n    "--no-tags",'));
+  assert.match(script, /merge\", \"--no-ff\", \"--no-edit\"/);
+  assert.ok(script.includes('git(["ls-remote", "--heads", "origin", mainRef, replitRef])'));
+  assert.match(script, /currentMainTip !== mainTip \|\| currentReplitTip !== replitTip/);
+  assert.match(script, /git\", \[\"push\", \"origin\", `HEAD:\$\{replitRef\}`\]/);
+  assert.doesNotMatch(script, /git\", \[\"push\"[^\n]*--force/);
+  assert.match(script, /Replit sync stopped: merge conflict/);
+  assert.match(script, /Replit sync stopped: a remote branch moved/);
+  assert.match(script, /GITHUB_STEP_SUMMARY/);
+  assert.match(documentation, /through a pull request/);
+  assert.match(documentation, /one approving review/);
+  assert.match(documentation, /enforces those rules for administrators/);
+});
+
 test("workflow actions are pinned and pull requests cannot use trusted-target execution", () => {
   for (const name of readdirSync(workflowDirectory).filter((name) => name.endsWith(".yml"))) {
     const source = read(name);
@@ -95,6 +249,12 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
         "CodeQL write access stays scoped to its analysis job",
       );
       assert.match(source, /security-events: write[\s\S]*?packages: read[\s\S]*?actions: read[\s\S]*?contents: read/);
+    } else if (name === "sync-main-to-replit.yml") {
+      assert.match(
+        source,
+        /permissions:\s*\n\s+actions: write\s*\n\s+contents: write/,
+        "The bridge sync needs Actions write to dispatch readiness and Contents write to update Replit",
+      );
     } else {
       assert.match(source, /permissions:\s*\n\s+contents: read/);
     }
