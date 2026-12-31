@@ -1538,18 +1538,25 @@ export type FieldCheckBuildIdentity = {
   revision: string;
   environment: "deployed" | "development" | "unknown";
 };
+export type FieldCheckHardwareConfirmation = {
+  outcome: "success" | "failure" | "incomplete";
+  observedAt: string;
+  deviceCategory: string;
+  buildIdentity: FieldCheckBuildIdentity;
+};
 export type FieldCheckSummary = {
   name: string;
   label: string;
   status: "healthy" | "collecting" | "needs-review" | "unsupported";
   coverage: "never-observed" | "current" | "stale" | "no-success";
-  observedBy: "browser";
+  observedBy: "browser" | "hardware";
   evidence: string;
   expiresHours: number | null;
   lastSuccessfulAt: string | null;
   lastSuccessfulMetrics: Record<string, number> | null;
   lastObservedAt: string | null;
   lastReceiptDelayMs: number | null;
+  lastHardwareConfirmation?: FieldCheckHardwareConfirmation | null;
   recentFailures: FieldCheckFailure[];
   failureCount: number;
   incompleteCount: number;
@@ -1575,6 +1582,17 @@ export const fetchFieldChecks = (filters: GetFieldChecksParams = {}) => {
   if (filters.deviceCategory !== undefined) query.set("deviceCategory", filters.deviceCategory);
   return api<FieldChecksReport>(`/field-checks${query.size ? `?${query}` : ""}`);
 };
+export const confirmHardwareFieldCheck = (input: {
+  checkName: string;
+  checkVersion: string;
+  outcome: "success" | "failure" | "incomplete";
+  observedAt: string;
+  deviceCategory: string;
+}) =>
+  api<{ accepted: number; duplicate: number }>("/field-checks/hardware-confirmations", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 export const fetchUnreviewedIncidentCount = () =>
   api<{ count: number }>("/incidents/unreviewed-count");
 export const fetchActionableIncidentCount = () => api<{ count: number }>("/incidents/actionable-count");
@@ -1590,3 +1608,102 @@ export const markIncidentReviewed = (id: string) =>
   api<Incident>(`/incidents/${encodeURIComponent(id)}/review`, { method: "POST" });
 export const markIncidentResolved = (id: string) =>
   api<Incident>(`/incidents/${encodeURIComponent(id)}/resolve`, { method: "POST" });
+
+export type AnomalySeverity = "low" | "medium" | "high";
+export type AnomalyRunInput = {
+  brand: string;
+  flavor: string;
+  casesPlanned: number;
+  casesProduced: number;
+  downtimeMinutes: number;
+  stoppageCount: number;
+};
+export type AnomalyResult = {
+  anomalies: Array<{
+    severity: AnomalySeverity;
+    runLabel: string;
+    description: string;
+  }>;
+  checkedRuns: number;
+  baselineRuns: number;
+  note?: string;
+};
+
+export type ScheduleRunInput = {
+  id: string;
+  label: string;
+  brand: string;
+  flavor: string;
+  allergen: string;
+  dieType?: string;
+};
+export type ScheduleRuleInput = {
+  id: string;
+  name: string;
+  type: "sequence";
+  enforcement: "flexible" | "strict";
+  enabled: boolean;
+  attribute?: string;
+  before?: string;
+  after?: string;
+};
+export type ScheduleOptimizeResult = {
+  order: string[];
+  changed: boolean;
+  improved: boolean;
+  before: {
+    allergenViolations: number;
+    ruleViolations: number;
+    changeovers: number;
+  };
+  after: {
+    allergenViolations: number;
+    ruleViolations: number;
+    changeovers: number;
+  };
+  note?: string;
+};
+
+export type IncidentCluster = {
+  theme: string;
+  rootCauseHypothesis: string;
+  recommendedAction: string;
+  severity: "low" | "medium" | "high";
+  incidentIds: string[];
+  incidentCount: number;
+};
+export type IncidentClustersResult = {
+  clusters: IncidentCluster[];
+  totalIncidents: number;
+  generatedAt: number;
+  note?: string;
+  evidence: {
+    windowDays: number;
+    sampleCount: number;
+    platforms: string[];
+    builds: string[];
+    screens: string[];
+    confidence: "limited" | "moderate" | "strong";
+  };
+};
+
+export const requestAnomalies = (today: AnomalyRunInput[], history: AnomalyRunInput[]) =>
+  api<AnomalyResult>("/operations-insights/anomalies", {
+    method: "POST",
+    body: JSON.stringify({ today, history }),
+  });
+
+export const requestIncidentClusters = (lookbackDays = 30) =>
+  api<IncidentClustersResult>("/operations-insights/incident-patterns", {
+    method: "POST",
+    body: JSON.stringify({ lookbackDays }),
+  });
+
+export const requestScheduleOptimize = (
+  runs: ScheduleRunInput[],
+  rules: ScheduleRuleInput[] = [],
+) =>
+  api<ScheduleOptimizeResult>("/operations-insights/schedule-order", {
+    method: "POST",
+    body: JSON.stringify({ runs, rules }),
+  });

@@ -40,6 +40,11 @@ export const BROWSER_CI_LANES = [
   { lane: "focused-startup-reload", config: "run-startup", browsers: "webkit", browser_cache: "webkit", projects: ["desktop-webkit"], grep: "reload preserves a started Run while its Sauce chunk is held in desktop WebKit" },
   { lane: "smoke", config: "smoke", browsers: "chromium", browser_cache: "chromium" },
   { lane: "field-checks", config: "field-checks", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
+  { lane: "import-gold-apply", config: "import-gold", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "import-gold-ordinary", config: "import-gold-ordinary", browsers: "chromium", browser_cache: "chromium" },
+  { lane: "import-gold-approvals", config: "import-gold-approvals", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
+  { lane: "import-gold-lab", config: "import-gold-lab", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
+  { lane: "feature-review", config: "feature-review", browsers: "chromium webkit", browser_cache: "chromium-webkit" },
   { lane: "google-chrome", config: "chrome-ci", browsers: "chrome", browser_cache: "chrome" },
 ];
 
@@ -257,7 +262,10 @@ export function browserCiMatrix(scope = "all") {
 export function browserCiWindowsMatrix(scope = "all") {
   return {
     include: browserCiMatrix(scope).include.filter(
-      (lane) => lane.config !== "chrome-ci" && lane.config !== "csp-production",
+      (lane) => lane.config !== "chrome-ci" &&
+        lane.config !== "csp-production" &&
+        !lane.config.startsWith("import-gold") &&
+        lane.config !== "feature-review",
     ),
   };
 }

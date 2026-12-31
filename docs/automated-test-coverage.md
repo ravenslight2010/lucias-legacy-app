@@ -91,6 +91,7 @@ baseline, including restored shared-builder and tooling tests.
 | Shared domain logic | Every shared package with a test command, live calculation, inventory, matching and aliases | `ci.yml` |
 | Importers | Available synthetic spec, dough/sauce, cheese, premix, shipping, schedule and reconciliation unit tests; API/import persistence tests | `ci.yml` |
 | Import review and application | Audited import review/dialogs, authority checks and ordinary importer browser specs | `playwright.yml` |
+| Import Gold, run insights, and incident review | Synthetic opt-in Gold capture and approvals, responsive retention screens, advisory run suggestions, and incident/field-evidence review | Dedicated Chromium/WebKit lanes in `playwright.yml` |
 | Database and auth | Disposable PostgreSQL API integration tests, role boundaries, session/security tests | `ci.yml` |
 | Sync and data loss | Dedicated server convergence tests plus browser recovery, lifecycle and authority lanes | Both CI and Playwright |
 | Browser engines | Full 243-case Chromium and Playwright WebKit contracts on Linux and Windows; focused authenticated WebKit journeys; Firefox desktop/narrow lifecycle and reconnect journeys | `playwright.yml` |
@@ -110,6 +111,14 @@ smaller set written for the unrelated application. The new Firefox lane reuses
 the real authenticated lifecycle/reconnect/report tests rather than mocking
 those app behaviors. Narrow Firefox is responsive desktop-engine emulation,
 not a claim of physical Firefox Android support.
+
+Import Gold browser tests keep real-source capture disabled. The local evaluator
+points to an unavailable loopback port, so the assigned scoring test verifies
+safe failure without contacting an external provider. The provider-success test
+remains explicitly skipped unless a separately approved private evaluator is
+configured; source-bound capture also remains skipped until the UI can select a
+verified approval tied to the reviewed input. Neither skip is evidence that a
+real provider or capture integration passed.
 
 The phone and reduced-motion mixed-engine configs also stop passing the
 Chromium executable to WebKit through their global launch options. Regression
@@ -229,6 +238,7 @@ The only remaining test-level skip gates in browser/importer `.spec.ts` and
 | `e2e/run-live-status-recovery.spec.ts` | The scenario runs in phone-sized Chromium emulation and the full browser projects. | Full Chromium and WebKit; isolated phone recovery config. |
 | `e2e/run-startup-slow-network.spec.ts` | One reload case is desktop WebKit-specific. | `focused-startup-reload` selects only `desktop-webkit` and greps for that case. |
 | `e2e/task3494-audited-import.spec.ts` | This authenticated importer journey is a single-engine regression. | `audited-import` selects Chromium. |
+| `e2e/import-gold-apply.spec.ts` | The private evaluator needs a separately approved endpoint; real-source capture needs an approval bound to the reviewed input. | Unavailable local scoring and ordinary no-capture imports run in dedicated lanes; neither skipped path counts as a pass. |
 | `src/workbookPreparationAudit.test.ts` | This opt-in qualification depends on a private workbook corpus, not deterministic regression behavior. | Deliberately outside automated regression; related import behavior runs with synthetic fixtures. |
 
 Cases marked `@focused-only` have dedicated CI assignments:

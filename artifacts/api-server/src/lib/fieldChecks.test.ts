@@ -4,8 +4,11 @@ import {
   FIELD_CHECK_MAX_CLOCK_SKEW_MS,
   deriveFieldCheckStatus,
   deriveFieldCheckCoverage,
+  HARDWARE_CHECK_VERSION,
   FIELD_CHECK_CATALOG,
+  hardwareConfirmationObservation,
   validateFieldCheckBatch,
+  validateHardwareConfirmation,
   fieldCheckFiltersSchema,
 } from "./fieldChecks";
 
@@ -38,6 +41,16 @@ describe("field-check contract", () => {
       expect(validateAtOffset(-FIELD_CHECK_MAX_CLOCK_SKEW_MS - 1)).toBe(false);
       expect(validateAtOffset(FIELD_CHECK_MAX_CLOCK_SKEW_MS + 1)).toBe(false);
 
+      const validateHardwareAtOffset = (offsetMs: number) => validateHardwareConfirmation({
+        checkName: "touch-accuracy",
+        checkVersion: HARDWARE_CHECK_VERSION,
+        outcome: "success",
+        observedAt: new Date(now + offsetMs).toISOString(),
+        deviceCategory: "android-tablet",
+      }).ok;
+      expect(validateHardwareAtOffset(-FIELD_CHECK_MAX_CLOCK_SKEW_MS)).toBe(true);
+      expect(validateHardwareAtOffset(FIELD_CHECK_MAX_CLOCK_SKEW_MS)).toBe(true);
+      expect(validateHardwareAtOffset(FIELD_CHECK_MAX_CLOCK_SKEW_MS + 1)).toBe(false);
     } finally {
       vi.useRealTimers();
     }
@@ -218,6 +231,13 @@ describe("field-check contract", () => {
       actionable: true,
       now,
     })).toBe("needs-review");
+    expect(deriveFieldCheckStatus({
+      observedBy: "hardware",
+      expiresHours: null,
+      lastSuccessfulAt: null,
+      actionable: false,
+      now,
+    })).toBe("unsupported");
     expect(FIELD_CHECK_INCOMPLETE_REVIEW_THRESHOLD).toBe(3);
   });
 
@@ -258,6 +278,54 @@ describe("field-check contract", () => {
       .toBe("Reload startup");
     expect(FIELD_CHECK_CATALOG.find((check) => check.name === "stale-deployment-recovery")?.evidence)
       .toContain("different build");
+    for (const name of ["orientation-layout", "safe-area-clearance", "camera-file-selection", "update-handoff"]) {
+      expect(FIELD_CHECK_CATALOG.find((check) => check.name === name)).toMatchObject({
+        observedBy: "hardware",
+        expiresHours: 720,
+      });
+    }
   });
 
+  it("accepts only bounded, current hardware confirmations", () => {
+    const confirmation = {
+      checkName: "touch-accuracy",
+      checkVersion: HARDWARE_CHECK_VERSION,
+      outcome: "success",
+      observedAt: new Date().toISOString(),
+      deviceCategory: "android-tablet",
+    };
+    const valid = validateHardwareConfirmation(confirmation);
+    expect(valid.ok).toBe(true);
+    expect(validateHardwareConfirmation({ ...confirmation, notes: "free form" }).ok).toBe(false);
+    expect(validateHardwareConfirmation({ ...confirmation, deviceCategory: "desktop-chrome" }).ok).toBe(false);
+    expect(validateHardwareConfirmation({ ...confirmation, deviceCategory: "iphone" }).ok).toBe(true);
+    if (valid.ok) {
+      expect(hardwareConfirmationObservation(valid.data, {
+        appBuildId: "unknown", revision: "unknown", environment: "unknown",
+      })).toMatchObject({
+        ...confirmation,
+        appBuild: "hardware-protocol",
+        metrics: {},
+        buildIdentity: { appBuildId: "unknown", revision: "unknown", environment: "unknown" },
+      });
+    }
+  });
+
+  it("distinguishes confirmed and failed hardware evidence from unsupported", () => {
+    const now = Date.now();
+    expect(deriveFieldCheckStatus({
+      observedBy: "hardware",
+      expiresHours: null,
+      lastSuccessfulAt: new Date(now),
+      actionable: false,
+      now,
+    })).toBe("healthy");
+    expect(deriveFieldCheckStatus({
+      observedBy: "hardware",
+      expiresHours: null,
+      lastSuccessfulAt: null,
+      actionable: true,
+      now,
+    })).toBe("needs-review");
+  });
 });

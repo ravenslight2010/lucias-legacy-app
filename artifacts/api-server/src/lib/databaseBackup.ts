@@ -64,7 +64,10 @@ export async function restoreFromArchive(
     await new Promise((resolve) => setTimeout(resolve, drainMs));
     return await withTempDir(async (directory) => {
       const input = path.join(directory, "restore.pgdump.enc");
-      await writeFile(input, archive, { mode: 0o600 });
+      // Request bytes are intentionally staged only in this server-generated
+      // private directory; the restore tool authenticates them before use.
+      // codeql[js/http-to-file-access]
+      await writeFile(input, archive, { mode: 0o600, flag: "wx" });
       const { ok, stdout } = await run("postgres-app-restore.mjs", [input], passphrase);
       if (ok) return null;
       try {

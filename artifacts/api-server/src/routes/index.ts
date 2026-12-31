@@ -130,6 +130,11 @@ export const readAuthorizationInventory: readonly ReadAuthorization[] = [
     "/sync/conflict-stats", "/manager-action-queue",
     "/profile-data/health-workspace",
     "/ai-memory/health-check", "/background-operations/diagnostics",
+    "/import-gold/config", "/import-gold/cases", "/import-gold/export.jsonl",
+    "/import-gold/synthetic-review", "/import-gold/cleanup-cases",
+  ]),
+  ...reads(["manage-staff", "manage-qc"], "any", "scoped", [
+    "/import-gold/approvals", "/import-gold/retention",
   ]),
   ...reads(["manage-staff"], "all", "live-only", ["/sync/health", "/health/diagnostics"]),
   ...reads(["edit-production-rules"], "all", "live-only", ["/host-update"]),
@@ -295,17 +300,29 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
   ...writes("per-user", "scoped", "allowed", undefined, [
     "POST /web-push/subscriptions", "DELETE /web-push/subscriptions/:id",
   ]),
+  {
+    method: "POST", path: "/field-checks/hardware-confirmations",
+    ownership: "manager-only", scope: "scoped", sandbox: "allowed",
+    managerRole: true, capabilities: ["review-incidents"], capabilityMatch: "all",
+  },
   ...writes("floor-operational", "scoped", "allowed", undefined, [
     "POST /completed-history", "POST /field-checks/observations",
     "POST /inventory/consume-sauce-barrel", "POST /inventory/consume",
-    "POST /inventory/waste-insight",
+    "POST /inventory/waste-insight", "POST /run-suggestions/observe",
     "POST /supervisor-pin/verify", "POST /supervisor-pin/renew", "POST /supervisor-pin/end",
+    "POST /run-suggestions/follow-up",
     "POST /sync/operational-intents", "POST /sync/manual-section",
     "POST /sync/station-activity",
     "POST /sync/auto-track/claim", "POST /sync/e2e/auto-track-tick", "PUT /sync/today",
+    "POST /cycle-count-schedules/:id/mark-counted",
     "POST /operations-insights/spec-reconciliation", "POST /ai/spec-reconcile",
     "POST /operations-insights/mix-reconciliation", "POST /ai/mix-reconcile",
     "POST /operations-insights/recap", "POST /ai/summary",
+    "POST /operations-insights/anomalies", "POST /ai/anomalies",
+    "POST /operations-insights/schedule-order", "POST /ai/schedule-optimize",
+  ]),
+  ...writes("capability-gated", "scoped", "allowed", "use-ai-tools", [
+    "POST /run-suggestions/update",
   ]),
   ...writes("capability-gated", "scoped", "allowed", "manage-profiles", [
     "PATCH /brand-profiles/:key/clear-slot", "POST /brand-profiles", "DELETE /brand-profiles",
@@ -314,7 +331,7 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "POST /merge-aliases", "POST /denied-merges", "DELETE /denied-merges", "POST /merged-away", "DELETE /merged-away",
   ]),
   ...writes("capability-gated", "scoped", "allowed", "manage-inventory", [
-    
+    "POST /cycle-count-schedules", "DELETE /cycle-count-schedules",
     "POST /die-line-defaults", "DELETE /die-line-defaults", "POST /die-types", "POST /die-types/delete",
     "POST /ingredients", "DELETE /ingredients", "POST /ingredients/merge",
     "POST /freezer-pull-items", "DELETE /freezer-pull-items", "POST /freezer-surplus", "PUT /freezer-surplus/allocations/:runId",
@@ -360,6 +377,7 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
   ]),
   ...writes("capability-gated", "scoped", "allowed", "review-incidents", [
     "POST /incidents/:id/review", "PATCH /incidents/:id/workflow", "POST /incidents/:id/resolve",
+    "POST /operations-insights/incident-patterns", "POST /ai/incident-clusters",
   ]),
   ...writes("floor-operational", "scoped", "allowed", undefined, ["POST /incidents"]),
   ...writes("capability-gated", "scoped", "allowed", "edit-production-rules", [
@@ -383,7 +401,30 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "PATCH /manager-action-queue/:id", "POST /sync/reset",
     "POST /profile-data/health-check/apply",
     "POST /profile-data/health-check/batches/:batchId/undo", "POST /ai-memory/health-check/apply",
+    "PATCH /import-gold/cases/:id/exclusion", "DELETE /import-gold/cases/:id",
+    "POST /import-gold/score", "PATCH /import-gold/local-scoring",
+    "POST /import-gold/synthetic-apply",
   ]),
+  {
+    method: "POST", path: "/import-gold/retention/:caseId/verification",
+    ownership: "capability-gated", scope: "scoped", sandbox: "allowed",
+    capabilities: ["manage-staff", "manage-qc"], capabilityMatch: "any",
+  },
+  {
+    method: "DELETE", path: "/import-gold/cleanup-cases/:id",
+    ownership: "capability-gated", scope: "scoped", sandbox: "allowed",
+    capabilities: ["manage-staff"], capabilityMatch: "all",
+  },
+  {
+    method: "POST", path: "/import-gold/approvals",
+    ownership: "capability-gated", scope: "scoped", sandbox: "allowed",
+    capabilities: ["manage-staff", "manage-qc"], capabilityMatch: "any",
+  },
+  ...["verification", "revocation"].map((operation): MutationAuthorization => ({
+    method: "POST", path: `/import-gold/approvals/:id/${operation}`,
+    ownership: "capability-gated", scope: "scoped", sandbox: "allowed",
+    capabilities: ["manage-staff", "manage-qc"], capabilityMatch: "any",
+  })),
   {
     method: "POST", path: "/import-history", ownership: "capability-gated", scope: "scoped", sandbox: "allowed",
     capabilities: ["manage-profiles", "manage-inventory"], capabilityMatch: "any",

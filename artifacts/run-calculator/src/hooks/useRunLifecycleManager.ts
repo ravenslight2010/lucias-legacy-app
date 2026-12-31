@@ -92,6 +92,12 @@ export function useRunLifecycleManager(deps: {
   operationalCanonicalRevisionRef?: MutableRefObject<number>;
   operationalIntentBlocksLifecycle?: (runId: string) => boolean;
   syncWritePending?: () => boolean;
+  reportRunInsightsAfterFinalize?: (
+    endedRuns: RunMeta[],
+    todayRuns: RunMeta[],
+    signal?: AbortSignal,
+  ) => Promise<void>;
+  getRunInsightsSignal?: () => AbortSignal | undefined;
 }) {
   const [pauseDecisionRunId, setPauseDecisionRunId] = useState<string | null>(null);
   const pauseDecisionPauseIdRef = useRef<string | null>(null);
@@ -572,6 +578,9 @@ export function useRunLifecycleManager(deps: {
     deps.setDayState(next);
     deps.saveDayState(next);
     deps.schedulePush(next, 0);
+    if (autoEnded.length > 0 && deps.reportRunInsightsAfterFinalize) {
+      void deps.reportRunInsightsAfterFinalize(autoEnded, runs, deps.getRunInsightsSignal?.()).catch(() => {});
+    }
   });
   startRunRef.current = startRun;
 
@@ -948,6 +957,14 @@ export function useRunLifecycleManager(deps: {
     } else deps.setActiveStopId(null);
     deps.setConfirmDeleteStopId(null);
     deps.schedulePush(next, 0);
+    const finalizedRun = next.runs.find((run) => run.id === activeRun.id);
+    if (finalizedRun && deps.reportRunInsightsAfterFinalize) {
+      void deps.reportRunInsightsAfterFinalize(
+        [finalizedRun],
+        next.runs,
+        deps.getRunInsightsSignal?.(),
+      ).catch(() => {});
+    }
   });
   endRunRef.current = endRun;
 

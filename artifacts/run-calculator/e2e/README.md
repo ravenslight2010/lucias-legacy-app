@@ -39,6 +39,11 @@ certificate in Ubuntu's trust store. The lane remains required in readiness.
 | `playwright.webkit.config.ts` | bounded cross-browser release signal | runs only `release-webkit-smoke.spec.ts` in Desktop Safari/WebKit: authentication/current-run lifecycle, failed sync pull recovery, and manager report preview; retains revision-bound JSON evidence |
 | `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the current 243-case CI inventory, with independent four-shard assignments, database services, HTML/JSON reports, and failure artifacts |
 | `playwright.chrome-ci.config.ts` | branded Google Chrome browser check | records Chrome Stable version and runner identity separately from bundled Playwright Chromium |
+| `playwright.import-gold.config.ts` | safe Import Gold local-scoring failure | keeps real-source capture off and points local scoring at an unavailable loopback endpoint |
+| `playwright.import-gold-ordinary.config.ts` | ordinary importer regression | verifies the same synthetic workbook path with Import Gold explicitly disabled |
+| `playwright.import-gold-approvals.config.ts` | Gold Lab approval lifecycle | runs manager approval, role, persistence, and responsive checks in Chromium and WebKit |
+| `playwright.import-gold-lab.config.ts` | Gold Lab responsive and retention flows | runs the complete retention/cleanup panel suite at desktop, phone, and tablet sizes in Chromium and WebKit |
+| `playwright.feature-review.config.ts` | operational feature regressions | runs run-insights and AI-outage reviewability in Chromium and WebKit |
 
 The phone and PWA configs intentionally do not extend the main config. This
 prevents destructive live-day setup from being inherited by independent layout
@@ -380,7 +385,7 @@ Manual dispatch supports
 `suite: webkit-calibration`, `suite: full-browsers` (all eight full-engine
 shards), or `suite: webkit` (all four full-WebKit shards), plus
 `cold_browser_cache: true` to bypass browser restoration. Routine CI retains
-all 38 lanes. Current cold- and warm-cache coverage, reliability, timing, and
+all 43 lanes. Current cold- and warm-cache coverage, reliability, timing, and
 remaining parity findings are recorded in
 [`docs/full-webkit-ci-evidence.md`](../../../docs/full-webkit-ci-evidence.md).
 

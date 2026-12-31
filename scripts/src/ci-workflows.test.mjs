@@ -895,8 +895,8 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.match(source, /matrix\.lane == 'chromium-1'/);
   assert.match(source, /Select complete lanes for this run/);
   assert.match(source, /browser-ci-matrix\.mjs/);
-  assert.equal(BROWSER_CI_LANES.length, 38);
-  assert.equal(new Set(BROWSER_CI_LANES.map((lane) => lane.lane)).size, 38);
+  assert.equal(BROWSER_CI_LANES.length, 43);
+  assert.equal(new Set(BROWSER_CI_LANES.map((lane) => lane.lane)).size, 43);
   const windowsLanes = browserCiWindowsMatrix("all").include;
   assert.equal(windowsLanes.length, 36);
   assert.ok(windowsLanes.some((lane) => lane.config === "ci"));
@@ -904,6 +904,27 @@ test("browser shards retain isolated data and safe failure evidence", () => {
   assert.ok(windowsLanes.some((lane) => lane.config === "firefox"));
   assert.ok(!windowsLanes.some((lane) => lane.config === "chrome-ci"));
   assert.ok(!windowsLanes.some((lane) => lane.config === "csp-production"));
+  assert.ok(!windowsLanes.some((lane) => lane.config.startsWith("import-gold")));
+  assert.ok(!windowsLanes.some((lane) => lane.config === "feature-review"));
+  assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === "import-gold-apply"), {
+    lane: "import-gold-apply", config: "import-gold", browsers: "chromium", browser_cache: "chromium",
+  });
+  assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === "import-gold-ordinary"), {
+    lane: "import-gold-ordinary", config: "import-gold-ordinary",
+    browsers: "chromium", browser_cache: "chromium",
+  });
+  assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === "import-gold-approvals"), {
+    lane: "import-gold-approvals", config: "import-gold-approvals",
+    browsers: "chromium webkit", browser_cache: "chromium-webkit",
+  });
+  assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === "import-gold-lab"), {
+    lane: "import-gold-lab", config: "import-gold-lab",
+    browsers: "chromium webkit", browser_cache: "chromium-webkit",
+  });
+  assert.deepEqual(BROWSER_CI_LANES.find((lane) => lane.lane === "feature-review"), {
+    lane: "feature-review", config: "feature-review",
+    browsers: "chromium webkit", browser_cache: "chromium-webkit",
+  });
   assert.deepEqual(
     windowsLanes.find((lane) => lane.lane === "home-opening")?.projects,
     ["desktop-chromium", "phone-chromium"],
@@ -913,11 +934,11 @@ test("browser shards retain isolated data and safe failure evidence", () => {
     "../../artifacts/run-calculator/e2e/README.md", import.meta.url,
   ), "utf8");
   assert.match(browserGuide, /current 243-case CI inventory/);
-  assert.match(browserGuide, /Routine CI retains\s+all 38 lanes/);
+  assert.match(browserGuide, /Routine CI retains\s+all 43 lanes/);
   assert.match(browserGuide, /full four-shard Playwright Chromium and WebKit suites cover Linux and\s+Windows/);
   assert.match(browserGuide, /Focused Firefox desktop and narrow-screen lifecycle\/reconnect lanes run on both\s+operating systems/);
   assert.match(browserGuide, /no physical Android\/iOS device endpoint/);
-  assert.doesNotMatch(browserGuide, /same 241-case CI inventory|all 37 lanes/);
+  assert.doesNotMatch(browserGuide, /same 241-case CI inventory|all 37 lanes|all 38 lanes|all 42 lanes/);
   assert.match(source, /windows_matrix: \$\{\{ steps\.lanes\.outputs\.windows_matrix \}\}/);
   assert.match(source, /runs-on: windows-latest/);
   assert.match(source, /matrix: \$\{\{ fromJSON\(needs\.browser-matrix\.outputs\.windows_matrix\) \}\}/);

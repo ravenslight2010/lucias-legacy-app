@@ -60,6 +60,13 @@ export const playwrightBaseConfig: PlaywrightTestConfig = {
     "reduced-motion.spec.ts",
     "webkit-https.spec.ts",
     "recipe-picker-webkit.spec.ts",
+    // Feature workflows use explicit disposable-server environments and
+    // dedicated cross-engine lanes rather than the fixed 243-case inventory.
+    "ai-outage-reviewability.spec.ts",
+    "import-gold-apply.spec.ts",
+    "import-gold-approvals-authenticated.spec.ts",
+    "import-gold-lab-responsive.spec.ts",
+    "run-insights.spec.ts",
   ],
   // Device-shaped layout and installability checks run through browser
   // emulation. Keep focused regressions outside the fixed full-browser

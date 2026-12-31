@@ -14,6 +14,7 @@ export const HOME_TABS = [
   "inventory",
   "mixes",
   "quality",
+  "incidents",
   "staff",
   "summary",
 ] as const;
@@ -40,9 +41,8 @@ function resetPageScroll(): void {
 function loadHashTab(): HomeTab | null {
   if (typeof window === "undefined") return null;
   const hash = window.location.hash;
-  return hash === "#sync-diagnostics" || hash === "#incidents" || hash.startsWith("#incidents/")
-    ? "summary"
-    : null;
+  if (/^#incidents(?:\/|$)/.test(hash)) return "incidents";
+  return hash === "#sync-diagnostics" ? "summary" : null;
 }
 
 function loadInitialTab(): HomeTab {

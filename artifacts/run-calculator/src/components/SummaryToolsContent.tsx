@@ -6,10 +6,14 @@ import ManagerActionQueue from "./ManagerActionQueue";
 import { actionQueueDestination } from "../actionQueue";
 import ShiftHandoffDigest from "./ShiftHandoffDigest";
 import { buildDaySummaryInput, buildWeekSummaryInput } from "../aiSummary";
+import { buildAnomalyInput } from "../aiAnomaly";
+import { buildScheduleInput } from "../aiSchedule";
+import type { ProductionRule } from "@workspace/production-rules";
 import { loadRunValues } from "../storage";
 import { todayStr } from "../utils";
 import CanonicalRunViewCard from "./CanonicalRunViewCard";
 import BackgroundOperationWarning from "./BackgroundOperationWarning";
+import OperationsInsights from "./OperationsInsights";
 
 // Memo'd manager "Operations desk" tools header extracted from home.tsx
 // (refactor step 5). Renders nothing for non-managers. Subscribes to the
@@ -19,9 +23,40 @@ export default memo(function SummaryToolsContent() {
   const {
     isManager, history, dayState, currentRunId, form,
     setActiveTab, setManageCategory, setShowManageDialog,
+    productionRules, applyOptimizedScheduleOrder,
   } = useHomeTabCtx();
   const [reportDetailsOpen, setReportDetailsOpen] = useState(false);
   const reportDisclosureId = useId();
+  const runValues = (run: any) =>
+    run.id === currentRunId ? form.getValues() : loadRunValues(run.id);
+  const buildAnomaly = () =>
+    buildAnomalyInput({
+      date: todayStr(),
+      nowMs: Date.now(),
+      runs: dayState.runs,
+      runValues,
+      history,
+      runValuesForHistory: (day: any, run: any) => day.runValues?.[run.id] ?? loadRunValues(run.id),
+    });
+  const buildSchedule = () => ({
+    runs: buildScheduleInput({
+      nowMs: Date.now(),
+      runs: dayState.runs.filter((run: any) => !run.startedAt && !run.endedAt),
+      runValues,
+    }),
+    rules: (productionRules as ProductionRule[])
+      .filter((rule) => rule.type === "sequence")
+      .map((rule) => ({
+        id: rule.id,
+        name: rule.name,
+        type: "sequence" as const,
+        enforcement: rule.enforcement,
+        enabled: rule.enabled,
+        ...(rule.attribute ? { attribute: rule.attribute } : {}),
+        ...(rule.before ? { before: rule.before } : {}),
+        ...(rule.after ? { after: rule.after } : {}),
+      })),
+  });
 
   if (!isManager) return null;
 
@@ -58,6 +93,50 @@ export default memo(function SummaryToolsContent() {
                         setShowManageDialog(true);
                       }}
                     />
+                    <details
+                      className="mt-3 rounded-xl border border-border/50 bg-card/40"
+                      data-testid="summary-operations-insights"
+                    >
+                      <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold">
+                        Operational insights
+                        <span className="ml-2 text-xs font-normal text-muted-foreground">
+                          Recap, anomalies, and an optional schedule order
+                        </span>
+                      </summary>
+                      <div className="border-t border-border/40 p-3">
+                        <OperationsInsights
+                          buildSummary={(scope) =>
+                            scope === "week"
+                              ? buildWeekSummaryInput({
+                                  date: todayStr(),
+                                  nowMs: Date.now(),
+                                  history: [
+                                    ...history,
+                                    {
+                                      date: todayStr(),
+                                      runs: dayState.runs,
+                                      runValues: Object.fromEntries(
+                                        dayState.runs.map((run: any) => [run.id, runValues(run)]),
+                                      ),
+                                    },
+                                  ],
+                                  runValuesForHistory: (day, run) => day.runValues?.[run.id],
+                                })
+                              : buildDaySummaryInput({
+                                  date: todayStr(),
+                                  nowMs: Date.now(),
+                                  runs: dayState.runs,
+                                  runValues,
+                                })
+                          }
+                          buildAnomaly={buildAnomaly}
+                          buildSchedule={buildSchedule}
+                          onApplySchedule={(order, runs) =>
+                            applyOptimizedScheduleOrder(order, runs.map((run) => run.id))
+                          }
+                        />
+                      </div>
+                    </details>
                     <div className="mt-3 rounded-xl border border-border/50 bg-card/40" data-testid="summary-report-disclosure">
                       <button
                         id={`${reportDisclosureId}-toggle`}

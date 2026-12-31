@@ -5,6 +5,7 @@ import ErrorBoundary from "../components/ErrorBoundary";
 import type { QcWorkflowTabProps } from "../components/QcWorkflowTab";
 
 const LazyQcWorkflowTab = lazy(() => import("../components/QcWorkflowTab"));
+const LazyIncidentsTab = lazy(() => import("../components/IncidentsTab"));
 
 function QcTabFallback() {
   return (
@@ -24,6 +25,16 @@ function DeferredQcSurface({ children }: { children: ReactNode }) {
 
 export function QcDepartment({ children }: { children: ReactNode }) {
   return <DepartmentBoundary name="qc">{children}</DepartmentBoundary>;
+}
+
+export function QcIncidentsSurface() {
+  return (
+    <QcDepartment>
+      <DeferredQcSurface>
+        <LazyIncidentsTab />
+      </DeferredQcSurface>
+    </QcDepartment>
+  );
 }
 
 export function QcQualitySurface(props: QcWorkflowTabProps) {

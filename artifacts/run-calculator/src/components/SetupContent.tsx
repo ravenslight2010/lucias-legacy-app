@@ -2,6 +2,7 @@ import { memo } from "react";
 import { AlertTriangle, ChevronDown, Package, Settings } from "lucide-react";
 import { useSetupTabCtx } from "../contexts/SetupTabCtx";
 import FillMissingPanel from "./FillMissingPanel";
+import RunInsightsCard from "./RunInsightsCard";
 import { NumField } from "./NumField";
 import { detectAppSlotConflicts } from "@workspace/setup-math-check";
 import {
@@ -73,6 +74,8 @@ export default memo(function SetupContent() {
     currentRun,
     doughSubTab,
     commitMissingField,
+    applyRunSuggestion,
+    getRunSuggestionAcceptWarning,
   } = useSetupTabCtx();
   return (
     <>
@@ -102,6 +105,16 @@ export default memo(function SetupContent() {
                     onCommit={commitMissingField}
                   />
                 </div>
+                {isManager && currentRun && (currentRun.brand || currentRun.flavor) && (
+                  <div className="mb-4">
+                    <RunInsightsCard
+                      brand={currentRun.brand ?? ""}
+                      flavor={currentRun.flavor ?? ""}
+                      onAccept={applyRunSuggestion}
+                      getAcceptWarning={getRunSuggestionAcceptWarning}
+                    />
+                  </div>
+                )}
 
                 {/* Packaging Settings */}
                 <details className="group rounded-xl border border-border/50 bg-card/60 shadow-md overflow-hidden mb-4">
