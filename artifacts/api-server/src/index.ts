@@ -1,3 +1,4 @@
+import { startRunStateReporter } from "./lib/hostUpdate";
 import app from "./app";
 import { logger } from "./lib/logger";
 import { seedRoles } from "./lib/roles";
@@ -78,6 +79,7 @@ let stopServerJobWorker: (() => void) | undefined;
 let stopWebPushAlertScheduler: (() => void) | undefined;
 let stopDailyRolloverScheduler: (() => void) | undefined;
 let stopAuthRetentionScheduler: (() => void) | undefined;
+let stopRunStateReporter: (() => void) | undefined;
 let stopImportSourceRetentionScheduler: (() => void) | undefined;
 let stopIdentitySequenceHealthScheduler: (() => void) | undefined;
 let stopDatabaseCapacityCollection: (() => void) | undefined;
@@ -145,6 +147,8 @@ async function startServer(): Promise<void> {
     stopCapacityTelemetryHeartbeat?.();
     stopCapacityTelemetryHeartbeat = undefined;
     stopSyncOutboxFanout();
+    stopRunStateReporter?.();
+    stopRunStateReporter = undefined;
     stopLocalHttpsAdvertisement?.();
     stopLocalHttpsAdvertisement = undefined;
     // Ends diagnostics only; never aborts work, releases clients, or changes leases.
@@ -276,6 +280,7 @@ async function initializeStartup(startedAt: number): Promise<void> {
   // polling workers from the disposable fixture so they cannot starve the
   // request pool during the long serialized suite.
   startAutoTrackServerTicks();
+  stopRunStateReporter = startRunStateReporter();
   const auxiliarySchedulersDisabled = process.env.DISABLE_BACKGROUND_AUXILIARY_SCHEDULERS === "1";
   if (shouldEnableBackgroundCapacityTelemetry(process.env)) {
     stopDatabaseCapacityCollection = startDatabaseCapacityCollection(pool, logger, getBuildInfo).stop;
