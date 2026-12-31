@@ -41,8 +41,10 @@ function resetPageScroll(): void {
 function loadHashTab(): HomeTab | null {
   if (typeof window === "undefined") return null;
   const hash = window.location.hash;
-  if (/^#incidents(?:\/|$)/.test(hash)) return "incidents";
-  return hash === "#sync-diagnostics" ? "summary" : null;
+  // Incident links open the Summary action queue; the Incidents tab is menu-only.
+  return hash === "#sync-diagnostics" || hash === "#incidents" || hash.startsWith("#incidents/")
+    ? "summary"
+    : null;
 }
 
 function loadInitialTab(): HomeTab {

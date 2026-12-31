@@ -17,7 +17,6 @@ import { Button } from "@/components/ui/button";
 import {
   fetchIncidents,
   fetchFieldChecks,
-  confirmHardwareFieldCheck,
   markIncidentReviewed,
   markIncidentResolved,
   fetchIncidentAssignees,
@@ -432,7 +431,6 @@ function FieldChecksPanel({
   report,
   isLoading,
   error,
-  canConfirmHardware,
   canDownload,
   filters,
   onApplyFilters,
@@ -440,12 +438,10 @@ function FieldChecksPanel({
   report: Awaited<ReturnType<typeof fetchFieldChecks>> | undefined;
   isLoading: boolean;
   error: unknown;
-  canConfirmHardware: boolean;
   canDownload: boolean;
   filters: GetFieldChecksParams;
   onApplyFilters: (filters: GetFieldChecksParams) => void;
 }) {
-  const queryClient = useQueryClient();
   const [downloadError, setDownloadError] = useState(false);
   const [localQueue, setLocalQueue] = useState<FieldCheckQueueStatus>(() => getFieldCheckQueueStatus());
   useEffect(() => {
@@ -467,23 +463,7 @@ function FieldChecksPanel({
       setDownloadError(true);
     }
   }
-  const [deviceCategory, setDeviceCategory] = useState<"android-phone" | "android-tablet" | "ipad" | "iphone">("android-phone");
-  const confirmation = useMutation({
-    mutationFn: (input: {
-      checkName: "touch-accuracy" | "keyboard-clearance" | "orientation-layout" |
-        "safe-area-clearance" | "camera-file-selection" | "update-handoff" |
-        "process-kill-recovery";
-      outcome: "success" | "failure" | "incomplete";
-    }) => confirmHardwareFieldCheck({
-      ...input,
-      checkVersion: "2026-09",
-      observedAt: new Date().toISOString(),
-      deviceCategory,
-    }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["fieldChecks"] }),
-  });
   const browserChecks = report?.checks.filter((check) => check.observedBy === "browser") ?? [];
-  const hardwareChecks = report?.checks.filter((check) => check.observedBy === "hardware") ?? [];
   const actionable = report?.checks.filter((check) => check.actionable) ?? [];
 
   return (
@@ -548,91 +528,6 @@ function FieldChecksPanel({
               <FieldCheckCard key={check.name} check={check} />
             ))}
           </div>
-          <div className="rounded-md border border-border bg-card/60 p-2.5">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-              Guided hardware confirmations
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">
-              Browser evidence cannot confirm these. Follow the physical-device protocol without entering production data, then record only the device category, protocol version, outcome, and time.
-            </p>
-            {canConfirmHardware && (
-              <p className="mt-2 break-words text-xs text-muted-foreground" data-testid="field-check-build-identity">
-                Server-reported build identity: revision {report?.buildIdentity?.revision ?? "unknown"} ·
-                environment {report?.buildIdentity?.environment ?? "unknown"} ·
-                app build {report?.buildIdentity?.appBuildId ?? "unknown"}.
-                This is captured by the API when saved; it does not prove which client bundle is installed or published.
-              </p>
-            )}
-            {canConfirmHardware && (
-              <label className="mt-2 block text-xs text-muted-foreground">
-                Device category
-                <select
-                  className="mt-1 block w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground"
-                  value={deviceCategory}
-                  onChange={(event) => setDeviceCategory(event.target.value as typeof deviceCategory)}
-                >
-                  <option value="android-phone">Android phone</option>
-                  <option value="android-tablet">Android tablet</option>
-                  <option value="ipad">iPad</option>
-                  <option value="iphone">iPhone</option>
-                </select>
-              </label>
-            )}
-            <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs text-muted-foreground">
-              <li>Use a clean training or idle screen; do not start or edit a production run.</li>
-              <li>Perform only the named check: rotate, inspect clearance, open and cancel a picker, update/reopen, or test the listed interaction.</li>
-              <li>Record Pass, Fail, or Incomplete below immediately after the physical check.</li>
-            </ol>
-            <div className="mt-3 space-y-2">
-              {hardwareChecks.map((check) => (
-                <div key={check.name} className="rounded-md border border-border bg-background/50 p-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-foreground">
-                       {check.label}: Health {FIELD_STATUS_LABEL[check.status]} · Coverage {FIELD_COVERAGE_LABEL[check.coverage]}
-                    </span>
-                    {canConfirmHardware && (
-                      <div className="flex gap-1">
-                        {(["success", "failure", "incomplete"] as const).map((outcome) => (
-                          <Button
-                            key={outcome}
-                            size="sm"
-                            variant="outline"
-                            className="h-7 px-2 text-[11px]"
-                            disabled={confirmation.isPending}
-                            onClick={() => confirmation.mutate({
-                              checkName: check.name as "touch-accuracy" | "keyboard-clearance" |
-                                "orientation-layout" | "safe-area-clearance" |
-                                "camera-file-selection" | "update-handoff" |
-                                "process-kill-recovery",
-                              outcome,
-                            })}
-                          >
-                            {outcome === "success" ? "Pass" : outcome === "failure" ? "Fail" : "Incomplete"}
-                          </Button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <p className="mt-1 text-[11px] text-muted-foreground">{check.evidence}</p>
-                  {check.lastHardwareConfirmation && (
-                    <p className="mt-1 break-words text-[11px] text-muted-foreground">
-                      Last confirmation build: revision {check.lastHardwareConfirmation.buildIdentity.revision} ·
-                      environment {check.lastHardwareConfirmation.buildIdentity.environment} ·
-                      app build {check.lastHardwareConfirmation.buildIdentity.appBuildId}
-                    </p>
-                  )}
-                  {check.lastObservedAt && (
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      Last recorded {timeAgo(check.lastObservedAt)}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-            {confirmation.isError && (
-              <p className="mt-2 text-xs text-red-400">Couldn’t save the hardware confirmation.</p>
-            )}
-          </div>
           {actionable.length > 0 && (
             <div className="space-y-2" aria-label="Actionable field-check failures">
               <p className="text-xs font-semibold text-amber-300 uppercase tracking-wide">
@@ -664,7 +559,7 @@ function FieldChecksPanel({
                       <p className="text-muted-foreground">Unidentified local build; not release verification evidence.</p>
                     )}
                     <p className="text-muted-foreground">
-                      {check.observedBy === "browser" ? "Browser-observed" : "Guided hardware"} evidence only; measurements are bounded and contain no production payload.
+                      Browser-observed evidence only; measurements are bounded and contain no production payload.
                     </p>
                   </div>
                 )),
@@ -730,9 +625,8 @@ function FieldCheckCard({ check }: { check: FieldCheckSummary }) {
 // Review queue of privacy-redacted reports and auto-captured failures.
 // Access is capability-gated; operators never see this tab.
 export default function IncidentsTab() {
-  const { hasCapability, role, isLoading: roleLoading } = useMe();
+  const { hasCapability, isLoading: roleLoading } = useMe();
   const canReview = hasCapability("review-incidents");
-  const canConfirmHardware = role === "manager";
   const isIdle = useIdle();
   const jitter = useMemo(() => Math.floor(Math.random() * 10_000), []);
   const [pollingReady, setPollingReady] = useState(false);
@@ -823,7 +717,6 @@ export default function IncidentsTab() {
           report={fieldChecks}
           isLoading={fieldChecksLoading}
           error={fieldChecksError}
-          canConfirmHardware={canConfirmHardware}
           canDownload={canReview}
           filters={fieldFilters}
           onApplyFilters={setFieldFilters}

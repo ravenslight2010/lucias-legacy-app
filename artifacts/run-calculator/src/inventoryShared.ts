@@ -1538,25 +1538,18 @@ export type FieldCheckBuildIdentity = {
   revision: string;
   environment: "deployed" | "development" | "unknown";
 };
-export type FieldCheckHardwareConfirmation = {
-  outcome: "success" | "failure" | "incomplete";
-  observedAt: string;
-  deviceCategory: string;
-  buildIdentity: FieldCheckBuildIdentity;
-};
 export type FieldCheckSummary = {
   name: string;
   label: string;
   status: "healthy" | "collecting" | "needs-review" | "unsupported";
   coverage: "never-observed" | "current" | "stale" | "no-success";
-  observedBy: "browser" | "hardware";
+  observedBy: "browser";
   evidence: string;
   expiresHours: number | null;
   lastSuccessfulAt: string | null;
   lastSuccessfulMetrics: Record<string, number> | null;
   lastObservedAt: string | null;
   lastReceiptDelayMs: number | null;
-  lastHardwareConfirmation?: FieldCheckHardwareConfirmation | null;
   recentFailures: FieldCheckFailure[];
   failureCount: number;
   incompleteCount: number;
@@ -1582,17 +1575,6 @@ export const fetchFieldChecks = (filters: GetFieldChecksParams = {}) => {
   if (filters.deviceCategory !== undefined) query.set("deviceCategory", filters.deviceCategory);
   return api<FieldChecksReport>(`/field-checks${query.size ? `?${query}` : ""}`);
 };
-export const confirmHardwareFieldCheck = (input: {
-  checkName: string;
-  checkVersion: string;
-  outcome: "success" | "failure" | "incomplete";
-  observedAt: string;
-  deviceCategory: string;
-}) =>
-  api<{ accepted: number; duplicate: number }>("/field-checks/hardware-confirmations", {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
 export const fetchUnreviewedIncidentCount = () =>
   api<{ count: number }>("/incidents/unreviewed-count");
 export const fetchActionableIncidentCount = () => api<{ count: number }>("/incidents/actionable-count");

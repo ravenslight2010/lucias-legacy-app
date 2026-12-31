@@ -300,11 +300,6 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
   ...writes("per-user", "scoped", "allowed", undefined, [
     "POST /web-push/subscriptions", "DELETE /web-push/subscriptions/:id",
   ]),
-  {
-    method: "POST", path: "/field-checks/hardware-confirmations",
-    ownership: "manager-only", scope: "scoped", sandbox: "allowed",
-    managerRole: true, capabilities: ["review-incidents"], capabilityMatch: "all",
-  },
   ...writes("floor-operational", "scoped", "allowed", undefined, [
     "POST /completed-history", "POST /field-checks/observations",
     "POST /inventory/consume-sauce-barrel", "POST /inventory/consume",

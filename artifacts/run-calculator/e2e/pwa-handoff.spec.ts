@@ -1053,6 +1053,7 @@ async function startVersionedServer(
           "api/ingredient-batch-weights": { weights: [] },
           "api/die-line-defaults": { entries: [] },
           "api/host-update/state": { supported: false, state: "idle" },
+          "api/database-backup/state": { restoring: false, generation: 0 },
           "api/factory-data/operational": { data: {} },
           "api/merged-away": { names: [] },
           "api/brand-profiles": { items: [] },
