@@ -6,7 +6,7 @@
 - [Deferred run Stop priority](deferred-run-stop-priority.md) — terminal Stop must supersede deferred same-run Pause or Resume controls without crossing ownership fences.
 - [Phone Home opening measurement](home-opening-measurement.md) — opening time follows early download bytes; how to run the measurement/browser suites locally.
 - [Request cancellation evidence](request-cancellation-evidence.md) — short aborts can be view cleanup, not failed saves; keep unknown cancellations and deadlines visible.
-- [Deterministic retry and lifecycle tests](deterministic-retry-lifecycle-tests.md) — stub retry jitter and wait for server-owned state before asserting active-run edits.
+- [Deterministic retry and lifecycle tests](deterministic-retry-lifecycle-tests.md) — stub retry jitter; a frozen browser clock does not stop server-owned cadence during active-run edits.
 - [Windows path aliases](windows-path-aliases.md) — short-name temporary roots and tool-reported long paths can identify the same physical directory.
 - [Windows TypeScript virtual files](windows-typescript-virtual-files.md) — normalize synthetic source paths because TypeScript may change Windows separators and casing.
 - [Windows installer PowerShell checks](windows-installer-powershell-checks.md) — use hosted Windows checks and fingerprint Lucia responses because HTTP.sys can answer generic HTTP 200s.

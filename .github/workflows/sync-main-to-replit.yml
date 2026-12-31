@@ -42,14 +42,14 @@ jobs:
               echo "## Replit readiness dispatch failed"
               echo
               echo "The Replit branch was updated, but GitHub did not start readiness for that commit."
-              echo "Manually run the **Legacy automated readiness** workflow on the `Replit` branch."
+              echo 'Manually run the **Legacy automated readiness** workflow on the `Replit` branch.'
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           {
             echo "## Replit readiness dispatched"
             echo
-            echo "GitHub does not start ordinary push workflows for a push made with `GITHUB_TOKEN`."
-            echo "The readiness workflow was explicitly dispatched for the updated `Replit` branch."
+            echo 'GitHub does not start ordinary push workflows for a push made with `GITHUB_TOKEN`.'
+            echo 'The readiness workflow was explicitly dispatched for the updated `Replit` branch.'
           } >> "$GITHUB_STEP_SUMMARY"
         shell: bash

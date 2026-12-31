@@ -123,7 +123,11 @@ test.afterAll(async () => {
  * After setting values, DOM assertions confirm all nine inputs hold the
  * expected numbers before returning.
  */
-async function fillFormValues(page: Page, casesPerSkid = "10"): Promise<void> {
+async function fillFormValues(
+  page: Page,
+  casesPerSkid = "10",
+  pizzasPerCase = "6",
+): Promise<void> {
   // Step 1 — confirm the run is pending before touching any inputs
   await page
     .locator('[data-testid="button-start-run"]')
@@ -135,7 +139,7 @@ async function fillFormValues(page: Page, casesPerSkid = "10"): Promise<void> {
   // Step 3 — set values via native setter + bubbling events
   // (React Testing Library's proven pattern for controlled inputs)
   const results: Record<string, boolean> = await page.evaluate(
-    (requestedCasesPerSkid) => {
+    ({ requestedCasesPerSkid, requestedPizzasPerCase }) => {
       const nativeSetter = Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
         "value",
@@ -170,10 +174,10 @@ async function fillFormValues(page: Page, casesPerSkid = "10"): Promise<void> {
       const fields: Array<[string, string]> = [
         ["input-cycleSpeed", "30"],
         ["input-crustsPerCycle", "2"],
-        // Keep this fixture independent of the factory baseline. Its expected
-        // cadence is 30 × 2 × 1 = 60 pizzas per minute.
+        // Keep this fixture independent of the factory baseline. Tests may
+        // choose pizzasPerCase to control the server-owned case cadence.
         ["input-speedAdjustment", "1"],
-        ["input-pizzasPerCase", "6"],
+        ["input-pizzasPerCase", requestedPizzasPerCase],
         ["input-casesPerSkid", requestedCasesPerSkid],
         // Keep the live form's extra case buffer aligned with the seeded
         // run-values snapshot used by the output-card assertion below.
@@ -191,7 +195,10 @@ async function fillFormValues(page: Page, casesPerSkid = "10"): Promise<void> {
 
       return hit;
     },
-    casesPerSkid,
+    {
+      requestedCasesPerSkid: casesPerSkid,
+      requestedPizzasPerCase: pizzasPerCase,
+    },
   );
 
   // Step 4 — fail immediately if any element was not found in the DOM
@@ -241,7 +248,7 @@ async function fillFormValues(page: Page, casesPerSkid = "10"): Promise<void> {
   expect(domValues.cycleSpeed, "cycleSpeed not set in DOM").toBe("30");
   expect(domValues.crustsPerCycle, "crustsPerCycle not set in DOM").toBe("2");
   expect(domValues.speedAdjustment, "speedAdjustment not set in DOM").toBe("1");
-  expect(domValues.pizzasPerCase, "pizzasPerCase not set in DOM").toBe("6");
+  expect(domValues.pizzasPerCase, "pizzasPerCase not set in DOM").toBe(pizzasPerCase);
   expect(domValues.casesPerSkid, "casesPerSkid not set in DOM").toBe(
     casesPerSkid,
   );
@@ -1448,12 +1455,14 @@ async function setupAndStartRun(
     initialDoughCounters?: { trays: number; batches: number };
     verifyInitialDoughCounters?: boolean;
     pauseBeforeReturn?: boolean;
+    pizzasPerCase?: string;
   } | boolean = {},
 ): Promise<number> {
   const options: {
     initialDoughCounters?: { trays: number; batches: number };
     verifyInitialDoughCounters?: boolean;
     pauseBeforeReturn?: boolean;
+    pizzasPerCase?: string;
   } =
     typeof optionsOrPauseBeforeReturn === "boolean"
       ? {}
@@ -1560,7 +1569,7 @@ async function setupAndStartRun(
     .toBeGreaterThan(0);
 
   await page.locator('[data-testid="tab-run"]').click();
-  await fillFormValues(page, casesPerSkid);
+  await fillFormValues(page, casesPerSkid, options.pizzasPerCase);
 
   // Install the hidden-doc mock and date proxy BEFORE Start Run so the app
   // begins from the runner's current wall time.
@@ -1651,7 +1660,7 @@ async function setupAndStartRun(
     speedAdjustment: 1,
     cycleSpeed: 30,
     crustsPerCycle: 2,
-    pizzasPerCase: 6,
+    pizzasPerCase: Number(options.pizzasPerCase ?? "6"),
     casesPerSkid: Number(casesPerSkid),
     freezerTime: 5,
   });
@@ -5145,12 +5154,18 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       })();
       manualSectionResponseTasks.push(task);
     });
-    const safeBaseMs = await setupAndStartRun(page, "48");
+    const testPizzasPerCase = "15";
+    const safeBaseMs = await setupAndStartRun(page, "48", [], {
+      pizzasPerCase: testPizzasPerCase,
+    });
     // Keep the browser and server clocks aligned. The isolated fixture can
     // shift the canonical run start backward, so line phases and the local
     // client-owned case tracker both observe the same elapsed time.
     const baselineAt = Date.now();
-    const targetElapsedMs = 12 * 60_000 + 48_500;
+    // 15 pizzas/case yields four cases/minute; after the five-minute freezer
+    // window, 19.5 active minutes produce the same 78-case baseline while
+    // leaving a fifteen-second server cadence for the manual correction.
+    const targetElapsedMs = 24 * 60_000 + 30_000 + 500;
     const startOffsetMs = Math.max(
       0,
       targetElapsedMs - Math.max(0, baselineAt - safeBaseMs),
@@ -5168,6 +5183,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await followRealDateNow(page);
     await simulateOnlineWake(page);
     await waitForCaseCounterChange(page, 0, 8_000);
+    // Freeze at the first acknowledged scheduled case. Otherwise the following
+    // 15-second case can arrive while the test navigates to Packaging.
+    const correctionClockMs = await page.evaluate(() => Date.now());
+    await stopFollowingRealDateNow(page);
+    await mockDateNow(page, correctionClockMs, { tick: false });
     expect(await readCaseTotal(page)).toBe(78);
 
     await page.locator('[data-testid="tab-packaging"]').click();
@@ -5181,7 +5201,21 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // Reproduce the operator's paired correction while auto tracking is live:
     // subtract one completed skid, then add fifteen cases to that same skid.
     // 1/30 -> 0/30 -> 0/45. The 48-case maximum permits the full correction.
+    // The first automatic case remains acknowledged; the later tick is allowed
+    // only after the canonical correction is accepted and Resume is explicit.
+    const manualCorrectionResponseStart = manualSectionResponses.length;
     await page.locator('[data-testid="btn-dec-skidsCompleted"]').click();
+    await expect.poll(
+      () => manualSectionResponses.slice(manualCorrectionResponseStart).some((response) =>
+        response.section === "packaging"
+        && response.status === 200
+        && response.canonicalSkids === 0
+        && response.canonicalCases === 30),
+      {
+        timeout: 15_000,
+        message: "the first Packaging correction should be accepted before adding cases",
+      },
+    ).toBe(true);
     for (let i = 0; i < 15; i++) {
       await page.locator('[data-testid="btn-inc-casesOnCurrentSkid"]').click();
     }
@@ -5295,6 +5329,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       "canonical correction must retain its run identity",
     ).not.toBe("");
     await waitForSyncWritesToDrain(page);
+    await followRealDateNow(page);
 
     // Reproduce the operator's explicit Resume after the paired correction.
     // The action must be acknowledged before the device is backgrounded.
@@ -5591,11 +5626,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     ).toBeGreaterThan(dueNowMs);
     expect(afterDueBeat.coordination?.nextDueAt).toBe(firstNextCaseDueMs);
     // This fixture uses 30 cycles/min × 2 pizzas/cycle × 1 speed adjustment
-    // and 6 pizzas/case. A claim can be sent after its scheduled deadline, so
+    // and the test's 15 pizzas/case. A claim can arrive after its deadline, so
     // subtracting the request's execution time from nextDueAt would understate
     // the cadence by the amount of that late delivery.
-    const casePeriodMs = (6 / (30 * 2 * 1)) * 60_000;
-    expect(casePeriodMs, "the fixture's configured case cadence").toBe(6_000);
+    const casePeriodMs = (Number(testPizzasPerCase) / (30 * 2 * 1)) * 60_000;
+    expect(casePeriodMs, "the fixture's configured case cadence").toBe(15_000);
     const caseRequestCount = () =>
       autoTrackClaimChannels.filter((channel) => channel === "case").length;
     const clientCaseRequestCountAfterResume = caseRequestCount();
