@@ -8,7 +8,12 @@ function Log([string]$Message) {
   Add-Content -LiteralPath $LogFile -Value ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $Message)
 }
 Log "Lucia Legacy start (user: $env:USERNAME)"
-Set-Content -LiteralPath (Join-Path $InstallRoot "config\supervisor.pid") -Value $PID -Encoding ASCII
+try {
+  Set-Content -LiteralPath (Join-Path $InstallRoot "config\supervisor.pid") -Value $PID -Encoding ASCII -ErrorAction Stop
+} catch {
+  Log "FAIL: supervisor PID marker could not be written ($($_.Exception.GetType().Name))"
+  exit 1
+}
 
 $EnvFile = Join-Path $InstallRoot "config\.env"
 $databaseUrlLoaded = $false
@@ -17,7 +22,14 @@ if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) {
   Log "FAIL: protected environment file not found"
   exit 1
 }
-foreach ($rawLine in Get-Content -LiteralPath $EnvFile -ErrorAction Stop) {
+Log "Loading protected environment config"
+try {
+  $environmentLines = @(Get-Content -LiteralPath $EnvFile -ErrorAction Stop)
+} catch {
+  Log "FAIL: protected environment file could not be read ($($_.Exception.GetType().Name))"
+  exit 1
+}
+foreach ($rawLine in $environmentLines) {
   $line = ([string]$rawLine).TrimStart([char]0xFEFF)
   if ([string]::IsNullOrWhiteSpace($line) -or $line.TrimStart().StartsWith("#")) {
     continue
@@ -27,7 +39,12 @@ foreach ($rawLine in Get-Content -LiteralPath $EnvFile -ErrorAction Stop) {
   $name = $environmentMatch.Groups[1].Value.Trim()
   if ($name -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { continue }
   $value = $environmentMatch.Groups[2].Value.Trim()
-  Set-Item -Path "Env:$name" -Value $value -ErrorAction Stop
+  try {
+    Set-Item -Path "Env:$name" -Value $value -ErrorAction Stop
+  } catch {
+    Log "FAIL: protected environment variable $name could not be loaded ($($_.Exception.GetType().Name))"
+    exit 1
+  }
   $loadedEnvironmentNames += $name
   if ($name -eq "DATABASE_URL") { $databaseUrlLoaded = -not [string]::IsNullOrWhiteSpace($value) }
 }
