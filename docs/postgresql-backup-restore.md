@@ -1,6 +1,23 @@
 # PostgreSQL backup and isolated recovery
 
-This is an **operator-only CLI**, not an API or a browser download feature.
+## In the app (managers)
+
+Open **More → App updates → Database backup**.
+
+- **Download backup** saves an encrypted file in the same format as the CLI.
+- **Restore a backup** needs the file, its passphrase, your account password and
+  the word `RESTORE`. It is refused while a run is running. Every device shows a
+  restoring notice, everyone is signed out, and devices drop saved run data and
+  reload. Changes made after the backup are lost, so download a current backup
+  first.
+- The in-app restore replaces table data only, in one transaction. A backup from
+  a different database layout (usually another app version) is rejected; use the
+  isolated CLI procedure below for those. Uploads are limited to 256 MB.
+- The server needs `pg_dump`, `pg_restore` and `psql` installed.
+
+## Command line (operators)
+
+The rest of this document covers the **operator CLI**.
 It does not schedule jobs, provision a storage provider, migrate the schema,
 repair application records, or cut over production. This archive does not
 identify its production database host. Choose provider-native scheduling,

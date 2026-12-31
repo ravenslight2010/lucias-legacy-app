@@ -513,6 +513,7 @@ function ErrorBoundaryWithRecovery({ children }: { children: ReactNode }) {
 }
 
 import { ImportSafetyReviewHost } from "./components/ImportSafetyReviewHost";
+import { DatabaseRestoreNotice } from "./components/DatabaseRestoreNotice";
 
 function App() {
   const isStationDisplay =
@@ -525,6 +526,7 @@ function App() {
     <WouterRouter base={basePath}>
       <QueryClientProvider client={queryClient}>
         <AppUpdatePrompt>
+          <DatabaseRestoreNotice />
           <ErrorBoundaryWithRecovery>
           <AuthProvider>
             <ImportSafetyReviewHost />

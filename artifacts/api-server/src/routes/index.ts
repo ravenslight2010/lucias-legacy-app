@@ -20,6 +20,7 @@ import {
   isRequireLiveScope,
   isRequireManagerRole,
 } from "../middlewares/requireCapability";
+import { databaseRestoreGate } from "./databaseBackup";
 import { noStoreMiddleware } from "../lib/cacheControl";
 import { startupGate } from "../lib/startupGate";
 import { CAPABILITIES, type Capability } from "../lib/roles";
@@ -200,6 +201,7 @@ router.use(noStoreMiddleware);
 
 // Public lifecycle order is contractual: probes, readiness gate, then auth.
 router.use(healthRouter);
+router.use(databaseRestoreGate);
 router.use(startupGate);
 router.use(authRouter);
 
@@ -258,6 +260,10 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     capabilities: ["manage-factory-settings", "manage-inventory", "manage-profiles"], capabilityMatch: "all",
   })),
   ...writes("capability-gated", "live-only", "denied", "edit-production-rules", ["POST /host-update/start"]),
+  ...["download", "restore"].map((action): MutationAuthorization => ({
+    method: "POST", path: `/database-backup/${action}`, ownership: "manager-only", scope: "live-only",
+    sandbox: "denied", managerRole: true, capabilities: ["manage-staff"], capabilityMatch: "all",
+  })),
   ...writes("public", "live-only", "denied", undefined, [
     "POST /auth/sign-up", "POST /auth/sign-in", "POST /auth/sign-out",
     "POST /auth/forgot-password", "POST /auth/reset-password",
