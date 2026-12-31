@@ -32,6 +32,7 @@ import {
 import { renderBrandedChromeSummary } from "./report-branded-chrome.mjs";
 import { renderPlaywrightMobileSummary } from "./report-playwright-mobile.mjs";
 import { startWindowsBrowserPostgresCluster } from "./start-windows-browser-postgres.mjs";
+import "./sync-main-to-replit.test.mjs";
 
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
@@ -203,6 +204,34 @@ test("the PostgreSQL image sync verifies and records the upstream official-image
   assert.match(source, /schedule:/);
 });
 
+test("main-to-Replit sync serializes safe merges and explicitly runs CI after GITHUB_TOKEN pushes", () => {
+  const workflow = read("sync-main-to-replit.yml");
+  const script = readFileSync(new URL("./sync-main-to-replit.mjs", import.meta.url), "utf8");
+  const documentation = readFileSync(new URL("../../docs/main-replit-sync.md", import.meta.url), "utf8");
+
+  assert.match(workflow, /push:\s*\n\s+branches: \["main"\]/);
+  assert.match(workflow, /schedule:\s*\n\s+- cron: "17 \*\/6 \* \* \*"/);
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /concurrency:[\s\S]*?group: sync-main-to-replit[\s\S]*?cancel-in-progress: false/);
+  assert.match(workflow, /permissions:\s*\n\s+actions: write\s*\n\s+contents: write/);
+  assert.match(workflow, /persist-credentials: true/);
+  assert.match(workflow, /GH_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+  assert.match(workflow, /gh workflow run readiness\.yml --repo "\$GH_REPO" --ref Replit/);
+  assert.match(workflow, /does not start ordinary push workflows for a push made with `GITHUB_TOKEN`/);
+  assert.ok(script.includes('git([\n    "fetch",\n    "--no-tags",'));
+  assert.match(script, /merge\", \"--no-ff\", \"--no-edit\"/);
+  assert.ok(script.includes('git(["ls-remote", "--heads", "origin", mainRef, replitRef])'));
+  assert.match(script, /currentMainTip !== mainTip \|\| currentReplitTip !== replitTip/);
+  assert.match(script, /git\", \[\"push\", \"origin\", `HEAD:\$\{replitRef\}`\]/);
+  assert.doesNotMatch(script, /git\", \[\"push\"[^\n]*--force/);
+  assert.match(script, /Replit sync stopped: merge conflict/);
+  assert.match(script, /Replit sync stopped: a remote branch moved/);
+  assert.match(script, /GITHUB_STEP_SUMMARY/);
+  assert.match(documentation, /through a pull request/);
+  assert.match(documentation, /one approving review/);
+  assert.match(documentation, /enforces those rules for administrators/);
+});
+
 test("workflow actions are pinned and pull requests cannot use trusted-target execution", () => {
   for (const name of readdirSync(workflowDirectory).filter((name) => name.endsWith(".yml"))) {
     const source = read(name);
@@ -220,6 +249,12 @@ test("workflow actions are pinned and pull requests cannot use trusted-target ex
         "CodeQL write access stays scoped to its analysis job",
       );
       assert.match(source, /security-events: write[\s\S]*?packages: read[\s\S]*?actions: read[\s\S]*?contents: read/);
+    } else if (name === "sync-main-to-replit.yml") {
+      assert.match(
+        source,
+        /permissions:\s*\n\s+actions: write\s*\n\s+contents: write/,
+        "The bridge sync needs Actions write to dispatch readiness and Contents write to update Replit",
+      );
     } else {
       assert.match(source, /permissions:\s*\n\s+contents: read/);
     }

@@ -1,0 +1,55 @@
+name: Sync main to Replit
+
+on:
+  push:
+    branches: ["main"]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: sync-main-to-replit
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Merge current main into Replit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Merge and push without rewriting history
+        id: sync
+        run: node scripts/src/sync-main-to-replit.mjs
+        shell: bash
+      - name: Run readiness for the updated Replit commit
+        if: steps.sync.outputs.updated == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! gh workflow run readiness.yml --repo "$GH_REPO" --ref Replit; then
+            {
+              echo "## Replit readiness dispatch failed"
+              echo
+              echo "The Replit branch was updated, but GitHub did not start readiness for that commit."
+              echo "Manually run the **Legacy automated readiness** workflow on the `Replit` branch."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          {
+            echo "## Replit readiness dispatched"
+            echo
+            echo "GitHub does not start ordinary push workflows for a push made with `GITHUB_TOKEN`."
+            echo "The readiness workflow was explicitly dispatched for the updated `Replit` branch."
+          } >> "$GITHUB_STEP_SUMMARY"
+        shell: bash

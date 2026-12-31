@@ -14,3 +14,9 @@ For a requested full sync with GitHub `Replit`, merge `origin/Replit` into local
 **Why:** the user uses a requested sync with GitHub `Replit` to mean pulling that branch into local `main` and pushing the reconciled result back to `Replit`; GitHub `main` remains a separate destination.
 
 **How to apply:** Back up both tips, fetch and merge the intended remote branch preserving ancestry, resolve and test conflicts, then verify local `main`, local `Replit`, and `origin/Replit` identify the same commit. Confirm `origin/main` is unchanged unless explicitly included. For local-only sync, leave all remote refs unchanged. Before a focused review push, compare the intended remote base with local history and isolate only the requested changes.
+
+The user approved requiring one approving review and the existing readiness check for GitHub `main`, enforced for administrators. `Replit` remains unprotected so automation can merge `main` into it directly.
+
+**Why:** the user asked to keep Replit current without allowing promotions back to main to bypass review or required checks.
+
+**How to apply:** retain the approval and readiness requirements on `main`; use reviewed pull requests for Replit-to-main promotions and normal, non-forced pushes only for main-to-Replit updates.
