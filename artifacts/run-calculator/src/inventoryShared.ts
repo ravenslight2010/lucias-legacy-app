@@ -1122,9 +1122,16 @@ export type StaffInvitation = { id: string; role: string; createdAt: string; exp
 export const listStaffInvitations = () => api<StaffInvitation[]>("/staff-invitations");
 export const revokeStaffInvitation = (id: string) =>
   api<null>(`/staff-invitations/${encodeURIComponent(id)}`, { method: "DELETE" });
-export const fetchSignupCodeStatus = () => api<{ enabled: boolean; successfulUses: number; failedUses: number; rotatedAt: string | null }>("/signup-code/status");
+export type SignupCodeStatus = {
+  enabled: boolean;
+  source: "database" | "environment" | "none";
+  successfulUses: number;
+  failedUses: number;
+  rotatedAt: string | null;
+};
+export const fetchSignupCodeStatus = () => api<SignupCodeStatus>("/signup-code/status");
 export const setSignupCodeEnabledRequest = (enabled: boolean) =>
-  api<{ enabled: boolean; successfulUses: number; failedUses: number; rotatedAt: string | null }>("/signup-code/status", { method: "PATCH", body: JSON.stringify({ enabled }) });
+  api<SignupCodeStatus>("/signup-code/status", { method: "PATCH", body: JSON.stringify({ enabled }) });
 export const rotateSignupCodeRequest = () => api<{ secret: string }>("/signup-code/rotate", { method: "POST" });
 export const acceptStaffInvitation = (invitation: string, username: string, password: string) =>
   api<AuthResult>("/auth/accept-invitation", {

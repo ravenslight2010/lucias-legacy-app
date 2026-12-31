@@ -26,5 +26,24 @@ export async function setSignupCodeEnabled(enabled: boolean) {
 }
 export async function signupCodeStatus() {
   const [row] = await db.select().from(signupAccessCodesTable).orderBy(desc(signupAccessCodesTable.createdAt)).limit(1);
-  return row ? { enabled: row.enabled, successfulUses: row.successfulUses, failedUses: row.failedUses, rotatedAt: row.rotatedAt.toISOString() } : { enabled: false, successfulUses: 0, failedUses: 0, rotatedAt: null };
+  if (row) {
+    return {
+      enabled: row.enabled,
+      source: "database" as const,
+      successfulUses: row.successfulUses,
+      failedUses: row.failedUses,
+      rotatedAt: row.rotatedAt.toISOString(),
+    };
+  }
+  const configured = Boolean(
+    process.env.STAFF_SIGNUP_CODE?.trim() ||
+    process.env.INITIAL_MANAGER_ACCESS_CODE?.trim(),
+  );
+  return {
+    enabled: configured,
+    source: configured ? "environment" as const : "none" as const,
+    successfulUses: 0,
+    failedUses: 0,
+    rotatedAt: null,
+  };
 }

@@ -153,6 +153,8 @@ const EVENT_SCHEMAS: Record<string, AuditEventSchema> = {
   sessions_revoked: { required: ["outcome", "targetId"], allowed: ["outcome", "targetId"] },
   staff_invitation_created: { required: ["outcome"], allowed: ["outcome", "targetType", "from"] },
   staff_invitation_revoked: { required: ["outcome"], allowed: ["outcome", "targetType"] },
+  signup_code_enabled_changed: { required: ["enabled"], allowed: ["enabled"] },
+  signup_code_rotated: { required: ["outcome"], allowed: ["outcome"] },
   cheese_recipe_created: { required: ["fieldNames", "correlationId"], allowed: ["fieldNames", "correlationId"], fieldNames: new Set(CHEESE_RECIPE_AUDIT_FIELDS) },
   cheese_recipe_updated: { required: ["fieldNames", "correlationId"], allowed: ["fieldNames", "correlationId"], fieldNames: new Set(CHEESE_RECIPE_AUDIT_FIELDS) },
   cheese_recipe_deleted: { required: ["fieldNames", "correlationId"], allowed: ["fieldNames", "correlationId"], fieldNames: new Set(CHEESE_RECIPE_AUDIT_FIELDS) },
@@ -182,7 +184,7 @@ function boundedString(value: unknown, max = MAX_STRING): string | undefined {
 
 /** Redacts arbitrary legacy event input into the small operational evidence schema. */
 export function redactAuditChanges(value: unknown): Record<string, unknown> {
-  const allowed = new Set(["count", "outcome", "reason", "reasonCode", "targetId", "targetType", "authorizedBy", "from", "to", "method", "requestId", "candidateIds", "fieldNames", "correlationId", "beforeName", "afterName", "beforeCapabilities", "afterCapabilities", "builtin"]);
+  const allowed = new Set(["count", "outcome", "reason", "reasonCode", "targetId", "targetType", "authorizedBy", "from", "to", "method", "requestId", "candidateIds", "fieldNames", "correlationId", "beforeName", "afterName", "beforeCapabilities", "afterCapabilities", "builtin", "enabled"]);
   const output: Record<string, unknown> = {};
   if (!value || typeof value !== "object" || Array.isArray(value)) return output;
   for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {

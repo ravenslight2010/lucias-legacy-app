@@ -55,11 +55,25 @@ router.patch("/signup-code/status", requireLiveScope, requireCapability("manage-
     res.status(400).json({ error: "enabled must be boolean" });
     return;
   }
+  if ((await signupCodeStatus()).source !== "database") {
+    res.status(409).json({ error: "Change the facility code to create an app-managed code before enabling or disabling it." });
+    return;
+  }
   await setSignupCodeEnabled(req.body.enabled);
+  await writeAuditEvent(db, {
+    action: "signup_code_enabled_changed",
+    resource: "signup_access_code",
+    changes: { enabled: req.body.enabled },
+  });
   res.json(await signupCodeStatus());
 });
 router.post("/signup-code/rotate", requireLiveScope, requireCapability("manage-staff"), async (_req, res): Promise<void> => {
   const secret = await rotateSignupCode();
+  await writeAuditEvent(db, {
+    action: "signup_code_rotated",
+    resource: "signup_access_code",
+    changes: { outcome: "success" },
+  });
   // The replacement is returned exactly once; only bounded counters/status are
   // ever suitable for audit or subsequent reads.
   res.status(201).json({ secret });
