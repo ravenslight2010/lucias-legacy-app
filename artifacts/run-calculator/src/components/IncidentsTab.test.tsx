@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   fetchIncidents: vi.fn(),
   fetchFieldChecks: vi.fn(),
   fetchIncidentAssignees: vi.fn(),
+  updateIncidentWorkflow: vi.fn(),
 }));
 
 vi.mock("../inventoryShared", async (importOriginal) => {
@@ -17,6 +18,7 @@ vi.mock("../inventoryShared", async (importOriginal) => {
     fetchIncidents: mocks.fetchIncidents,
     fetchFieldChecks: mocks.fetchFieldChecks,
     fetchIncidentAssignees: mocks.fetchIncidentAssignees,
+    updateIncidentWorkflow: mocks.updateIncidentWorkflow,
   };
 });
 vi.mock("../useRole", () => ({
@@ -86,6 +88,7 @@ afterEach(() => {
   mocks.fetchIncidents.mockReset();
   mocks.fetchFieldChecks.mockReset();
   mocks.fetchIncidentAssignees.mockReset();
+  mocks.updateIncidentWorkflow.mockReset();
   window.location.hash = "";
 });
 
@@ -186,6 +189,27 @@ describe("manager incident cancellation guidance", () => {
 
   it("explains a 409 conflict in plain language", async () => {
     await assertPlainLanguageStatus(409, "The shared value changed before this save reached the server");
+  });
+});
+
+describe("incident notes", () => {
+  it("keeps the note when saving fails and clears it once saved", async () => {
+    const incident = incidentWithHttpStatus(403);
+    mocks.fetchIncidents.mockResolvedValue([incident]);
+    mocks.fetchFieldChecks.mockResolvedValue({ checks: [], actionableCount: 0, overallStatus: "healthy" });
+    mocks.fetchIncidentAssignees.mockResolvedValue([]);
+    mocks.updateIncidentWorkflow.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(incident);
+
+    renderIncidents();
+    const input = await screen.findByPlaceholderText<HTMLInputElement>(/Add an operational note/);
+    fireEvent.change(input, { target: { value: "Oven belt slipped" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    expect(await screen.findByText(/Could not save the note/)).toBeTruthy();
+    expect(input.value).toBe("Oven belt slipped");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    await waitFor(() => expect(input.value).toBe(""));
+    expect(screen.queryByText(/Could not save the note/)).toBeNull();
   });
 });
 

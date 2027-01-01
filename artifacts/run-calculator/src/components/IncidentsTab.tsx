@@ -124,6 +124,7 @@ function IncidentRow({
     onSuccess: invalidate,
   });
   const [note, setNote] = useState("");
+  const [noteFailed, setNoteFailed] = useState(false);
   const busy = review.isPending || resolve.isPending || workflow.isPending;
 
   useEffect(() => {
@@ -348,8 +349,18 @@ function IncidentRow({
           )}
           <div className="flex gap-2">
             <input className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1.5 text-sm" placeholder="Add an operational note…" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
-            <Button size="sm" variant="outline" disabled={!note.trim() || busy} onClick={() => { workflow.mutate({ note }); setNote(""); }}>Add note</Button>
+            <Button size="sm" variant="outline" disabled={!note.trim() || busy} onClick={() => {
+              setNoteFailed(false);
+              workflow.mutate({ note }, {
+                // Keep anything typed while the note was saving.
+                onSuccess: () => setNote((current) => (current === note ? "" : current)),
+                onError: () => setNoteFailed(true),
+              });
+            }}>Add note</Button>
           </div>
+          {noteFailed && (
+            <p role="alert" className="text-xs text-red-400">Could not save the note. Check your connection and try again.</p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {incident.status === "new" && (
               <Button
