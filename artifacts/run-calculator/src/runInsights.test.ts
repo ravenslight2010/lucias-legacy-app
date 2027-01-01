@@ -6,8 +6,10 @@ import {
   runObservedTunnelMin,
   computeFollowUpNote,
   insightScopeKey,
+  statFromRun,
   type FinishedRunStat,
 } from "./runInsights";
+import { DEFAULT_VALUES, type FormValues, type RunMeta } from "./types";
 
 // Base run: configured 10 ppm (cycleSpeed 5 × crustsPerCycle 2 × adj 1),
 // tunnel 20 min. A perfectly on-target 60-min run produces
@@ -27,6 +29,54 @@ function mkRun(over: Partial<FinishedRunStat> = {}): FinishedRunStat {
     ...over,
   } as FinishedRunStat;
 }
+
+describe("statFromRun net minutes", () => {
+  const MIN = 60_000;
+  const start = 1_000 * MIN;
+  const values = {
+    ...DEFAULT_VALUES,
+    pizzasPerCase: 10,
+    crustsPerCycle: 2,
+    cycleSpeed: 5,
+    speedAdjustment: 1,
+    freezerTime: 20,
+  } as FormValues;
+  const netMin = (over: Partial<RunMeta>) =>
+    statFromRun(
+      {
+        id: "r1", brand: "Bobo's", flavor: "Plain", subTab: "dough",
+        startedAt: start, endedAt: start + 60 * MIN, actualCases: 40, stoppages: [],
+        ...over,
+      } as unknown as RunMeta,
+      values,
+    )?.netMin;
+
+  it("does not subtract a resumed pause twice", () => {
+    // Paused for 15 min and resumed, so startedAt already moved forward 15 min.
+    expect(netMin({
+      stoppages: [
+        { id: "p", type: "pause", reason: "", startedAt: start + 5 * MIN, endedAt: start + 20 * MIN },
+      ],
+    })).toBeCloseTo(60, 6);
+  });
+
+  it("still subtracts completed line stops", () => {
+    expect(netMin({
+      stoppages: [
+        { id: "s", type: "manual", reason: "Jam", startedAt: start + 5 * MIN, endedAt: start + 15 * MIN },
+      ],
+    })).toBeCloseTo(50, 6);
+  });
+
+  it.each([undefined, start + 60 * MIN])(
+    "subtracts a pause still open when the run ended (pause endedAt %s)",
+    (endedAt) => {
+      expect(netMin({
+        stoppages: [{ id: "p", type: "pause", reason: "", startedAt: start + 48 * MIN, endedAt }],
+      })).toBeCloseTo(48, 6);
+    },
+  );
+});
 
 describe("runSpeedDeviation", () => {
   it("is ~0 for an on-target run", () => {

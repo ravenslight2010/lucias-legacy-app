@@ -40,10 +40,9 @@ export interface FinishedRunStat {
   /** Pizzas produced (cases × pizzasPerCase). */
   pizzas: number;
   /**
-   * Net run minutes: gross wall-clock minus ALL completed stoppages,
-   * including pauses — a paused line isn't producing, so counting pause time
-   * would unfairly deflate observed throughput. (The Products-tab history
-   * aggregate keeps pause time in; this module deliberately does not.)
+   * Net run minutes: time the line was producing, excluding stoppages and
+   * pauses. Resume moves `startedAt` forward by the paused time, so a resumed
+   * pause is already out of the gross duration and must not be removed again.
    */
   netMin: number;
   /** Configured pizzas/minute from the run's mode-aware line-speed basis. */
@@ -330,12 +329,18 @@ export function statFromRun(meta: RunMeta, vals: FormValues): FinishedRunStat | 
   const v = withTempOverrides(vals);
   const cases = meta.actualCases ?? computeSummaryStats(vals).totalCases;
   const pizzas = cases * (Number(v.pizzasPerCase) || 0);
-  // Net minutes: gross minus ALL completed stoppages including pauses (a
-  // paused line isn't producing — see FinishedRunStat.netMin note).
-  const stoppedMs = (meta.stoppages ?? [])
-    .filter((s) => s.endedAt)
-    .reduce((a, s) => a + Math.max(0, (s.endedAt as number) - s.startedAt), 0);
-  const netMin = (meta.endedAt - meta.startedAt - stoppedMs) / 60000;
+  // Same accounting as buildShapedRun: only stoppages, plus a pause still open
+  // when the run ended, remain inside startedAt → endedAt. Resumed pauses were
+  // already removed by moving startedAt forward.
+  const endedAt = meta.endedAt;
+  const stoppedMs = (meta.stoppages ?? []).reduce((total, s) => {
+    if (s.type === "pause") {
+      const openAtEnd = s.startedAt < endedAt && (s.endedAt == null || s.endedAt >= endedAt);
+      return openAtEnd ? total + (endedAt - s.startedAt) : total;
+    }
+    return s.endedAt ? total + Math.max(0, s.endedAt - s.startedAt) : total;
+  }, 0);
+  const netMin = (endedAt - meta.startedAt - stoppedMs) / 60000;
   const cycleSpeed = Number(v.cycleSpeed) || 0;
   const configuredPpm = computeEffectiveLineSpeed({
     mode: meta.subTab === "crusts" ? "crusts" : "dough",
