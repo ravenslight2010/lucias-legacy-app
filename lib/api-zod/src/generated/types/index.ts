@@ -869,6 +869,7 @@ export * from './scheduledJobCleanupMemberLeaseState';
 export * from './scheduledJobCleanupMemberStatus';
 export * from './scheduledJobCleanupPlan';
 export * from './scheduledRunMoveRequest';
+export * from './scheduleChangeoverMinutes';
 export * from './scheduleMetrics';
 export * from './scheduleOptimizeInput';
 export * from './scheduleOptimizeResponse';

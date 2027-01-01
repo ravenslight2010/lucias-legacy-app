@@ -1,4 +1,5 @@
 import type { FormValues } from "./types";
+import type { ChangeoverMinutes } from "@workspace/production-rules";
 import type { GetFieldChecksParams, FieldChecksReportPopulation } from "@workspace/api-client-react";
 export type { GetFieldChecksParams } from "@workspace/api-client-react";
 import { DEFAULT_PEP_TYPES } from "./types";
@@ -1618,6 +1619,12 @@ export type ScheduleRunInput = {
   flavor: string;
   allergen: string;
   dieType?: string;
+  sauce?: string;
+  toppings?: string[];
+};
+export type ScheduleOptimizeOptions = {
+  changeoverMinutes?: ChangeoverMinutes;
+  precedingRun?: ScheduleRunInput;
 };
 export type ScheduleRuleInput = {
   id: string;
@@ -1637,11 +1644,13 @@ export type ScheduleOptimizeResult = {
     allergenViolations: number;
     ruleViolations: number;
     changeovers: number;
+    changeoverMinutes: number;
   };
   after: {
     allergenViolations: number;
     ruleViolations: number;
     changeovers: number;
+    changeoverMinutes: number;
   };
   note?: string;
 };
@@ -1684,8 +1693,9 @@ export const requestIncidentClusters = (lookbackDays = 30) =>
 export const requestScheduleOptimize = (
   runs: ScheduleRunInput[],
   rules: ScheduleRuleInput[] = [],
+  options: ScheduleOptimizeOptions = {},
 ) =>
   api<ScheduleOptimizeResult>("/operations-insights/schedule-order", {
     method: "POST",
-    body: JSON.stringify({ runs, rules }),
+    body: JSON.stringify({ runs, rules, ...options }),
   });

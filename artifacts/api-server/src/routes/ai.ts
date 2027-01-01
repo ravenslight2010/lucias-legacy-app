@@ -69,6 +69,7 @@ import {
   validateScheduleBody,
   toScheduleRuns,
   toScheduleRules,
+  toScheduleOptions,
   optimizeSchedule,
 } from "./aiScheduleOptimize";
 import {
@@ -375,6 +376,7 @@ router.post(
     const result = optimizeSchedule(
       toScheduleRuns(validation.data),
       toScheduleRules(validation.data),
+      toScheduleOptions(validation.data),
     );
     res.json({
       order: result.order,

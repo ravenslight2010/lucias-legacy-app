@@ -143,8 +143,8 @@ async function installFixtureRoutes(page: Page): Promise<void> {
       ...unavailable,
       order: [SCHEDULE_RUN_2, SCHEDULE_RUN_1],
       changed: true, improved: true,
-      before: { allergenViolations: 1, ruleViolations: 1, changeovers: 3 },
-      after: { allergenViolations: 0, ruleViolations: 0, changeovers: 1 },
+      before: { allergenViolations: 1, ruleViolations: 1, changeovers: 3, changeoverMinutes: 90 },
+      after: { allergenViolations: 0, ruleViolations: 0, changeovers: 1, changeoverMinutes: 20 },
       summary: "", aiGenerated: false,
     } });
   });

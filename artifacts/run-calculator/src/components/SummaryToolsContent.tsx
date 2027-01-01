@@ -7,8 +7,9 @@ import { actionQueueDestination } from "../actionQueue";
 import ShiftHandoffDigest from "./ShiftHandoffDigest";
 import { buildDaySummaryInput, buildWeekSummaryInput } from "../aiSummary";
 import { buildAnomalyInput } from "../aiAnomaly";
-import { buildScheduleInput } from "../aiSchedule";
+import { buildScheduleInput, precedingScheduleRun } from "../aiSchedule";
 import type { ProductionRule } from "@workspace/production-rules";
+import { getChangeoverMinutes } from "../factoryDataSync";
 import { loadRunValues } from "../storage";
 import { todayStr } from "../utils";
 import CanonicalRunViewCard from "./CanonicalRunViewCard";
@@ -38,25 +39,36 @@ export default memo(function SummaryToolsContent() {
       history,
       runValuesForHistory: (day: any, run: any) => day.runValues?.[run.id] ?? loadRunValues(run.id),
     });
-  const buildSchedule = () => ({
-    runs: buildScheduleInput({
-      nowMs: Date.now(),
-      runs: dayState.runs.filter((run: any) => !run.startedAt && !run.endedAt),
-      runValues,
-    }),
-    rules: (productionRules as ProductionRule[])
-      .filter((rule) => rule.type === "sequence")
-      .map((rule) => ({
-        id: rule.id,
-        name: rule.name,
-        type: "sequence" as const,
-        enforcement: rule.enforcement,
-        enabled: rule.enabled,
-        ...(rule.attribute ? { attribute: rule.attribute } : {}),
-        ...(rule.before ? { before: rule.before } : {}),
-        ...(rule.after ? { after: rule.after } : {}),
-      })),
-  });
+  const buildSchedule = () => {
+    const nowMs = Date.now();
+    const preceding = precedingScheduleRun(dayState.runs);
+    const [precedingRun] = preceding
+      ? buildScheduleInput({ nowMs, runs: [preceding], runValues })
+      : [];
+    return {
+      options: {
+        changeoverMinutes: getChangeoverMinutes(),
+        ...(precedingRun ? { precedingRun } : {}),
+      },
+      runs: buildScheduleInput({
+        nowMs,
+        runs: dayState.runs.filter((run: any) => !run.startedAt && !run.endedAt),
+        runValues,
+      }),
+      rules: (productionRules as ProductionRule[])
+        .filter((rule) => rule.type === "sequence")
+        .map((rule) => ({
+          id: rule.id,
+          name: rule.name,
+          type: "sequence" as const,
+          enforcement: rule.enforcement,
+          enabled: rule.enabled,
+          ...(rule.attribute ? { attribute: rule.attribute } : {}),
+          ...(rule.before ? { before: rule.before } : {}),
+          ...(rule.after ? { after: rule.after } : {}),
+        })),
+    };
+  };
 
   if (!isManager) return null;
 

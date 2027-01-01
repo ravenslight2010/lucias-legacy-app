@@ -16,6 +16,8 @@ import {
   type Allergen,
 } from "@workspace/allergen";
 
+export * from "./changeover";
+
 export type RuleEnforcement = "flexible" | "strict";
 
 export type RuleType = "required-field" | "numeric-range" | "sequence";

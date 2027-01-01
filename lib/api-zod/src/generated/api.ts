@@ -4540,6 +4540,9 @@ export const OperationsAnomalyDetectionResponse = zod.object({
  * Given the runs planned for one day, deterministically proposes an ordering that schedules allergen runs at the end of the day, groups same brand/die together to minimize line changeovers, and honors factory sequence production rules. The ordering and all before/after metrics are computed server-side by the shared @workspace/schedule-optimize library. Read-only — never edits or commits the schedule.
  * @summary Suggest a deterministic run order for the day; read-only
  */
+export const operationsScheduleOrderingBodyToppingsMax = 200;
+export const operationsScheduleOrderingBodyMinutesMax = 240;
+
 export const OperationsScheduleOrderingBody = zod.object({
   "runs": zod.array(zod.object({
   "id": zod.string(),
@@ -4547,7 +4550,9 @@ export const OperationsScheduleOrderingBody = zod.object({
   "brand": zod.string(),
   "flavor": zod.string(),
   "allergen": zod.string().describe('Food allergen for the run ("none" = no allergen). Free-form so allergens named on imported spec sheets beyond egg/soy (e.g. "milk") flow into allergen-sequence checks instead of being dropped to none.'),
-  "dieType": zod.string().optional().describe('Die/crust type; a change between adjacent runs is a changeover')
+  "dieType": zod.string().optional().describe('Die/crust type; a change between adjacent runs is a changeover'),
+  "sauce": zod.string().optional().describe('Sauce recipe name; a change adds changeover time'),
+  "toppings": zod.array(zod.string()).max(operationsScheduleOrderingBodyToppingsMax).optional().describe('Lower-cased topping names on the run; missing or empty means unknown')
 }).describe('One run planned for the day, in the flat shape both apps produce.')).describe('The runs planned for the day, in their current order'),
   "rules": zod.array(zod.object({
   "id": zod.string(),
@@ -4558,7 +4563,24 @@ export const OperationsScheduleOrderingBody = zod.object({
   "attribute": zod.string().optional(),
   "before": zod.string().optional(),
   "after": zod.string().optional()
-}).describe('A factory sequence production rule (only sequence-type rules affect ordering).')).optional().describe('Factory production rules (optional; only sequence rules apply)')
+}).describe('A factory sequence production rule (only sequence-type rules affect ordering).')).optional().describe('Factory production rules (optional; only sequence rules apply)'),
+  "changeoverMinutes": zod.object({
+  "fast": zod.number().int().min(0).max(operationsScheduleOrderingBodyMinutesMax),
+  "average": zod.number().int().min(0).max(operationsScheduleOrderingBodyMinutesMax),
+  "sauce": zod.number().int().min(0).max(operationsScheduleOrderingBodyMinutesMax),
+  "die": zod.number().int().min(0).max(operationsScheduleOrderingBodyMinutesMax),
+  "allergen": zod.number().int().min(0).max(operationsScheduleOrderingBodyMinutesMax)
+}).describe('Minutes of line time for each kind of changeover.').optional().describe('The factory changeover minutes; defaults apply when omitted'),
+  "precedingRun": zod.object({
+  "id": zod.string(),
+  "label": zod.string().describe('Human label for messaging, e.g. "Run 2 · Margherita"'),
+  "brand": zod.string(),
+  "flavor": zod.string(),
+  "allergen": zod.string().describe('Food allergen for the run ("none" = no allergen). Free-form so allergens named on imported spec sheets beyond egg/soy (e.g. "milk") flow into allergen-sequence checks instead of being dropped to none.'),
+  "dieType": zod.string().optional().describe('Die/crust type; a change between adjacent runs is a changeover'),
+  "sauce": zod.string().optional().describe('Sauce recipe name; a change adds changeover time'),
+  "toppings": zod.array(zod.string()).max(operationsScheduleOrderingBodyToppingsMax).optional().describe('Lower-cased topping names on the run; missing or empty means unknown')
+}).describe('One run planned for the day, in the flat shape both apps produce.').optional().describe('The run already on the line ahead of these runs; scored but never moved')
 })
 
 export const OperationsScheduleOrderingResponse = zod.object({
@@ -4568,12 +4590,14 @@ export const OperationsScheduleOrderingResponse = zod.object({
   "before": zod.object({
   "allergenViolations": zod.number(),
   "ruleViolations": zod.number(),
-  "changeovers": zod.number()
+  "changeovers": zod.number(),
+  "changeoverMinutes": zod.number().describe('Total line time lost between consecutive runs')
 }),
   "after": zod.object({
   "allergenViolations": zod.number(),
   "ruleViolations": zod.number(),
-  "changeovers": zod.number()
+  "changeovers": zod.number(),
+  "changeoverMinutes": zod.number().describe('Total line time lost between consecutive runs')
 }),
   "summary": zod.string().describe('Deterministic summary, or empty when no improvement is available'),
   "note": zod.string().optional().describe('Optional explanation (e.g. already optimally ordered)'),

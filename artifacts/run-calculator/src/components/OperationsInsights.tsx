@@ -9,6 +9,7 @@ import {
   type AnomalyRunInput,
   type AnomalySeverity,
   requestScheduleOptimize,
+  type ScheduleOptimizeOptions,
   type ScheduleOptimizeResult,
   type ScheduleRuleInput,
   type ScheduleRunInput,
@@ -23,7 +24,7 @@ export default function OperationsInsights({
 }: {
   buildSummary: (scope: SummaryScope) => SummaryInput;
   buildAnomaly: () => { today: AnomalyRunInput[]; history: AnomalyRunInput[] };
-  buildSchedule: () => { runs: ScheduleRunInput[]; rules: ScheduleRuleInput[] };
+  buildSchedule: () => { runs: ScheduleRunInput[]; rules: ScheduleRuleInput[]; options: ScheduleOptimizeOptions };
   onApplySchedule: (order: string[], runs: ScheduleRunInput[]) => { ok: boolean; message: string; undo?: () => void };
 }) {
   const [scope, setScope] = useState<SummaryScope>("day");
@@ -48,7 +49,7 @@ export default function OperationsInsights({
     try {
       const input = buildSchedule();
       setScheduleRuns(input.runs);
-      setSchedule(await requestScheduleOptimize(input.runs, input.rules));
+      setSchedule(await requestScheduleOptimize(input.runs, input.rules, input.options));
     } catch (e) { setError(summaryErrorMessage(e)); } finally { setLoading(null); }
   }
   return <div className="space-y-4 pb-24">
@@ -60,9 +61,9 @@ export default function OperationsInsights({
       <Button className="w-full" disabled={loading !== null} onClick={() => void checkAnomalies()} data-testid="button-anomaly-check">{loading === "anomaly" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Gauge className="mr-2 h-4 w-4" />}{anomalies ? "Re-check" : "Check for anomalies"}</Button>
       {anomalies?.note ? <p className="text-sm text-muted-foreground">{anomalies.note}</p> : anomalies && anomalies.anomalies.length === 0 ? <p className="flex gap-2 text-sm text-emerald-400"><Check className="h-4 w-4" />Nothing unusual across {anomalies.checkedRuns} runs today.</p> : anomalies?.anomalies.map((item, index) => <div key={index} className="rounded-lg border border-border p-3" data-testid={`anomaly-item-${index}`}><span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${severityClass[item.severity]}`}>{item.severity}</span><span className="ml-2 text-sm font-medium">{item.runLabel}</span><p className="mt-1 text-sm text-muted-foreground">{item.description}</p></div>)}
     </CardContent></Card>
-    <Card><CardHeader><CardTitle className="flex items-center gap-2"><ListOrdered className="h-5 w-5 text-primary" />Schedule Order</CardTitle><p className="text-xs text-muted-foreground">Uses production rules, allergen sequence, and changeover grouping. Apply remains explicit.</p></CardHeader><CardContent className="space-y-3">
+    <Card><CardHeader><CardTitle className="flex items-center gap-2"><ListOrdered className="h-5 w-5 text-primary" />Schedule Order</CardTitle><p className="text-xs text-muted-foreground">Uses production rules, allergen sequence, and your changeover minutes. Apply remains explicit.</p></CardHeader><CardContent className="space-y-3">
       <Button className="w-full" disabled={loading !== null} onClick={() => void optimizeSchedule()} data-testid="button-schedule-optimize">{loading === "schedule" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ListOrdered className="mr-2 h-4 w-4" />}{schedule ? "Recalculate order" : "Calculate order"}</Button>
-       {schedule?.improved && <><ol className="space-y-1 rounded-lg border border-border p-3">{schedule.order.map((id, index) => <li key={id} data-testid={`schedule-order-${index}`}>{index + 1}. {scheduleRuns.find((run) => run.id === id)?.label ?? id}</li>)}</ol><p className="text-xs text-muted-foreground">Changeovers {schedule.before.changeovers} → {schedule.after.changeovers} · allergen issues {schedule.before.allergenViolations} → {schedule.after.allergenViolations} · rule issues {schedule.before.ruleViolations} → {schedule.after.ruleViolations}</p><Button className="w-full" variant="secondary" onClick={() => { const result = onApplySchedule(schedule.order, scheduleRuns); setApplyMessage(result.message); setUndo(() => result.undo ?? null); }} data-testid="button-schedule-apply">Apply this order</Button></>}
+       {schedule?.improved && <><ol className="space-y-1 rounded-lg border border-border p-3">{schedule.order.map((id, index) => <li key={id} data-testid={`schedule-order-${index}`}>{index + 1}. {scheduleRuns.find((run) => run.id === id)?.label ?? id}</li>)}</ol><p className="text-xs text-muted-foreground" data-testid="schedule-metrics">Changeover time {schedule.before.changeoverMinutes} → {schedule.after.changeoverMinutes} min · allergen issues {schedule.before.allergenViolations} → {schedule.after.allergenViolations} · rule issues {schedule.before.ruleViolations} → {schedule.after.ruleViolations}</p><Button className="w-full" variant="secondary" onClick={() => { const result = onApplySchedule(schedule.order, scheduleRuns); setApplyMessage(result.message); setUndo(() => result.undo ?? null); }} data-testid="button-schedule-apply">Apply this order</Button></>}
       {schedule?.note && !schedule.improved && <p className="text-sm text-muted-foreground">{schedule.note}</p>}
       {applyMessage && <p className="flex items-center justify-between text-sm">{applyMessage}{undo && <button type="button" className="text-primary" onClick={() => { undo(); setUndo(null); setApplyMessage("Order restored"); }}><Undo2 className="mr-1 inline h-3.5 w-3.5" />Undo</button>}</p>}
     </CardContent></Card>

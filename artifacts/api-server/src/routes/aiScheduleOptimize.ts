@@ -3,6 +3,7 @@ import * as z from "zod";
 import {
   optimizeSchedule,
   buildSchedulePromptBlock,
+  type ScheduleOptions,
   type ScheduleRun,
   type ScheduleOptimizeResult as LibScheduleOptimizeResult,
 } from "@workspace/schedule-optimize";
@@ -10,8 +11,7 @@ import type { ProductionRule } from "@workspace/production-rules";
 
 // Operations Insights schedule ordering. Given the runs planned for one day,
 // the server deterministically proposes an ordering (allergen runs end-of-day,
-// same brand/die grouped to minimize changeovers, and factory sequence rules
-// honored). Read-only and advisory; never writes the schedule.
+// factory sequence rules honored, and real changeover minutes kept low). Read-only and advisory; never writes the schedule.
 
 export type ScheduleOptimizeInput = z.infer<typeof OperationsScheduleOrderingBody>;
 
@@ -42,14 +42,28 @@ export function validateScheduleBody(body: unknown): ScheduleValidationResult {
 
 /** Map the validated wire input to the shared lib's run shape. */
 export function toScheduleRuns(input: ScheduleOptimizeInput): ScheduleRun[] {
-  return (input.runs ?? []).map((r) => ({
+  return (input.runs ?? []).map(toScheduleRun);
+}
+
+function toScheduleRun(r: ScheduleOptimizeInput["runs"][number]): ScheduleRun {
+  return {
     id: r.id,
     label: r.label,
     brand: r.brand,
     flavor: r.flavor,
     allergen: r.allergen,
     dieType: r.dieType,
-  }));
+    sauce: r.sauce,
+    toppings: r.toppings,
+  };
+}
+
+/** The factory's changeover minutes and the run already on the line. */
+export function toScheduleOptions(input: ScheduleOptimizeInput): ScheduleOptions {
+  return {
+    ...(input.changeoverMinutes ? { minutes: input.changeoverMinutes } : {}),
+    ...(input.precedingRun ? { precedingRun: toScheduleRun(input.precedingRun) } : {}),
+  };
 }
 
 /** Map the validated wire input to the shared production-rules shape. */
@@ -64,11 +78,11 @@ export function buildSchedulePrompt(result: LibScheduleOptimizeResult): {
   const system =
     "You are a production-floor assistant for a frozen-pizza factory. " +
     "You are given a block of FACTS: a deterministic SUGGESTED run order for " +
-    "one day that schedules allergen runs at the end of the day, groups similar " +
-    "brand/die runs together to cut line changeovers, and honors factory " +
-    "sequence rules, along with the before/after issue counts. Narrate ONLY " +
+    "one day that schedules allergen runs at the end of the day, honors " +
+    "factory sequence rules, and cuts real changeover minutes (toppings, sauce, " +
+    "die, and allergen cleaning), along with the before/after issue counts. Narrate ONLY " +
     "those facts in 2–4 short sentences for floor staff and managers: explain " +
-    "why the suggested order is better (fewer changeovers, allergen runs last, " +
+    "why the suggested order is better (fewer changeover minutes, allergen runs last, " +
     "fewer rule issues), referring to runs by their labels. Never invent " +
     "numbers, products, or reasons the facts do not support, and never suggest " +
     "formula or recipe changes. This is an advisory suggestion the manager can " +
