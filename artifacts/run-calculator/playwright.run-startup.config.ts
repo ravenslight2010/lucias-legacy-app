@@ -12,6 +12,16 @@ const baseURL = releaseBrowserBaseUrl(
       ? `https://${process.env.REPLIT_DEV_DOMAIN}`
       : "http://127.0.0.1:5173"),
 );
+const projectArgument = process.argv.find((argument) => argument.startsWith("--project="))
+  ?.slice("--project=".length);
+const requestedProjectNames = (
+  process.env.LANE_TEST_PROJECTS?.split(",") ?? projectArgument?.split(",") ?? []
+).map((name) => name.trim()).filter(Boolean);
+const chromiumRequested = requestedProjectNames.length === 0
+  || requestedProjectNames.some((name) => name.includes("chromium"));
+const chromiumLaunchOptions = chromiumRequested
+  ? { executablePath: resolveChromiumExecutable() }
+  : undefined;
 
 /**
  * One isolated, non-destructive Run startup journey. It does not inherit the
@@ -35,14 +45,14 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "off",
-    launchOptions: {
-      executablePath: resolveChromiumExecutable(),
-    },
   },
   projects: [
     {
       name: "desktop-chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
+      },
     },
     {
       name: "desktop-webkit",
@@ -55,6 +65,7 @@ export default defineConfig({
       name: "phone-portrait-chromium-emulation",
       use: {
         ...devices["Desktop Chrome"],
+        ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
         viewport: { width: 390, height: 844 },
         isMobile: true,
         hasTouch: true,
@@ -64,6 +75,7 @@ export default defineConfig({
       name: "phone-landscape-chromium-emulation",
       use: {
         ...devices["Desktop Chrome"],
+        ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
         viewport: { width: 844, height: 390 },
         isMobile: true,
         hasTouch: true,
@@ -73,6 +85,7 @@ export default defineConfig({
       name: "tablet-portrait-chromium-emulation",
       use: {
         ...devices["Desktop Chrome"],
+        ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
         viewport: { width: 820, height: 1180 },
         isMobile: true,
         hasTouch: true,
@@ -82,6 +95,7 @@ export default defineConfig({
       name: "tablet-landscape-chromium-emulation",
       use: {
         ...devices["Desktop Chrome"],
+        ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
         viewport: { width: 1180, height: 820 },
         isMobile: true,
         hasTouch: true,

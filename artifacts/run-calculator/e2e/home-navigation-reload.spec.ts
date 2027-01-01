@@ -22,7 +22,7 @@ const ACTIVE_TAB_KEY = "run-calc-active-tab";
 const testUsernames = new Set<string>();
 
 function uid(): string {
-  return `e2e_navigation_${Math.random().toString(36).slice(2, 10)}`;
+  return `e2e_navigation_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
 }
 
 test.beforeAll(async () => {

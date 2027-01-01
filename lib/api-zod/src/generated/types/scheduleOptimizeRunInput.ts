@@ -19,4 +19,11 @@ export interface ScheduleOptimizeRunInput {
   allergen: string;
   /** Die/crust type; a change between adjacent runs is a changeover */
   dieType?: string;
+  /** Sauce recipe name; a change adds changeover time */
+  sauce?: string;
+  /**
+   * Lower-cased topping names on the run; missing or empty means unknown
+   * @maxItems 200
+   */
+  toppings?: string[];
 }

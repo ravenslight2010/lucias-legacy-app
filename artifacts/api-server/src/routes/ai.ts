@@ -61,6 +61,18 @@ import {
   buildFallbackSummary,
 } from "@workspace/day-summary";
 import {
+  validateAnomalyBody,
+  toAnomalyDetectInput,
+  detectAnomalies,
+} from "./aiAnomalies";
+import {
+  validateScheduleBody,
+  toScheduleRuns,
+  toScheduleRules,
+  toScheduleOptions,
+  optimizeSchedule,
+} from "./aiScheduleOptimize";
+import {
   AI_RESULT_CACHE_TTL_MS,
   fingerprintAiOperation,
   getOrCreateAiResult,
@@ -88,6 +100,8 @@ const CACHEABLE_AI_PATHS = new Set([
 // cost limiter and result-cache path.
 const DETERMINISTIC_PATHS = new Set([
   "/summary",
+  "/anomalies",
+  "/schedule-optimize",
   "/spec-reconcile",
   "/mix-reconcile",
 ]);
@@ -314,6 +328,71 @@ router.post(
       summary: fallback,
       stats,
       generatedAt: Date.now(),
+      ...(req.path.startsWith("/ai/")
+        ? { aiGenerated: false, aiStatus: "deterministic" as const }
+        : {}),
+    });
+  },
+);
+
+// Predictive-maintenance flags are computed deterministically from the supplied
+// run history. These advisory routes never call a model or write run data.
+router.post(
+  ["/operations-insights/anomalies", "/ai/anomalies"],
+  fixedWindowPerUserPolicy("operations-anomalies"),
+  async (req, res): Promise<void> => {
+    const validation = validateAnomalyBody(req.body);
+    if (!validation.ok) {
+      res.status(validation.status).json({ error: validation.error });
+      return;
+    }
+    const result = detectAnomalies(toAnomalyDetectInput(validation.data));
+    res.json({
+      anomalies: result.anomalies,
+      checkedRuns: result.checkedRuns,
+      baselineRuns: result.baselineRuns,
+      generatedAt: Date.now(),
+      ...(result.baselineRuns < 3
+        ? { summary: "", note: "Not enough run history yet to spot anomalies." }
+        : { summary: "" }),
+      ...(req.path.startsWith("/ai/")
+        ? { aiGenerated: false, aiStatus: "deterministic" as const }
+        : {}),
+    });
+  },
+);
+
+// Schedule ordering is deterministic and read-only. Managers apply a returned
+// order through the existing guarded schedule-move route.
+router.post(
+  ["/operations-insights/schedule-order", "/ai/schedule-optimize"],
+  fixedWindowPerUserPolicy("operations-schedule-order"),
+  async (req, res): Promise<void> => {
+    const validation = validateScheduleBody(req.body);
+    if (!validation.ok) {
+      res.status(validation.status).json({ error: validation.error });
+      return;
+    }
+    const result = optimizeSchedule(
+      toScheduleRuns(validation.data),
+      toScheduleRules(validation.data),
+      toScheduleOptions(validation.data),
+    );
+    res.json({
+      order: result.order,
+      changed: result.changed,
+      improved: result.improved,
+      before: result.before,
+      after: result.after,
+      generatedAt: Date.now(),
+      summary: "",
+      ...(
+        result.ordered.length < 2
+          ? { note: "Not enough runs to reorder." }
+          : !result.improved
+            ? { note: "Runs are already in a good order." }
+            : {}
+      ),
       ...(req.path.startsWith("/ai/")
         ? { aiGenerated: false, aiStatus: "deterministic" as const }
         : {}),

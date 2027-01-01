@@ -48,6 +48,7 @@ const execFileAsync = promisify(execFile);
 const packageRoot =
   process.env.PWA_HANDOFF_PACKAGE_ROOT?.trim() ||
   path.resolve(import.meta.dirname, "..");
+const viteCliPath = path.join(packageRoot, "node_modules", "vite", "bin", "vite.js");
 
 function expectedWebKitIncidentDiagnosticUrl(
   error: Error,
@@ -178,8 +179,8 @@ async function buildTwoVersionFixture() {
     // release browser run serves dist/public at the same time; rebuilding there
     // can temporarily erase its JS chunks and break unrelated pages.
     for (const [version, outputDir] of [["old", oldDir], ["new", newDir]] as const) {
-      await execFileAsync("pnpm", [
-        "exec", "vite", "build", "--config", "vite.config.ts", "--outDir", outputDir,
+      await execFileAsync(process.execPath, [
+        viteCliPath, "build", "--config", "vite.config.ts", "--outDir", outputDir,
       ], {
         cwd: packageRoot,
         // Production uses one minute. Keep the exact policy path while making
@@ -1052,6 +1053,7 @@ async function startVersionedServer(
           "api/ingredient-batch-weights": { weights: [] },
           "api/die-line-defaults": { entries: [] },
           "api/host-update/state": { supported: false, state: "idle" },
+          "api/database-backup/state": { restoring: false, generation: 0 },
           "api/factory-data/operational": { data: {} },
           "api/merged-away": { names: [] },
           "api/brand-profiles": { items: [] },
@@ -1401,7 +1403,12 @@ async function installNewBuild(
     if (!registration) throw new Error("Expected a service-worker registration");
     await registration.update();
   });
-  await openAppUpdateDialog(page);
+  const dialog = await openAppUpdateDialog(page);
+  // WebKit can keep the entry animation active while the update probe starts.
+  // Let the dialog settle so the click cannot race a moving or replaced button.
+  await expect.poll(() => dialog.evaluate((element) =>
+    element.getAnimations({ subtree: true }).length,
+  )).toBe(0);
   await page.getByTestId("button-check-for-updates").click();
   await expect(page.getByTestId("button-update-app")).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Close", exact: true }).click();
@@ -2382,6 +2389,12 @@ test.describe("PWA update handoff", () => {
     let releaseHeldSyncWrite: (() => void) | undefined;
 
     try {
+      // Keep automatic idle handoff from racing the explicit update setup.
+      // The test below queues an update while a sync write is held, then
+      // verifies that acknowledgement is the event that permits activation.
+      await page.addInitScript(() => {
+        setInterval(() => window.dispatchEvent(new Event("mousedown")), 250);
+      });
       await openHealthyControlledHome(page, server);
       await installNewBuild(page, server);
       await page.getByRole("tab", { name: "Run", exact: true }).click();
@@ -5217,10 +5230,17 @@ test.describe("PWA update handoff", () => {
 
       await page.getByTestId("auth-startup-retry").click();
       await expect(page.getByTestId("button-start-run")).toBeVisible({ timeout: 20_000 });
-      await expect.poll(() => primaryObservations.filter((observation) =>
-        observation.checkName === "stale-deployment-recovery" &&
-        observation.outcome === "success",
-      ).length).toBe(1);
+      // Retries may replay the same observation ID; the fixture's API
+      // de-duplicates those deliveries, so count distinct evidence rather than
+      // raw request payload entries.
+      const primaryRecoveryObservationIds = () => [...new Set(primaryObservations
+        .filter((observation) =>
+          observation.checkName === "stale-deployment-recovery" &&
+          observation.outcome === "success",
+        )
+        .map((observation) => observation.observationId)
+        .filter((id): id is string => typeof id === "string"))];
+      await expect.poll(primaryRecoveryObservationIds).toHaveLength(1);
       expect(await page.evaluate(() =>
         sessionStorage.getItem("run-calc:stale-asset-recovery-pending:v1"),
       )).toBeNull();

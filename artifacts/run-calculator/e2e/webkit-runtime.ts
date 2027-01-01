@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LaunchOptions } from "@playwright/test";
 
@@ -82,6 +84,28 @@ function resolveOpenSslCryptoPath(): string {
   }
 }
 
+function resolveEglVendorConfigPath(): string | undefined {
+  const configured = process.env.__EGL_VENDOR_LIBRARY_FILENAMES?.trim();
+  const dataDirectories = new Set([
+    ...(process.env.XDG_DATA_DIRS ?? "").split(":"),
+    "/usr/local/share",
+    "/usr/share",
+  ]);
+  for (const dataDirectory of dataDirectories) {
+    if (!dataDirectory) continue;
+    const candidate = join(
+      dataDirectory,
+      "glvnd",
+      "egl_vendor.d",
+      "50_mesa.json",
+    );
+    if (existsSync(candidate)) return candidate;
+  }
+  // Prefer a Mesa config registered with this runtime over an inherited
+  // platform-wide value, which may point at an incompatible Mesa version.
+  return configured || undefined;
+}
+
 export function webkitLaunchOptions(): LaunchOptions {
   const nixLibraryPath = resolveNixLibraryPath();
   // An undefined project option inherits the shared Chromium executable.
@@ -90,6 +114,7 @@ export function webkitLaunchOptions(): LaunchOptions {
 
   const gioModulePath = resolveGioModulePath();
   const opensslCryptoPath = resolveOpenSslCryptoPath();
+  const eglVendorConfigPath = resolveEglVendorConfigPath();
   const libraryPath = [
     nixLibraryPath,
     process.env.LD_LIBRARY_PATH,
@@ -104,6 +129,9 @@ export function webkitLaunchOptions(): LaunchOptions {
   process.env.LD_LIBRARY_PATH = libraryPath;
   process.env.GIO_EXTRA_MODULES = gioModulePath;
   process.env.PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = skipHostValidation;
+  if (eglVendorConfigPath) {
+    process.env.__EGL_VENDOR_LIBRARY_FILENAMES = eglVendorConfigPath;
+  }
 
   return {
     executablePath: fileURLToPath(
@@ -113,6 +141,9 @@ export function webkitLaunchOptions(): LaunchOptions {
       ...process.env,
       LD_LIBRARY_PATH: libraryPath,
       GIO_EXTRA_MODULES: gioModulePath,
+      ...(eglVendorConfigPath
+        ? { __EGL_VENDOR_LIBRARY_FILENAMES: eglVendorConfigPath }
+        : {}),
       // The preload must reach only MiniBrowser. The shell wrapper resolves
       // Nix paths before setting LD_PRELOAD so Node and the nix CLI keep their
       // own OpenSSL versions.

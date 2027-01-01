@@ -13,7 +13,7 @@ import { Client } from "pg";
 import { DEFAULT_MANAGER_CAPABILITIES } from "./isolation";
 
 function uid(): string {
-  return `e2e_subtab_${Math.random().toString(36).slice(2, 10)}`;
+  return `e2e_subtab_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
 }
 
 const FIXTURE_SUFFIX = uid();

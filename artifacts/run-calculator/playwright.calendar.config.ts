@@ -23,7 +23,8 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: `PORT=${port} exec ./node_modules/.bin/vite --config e2e/vite-calendar.config.ts`,
+    command: "node ./node_modules/vite/bin/vite.js --config e2e/vite-calendar.config.ts",
+    env: { PORT: String(port) },
     url: `${baseURL}/e2e/calendar-fixture.html`,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,

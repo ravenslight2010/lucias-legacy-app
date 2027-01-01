@@ -4,6 +4,7 @@ import apiRouter, {
   readAuthorizationInventory,
   validateReadAuthorizationInventory,
 } from "../index";
+import databaseBackupRouter, { databaseBackupRateLimit } from "../databaseBackup";
 import { collectGetRoutePathsFromRouter } from "../../lib/routeScan";
 import { Router } from "express";
 import { requireCapability } from "../../middlewares/requireCapability";
@@ -38,6 +39,27 @@ describe("capability route registration", () => {
     ]));
   });
 
+  it("rate-limits both manager-only backup operations", () => {
+    type RouteLayer = {
+      route?: {
+        path: string | string[];
+        methods: Record<string, boolean>;
+        stack: Array<{ handle: unknown }>;
+      };
+    };
+    const layers = (databaseBackupRouter as unknown as { stack: RouteLayer[] }).stack;
+    const hasRateLimit = (path: string) => layers.some((layer) => {
+      const route = layer.route;
+      if (!route || !route.methods.post) return false;
+      const paths = Array.isArray(route.path) ? route.path : [route.path];
+      return paths.includes(path)
+        && route.stack.some(({ handle }) => handle === databaseBackupRateLimit);
+    });
+
+    expect(hasRateLimit("/database-backup/download")).toBe(true);
+    expect(hasRateLimit("/database-backup/restore")).toBe(true);
+  });
+
   it("checks mounted protected GETs and declared contracts in the assembled route stack", () => {
     expect(() => validateReadAuthorizationInventory(apiRouter)).not.toThrow();
     expect(readAuthorizationInventory).toEqual(expect.arrayContaining([
@@ -60,6 +82,14 @@ describe("capability route registration", () => {
         path: "/roles",
         capabilities: ["manage-staff"],
         capabilityMatch: "all",
+        scope: "live-only",
+      }),
+      expect.objectContaining({
+        method: "GET",
+        path: "/database-backup",
+        capabilities: ["manage-staff"],
+        capabilityMatch: "all",
+        managerRole: true,
         scope: "live-only",
       }),
     ]));

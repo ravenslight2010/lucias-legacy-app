@@ -76,7 +76,7 @@ export default defineConfig({
       name: "phone-landscape-chromium",
       grep: /keeps update controls reachable/,
       use: {
-        ...devices["iPhone 13"],
+        ...devices["Pixel 7"],
         viewport: { width: 844, height: 390 },
         browserName: "chromium",
         ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
@@ -95,7 +95,7 @@ export default defineConfig({
       name: "phone-chromium",
       grep: appShellInstallSmoke,
       use: {
-        ...devices["iPhone 13"],
+        ...devices["Pixel 7"],
         browserName: "chromium",
         ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
       },

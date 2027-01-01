@@ -66,8 +66,13 @@ describe("Calendar", () => {
     const nextDate = new Date(
       today.getFullYear(), today.getMonth(), today.getDate() + 1,
     );
+    const nextDateKey = [
+      nextDate.getFullYear(),
+      String(nextDate.getMonth() + 1).padStart(2, "0"),
+      String(nextDate.getDate()).padStart(2, "0"),
+    ].join("-");
     const nextDay = container.querySelector<HTMLButtonElement>(
-      `button[data-day="${nextDate.toLocaleDateString()}"]`,
+      `button[data-day="${nextDateKey}"]`,
     );
     if (!nextDay) throw new Error("The restored month must expose the next date.");
     expect(nextDay.disabled).toBe(false);

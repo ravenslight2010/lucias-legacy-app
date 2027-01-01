@@ -1,10 +1,27 @@
 import { testDirectoryStorage as localStorage } from "./testDirectoryStorage";
 import { describe, it, expect, beforeEach } from "vitest";
-import { healDieTypesFromProfiles, saveList, tombstoneDeleted, rewriteDieTypeInProfiles } from "./storage";
+import { healDieTypesFromProfiles, setServerDieTypePool, saveList, tombstoneDeleted, rewriteDieTypeInProfiles } from "./storage";
 import { PROFILE_KEY, CRUST_PROFILE_KEY, DIE_TYPES_KEY } from "./types";
 
 describe("healDieTypesFromProfiles", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    setServerDieTypePool([]);
+  });
+
+  it("keeps server-pool dies when the factory copy of the list is replaced with an empty one", () => {
+    setServerDieTypePool(["7in", "12in"]);
+    saveList(DIE_TYPES_KEY, []);
+
+    expect(healDieTypesFromProfiles()).toEqual(["12in", "7in"]);
+  });
+
+  it("does not bring back a deleted die from the server pool", () => {
+    setServerDieTypePool(["Argus", "12in"]);
+    tombstoneDeleted("dieTypes", "Argus");
+
+    expect(healDieTypesFromProfiles()).toEqual(["12in"]);
+  });
 
   it("returns an empty list when there are no profiles and no saved die types", () => {
     expect(healDieTypesFromProfiles()).toEqual([]);

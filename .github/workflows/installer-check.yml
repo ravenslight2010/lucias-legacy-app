@@ -25,6 +25,7 @@ jobs:
             "scripts/legacy/open-app.ps1",
             "scripts/legacy/uninstall.ps1",
             "scripts/legacy/tests/test-postgres-service-selection.ps1",
+            "scripts/legacy/tests/test-startup-fallback.ps1",
             "scripts/legacy/tests/test-host-update-gate.ps1"
           )
           foreach ($file in $files) {
@@ -39,6 +40,7 @@ jobs:
             Write-Host "Parsed $file"
           }
           & ./scripts/legacy/tests/test-postgres-service-selection.ps1
+          & ./scripts/legacy/tests/test-startup-fallback.ps1
           & ./scripts/legacy/tests/test-host-update-gate.ps1
           $cmd = Get-Content -Raw Get-Legacy.cmd
           if ($cmd -match "Expand-Archive") {
@@ -51,7 +53,7 @@ jobs:
             Write-Error "setup.ps1 Node pin does not match .nvmrc ($node)"
             exit 1
           }
-          if ($setup -notmatch "pnpm@10\.26\.1") {
-            Write-Error "setup.ps1 is not pinned to pnpm 10.26.1"
+          if ($setup -notmatch "pnpm@10\.34\.10") {
+            Write-Error "setup.ps1 is not pinned to pnpm 10.34.10"
             exit 1
           }

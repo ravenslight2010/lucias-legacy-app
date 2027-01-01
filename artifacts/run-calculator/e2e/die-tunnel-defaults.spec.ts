@@ -7,13 +7,14 @@
  * protects the form wiring and the values visible in the controlled inputs.
  */
 
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Request, type Response } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { cleanupTestUsers, requireIsolatedTestDatabase } from "./isolation";
 import { signUpAndHandleOnboarding } from "./onboarding";
 
 function uid(): string {
-  return `e2edie${Math.random().toString(36).slice(2, 9)}`;
+  return `e2edie${randomUUID().replace(/-/g, "").slice(0, 12)}`;
 }
 
 function localDate(): string {
@@ -39,6 +40,7 @@ async function clearToday(): Promise<void> {
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "Welcome2Lucias!";
 const testUsernames = new Set<string>();
+const testDieTypes = new Map<"live" | "sandbox", Set<string>>();
 
 test.beforeEach(clearToday);
 test.afterEach(clearToday);
@@ -48,6 +50,12 @@ test.afterAll(async () => {
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   try {
     await db.connect();
+    for (const [scope, ids] of testDieTypes) {
+      await db.query(
+        "DELETE FROM die_types WHERE scope = $1 AND id = ANY($2::text[])",
+        [scope, [...ids]],
+      );
+    }
     await cleanupTestUsers(db, testUsernames);
   } finally {
     await db.end().catch(() => {});
@@ -122,19 +130,37 @@ async function waitForCanonicalRunValues(
   }).toBe(true);
 }
 
-async function seedDieTypes(): Promise<void> {
+async function waitForSyncWritesToSettle(page: Page): Promise<void> {
+  const syncStatus = page.getByTestId("sync-status-button");
+  await expect(syncStatus).toHaveAttribute(
+    "aria-label",
+    "Sync status: Confirmed",
+    { timeout: 25_000 },
+  );
+  await syncStatus.click();
+  await expect(
+    page.getByText("Pending writes", { exact: true })
+      .locator("xpath=following-sibling::strong[1]"),
+  ).toHaveText("0", { timeout: 25_000 });
+  await syncStatus.click();
+}
+
+async function seedDieTypes(scope: "live" | "sandbox", names: string[]): Promise<void> {
   const db = new Client({
     connectionString: requireIsolatedTestDatabase("die tunnel defaults fixture"),
   });
   try {
     await db.connect();
-    for (const name of ['7" Dies', '12"']) {
+    const ids = testDieTypes.get(scope) ?? new Set<string>();
+    for (const name of names) ids.add(name.toLowerCase());
+    testDieTypes.set(scope, ids);
+    for (const name of names) {
       await db.query(
         `INSERT INTO die_types (id, scope, name, created_at, updated_at)
-         VALUES ($1, 'live', $2, NOW(), NOW())
+         VALUES ($1, $2, $3, NOW(), NOW())
          ON CONFLICT (id, scope) DO UPDATE
            SET name = EXCLUDED.name, updated_at = NOW()`,
-        [name.toLowerCase(), name],
+        [name.toLowerCase(), scope, name],
       );
     }
   } finally {
@@ -146,31 +172,69 @@ test.describe("run-form die defaults and split timer", () => {
   test("fills 7-inch values, switches to 12-inch values, and preserves typed time", async ({
     page,
   }) => {
-    // The fresh test account has no factory die pool yet. Seed only the
-    // browser-local picker list; the app's normal reconciliation then exposes
-    // these exact options in the rendered form.
-    await page.addInitScript(() => {
-      window.localStorage.setItem(
-        "run-calc-die-types",
-        JSON.stringify(['7" Dies', '12"']),
-      );
-    });
-
     const username = uid();
     testUsernames.add(username);
     await signUpAndDismissOnboarding(page, username, "TestPass123!");
-    // Seed through the disposable database because a later serial-suite user
-    // is correctly denied the manager-only master-data endpoint.
-    await seedDieTypes();
-    await page.reload({ waitUntil: "domcontentloaded" });
+    const identityResponse = await page.request.get("/api/me", {
+      headers: { "cache-control": "no-cache" },
+    });
+    expect(identityResponse.ok()).toBe(true);
+    const identity = await identityResponse.json() as { userId?: string; sandbox?: boolean };
+    expect(identity.userId).toBeTruthy();
+    // The fixture must match the authenticated user's scope; seed only after
+    // sign-in so the test exercises the authenticated server pool. Use unique
+    // labels so merged-away tombstones from another test cannot hide the
+    // seeded picker options.
+    const dieSuffix = username.slice(-8);
+    const die7Name = `7" Dies ${dieSuffix}`;
+    const die12Name = `12" ${dieSuffix}`;
+    await seedDieTypes(identity.sandbox ? "sandbox" : "live", [die7Name, die12Name]);
+    let authenticated = false;
+    let reloadStarted = false;
+    const authenticatedDieTypeRequests = new Set<Request>();
+    const markAuthenticated = (response: Response) => {
+      if (new URL(response.url()).pathname === "/api/me" && response.ok()) {
+        authenticated = true;
+      }
+    };
+    const trackAuthenticatedDieTypeRequest = (request: Request) => {
+      if (
+        authenticated
+        && reloadStarted
+        && request.method() === "GET"
+        && new URL(request.url()).pathname === "/api/die-types"
+      ) {
+        authenticatedDieTypeRequests.add(request);
+      }
+    };
+    page.on("response", markAuthenticated);
+    page.on("request", trackAuthenticatedDieTypeRequest);
+    const appDieTypesResponsePromise = page.waitForResponse(
+      (response) => authenticatedDieTypeRequests.delete(response.request()),
+      { timeout: 25_000 },
+    );
+    let appDieTypesResponse: Response;
+    try {
+      reloadStarted = true;
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+      appDieTypesResponse = await appDieTypesResponsePromise;
+    } finally {
+      page.off("response", markAuthenticated);
+      page.off("request", trackAuthenticatedDieTypeRequest);
+    }
+    expect(appDieTypesResponse.ok()).toBe(true);
+    const dieTypesBody = await appDieTypesResponse.json() as { names?: unknown };
+    expect(dieTypesBody.names).toEqual(expect.arrayContaining([die7Name, die12Name]));
     await openRunForm(page);
 
     const pressOven = page.getByLabel("Press / Oven transit (min)");
     const frontline = page.getByLabel("Frontline transit (min)");
     const packaging = page.getByLabel("Wrapper / Packaging transit (min)");
-    const die7 = page.getByRole("button", { name: '7" Dies', exact: true });
-    const die12 = page.getByRole("button", { name: '12"', exact: true });
+    const die7 = page.getByRole("button", { name: die7Name, exact: true });
+    const die12 = page.getByRole("button", { name: die12Name, exact: true });
 
+    await expect(die7).toBeVisible({ timeout: 15_000 });
     await die7.click();
     await expect(pressOven).toHaveValue("1.75");
     await expect(frontline).toHaveValue("1.75");
@@ -197,6 +261,10 @@ test.describe("run-form die defaults and split timer", () => {
   test("keeps the split through a paired run, pause/resume, reload, and an independent browser", async ({
     page, browser,
   }) => {
+    // This scenario exercises several saves, a lifecycle transition, viewport
+    // changes, reload, and a second browser. Reserve time for the full journey
+    // on shared hosted runners without changing its per-step assertions.
+    test.setTimeout(120_000);
     const username = uid();
     testUsernames.add(username);
     await signUpAndDismissOnboarding(page, username, "TestPass123!");
@@ -265,8 +333,10 @@ test.describe("run-form die defaults and split timer", () => {
       })());
     });
     // The first edit creates the server record for a fresh blank run. Wait for
-    // that receipt before the remaining setup edits can see a stale seed frame.
+    // the server row and its client receipt before the remaining setup edits
+    // can see a stale seed frame.
     await waitForCanonicalRunValues(page, runId, { casesNeeded: 50 });
+    await waitForSyncWritesToSettle(page);
     await page.getByRole("spinbutton", { name: "Crusts Per Cycle", exact: true }).fill("2");
     await page.getByRole("spinbutton", { name: "Cycle Speed (cyc/min)", exact: true }).fill("10");
     await page.getByRole("spinbutton", { name: "Speed Adjustment", exact: true }).fill("1");
@@ -274,6 +344,7 @@ test.describe("run-form die defaults and split timer", () => {
     const pizzasPerCase = page.getByRole("spinbutton", { name: "Pizzas Per Case", exact: true });
     await pizzasPerCase.fill("12");
     await page.getByRole("spinbutton", { name: "Cases Per Skid", exact: true }).fill("10");
+    await waitForSyncWritesToSettle(page);
 
     const pressOven = page.getByLabel("Press / Oven transit (min)");
     const frontline = page.getByLabel("Frontline transit (min)");
@@ -288,7 +359,59 @@ test.describe("run-form die defaults and split timer", () => {
       && (entry.values as { pressOvenMin?: number } | null)?.pressOvenMin === 0.1
     )).toBe(true);
     await frontline.fill("0.1");
-    await expect(frontline).toHaveValue("0.1");
+    try {
+      await expect(frontline).toHaveValue("0.1");
+    } catch (error) {
+      await Promise.all(syncResponseEvidence);
+      const localState = await page.evaluate((id) => {
+        const read = (key: string): Record<string, unknown> => {
+          try {
+            return JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;
+          } catch {
+            return {};
+          }
+        };
+        try {
+          const values = read(`run-calc-run-${id}`);
+          const fieldVersionsByRun = read("run-calc-runvalues-field-versions");
+          const fieldVersions = fieldVersionsByRun[id] as Record<string, unknown> | undefined;
+          const pendingByRun = read(`run-calc-runvalues-local-edits:${id}`);
+          return {
+            values: {
+              pressOvenMin: values.pressOvenMin ?? null,
+              frontlineMin: values.frontlineMin ?? null,
+            },
+            fieldVersions: fieldVersions ? {
+              pressOvenMin: fieldVersions.pressOvenMin ?? null,
+              frontlineMin: fieldVersions.frontlineMin ?? null,
+            } : null,
+            pendingFields: {
+              pressOvenMin: pendingByRun.pressOvenMin ?? null,
+              frontlineMin: pendingByRun.frontlineMin ?? null,
+            },
+            updatedAt: read("run-calc-runvalues-updated")[id] ?? null,
+          };
+        } catch {
+          return null;
+        }
+      }, runId);
+      const evidence = {
+        visibleValues: {
+          pressOvenMin: await pressOven.inputValue().catch(() => null),
+          frontlineMin: await frontline.inputValue().catch(() => null),
+        },
+        localState,
+        syncStatus: await page.getByTestId("sync-status-button")
+          .getAttribute("aria-label").catch(() => null),
+        syncWriteEvidence,
+      };
+      console.error("Die tunnel input revert evidence:", JSON.stringify(evidence));
+      await test.info().attach("die-tunnel-input-revert-evidence.json", {
+        body: JSON.stringify(evidence, null, 2),
+        contentType: "application/json",
+      });
+      throw error;
+    }
     await frontline.blur();
     let lastServerEvidence: Record<string, unknown> | null = null;
     try {
@@ -375,12 +498,15 @@ test.describe("run-form die defaults and split timer", () => {
         pressOvenMin: await pressOven.inputValue().catch(() => null),
         frontlineMin: await frontline.inputValue().catch(() => null),
       };
+      const failureEvidence = {
+        lastServerEvidence,
+        localEvidence,
+        formEvidence,
+        syncWriteEvidence,
+      };
+      console.error("Die tunnel save sync evidence:", JSON.stringify(failureEvidence));
       await test.info().attach("die-tunnel-save-evidence.json", {
-        body: JSON.stringify(
-          { lastServerEvidence, localEvidence, formEvidence, syncWriteEvidence },
-          null,
-          2,
-        ),
+        body: JSON.stringify(failureEvidence, null, 2),
         contentType: "application/json",
       });
       throw error;

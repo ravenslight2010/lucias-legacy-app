@@ -9,6 +9,12 @@ Put spec paths before Playwright's project option in focused test commands.
 
 **How to apply:** Pass spec files first, then configuration, project, and grep options. Use the repository's existing configuration names rather than inventing a release configuration.
 
+Filtered runs of the full release config must replace its full-inventory reporter.
+
+**Why:** The release duration reporter asserts the complete 242-case contract, so a correctly passing focused test still exits with an infrastructure error when the reporter sees only the filtered case.
+
+**How to apply:** Add `--reporter=list` to a filtered diagnostic run using `playwright.config.ts`. This result proves only the selected test, not the complete release lane.
+
 An inherited Playwright configuration does not retain its original file's directory or package module context.
 
 **Why:** A generated configuration outside the frontend package interpreted `.ts` as CommonJS and resolved inherited server commands from the generated directory.
@@ -83,6 +89,13 @@ workspace dependencies and can fail before the runner writes a report.
 
 **How to apply:** Create a uniquely named temporary directory inside the
 package root, point the runner at it, and remove it in a `finally` block.
+
+Factory-wide browser fixtures need unique names and targeted cleanup.
+
+**Why:** Browser cases share a disposable database, and client tombstones can hide a common master-data label seeded by another case.
+
+**How to apply:** Give each seeded master-data item a per-test suffix and delete only those exact rows during suite cleanup.
+
 Every `@focused-only` browser case needs a named automated lane.
 
 **Why:** Full Chromium/WebKit inventory contracts intentionally exclude focused cases, so a tagged test can disappear from the default suite unless a focused CI lane selects it.

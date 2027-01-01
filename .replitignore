@@ -1,2 +1,4 @@
 /generated-artifacts/
 **/generated-artifacts/
+/.cache/
+/.local/

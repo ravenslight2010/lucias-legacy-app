@@ -1,0 +1,10 @@
+---
+name: CodeQL analysis categories
+description: How stale GitHub CodeQL analysis categories affect pull request checks.
+---
+
+When consolidating CodeQL workflows, removing a duplicate job from the PR branch may not retire its analysis category from the default branch. Historical analyses can keep that category visible to GitHub's pull request comparison and produce a neutral “configuration not found” check even when the current analysis job succeeds.
+
+**Why:** Workflow edits alone did not clear the stale base-branch category; the CodeQL check stayed neutral until the old analysis records were removed.
+
+**How to apply:** Compare categories on the base and PR refs. Remove only categories no longer published by the intended workflow, ensure no default-branch scan is active, preserve the canonical category, then rerun the PR CodeQL analysis after cleanup.

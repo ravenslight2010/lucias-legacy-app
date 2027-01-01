@@ -32,7 +32,7 @@ const testUsernames = new Set<string>();
 let fixtures: AuthorizedBrowserFixtures | undefined;
 
 function uid(): string {
-  return `e2e_departments_${Math.random().toString(36).slice(2, 10)}`;
+  return `e2e_departments_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
 }
 
 async function expectAlertMenuClosed(page: Page): Promise<void> {

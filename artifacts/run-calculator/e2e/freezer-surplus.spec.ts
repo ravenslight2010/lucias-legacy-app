@@ -49,6 +49,17 @@ function localDate(): string {
   ].join("-");
 }
 
+async function browserLocalDate(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const date = new Date();
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+  });
+}
+
 async function createManager(
   request: APIRequestContext,
   db: Client,
@@ -207,8 +218,8 @@ async function seedFivePendingRuns(
   page: Page,
   db: Client,
   fixture: Fixture,
+  date: string,
 ): Promise<void> {
-  const date = localDate();
   const runIds = [
     fixture.runId,
     fixture.secondRunId,
@@ -227,7 +238,6 @@ async function seedFivePendingRuns(
   const values = Object.fromEntries(runIds.map((id) => [id, {
     ...DEFAULT_VALUES,
     casesNeeded: 1_000,
-    // Avoid landing on a full-skid boundary before the early progress sample.
     casesPerSkid: 5,
     skidsCompleted: 0,
     casesOnCurrentSkid: 0,
@@ -755,7 +765,6 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
     fifthRunId: uniqueTestId("sequential_run_5"),
     futureRunId: uniqueTestId("sequential_future_run"),
   };
-  const date = localDate();
   testUsernames.add(fixture.username);
   const browserErrors: string[] = [];
   const classifiedWebkitReadCancellations: string[] = [];
@@ -780,7 +789,10 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
     await db.connect();
     await createManager(request, db, fixture.username);
     await signIn(page, fixture.username);
-    await seedFivePendingRuns(page, db, fixture);
+    // Capture one date from the browser after sign-in; the hosted suite can
+    // cross midnight while earlier tests run or while setup is in flight.
+    const date = await browserLocalDate(page);
+    await seedFivePendingRuns(page, db, fixture, date);
 
     const runIds = [
       fixture.runId,
@@ -842,8 +854,12 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
           async () => {
             tracked = await readCanonicalRun(page, date, runId);
             const values = tracked?.values;
+            const casesPerSkid = Number(values?.casesPerSkid) || 0;
+            const remainder = Number(values?.casesOnCurrentSkid) || 0;
             return (Number(values?.skidsCompleted) || 0) > 0
-              && (Number(values?.casesOnCurrentSkid) || 0) > 0;
+              && casesPerSkid > 0
+              && remainder >= 0
+              && remainder < casesPerSkid;
           },
           { timeout: 50_000, intervals: [500, 1_000, 2_000] },
         ).toBe(true);
@@ -904,7 +920,9 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
         (Number(tracked?.values?.skidsCompleted) || 0) * casesPerSkid
         + (Number(tracked?.values?.casesOnCurrentSkid) || 0);
       expect(Number(tracked?.values?.skidsCompleted) || 0).toBeGreaterThan(0);
-      expect(Number(tracked?.values?.casesOnCurrentSkid) || 0).toBeGreaterThan(0);
+      // A full skid is valid progress; do not require a partial next skid.
+      expect(Number(tracked?.values?.casesOnCurrentSkid) || 0).toBeGreaterThanOrEqual(0);
+      expect(Number(tracked?.values?.casesOnCurrentSkid) || 0).toBeLessThan(casesPerSkid);
       expect(tracked?.packagingProgress).toMatchObject({
         skidsCompleted: tracked?.values?.skidsCompleted,
         casesOnCurrentSkid: tracked?.values?.casesOnCurrentSkid,

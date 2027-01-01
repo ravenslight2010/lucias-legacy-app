@@ -7,7 +7,7 @@ being prepared. No production data or credentials belong in the repository.
 
 ## Runtime and commands
 
-- Node.js 26 (configured in `.replit`), pnpm 10.26.1.
+- Node.js 26 (configured in `.replit`), pnpm 10.34.10.
 - Run workspace commands through `bash scripts/src/run-project-pnpm.sh`.
   The helper disables pnpm auto-version-management and runs the workspace-aligned pnpm release.
 - Install: `bash scripts/src/run-project-pnpm.sh install --frozen-lockfile`.
@@ -23,14 +23,14 @@ being prepared. No production data or credentials belong in the repository.
   it as an environment limitation.
 - Identify required checks that this environment cannot run, such as checks
   requiring a different operating system, disposable PostgreSQL service, browser
-  engine, physical device, or hosted-runner resources. Use the matching
+  engine, or hosted-runner resources. Use the matching
   GitHub Actions workflow rather than treating the missing infrastructure as a
   test failure or substituting a weaker local check.
 - Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) for the
   complete repository result. It coordinates all required checks into one
-  fail-closed summary. It runs for branch pushes, weekday schedules, and manual
-  dispatch. A successful run can trigger auto-merge for an open pull request
-  when its other checks are green.
+  fail-closed summary. It runs on pull requests, main pushes, weekday schedules,
+  and manual dispatch. A successful run can trigger auto-merge for an open pull
+  request when its other checks are green.
 - Use the focused `CI`, `Playwright`, `Security and dependencies`, `Mobile
   browser coverage`, or `API load workload` workflows for diagnosis. They
   support manual dispatch, but a focused run is not a complete readiness result.
@@ -52,9 +52,38 @@ being prepared. No production data or credentials belong in the repository.
   that as a blocker and name the repository owner action needed to provide
   access or share the matching completed result. Do not imply that a run was
   triggered when it was not.
+- Readiness cancels an older in-progress run when a newer commit arrives on the
+  same ref. Treat that as superseded evidence, not as a pass or test failure;
+  verify the latest revision's own complete run.
 - A successful workflow does not mean every opt-in or private-fixture test ran.
   Inspect test reports and describe only the evidence actually produced. CI is
   not production-release approval or physical-device evidence.
+
+## GitHub browser coverage
+
+- Readiness is fail-closed and runs on pull requests, main pushes, scheduled
+  runs, and manual dispatch. The full four-shard Playwright Chromium and WebKit
+  suites run on Linux and Windows. The existing Firefox desktop and narrow-screen
+  lifecycle/reconnect lanes run on both operating systems as well.
+- Branded Google Chrome runs as a distinct Linux channel check. Native Safari
+  runs on macOS through Apple WebDriver; Playwright WebKit remains separately
+  labeled and is not claimed as Safari. The existing macOS PWA offline check
+  uses Playwright WebKit emulation; it is not a second native Safari check.
+- Mobile viewport, touch, and PWA scenarios use browser emulation. No
+  physical-device endpoint or native Android/iOS application build is required.
+- The current planning estimate for app device usage is 40% iOS, 30% Android,
+  and 30% Windows. Use it to prioritize simulated coverage; it is an estimate,
+  not measured telemetry, and does not reduce full readiness on pull requests
+  or main pushes.
+- The uncached Chromium/WebKit installation smoke runs when browser-toolchain
+  files change, on schedule, or by manual dispatch. Its summary explains when it
+  is intentionally omitted; the full browser regression matrix still runs on
+  every pull request and main push.
+- The system-CA CSP browser lane is Linux-only because it installs a temporary
+  certificate in Ubuntu's trust store.
+- Windows repeats the shared browser matrix and adds runner minutes. Focused
+  Chrome and Safari checks establish browser identity without duplicating every
+  full suite on those platforms; no paid device service is needed.
 
 ## Preview
 

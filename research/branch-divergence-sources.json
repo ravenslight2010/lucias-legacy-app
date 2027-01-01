@@ -1,0 +1,122 @@
+[
+  {
+    "key": "github-protection",
+    "title": "About protected branches",
+    "url": "https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-github-protection.md"
+  },
+  {
+    "key": "github-pr-update",
+    "title": "Keeping your pull request in sync with the base branch",
+    "url": "https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/keeping-your-pull-request-in-sync-with-the-base-branch",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-github-pr-update.md"
+  },
+  {
+    "key": "github-rulesets",
+    "title": "Available rules for rulesets",
+    "url": "https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-github-rulesets.md"
+  },
+  {
+    "key": "github-update-suggestions",
+    "title": "Managing suggestions to update pull request branches",
+    "url": "https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-suggestions-to-update-pull-request-branches",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-pr-update-04-update-suggestions.md"
+  },
+  {
+    "key": "github-merge-queue",
+    "title": "Managing a merge queue",
+    "url": "https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-merge-queue-05-managing-queue.md"
+  },
+  {
+    "key": "github-fork-sync",
+    "title": "Syncing a fork",
+    "url": "https://docs.github.com/en/pull-requests/how-tos/work-with-forks/syncing-a-fork",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-github-fork-sync.md"
+  },
+  {
+    "key": "github-workflow-syntax",
+    "title": "Workflow syntax for GitHub Actions",
+    "url": "https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-github-workflow-syntax.md"
+  },
+  {
+    "key": "github-events",
+    "title": "Events that trigger workflows",
+    "url": "https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-github-events.md"
+  },
+  {
+    "key": "github-token",
+    "title": "GITHUB_TOKEN",
+    "url": "https://docs.github.com/en/actions/concepts/security/github_token",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-github-token.md"
+  },
+  {
+    "key": "github-concurrency",
+    "title": "Control the concurrency of workflows and jobs",
+    "url": "https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-github-concurrency.md"
+  },
+  {
+    "key": "git-merge",
+    "title": "git-merge documentation",
+    "url": "https://git-scm.com/docs/git-merge",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-sync-04-git-merge.md"
+  },
+  {
+    "key": "gh-repo-sync",
+    "title": "GitHub CLI gh repo sync",
+    "url": "https://cli.github.com/manual/gh_repo_sync",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-gh-repo-sync.md"
+  },
+  {
+    "key": "git-rev-list",
+    "title": "git-rev-list documentation",
+    "url": "https://git-scm.com/docs/git-rev-list",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-git-rev-list.md"
+  },
+  {
+    "key": "replit-agent-skills",
+    "title": "Agent Skills",
+    "url": "https://docs.replit.com/features/agent/skills",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-replit-skills-routines.md"
+  },
+  {
+    "key": "replit-routines",
+    "title": "Routines",
+    "url": "https://docs.replit.com/chat/routines",
+    "publishedDate": "Not stated; accessed 2026-12-31",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/branch-divergence-replit-skills-routines.md"
+  }
+]

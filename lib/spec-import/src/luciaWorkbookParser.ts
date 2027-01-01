@@ -86,12 +86,17 @@ function parseStickRow(label: string, val: string): { sticks: number; ozPerPizza
   return null;
 }
 
+// A die known by name instead of size, e.g. `... recipe - Argus Dies)`.
+const NAMED_DIE_RE = /\s*[-–—]\s*([a-z][a-z ]*?)\s+dies?\s*(?=\)|$)/i;
+
 function extractDieFromCrustLabel(label: string): string | undefined {
-  // e.g. `Parbake crust (Aldo's recipe - 12" Dies)` or `Parbake Crust (Bonici 9")`
+  // e.g. `Parbake crust (Aldo's recipe - 12" Dies)`
   const dieMatch = label.match(/\b(\d+(?:\.\d+)?)\s*(?:"|''|in(?:ch)?\.?)\s*dies?\b/i);
   if (dieMatch) return `${dieMatch[1]}"`;
-  const sizeMatch = label.match(/\b(\d+(?:\.\d+)?)\s*(?:"|'')/);
-  if (sizeMatch) return `${sizeMatch[1]}"`;
+  const namedMatch = label.match(NAMED_DIE_RE);
+  if (namedMatch) return `${namedMatch[1].trim()} Dies`;
+  // A size alone (a bought, pre-made crust) is not a die: it never goes
+  // through the press.
   return undefined;
 }
 
@@ -102,7 +107,8 @@ function extractDoughNameFromCrustLabel(label: string): string | undefined {
   const paren = label.match(/\(([^)]+)\)/);
   if (!paren) return undefined;
   let inner = paren[1].trim();
-  // Strip trailing `- 12" Dies` / `12" Dies`
+  // Strip trailing `- 12" Dies` / `12" Dies` / `- Argus Dies`
+  inner = inner.replace(NAMED_DIE_RE, "").trim();
   inner = inner.replace(/\s*[-–—]\s*\d+(?:\.\d+)?\s*(?:"|''|in(?:ch)?\.?)\s*dies?\s*$/i, "").trim();
   inner = inner.replace(/\s+\d+(?:\.\d+)?\s*(?:"|''|in(?:ch)?\.?)\s*dies?\s*$/i, "").trim();
   if (!inner || /^generic$/i.test(inner)) return undefined;

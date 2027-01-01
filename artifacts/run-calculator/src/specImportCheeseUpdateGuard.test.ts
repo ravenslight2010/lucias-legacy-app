@@ -1,7 +1,8 @@
 // @vitest-environment node
 //
 // Commit-level UNITS guard: a regular spec import must refresh compatible
-// cheese-pool data without ever overwriting the server's per-BATCH pounds.
+// cheese-pool data without overwriting the server's per-BATCH pounds unless
+// the manager explicitly confirms that the spec rows are pounds.
 //
 // Spec sheets express cheese amounts as PER-PIZZA ounces (dumped into the
 // RecipeRow `lbs` field — long-standing parser quirk), while the server cheese
@@ -233,6 +234,46 @@ describe("commitSpecImport — regular spec cheese updates preserve batch pounds
       app1OzPerPizza: 3.26,
       app1CheeseRecipeName: "Aldo's Cheese Mix",
     });
+  });
+
+  it("replaces existing batch weights when the manager confirms pounds", async () => {
+    const prepared = makePrepared({
+      profiles: [],
+      recipes: [
+        {
+          kind: "cheese",
+          name: "Aldo's Cheese Mix",
+          brand: "Aldo's",
+          flavor: "Pepperoni",
+          confirmedRowsUnit: "lbs",
+          rows: [
+            { ingredient: "Pizella", lbs: 30 },
+            { ingredient: "Part Skim Mozzarella", lbs: 10 },
+          ],
+        },
+      ],
+    });
+
+    const { recipesUpdated, cheeseRecipesAdded } =
+      await commitSpecImport(prepared);
+
+    expect(recipesUpdated).toBe(0);
+    expect(cheeseRecipesAdded).toBe(0);
+    expect(savedCheese.calls).toBe(1);
+    expect(savedCheese.last).toEqual([
+      expect.objectContaining({
+        id: "aldos-cheese-mix",
+        name: "Aldo's Cheese Mix",
+        shredderSetting: "3",
+        cellulose: "Manager cellulose",
+        notes: "Manager note",
+        enabled: false,
+        components: [
+          { ingredient: "Pizella", lbs: 30, sharePct: 75 },
+          { ingredient: "Part Skim Mozzarella", lbs: 10, sharePct: 25 },
+        ],
+      }),
+    ]);
   });
 
   it("always overwrites a dough pool recipe's rows on re-import — no updateExisting opt-in (spec wins)", async () => {

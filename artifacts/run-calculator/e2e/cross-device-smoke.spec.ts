@@ -30,7 +30,7 @@ const test = baseTest.extend({
 });
 
 function uid(): string {
-  return `e2e_matrix_${Math.random().toString(36).slice(2, 10)}`;
+  return `e2e_matrix_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
 }
 
 test.beforeEach(async () => {
@@ -62,7 +62,7 @@ async function dismissOnboarding(page: Page): Promise<void> {
 }
 
 async function seedPendingRun(page: Page): Promise<string> {
-  const runId = `smoke-run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const runId = `smoke-run-${Date.now()}-${crypto.randomUUID().replace(/-/g, "").slice(0, 5)}`;
   const seedStamp = Date.now();
   await page.evaluate((id) => {
     const dayKey = "run-calc-day";

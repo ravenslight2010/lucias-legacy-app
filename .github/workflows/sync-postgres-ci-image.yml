@@ -1,0 +1,80 @@
+name: Sync CI PostgreSQL image
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: sync-postgres-ci-image
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Copy and verify official PostgreSQL 16
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOURCE_IMAGE: docker.io/library/postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+      MANAGED_IMAGE: ghcr.io/ravenslight2010/lucias-legacy-app-postgres
+    steps:
+      - name: Authenticate to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GH_ACTOR" --password-stdin
+        shell: bash
+      - name: Copy official image and verify the upstream digest
+        id: sync
+        run: |
+          set -euo pipefail
+
+          source_manifest="$(mktemp)"
+          trap 'rm -f "$source_manifest"' EXIT
+          docker buildx imagetools inspect --raw "$SOURCE_IMAGE" > "$source_manifest"
+          observed_digest="sha256:$(sha256sum "$source_manifest" | awk '{print $1}')"
+          source_digest="${SOURCE_IMAGE##*@}"
+          digest_tag="upstream-sha256-${source_digest#sha256:}"
+
+          if [[ "$observed_digest" != "$source_digest" ]]; then
+            printf 'Pinned PostgreSQL source digest mismatch: expected=%s observed=%s\n' \
+              "$source_digest" "$observed_digest" >&2
+            exit 1
+          fi
+
+          docker buildx imagetools create \
+            --prefer-index=false \
+            --tag "$MANAGED_IMAGE:16" \
+            --tag "$MANAGED_IMAGE:$digest_tag" \
+            "$SOURCE_IMAGE"
+
+          managed_digest="$(docker buildx imagetools inspect --raw "$MANAGED_IMAGE:16" \
+            | sha256sum | awk '{print "sha256:" $1}')"
+          recorded_digest="$(docker buildx imagetools inspect --raw "$MANAGED_IMAGE:$digest_tag" \
+            | sha256sum | awk '{print "sha256:" $1}')"
+
+          if [[ "$managed_digest" != "$source_digest" || "$recorded_digest" != "$source_digest" ]]; then
+            printf 'PostgreSQL image digest mismatch: upstream=%s managed=%s recorded=%s\n' \
+              "$source_digest" "$managed_digest" "$recorded_digest" >&2
+            exit 1
+          fi
+
+          {
+            echo "source_digest=$source_digest"
+            echo "managed_digest=$managed_digest"
+            echo "digest_tag=$digest_tag"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "## CI PostgreSQL image sync"
+            echo
+            echo "- Official source: \`$SOURCE_IMAGE\`"
+            echo "- Verified upstream digest: \`$source_digest\`"
+            echo "- Managed image: \`$MANAGED_IMAGE:16\`"
+            echo "- Digest-specific record tag: \`$MANAGED_IMAGE:$digest_tag\`"
+            echo "- Verification: upstream, managed, and recorded digests match"
+          } >> "$GITHUB_STEP_SUMMARY"
+        shell: bash

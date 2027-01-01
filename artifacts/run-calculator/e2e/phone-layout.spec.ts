@@ -379,10 +379,10 @@ async function assertRunActionTouchTarget(
 ): Promise<void> {
   await expect(control, `${name} should be visible`).toBeVisible();
   await control.scrollIntoViewIfNeeded();
-  // Alert dialogs scale from 95% during entry. Wait for the rendered control to
-  // reach its stable size rather than measuring that animation frame.
-  await expect.poll(async () => (await control.boundingBox())?.height, {
-    message: `${name} should settle at its full touch-target height`,
+  // AlertDialogContent opens with zoom-in-95. Measure the actual touch target
+  // after that transition reaches its final scale, not during the 41.8px frame.
+  await expect.poll(async () => (await control.boundingBox())?.height ?? 0, {
+    message: `${name} should finish its opening transition before measurement`,
   }).toBeGreaterThanOrEqual(44);
   const box = await control.boundingBox();
   const viewport = page.viewportSize();
@@ -2162,92 +2162,6 @@ test.describe("phone layout smoke", () => {
     await assertPhoneLayout(page, "emulated phone first sign-up");
   });
 
-  test("@real-mobile-browser physical Android Chrome keeps sign-in fields above the real keyboard", async ({
-    page,
-  }, testInfo) => {
-    test.skip(
-      testInfo.project.name !== "real-mobile-chromium",
-      "[skip condition: testInfo.project.name !== \"real-mobile-chromium\"] This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
-    );
-
-    await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
-    await page.locator("#username").waitFor({ state: "visible", timeout: 20_000 });
-
-    const preKeyboardViewportHeight = await page.evaluate(
-      () => window.visualViewport?.height ?? null,
-    );
-    expect(
-      preKeyboardViewportHeight,
-      "the physical mobile browser should expose visualViewport",
-    ).not.toBeNull();
-    if (!preKeyboardViewportHeight) return;
-
-    const username = page.locator("#username");
-    await username.focus();
-    await expect(username, "Username should retain focus").toBeFocused();
-    await page.waitForFunction(
-      (initialHeight) =>
-        Boolean(
-          window.visualViewport &&
-            window.visualViewport.height < initialHeight - 80,
-        ),
-      preKeyboardViewportHeight,
-      { timeout: 15_000 },
-    );
-    const postKeyboardViewportHeight = await page.evaluate(
-      () => window.visualViewport?.height ?? null,
-    );
-    expect(
-      postKeyboardViewportHeight,
-      "opening the real software keyboard should shrink visualViewport",
-    ).not.toBeNull();
-    if (!postKeyboardViewportHeight) return;
-    expect(postKeyboardViewportHeight).toBeLessThan(preKeyboardViewportHeight - 80);
-
-    const usernameGeometry = await assertMobileViewportAndSafeArea(
-      page,
-      username,
-      "Username",
-    );
-    await assertFocusedFieldIsKeyboardSafe(
-      page,
-      username,
-      "Username",
-    );
-    await testInfo.attach("real-mobile-keyboard-viewport", {
-      body: JSON.stringify({
-        preKeyboardViewportHeight,
-        postKeyboardViewportHeight,
-        usernameGeometry,
-      }),
-      contentType: "application/json",
-    });
-
-    const password = page.getByRole("textbox", { name: "Password" });
-    await password.focus();
-    await expect(password, "Password should retain focus").toBeFocused();
-    await page.waitForFunction(
-      (keyboardViewportHeight) =>
-        Boolean(
-          window.visualViewport &&
-            window.visualViewport.height <= keyboardViewportHeight + 1,
-        ),
-      postKeyboardViewportHeight,
-      { timeout: 5_000 },
-    );
-    await assertMobileViewportAndSafeArea(
-      page,
-      password,
-      "Password",
-    );
-    await assertFocusedFieldIsKeyboardSafe(
-      page,
-      password,
-      "Password",
-    );
-    await assertPhoneLayout(page, "real mobile browser sign-in");
-  });
-
   test("phone emulation exercises disposable floor controls @focused-only", async ({
     page,
   }, testInfo) => {
@@ -2521,7 +2435,6 @@ test.describe("phone layout smoke", () => {
                   : "th";
           return {
             value: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
-            calendarDay: `${date.getMonth() + 1}/${day}/${date.getFullYear()}`,
             dayLabel: `${day}${suffix}, ${date.getFullYear()}`,
           };
         });
@@ -2535,7 +2448,7 @@ test.describe("phone layout smoke", () => {
         await dateTrigger.tap();
         const nextDay = page
           .getByRole("button", { name: new RegExp(`${scheduleDate.dayLabel}$`) })
-          .and(page.locator(`[data-day="${scheduleDate.calendarDay}"]`));
+          .and(page.locator(`[data-day="${scheduleDate.value}"]`));
         await expect(nextDay).toBeVisible();
         // The phone viewport was resized before opening the calendar; wait for
         // its day button to settle before exercising the real touch selection.

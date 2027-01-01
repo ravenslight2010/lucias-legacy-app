@@ -20,6 +20,7 @@ import {
   isRequireLiveScope,
   isRequireManagerRole,
 } from "../middlewares/requireCapability";
+import { databaseRestoreGate } from "./databaseBackup";
 import { noStoreMiddleware } from "../lib/cacheControl";
 import { startupGate } from "../lib/startupGate";
 import { CAPABILITIES, type Capability } from "../lib/roles";
@@ -89,6 +90,7 @@ export type ReadAuthorization = {
   path: string;
   capabilities: readonly Capability[];
   capabilityMatch: "all" | "any";
+  managerRole?: boolean;
   scope: "scoped" | "live-only";
 };
 
@@ -128,6 +130,11 @@ export const readAuthorizationInventory: readonly ReadAuthorization[] = [
     "/sync/conflict-stats", "/manager-action-queue",
     "/profile-data/health-workspace",
     "/ai-memory/health-check", "/background-operations/diagnostics",
+    "/import-gold/config", "/import-gold/cases", "/import-gold/export.jsonl",
+    "/import-gold/synthetic-review", "/import-gold/cleanup-cases",
+  ]),
+  ...reads(["manage-staff", "manage-qc"], "any", "scoped", [
+    "/import-gold/approvals", "/import-gold/retention",
   ]),
   ...reads(["manage-staff"], "all", "live-only", ["/sync/health", "/health/diagnostics"]),
   ...reads(["edit-production-rules"], "all", "live-only", ["/host-update"]),
@@ -156,7 +163,14 @@ export const readAuthorizationInventory: readonly ReadAuthorization[] = [
     "/import-operations/distillation-evidence",
   ]),
   ...reads(["manage-factory-settings"], "all", "scoped", ["/factory-data"]),
-  ...reads(["manage-factory-settings"], "all", "scoped", ["/master-data-operations"]),
+  {
+    method: "GET",
+    path: "/master-data-operations",
+    capabilities: ["manage-factory-settings"],
+    capabilityMatch: "all",
+    managerRole: true,
+    scope: "scoped",
+  },
   ...reads(["manage-factory-settings"], "all", "scoped", [
     "/sync/schedule-swap-eligibility",
   ]),
@@ -171,6 +185,14 @@ export const readAuthorizationInventory: readonly ReadAuthorization[] = [
   ...reads(["manage-staff"], "all", "live-only", [
     "/roles", "/users", "/signup-code/status", "/staff-invitations",
   ]),
+  {
+    method: "GET",
+    path: "/database-backup",
+    capabilities: ["manage-staff"],
+    capabilityMatch: "all",
+    managerRole: true,
+    scope: "live-only",
+  },
   ...reads(["approve-password-resets"], "all", "live-only", ["/password-reset-requests"]),
   ...reads(["manage-staff"], "all", "live-only", [
     "/audit-logs/profile-name-link-cleanup", "/audit-logs", "/audit-logs/export.csv",
@@ -200,6 +222,7 @@ router.use(noStoreMiddleware);
 
 // Public lifecycle order is contractual: probes, readiness gate, then auth.
 router.use(healthRouter);
+router.use(databaseRestoreGate);
 router.use(startupGate);
 router.use(authRouter);
 
@@ -258,6 +281,10 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     capabilities: ["manage-factory-settings", "manage-inventory", "manage-profiles"], capabilityMatch: "all",
   })),
   ...writes("capability-gated", "live-only", "denied", "edit-production-rules", ["POST /host-update/start"]),
+  ...["download", "restore"].map((action): MutationAuthorization => ({
+    method: "POST", path: `/database-backup/${action}`, ownership: "manager-only", scope: "live-only",
+    sandbox: "denied", managerRole: true, capabilities: ["manage-staff"], capabilityMatch: "all",
+  })),
   ...writes("public", "live-only", "denied", undefined, [
     "POST /auth/sign-up", "POST /auth/sign-in", "POST /auth/sign-out",
     "POST /auth/forgot-password", "POST /auth/reset-password",
@@ -276,14 +303,21 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
   ...writes("floor-operational", "scoped", "allowed", undefined, [
     "POST /completed-history", "POST /field-checks/observations",
     "POST /inventory/consume-sauce-barrel", "POST /inventory/consume",
-    "POST /inventory/waste-insight",
+    "POST /inventory/waste-insight", "POST /run-suggestions/observe",
     "POST /supervisor-pin/verify", "POST /supervisor-pin/renew", "POST /supervisor-pin/end",
+    "POST /run-suggestions/follow-up",
     "POST /sync/operational-intents", "POST /sync/manual-section",
     "POST /sync/station-activity",
     "POST /sync/auto-track/claim", "POST /sync/e2e/auto-track-tick", "PUT /sync/today",
+    "POST /cycle-count-schedules/:id/mark-counted",
     "POST /operations-insights/spec-reconciliation", "POST /ai/spec-reconcile",
     "POST /operations-insights/mix-reconciliation", "POST /ai/mix-reconcile",
     "POST /operations-insights/recap", "POST /ai/summary",
+    "POST /operations-insights/anomalies", "POST /ai/anomalies",
+    "POST /operations-insights/schedule-order", "POST /ai/schedule-optimize",
+  ]),
+  ...writes("capability-gated", "scoped", "allowed", "use-ai-tools", [
+    "POST /run-suggestions/update",
   ]),
   ...writes("capability-gated", "scoped", "allowed", "manage-profiles", [
     "PATCH /brand-profiles/:key/clear-slot", "POST /brand-profiles", "DELETE /brand-profiles",
@@ -292,7 +326,7 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "POST /merge-aliases", "POST /denied-merges", "DELETE /denied-merges", "POST /merged-away", "DELETE /merged-away",
   ]),
   ...writes("capability-gated", "scoped", "allowed", "manage-inventory", [
-    
+    "POST /cycle-count-schedules", "DELETE /cycle-count-schedules",
     "POST /die-line-defaults", "DELETE /die-line-defaults", "POST /die-types", "POST /die-types/delete",
     "POST /ingredients", "DELETE /ingredients", "POST /ingredients/merge",
     "POST /freezer-pull-items", "DELETE /freezer-pull-items", "POST /freezer-surplus", "PUT /freezer-surplus/allocations/:runId",
@@ -338,6 +372,7 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
   ]),
   ...writes("capability-gated", "scoped", "allowed", "review-incidents", [
     "POST /incidents/:id/review", "PATCH /incidents/:id/workflow", "POST /incidents/:id/resolve",
+    "POST /operations-insights/incident-patterns", "POST /ai/incident-clusters",
   ]),
   ...writes("floor-operational", "scoped", "allowed", undefined, ["POST /incidents"]),
   ...writes("capability-gated", "scoped", "allowed", "edit-production-rules", [
@@ -361,7 +396,30 @@ export const mutationAuthorizationInventory: readonly MutationAuthorization[] = 
     "PATCH /manager-action-queue/:id", "POST /sync/reset",
     "POST /profile-data/health-check/apply",
     "POST /profile-data/health-check/batches/:batchId/undo", "POST /ai-memory/health-check/apply",
+    "PATCH /import-gold/cases/:id/exclusion", "DELETE /import-gold/cases/:id",
+    "POST /import-gold/score", "PATCH /import-gold/local-scoring",
+    "POST /import-gold/synthetic-apply",
   ]),
+  {
+    method: "POST", path: "/import-gold/retention/:caseId/verification",
+    ownership: "capability-gated", scope: "scoped", sandbox: "allowed",
+    capabilities: ["manage-staff", "manage-qc"], capabilityMatch: "any",
+  },
+  {
+    method: "DELETE", path: "/import-gold/cleanup-cases/:id",
+    ownership: "capability-gated", scope: "scoped", sandbox: "allowed",
+    capabilities: ["manage-staff"], capabilityMatch: "all",
+  },
+  {
+    method: "POST", path: "/import-gold/approvals",
+    ownership: "capability-gated", scope: "scoped", sandbox: "allowed",
+    capabilities: ["manage-staff", "manage-qc"], capabilityMatch: "any",
+  },
+  ...["verification", "revocation"].map((operation): MutationAuthorization => ({
+    method: "POST", path: `/import-gold/approvals/:id/${operation}`,
+    ownership: "capability-gated", scope: "scoped", sandbox: "allowed",
+    capabilities: ["manage-staff", "manage-qc"], capabilityMatch: "any",
+  })),
   {
     method: "POST", path: "/import-history", ownership: "capability-gated", scope: "scoped", sandbox: "allowed",
     capabilities: ["manage-profiles", "manage-inventory"], capabilityMatch: "any",
@@ -577,6 +635,7 @@ export function validateReadAuthorizationInventory(
           match: "all" | "any";
         } => !!item.capabilities && !!item.match);
       const liveScope = layer.route.stack.some(({ handle }) => isRequireLiveScope(handle));
+      const managerRole = layer.route.stack.some(({ handle }) => isRequireManagerRole(handle));
 
       // Ordinary authenticated GETs are intentionally outside this inventory.
       if (capabilityMiddleware.length === 0 && !liveScope) continue;
@@ -593,7 +652,7 @@ export function validateReadAuthorizationInventory(
             actual.capabilities.length === entry.capabilities.length &&
             entry.capabilities.every((capability) => actual.capabilities.includes(capability));
           const scopeMatches = entry.scope === "live-only" ? liveScope : !liveScope;
-          return capabilityMatches && scopeMatches;
+          return capabilityMatches && scopeMatches && managerRole === Boolean(entry.managerRole);
         });
         if (!matches) {
           throw new Error(`${owner} protected read GET ${path} does not match its inventory authorization middleware`);

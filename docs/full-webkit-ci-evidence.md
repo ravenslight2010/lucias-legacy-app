@@ -1,8 +1,26 @@
 # Full-browser Playwright WebKit verification
 
-## Current 241-case WebKit calibration
+## Evidence scope and platform boundaries
 
-The current reviewed contract contains **241 identities**. All four WebKit
+This file records hosted runs, their tested revisions, and the browser and
+operating-system evidence each run actually produced. Older entries are
+historical; only a completed run for the current pull-request head or `main`
+revision verifies that revision.
+
+The required full Playwright Chromium and WebKit regression shards run on both
+Linux and Windows. Firefox and branded Google Chrome Stable have separate
+Playwright lanes. A macOS WebKit PWA handoff and a native Safari WebDriver smoke
+are separate checks; Playwright WebKit is not Safari. Mobile layouts and PWA
+behavior use browser/device emulation. No physical Android or iOS endpoint is
+required or covered. Use each run's job summaries and retained artifacts for
+platform-specific evidence, and report cancelled or unavailable jobs as such.
+
+## Previous 241-case WebKit calibration
+
+The 241-case contract below is historical calibration evidence, not the current
+browser inventory.
+
+The reviewed contract at the time contained **241 identities**. All four WebKit
 shards passed in the
 [fresh calibration run](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/50451600724)
 at revision `031005cc673b210e0e9a56c3345d9765d4817044`. Built-in shard counts
@@ -23,6 +41,271 @@ superseded by the later calibration above.
 
 The 251-case cold- and warm-cache results below are historical evidence for the
 previous contract and should not be used as current-inventory evidence.
+
+## Current branch inventory
+
+The rebased source currently discovers **243 Chromium** and **243 Playwright
+WebKit** identities, with each identity assigned exactly once across four
+shards for its engine. Local discovery and shard-inventory checks pass. This
+confirms selection and assignment only; it does not claim the tests passed on a
+hosted runner.
+
+## Rebased pull-request run before CI source snapshots
+
+[Readiness run 52062444857](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/52062444857)
+tested pull request head `70f66ee0b797c5ef3567506f3ff17487e5e4cba0` against
+Replit base `2d2b6ea34fee264cd0a45a7a37dfcd947f525a91`. All 94 job records
+completed: **85 succeeded, 9 failed, 0 skipped, and 0 cancelled**. The readiness
+summary correctly failed closed: workspace, browser, and mobile failed; the
+other ten required gates passed. This run predates the tracked CI snapshots and
+bounded native-Safari render wait now on this branch.
+
+The Linux and Windows matrices each selected all **243 Chromium** and
+**243 Playwright WebKit** identities exactly once over four shards. The shard
+assignments were Chromium **78 / 33 / 70 / 62** and WebKit
+**48 / 70 / 66 / 59**. All 16 full-browser summary steps passed their inventory
+and skip checks. Twelve full shards passed; four had browser assertion
+failures:
+
+| Platform and engine | Shard result |
+| --- | --- |
+| Windows Chromium | 4/4 passed |
+| Linux Chromium | 3/4 passed; shard 3 had one failed sauce-recipe Start transition |
+| Windows Playwright WebKit | 2/4 passed; shard 2 had one Mix Plan card timeout and shard 4 had one warehouse-staging convergence failure |
+| Linux Playwright WebKit | 3/4 passed; shard 4 had two freezer/Packaging convergence failures |
+
+Those browser failures did not omit tests or change assertions. A separate
+Windows WebKit tablet-authority lane also failed its delivery-state assertion.
+They are product-flow failures surfaced by the matrix, not skipped or cancelled
+workflow checks.
+
+Other platform evidence from the same run:
+
+- Focused Firefox and phone-touch emulation passed on Linux and Windows.
+- Branded **Google Chrome Stable 159.0.8154.112** passed 4/4 on Linux
+  (`ubuntu24`) with its branded runtime identity verified. It is distinct from
+  Playwright Chromium.
+- Native Safari ran on macOS (`macos-15`) but failed its sign-in-screen
+  assertion after navigation. The script read the page only once immediately
+  after navigation; this branch now waits up to 15 seconds for the same React
+  sign-in assertion, without relaxing it. A later hosted run must verify that
+  change.
+- Linux and Windows workspace gates failed because the latest Replit base added
+  skill-evaluation manifests that referenced ignored `.local/` files absent from
+  GitHub checkouts. This branch now includes exact, digest-checked tracked
+  snapshots of the three installed-local guides; the next hosted run must verify
+  them.
+
+The run is diagnostic rather than a green readiness result. Its complete
+platform matrix and failures are recorded so later runs can be compared without
+mistaking product assertions, browser startup, or missing CI sources for
+cancelled tests.
+
+## Rebased pull-request run with tracked snapshots
+
+[Readiness run 52071146469](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/52071146469)
+tested pull request head `9d24d31daa7c9b0666897b545857cc2ec909e37f` against the
+same Replit base `2d2b6ea34fee264cd0a45a7a37dfcd947f525a91`. It completed in
+about **80m 40s** from workflow creation through the final gate. The 94 job
+records ended with **87 succeeded, 6 failed, 1 cancelled, and 0 skipped**.
+Readiness correctly failed closed.
+
+The full matrix selected all **243 Chromium** and **243 Playwright WebKit**
+identities exactly once across four shards on each of Linux and Windows. All
+16 shard reports confirmed complete assignments with **zero skipped cases**.
+Thirteen full shards passed; the three failures were unchanged application
+assertions:
+
+| Platform and engine | Shard result |
+| --- | --- |
+| Windows Chromium | 4/4 passed |
+| Linux Chromium | 3/4 passed; shard 4 found a dough-calculation mismatch after a speed change and screen wake |
+| Windows Playwright WebKit | 3/4 passed; shard 4 did not converge after a warehouse staging item was unchecked |
+| Linux Playwright WebKit | 3/4 passed; shard 4 did not confirm run-bound freezer receipts across five runs |
+
+The two workspace failures came from the reference checker treating tracked
+evaluation snapshots as active project guides. The snapshots themselves passed
+their source-digest checks. The checker now excludes only
+`docs/skill-evaluation/snapshots/` from project-guide reference validation;
+active guides remain validated, and the snapshot digest contract remains
+enabled. The updated local readiness suite passes **120/120** tests; the next
+hosted run must verify this correction on both operating systems.
+
+Other completed evidence:
+
+- Focused Firefox and phone-touch emulation passed on Linux and Windows.
+- Branded **Google Chrome Stable 159.0.8154.112** passed 4/4 on Linux
+  (`ubuntu24`), with the runtime verified as branded Chrome rather than
+  Playwright Chromium.
+- Native **Safari on macOS 15** passed its sign-in smoke and verified its
+  Safari/WebDriver identity. The bounded wait now lets the same sign-in
+  assertion observe the rendered React page.
+- The macOS Playwright WebKit PWA emulation job was cancelled before a runner
+  was assigned and produced no step logs. The separate macOS WebKit offline
+  handoff passed 43 cases; the Linux and Windows Playwright PWA lanes also
+  passed. The cancelled job remains unavailable evidence, not a pass.
+
+The three browser failures are product/test-flow assertions, not missing shard
+assignments or workflow cancellations. No assertions were weakened. This run
+also verifies the added Windows full-browser lanes, but it is not a green
+readiness result: the snapshot-reference fix and the cancelled macOS PWA job
+still need hosted verification on a later revision. The complete
+platform-specific run remains diagnostic evidence rather than acceptance of
+the application failures.
+
+## Rebased pull-request run after the snapshot-check correction
+
+[Readiness run 52079886944](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/52079886944)
+tested pull request head `d58f0ab64caf94609d815f64803659209cf179b7` against
+Replit base `2d2b6ea34fee264cd0a45a7a37dfcd947f525a91`. It ran for about
+**80m 02s**. The 94 job records ended with **87 succeeded, 6 failed, 1
+cancelled, and 0 skipped**. Both Linux and Windows workspace gates passed,
+confirming the tracked snapshots and project-guide exclusion. The readiness
+result failed closed.
+
+All 16 full-browser reports again verified complete assignments and **zero
+skipped cases** across the four-shard, 243-identity Chromium and WebKit suites
+on both Linux and Windows. Thirteen full shards passed; three Windows shards
+failed application assertions:
+
+| Platform and engine | Shard result |
+| --- | --- |
+| Windows Chromium | 3/4 passed; shard 4 saw the paired Packaging correction remain at 47 cases where the test expected 46 after wake/reload |
+| Linux Chromium | 4/4 passed |
+| Windows Playwright WebKit | 2/4 passed; shard 1 did not show Ingredient Detail after a rapid recipe switch, and shard 4 did not preserve the expected split-timer value through a paired run |
+| Linux Playwright WebKit | 4/4 passed |
+
+Two additional focused Windows browser lanes failed assertions: the phone
+sync-recovery case lost its page context during navigation, and the desktop
+WebKit authority case did not receive the expected rejected delivery state.
+These are application/test-flow failures, not missing shard assignments.
+Assertions and timeouts were not weakened.
+
+Other completed evidence:
+
+- Branded **Google Chrome Stable 159.0.8154.112** passed 4/4 on Linux with its
+  branded runtime identity verified.
+- Native **Safari on macOS 15**, the separate macOS Playwright WebKit PWA
+  emulation, and the macOS WebKit offline handoff all passed.
+- Focused Firefox passed on Linux and Windows; phone-touch emulation passed on
+  both operating systems.
+
+The separate cold Chromium/WebKit setup job hit its **20-minute job timeout**
+while apt was still downloading system dependencies: the log showed 97.8 MB of
+222 MB retrieved. Browser launch verification therefore did not run. This is
+cancelled/unavailable setup evidence, not a browser-test pass or a full-matrix
+failure. The local workflow correction now scopes that extra smoke to browser
+toolchain changes, scheduled checks, and manual dispatch, reports intentional
+omissions, and gives a selected smoke a longer timeout. The required full
+browser regression matrix remains on every pull request and main push.
+
+## Full hosted run with cold-install and macOS runner evidence
+
+[Readiness run 52089063195](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/52089063195)
+tested pull request head `31992f8501e5fa5e8eafb2a4e683ae1b9abd9f0c` against
+Replit base `2d2b6ea34fee264cd0a45a7a37dfcd947f525a91`. It ran for about
+**90m 13s**. The 94 job records ended with **83 succeeded, 10 failed, 1
+cancelled, and 0 skipped**; the readiness result failed closed. Both Linux
+and Windows workspace gates passed.
+
+All 16 full-browser summaries completed successfully and reported no skipped
+cases across the 243-identity Chromium and WebKit inventories on Linux and
+Windows. Thirteen full shards passed:
+
+| Platform and engine | Shard result |
+| --- | --- |
+| Windows Chromium | 4/4 passed |
+| Linux Chromium | 4/4 passed |
+| Windows Playwright WebKit | 2/4 passed; shard 3 timed out waiting for the guarded Undo receipt, and shard 4 did not converge after a warehouse staging check/uncheck |
+| Linux Playwright WebKit | 3/4 passed; shard 4 did not preserve the expected split-timer state through a paired run |
+
+Six additional focused browser lanes had application assertions fail, including
+schedule-save, recipe-picker, live-authority, and authority viewport flows.
+Assertions were not weakened. These failures and the three full-shard failures
+are separate from missing assignments or skipped test cases.
+
+The cold browser setup smoke ran on an empty Playwright browser directory and
+passed: Chromium 161.0.8219.4 and WebKit 27.2 both launched successfully.
+Native Safari on macOS 15, the macOS WebKit offline handoff, branded Google
+Chrome Stable, and focused Firefox on Linux and Windows also passed.
+
+The separate macOS Playwright WebKit PWA emulation job was cancelled after
+waiting 15 minutes without a runner; it had no runner name or steps. Native
+Safari and the offline handoff both obtained macOS runners and passed. This is
+unavailable PWA-emulation evidence, not a pass. The follow-up revision
+sequences PWA emulation after native Safari, while keeping it runnable if Safari
+fails, to reduce simultaneous macOS runner contention; the next run verifies
+that sequence.
+
+## Hosted run after macOS PWA scheduling correction
+
+[Readiness run 52099464382](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/52099464382)
+tested head `a5d6b7d800e749fd20c041c9927ba9625e70cbfb` against Replit base
+`2d2b6ea34fee264cd0a45a7a37dfcd947f525a91`. It ran for about **79m 07s**.
+All 94 job records completed: **88 succeeded, 6 failed, 0 cancelled, and 0
+skipped**. Readiness failed closed on five browser lanes plus its aggregate
+result.
+
+Fourteen of the 16 full-browser shard jobs passed. All 16 completed their
+coverage summaries; 15 summaries succeeded, while Linux Chromium shard 4's
+summary failed closed because its report contained test-level skips:
+
+| Platform and engine | Shard result |
+| --- | --- |
+| Windows Chromium | 4/4 passed |
+| Linux Chromium | 3/4 passed; shard 4 reported 62 assigned, 60 attempted, 59 passed, 1 failed, 2 skipped, and 0 runner errors |
+| Windows Playwright WebKit | 3/4 passed; shard 4 again failed the warehouse staging check/uncheck convergence assertion |
+| Linux Playwright WebKit | 4/4 passed |
+
+The Linux Chromium failure was a visual snapshot mismatch in the desktop
+production-state comparison (243 differing pixels, about 1%). That test runs in
+a serial group, so its later `phone compact presentation and stop dialog` and
+`tablet portrait and landscape compact presentation` cases were skipped. The
+summary reported those skips and failed the shard; it did not present partial
+coverage as a pass.
+
+Three additional focused Windows lanes failed assertions in sync recovery and
+WebKit authority flows. No application assertion or visual baseline was
+changed to make the new operating-system lanes pass.
+
+The cold browser setup smoke passed again. Native Safari on macOS, the macOS
+WebKit offline handoff, and branded Chrome passed; Firefox passed on Linux and
+Windows. Most importantly, the macOS Playwright WebKit PWA emulation started
+three seconds after native Safari completed, obtained a runner, and passed.
+There were no cancelled jobs in this run.
+
+## Hosted run before the latest sync fixes
+
+[Readiness run 52205517264](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/52205517264)
+tested pull request head `f74ef967ba84fef3bc3ef0c0c9ca7ced6e6dfc50` on
+2026-12-28 (attempt 1) and ran for about **79m 11s**. All 94 job records
+completed: **86 succeeded, 8 failed, 0 cancelled, and 0 skipped**. The failures
+were seven browser jobs and the fail-closed readiness summary. The run predates
+the later sync-route, acknowledgement, and regression-test changes now carried
+by the rebased branch; it is diagnostic evidence, not verification of that
+current revision.
+
+The Linux Chromium matrix passed all four shards. The other full-browser
+results were:
+
+| Platform and engine | Shard result |
+| --- | --- |
+| Windows Chromium | 2/4 passed; shard 1 lost the split transit edit and shard 3 had two assertions fail |
+| Linux Playwright WebKit | 3/4 passed; shard 4 did not persist the split transit values |
+| Windows Playwright WebKit | 2/4 passed; shard 1 did not activate the Cheese settings tab and shard 4 did not persist a staging uncheck |
+
+Windows Chromium shard 3 also reported 12 later cases as not run after its
+earlier serial failures. This is test-level incomplete coverage, not a skipped
+workflow job; readiness remained failed. The focused Windows sync-recovery lane
+also hit a page-navigation race while dispatching wake signals, and the focused
+schedule-save lane reused a brand-control locator across a native-select to
+touch-picker change.
+
+The separate phone-touch emulation lanes on Linux and Windows, Firefox on both
+operating systems, branded Google Chrome, native Safari on macOS, macOS WebKit
+PWA emulation, and the macOS WebKit offline handoff all passed. These results
+identify the actual browser/platform checks and do not claim physical iOS or
+Android-device evidence.
 
 ## Accepted cold- and warm-cache verification
 
@@ -88,12 +371,12 @@ about 37 runner-seconds in this sample, but that small saving did not reduce
 overall matrix time because job and test durations varied. One cold WebKit
 container-image pull retried and recovered; no browser job failed.
 
-Results are from **Playwright WebKit**, not physical iPhone or iPad Safari
-devices. Separate device validation remains separate.
+These results are from **Playwright WebKit** on the historical Linux runner, not
+native Safari or physical iPhone/iPad coverage.
 
 ## Browser setup and retained evidence
 
-The runner is pinned to Ubuntu 24.04. Cache fallback preserves the same
+The historical cache-calibration runner was pinned to Ubuntu 24.04. Cache fallback preserves the same
 compatibility boundaries as the exact key, so a WebKit lane cannot restore a
 Chromium-only cache. Playwright still verifies browser revisions and installs
 host dependencies on warm hits. The manually dispatched `cold_browser_cache`
@@ -419,5 +702,25 @@ foreground wake requests cannot return the newer value before the pending
 recovery state is observed. Both updated scenarios pass locally in the desktop
 Chromium project. The live-authority lane also now passes all eight native
 projects in run
-[47739946013](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47739946013);
-the sync-recovery lane is still running.
+[47739946013](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/47739946013).
+That run later completed with the separate sync-recovery lane failing; it is
+not an active check.
+
+## Pre-fix hosted readiness snapshot
+
+Readiness run
+[52334839571](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/52334839571)
+completed on 2026-12-28 against PR head `4842b78946e1e0470af0ab723bf13ea4eb454a44`
+and base `9df9c1e79321838f70372147a9e8601606260fc5`. It is a baseline for the
+failures that prompted the follow-up fixes, not evidence for those later commits.
+
+- Workflow jobs: 93 total, 82 passed, 10 failed, one cancelled, none skipped.
+- Nine browser lanes failed: Linux Chromium shards 1, 2, and 4; Windows Chromium
+  shard 3; Windows WebKit shards 1 and 4; Windows focused schedule-save,
+  sync-recovery, and recipe-picker. The tenth failure was the fail-closed
+  readiness result. The separate Native Safari job was cancelled before runner
+  assignment and produced no Safari evidence.
+- The Linux PWA lane passed. Its browser cache restored successfully, but
+  `playwright install --with-deps chromium webkit` took 35m42s while Ubuntu
+  packages were fetched from `azure.archive.ubuntu.com`; the browser test step
+  took 13m45s. This was slow system-dependency setup, not a browser-cache miss.

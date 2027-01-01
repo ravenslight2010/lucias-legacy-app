@@ -202,8 +202,9 @@ import {
 import {
   PackagingSpeedNudgeFeedback,
 } from "../components/PackagingSpeedNudgeFeedback";
-import { loadDayState, saveDayState, loadHistory, filterMeaningfulHistory, overlayRunMetaStamps, removeRunByIdFromDayState, dropTombstonedPresetKeys, dropTombstonesForAliveNames, clearRecipeNameSelections, loadProfile, loadRawProfile, profileHasRealData, saveProfile, saveProfileAndWaitForServer, mergeProfileIntoOpenForm, markProfileRemotelyDeleted, recipeRowsEqual, normalizeRecipeRowsForCompare, refreshCheeseOrMixProfileRows, resolvePep1Combined, loadBrandFlavors, saveBrandFlavors, loadList, saveList, loadDoughRecipePresets, saveDoughRecipePresets, loadFrontlineRecipePresets, saveFrontlineRecipePresets, loadCheeseRecipePresets, saveCheeseRecipePresets, applyPepTaxonomyMigrationIfNeeded, applyIngredientDedupeMigrationIfNeeded, applyMachineTimeDefaultsHealIfNeeded, applyStrayMixRecategorizeIfNeeded, applyMixSlotRecategorizeIfNeeded, setProfileWritesAllowed, applyPoolAwareSlotHealIfNeeded, loadPendingServerMixPushes, clearPendingServerMixPushes, applyMixCheeseOverlapDedupeIfNeeded, purgeOrphanedProfilesIfNeeded, applyProfileCleanupIfNeeded, deleteProfilesForBrand, deleteProfileEntry, moveProfileEntry, moveProfilesForBrandRename, applyRecipeNameMerge, loadMergedAway, saveMergedAway, dropMergedAway, clearMergedAway, loadDeletedItems, saveDeletedItems, tombstoneDeleted, clearDeleted, unionDeletedItems, dropDeleted, loadDeletedStamps, loadUndeletedStamps, saveDeletedStamps, saveUndeletedStamps, mergeStampMaps, flavorNamespace, setKvMutationHook, captureMasterDataSnapshot, recordMasterDataChange, loadChangeHistory, STALE_BRANDS, SEED_MIX_RECIPE_NAMES, migrateIngredientListsToCatalogIfNeeded, hydrateRecipeRowsWithCatalog, existingRecipeNamesForImport, specImportCheeseRecipeIsMix, healDieTypesFromProfiles, scanProfileDieTypes, normalizePackagingFields, rewriteDieTypeInProfiles, rewritePepTypeInProfiles, rewriteAppTypeInProfiles, rewriteRecipeNameInProfiles, saveProfileSubTab, loadProfileSubTab, type SpecImportDisplayKind } from "../storage";
+import { loadDayState, saveDayState, loadHistory, filterMeaningfulHistory, overlayRunMetaStamps, removeRunByIdFromDayState, dropTombstonedPresetKeys, dropTombstonesForAliveNames, clearRecipeNameSelections, loadProfile, loadRawProfile, profileHasRealData, saveProfile, saveProfileAndWaitForServer, mergeProfileIntoOpenForm, markProfileRemotelyDeleted, recipeRowsEqual, normalizeRecipeRowsForCompare, refreshCheeseOrMixProfileRows, resolvePep1Combined, loadBrandFlavors, saveBrandFlavors, loadList, saveList, loadDoughRecipePresets, saveDoughRecipePresets, loadFrontlineRecipePresets, saveFrontlineRecipePresets, loadCheeseRecipePresets, saveCheeseRecipePresets, applyPepTaxonomyMigrationIfNeeded, applyIngredientDedupeMigrationIfNeeded, applyMachineTimeDefaultsHealIfNeeded, applyStrayMixRecategorizeIfNeeded, applyMixSlotRecategorizeIfNeeded, setProfileWritesAllowed, applyPoolAwareSlotHealIfNeeded, loadPendingServerMixPushes, clearPendingServerMixPushes, applyMixCheeseOverlapDedupeIfNeeded, purgeOrphanedProfilesIfNeeded, applyProfileCleanupIfNeeded, deleteProfilesForBrand, deleteProfileEntry, moveProfileEntry, moveProfilesForBrandRename, applyRecipeNameMerge, loadMergedAway, saveMergedAway, dropMergedAway, clearMergedAway, loadDeletedItems, saveDeletedItems, tombstoneDeleted, clearDeleted, unionDeletedItems, dropDeleted, loadDeletedStamps, loadUndeletedStamps, saveDeletedStamps, saveUndeletedStamps, mergeStampMaps, flavorNamespace, setKvMutationHook, captureMasterDataSnapshot, recordMasterDataChange, loadChangeHistory, STALE_BRANDS, SEED_MIX_RECIPE_NAMES, migrateIngredientListsToCatalogIfNeeded, hydrateRecipeRowsWithCatalog, existingRecipeNamesForImport, specImportCheeseRecipeIsMix, healDieTypesFromProfiles, setServerDieTypePool, scanProfileDieTypes, normalizePackagingFields, rewriteDieTypeInProfiles, rewritePepTypeInProfiles, rewriteAppTypeInProfiles, rewriteRecipeNameInProfiles, saveProfileSubTab, loadProfileSubTab, type SpecImportDisplayKind } from "../storage";
 import { COMPLETED_HISTORY_OUTBOX_EVENT, flushCompletedHistoryOutbox, hydrateCompletedHistory, loadCompletedHistoryForActiveScope, pendingCompletedHistoryCount, queueCompletedRun, setCompletedHistoryScope, startRunAndQueueCompetingCompletions } from "../completedHistorySync";
+import { historyPollJitterMs, nextHistoryPollDelayMs } from "../historyPollCadence";
 import { applyResetWipe, applyRolloverEpoch, getStoredResetEpoch } from "../adapters/browserResetPersistence";
 import {
   loadRunValueLocalEdits,
@@ -310,6 +311,10 @@ import {
 import { resolveDieLineDefaultsOnSwitch, dieDefaultsKey, dieLineDefaultsFor } from "../dieDefaults";
 import { saveDieLineDefaults } from "../dieLineDefaultsServer";
 import { DIE_LINE_DEFAULTS_QUERY_KEY } from "../hooks/useDieLineDefaults";
+import { buildTunnelDieDefaultEntry, reportRunInsightsAfterFinalize, type RunSuggestion } from "../runInsights";
+import { useCycleCountSchedules } from "../hooks/useCycleCountSchedules";
+import { markCycleCountCounted } from "../cycleCount";
+import { DEFAULT_CYCLE_COUNT_SECTIONS } from "@workspace/cycle-count";
 import {
   fetchServerDieTypes,
   pushDieTypesToServer,
@@ -531,6 +536,7 @@ import { HomeStationTabs } from "../components/HomeStationTabs";
 import {
   DepartmentProvider,
   DeferredCheeseRecipesManager,
+  DeferredCycleCountManager,
   DeferredDieLineDefaultsManager,
   DeferredFreezerPullItemsManager,
   DeferredInventoryTab,
@@ -542,6 +548,7 @@ import {
   preloadManagementEditors,
   preloadStaffManagementSurface,
   ProductionLineDepartment,
+  QcIncidentsSurface,
   QcQualitySurface,
   WarehouseInventoryDepartment,
   preloadWarehouseInventorySurface,
@@ -568,7 +575,8 @@ import {
 } from "@workspace/production-rules";
 import { saveProductionRules, deleteProductionRules } from "../productionRules";
 import { useMe } from "../useRole";
-import { hasRoleSurfaceAccess } from "../roleSurfaceAccess";
+import { canReviewGoldRetention, hasRoleSurfaceAccess } from "../roleSurfaceAccess";
+import { fetchImportGoldRetentionReminderCounts } from "../importGold";
 import { getImportAccess } from "../importAccess";
 import {
   Factory,
@@ -777,6 +785,9 @@ const loadSyncConflictStatsCard = () => import("@/components/SyncConflictStatsCa
 const loadAuditLogCard = () => import("@/components/AuditLogCard");
 const loadSetupProfileEditor = () => import("@/components/SetupProfileEditor");
 const loadDataHealthWorkspace = () => import("../components/DataHealthWorkspace");
+const loadImportGoldLabCard = () => import("../components/ImportGoldLabCard");
+const loadImportGoldRetentionCard = () => import("../components/ImportGoldRetentionCard");
+const loadImportGoldApprovalsCard = () => import("../components/ImportGoldApprovalsCard");
 const loadMixedImportReviewQueue = () => import("../components/MixedImportReviewQueue");
 const loadImportHistoryPanel = () => import("../components/ImportHistoryPanel");
 const loadMixReconcilePanel = () => import("../components/MixReconcilePanel");
@@ -1720,6 +1731,17 @@ export default function Home() {
     setFloorModeEnabled: persistFloorModeEnabled,
     setNotificationPrefs: persistNotificationPrefs,
   } = useAuth();
+  const runInsightsAbortControllerRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    runInsightsAbortControllerRef.current = controller;
+    return () => {
+      controller.abort();
+      if (runInsightsAbortControllerRef.current === controller) {
+        runInsightsAbortControllerRef.current = null;
+      }
+    };
+  }, [me?.userId, me?.sandbox]);
   useEffect(() => {
     setImportHistoryIdentity(me ? {
       scope: me.sandbox ? "sandbox" : "live",
@@ -1930,27 +1952,77 @@ export default function Home() {
   const [expandedHistoryDay, setExpandedHistoryDay] = useState<string | null>(null);
   useEffect(() => {
     if (!me) return;
+    let cancelled = false;
+    let poll: ReturnType<typeof setTimeout> | null = null;
+    let consecutiveUnchanged = 0;
+    let rerunRequested = false;
+    let activeReconcile: Promise<void> | null = null;
     const updatePending = () => {
       setPendingHistoryUploads(pendingCompletedHistoryCount());
       setHistory(loadCompletedHistoryForActiveScope());
     };
-    const reconcile = async () => {
-      await flushCompletedHistoryOutbox();
-      updatePending();
-      await hydrateCompletedHistory(loadHistory(), (days) => {
-        setHistory(days);
+    const reconcile = (): Promise<void> => {
+      if (activeReconcile) {
+        rerunRequested = true;
+        return activeReconcile;
+      }
+      let tracked: Promise<void>;
+      const work = (async () => {
+        do {
+          rerunRequested = false;
+          const before = JSON.stringify(loadCompletedHistoryForActiveScope());
+          await flushCompletedHistoryOutbox();
+          updatePending();
+          await hydrateCompletedHistory(loadHistory(), (days) => {
+            setHistory(days);
+          });
+          const after = JSON.stringify(loadCompletedHistoryForActiveScope());
+          consecutiveUnchanged = before === after ? consecutiveUnchanged + 1 : 0;
+        } while (rerunRequested && !cancelled);
+      })();
+      tracked = work.finally(() => {
+        if (activeReconcile === tracked) activeReconcile = null;
       });
+      activeReconcile = tracked;
+      return tracked;
     };
-    void reconcile();
-    const onOnline = () => { void reconcile(); };
-    window.addEventListener("online", onOnline);
-    window.addEventListener("focus", onOnline);
-    const poll = window.setInterval(onOnline, 60_000);
+    const schedulePoll = () => {
+      if (cancelled) return;
+      if (poll) clearTimeout(poll);
+      const delay = nextHistoryPollDelayMs(consecutiveUnchanged) + historyPollJitterMs();
+      poll = setTimeout(() => {
+        poll = null;
+        if (cancelled) return;
+        if (document.visibilityState !== "visible") {
+          schedulePoll();
+          return;
+        }
+        void reconcile()
+          .catch(() => { consecutiveUnchanged = 0; })
+          .finally(schedulePoll);
+      }, delay);
+    };
+    const refresh = () => {
+      consecutiveUnchanged = 0;
+      if (poll) clearTimeout(poll);
+      poll = null;
+      void reconcile()
+        .catch(() => { consecutiveUnchanged = 0; })
+        .finally(schedulePoll);
+    };
+    refresh();
+    window.addEventListener("online", refresh);
+    window.addEventListener("focus", refresh);
+    // Hydration emits this event itself. Refreshing from that event would
+    // recursively start another read forever; it only updates local pending UI.
     window.addEventListener(COMPLETED_HISTORY_OUTBOX_EVENT, updatePending);
     return () => {
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("focus", onOnline);
-      window.clearInterval(poll);
+      cancelled = true;
+      rerunRequested = false;
+      if (poll) clearTimeout(poll);
+      poll = null;
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("focus", refresh);
       window.removeEventListener(COMPLETED_HISTORY_OUTBOX_EVENT, updatePending);
     };
   }, [me?.sandbox, me?.userId]);
@@ -2250,6 +2322,7 @@ export default function Home() {
 
   const reconcileServerDieTypes = useCallback(async (): Promise<void> => {
     const serverNames = await fetchServerDieTypes();
+    setServerDieTypePool(serverNames);
     const migrated = localStorage.getItem(DIE_TYPES_SERVER_MIGRATED_KEY) === "1";
     const localNames = migrated ? scanProfileDieTypes() : healDieTypesFromProfiles();
     const deletedMap = loadDeletedItems();
@@ -2275,6 +2348,12 @@ export default function Home() {
   // profile-referenced dies are healed locally so a die deleted on another
   // device isn't resurrected from this device's stale cache.
   useEffect(() => {
+    // Master-data endpoints require an authenticated session. Home can mount
+    // while /api/me is still resolving, so wait for identity and retry when a
+    // session becomes available instead of permanently keeping an empty cache.
+    // Never carry one account's or sandbox's pool into the next.
+    setServerDieTypePool([]);
+    if (!me?.userId) return;
     let cancelled = false;
     (async () => {
       try {
@@ -2287,7 +2366,7 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [reconcileServerDieTypes]);
+  }, [me?.sandbox, me?.userId, reconcileServerDieTypes]);
 
   function addDieType(name: string) {
     const trimmed = name.trim();
@@ -3157,6 +3236,15 @@ export default function Home() {
   const canUseAiTools = hasCapability("use-ai-tools");
   const canApproveResets = hasCapability("approve-password-resets");
   const canReviewIncidents = hasCapability("review-incidents");
+  const canAccessGoldRetention = canReviewGoldRetention(serverRole, me?.capabilities ?? []);
+  const importGoldRetentionReminders = useQuery({
+    queryKey: ["import-gold-retention-reminder-counts", me?.userId, me?.sandbox, serverRole, canAccessGoldRetention],
+    queryFn: () => fetchImportGoldRetentionReminderCounts(),
+    enabled: canAccessGoldRetention && screenMode === null,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    retry: false,
+  });
   const canManageFactorySettings = hasCapability("manage-factory-settings");
   const canAccessQcWorkflow = hasRoleSurfaceAccess(
     "qcWorkflow",
@@ -3482,6 +3570,18 @@ export default function Home() {
   const [mixMakeDay, setMixMakeDay] = useState<string>(() => todayStr());
   const [prepMixExpanded, setPrepMixExpanded] = useState<Set<string>>(new Set());
   const cycleCountQc = useQueryClient();
+  const {
+    schedules: cycleCountSchedules,
+    error: cycleCountScheduleError,
+  } = useCycleCountSchedules(
+    activeTab === "warehouse",
+  );
+  const markCountedMutation = useMutation({
+    mutationFn: markCycleCountCounted,
+    onSuccess: (saved) => {
+      cycleCountQc.setQueryData(["cycleCountSchedules"], saved);
+    },
+  });
   const {
     mixPlanItems,
     saveOptimistically: saveMixAlreadyMadeOptimistically,
@@ -11249,6 +11349,8 @@ export default function Home() {
     startRunAndQueueCompetingCompletions, todayStr,
     genId, applyResumeToRun, canChoosePauseTunnelPolicy,
     pauseDecisionRemainingMs, shouldClosePauseDecision, schedulePush,
+    reportRunInsightsAfterFinalize,
+    getRunInsightsSignal: () => runInsightsAbortControllerRef.current?.signal,
     syncWritePending: () => !pushAcknowledgedRef.current,
   });
 
@@ -12318,6 +12420,113 @@ export default function Home() {
     }
   }
 
+  const applyRunSuggestion = useEvent(async (suggestion: RunSuggestion): Promise<string> => {
+    if (suggestion.type === "speed-target") {
+      const changed: string[] = [];
+      const profile = loadProfile(suggestion.brand, suggestion.flavor);
+      if (
+        profile &&
+        canManageProfiles &&
+        saveProfile(suggestion.brand, suggestion.flavor, {
+          ...profile,
+          cycleSpeed: suggestion.recommendedValue,
+        })
+      ) {
+        void propagateProfileToPendingRuns(suggestion.brand, suggestion.flavor);
+        changed.push(`saved setup for ${[suggestion.brand, suggestion.flavor].filter(Boolean).join(" ")}`);
+      }
+      if (
+        currentRun &&
+        (currentRun.brand ?? "") === suggestion.brand &&
+        (currentRun.flavor ?? "") === suggestion.flavor
+      ) {
+        form.setValue("cycleSpeed", suggestion.recommendedValue, { shouldDirty: true });
+        markRunValuesUpdated(currentRunId, Date.now());
+        changed.push("current run form");
+      }
+      if (changed.length === 0) {
+        throw new Error(
+          "No saved setup found for this product — open its Setup profile and change the cycle speed there.",
+        );
+      }
+      return `Cycle speed updated to ${suggestion.recommendedValue} (${changed.join(" + ")}).`;
+    }
+
+    const changed: string[] = [];
+    if (suggestion.dieType) {
+      const storedDieEntry = dieLineDefaultEntries.find(
+        (candidate) => dieDefaultsKey(candidate.name) === dieDefaultsKey(suggestion.dieType),
+      );
+      const entry = buildTunnelDieDefaultEntry(
+        suggestion.dieType,
+        storedDieEntry ?? dieLineDefaultsFor(suggestion.dieType, dieLineDefaultOverrides),
+        suggestion.recommendedValue,
+      );
+      if (entry) {
+        await saveDieLineDefaults([entry]);
+        void cycleCountQc.invalidateQueries({ queryKey: DIE_LINE_DEFAULTS_QUERY_KEY });
+        changed.push(`die default for ${suggestion.dieType}`);
+      }
+    }
+    const profile = loadProfile(suggestion.brand, suggestion.flavor);
+    if (
+      profile &&
+      profile.freezerTime > 0 &&
+      canManageProfiles &&
+      saveProfile(suggestion.brand, suggestion.flavor, {
+        ...profile,
+        freezerTime: suggestion.recommendedValue,
+      })
+    ) {
+      void propagateProfileToPendingRuns(suggestion.brand, suggestion.flavor);
+      changed.push(`saved setup for ${[suggestion.brand, suggestion.flavor].filter(Boolean).join(" ")}`);
+    }
+    if (
+      currentRun &&
+      (currentRun.brand ?? "") === suggestion.brand &&
+      (currentRun.flavor ?? "") === suggestion.flavor
+    ) {
+      form.setValue("freezerTime", suggestion.recommendedValue, { shouldDirty: true });
+      markRunValuesUpdated(currentRunId, Date.now());
+      changed.push("current run form");
+    }
+    if (changed.length === 0) {
+      throw new Error(
+        "No die or saved setup found to apply this to — update the tunnel time manually.",
+      );
+    }
+    return `Tunnel time updated to ${suggestion.recommendedValue} min (${changed.join(" + ")}).`;
+  });
+
+  const getRunSuggestionAcceptWarning = useEvent((suggestion: RunSuggestion): string | null => {
+    const isCurrentRun =
+      !!currentRun &&
+      (currentRun.brand ?? "") === suggestion.brand &&
+      (currentRun.flavor ?? "") === suggestion.flavor;
+    if (isCurrentRun) return null;
+
+    const hasRealProfile = profileHasRealData(suggestion.brand, suggestion.flavor);
+    if (suggestion.type === "speed-target") {
+      return hasRealProfile
+        ? null
+        : "No saved setup for this product — open its Setup profile first.";
+    }
+
+    const dieEntry = suggestion.dieType
+      ? buildTunnelDieDefaultEntry(
+          suggestion.dieType,
+          dieLineDefaultEntries.find(
+            (candidate) => dieDefaultsKey(candidate.name) === dieDefaultsKey(suggestion.dieType),
+          ) ?? dieLineDefaultsFor(suggestion.dieType, dieLineDefaultOverrides),
+          suggestion.recommendedValue,
+        )
+      : null;
+    const profile = hasRealProfile ? loadProfile(suggestion.brand, suggestion.flavor) : null;
+    return !dieEntry && !(profile && profile.freezerTime > 0)
+      ? "No saved setup or die defaults for this product — open its Setup profile first."
+      : null;
+  });
+
   function moveRun(fromIdx: number, toIdx: number) {
     const latest = dayStateRef.current;
     if (fromIdx < 0 || fromIdx >= latest.runs.length
@@ -12346,6 +12555,104 @@ export default function Home() {
     saveDayState(newDs);
     schedulePush(newDs);
   }
+
+  const applyOptimizedScheduleOrder = useEvent(
+    (order: string[], expectedPendingIds: string[]): {
+      ok: boolean;
+      message: string;
+      undo?: () => void;
+    } => {
+      const latest = dayStateRef.current;
+      const pending = latest.runs.filter((run) => !run.startedAt && !run.endedAt);
+      const pendingIds = pending.map((run) => run.id);
+      const orderSet = new Set(order);
+      if (
+        expectedPendingIds.length !== pendingIds.length ||
+        expectedPendingIds.some((id, index) => id !== pendingIds[index]) ||
+        order.length !== pendingIds.length ||
+        orderSet.size !== order.length ||
+        order.some((id) => !pendingIds.includes(id))
+      ) {
+        toast({
+          title: "Run list changed",
+          description: "The schedule was not changed. Recalculate the suggested order and try again.",
+          variant: "destructive",
+        });
+        return { ok: false, message: "The run list changed. Recalculate the suggested order." };
+      }
+
+      const originalIds = latest.runs.map((run) => run.id);
+      if (order.every((id, index) => id === pendingIds[index])) {
+        return { ok: false, message: "The run order is already current." };
+      }
+      const positions = latest.runs.flatMap((run, index) =>
+        !run.startedAt && !run.endedAt ? [index] : [],
+      );
+      const byId = new Map(latest.runs.map((run) => [run.id, run]));
+      const reordered = [...latest.runs];
+      order.forEach((id, index) => {
+        const run = byId.get(id);
+        if (run) reordered[positions[index]] = run;
+      });
+      const selectedId = latest.runs[latest.currentIndex]?.id;
+      const selectedIndex = selectedId ? reordered.findIndex((run) => run.id === selectedId) : -1;
+      const next = {
+        ...latest,
+        runs: reordered,
+        currentIndex: selectedIndex >= 0 ? selectedIndex : Math.min(latest.currentIndex, reordered.length - 1),
+      };
+      dayStateRef.current = next;
+      setDayState(next);
+      saveDayState(next);
+      schedulePush(next);
+
+      const appliedIds = next.runs.map((run) => run.id);
+      const appliedStatus = new Map(
+        next.runs.map((run) => [run.id, [run.startedAt, run.pausedAt, run.endedAt] as const]),
+      );
+      return {
+        ok: true,
+        message: "Suggested order applied. The current run stayed selected.",
+        undo: () => {
+          const current = dayStateRef.current;
+          const currentIds = current.runs.map((run) => run.id);
+          const stateChanged =
+            current.date !== latest.date ||
+            (current.resetAt ?? 0) !== (latest.resetAt ?? 0) ||
+            currentIds.length !== appliedIds.length ||
+            currentIds.some((id, index) => id !== appliedIds[index]) ||
+            current.runs.some((run) => {
+              const status = appliedStatus.get(run.id);
+              return !status ||
+                run.startedAt !== status[0] ||
+                run.pausedAt !== status[1] ||
+                run.endedAt !== status[2];
+            });
+          if (stateChanged) {
+            toast({
+              title: "Order not restored",
+              description: "Run state changed after the suggested order was applied. Review the current list.",
+              variant: "destructive",
+            });
+            return;
+          }
+          const currentById = new Map(current.runs.map((run) => [run.id, run]));
+          const restoredRuns = originalIds.map((id) => currentById.get(id)!);
+          const currentId = current.runs[current.currentIndex]?.id;
+          const restoredIndex = currentId ? restoredRuns.findIndex((run) => run.id === currentId) : -1;
+          const restored = {
+            ...current,
+            runs: restoredRuns,
+            currentIndex: restoredIndex >= 0 ? restoredIndex : Math.min(current.currentIndex, restoredRuns.length - 1),
+          };
+          dayStateRef.current = restored;
+          setDayState(restored);
+          saveDayState(restored);
+          schedulePush(restored);
+        },
+      };
+    },
+  );
 
   // Apply a confirm-first recipe suggestion (a scaled recipe or substitution) to
   // a CHOSEN run's matching recipe rows. The target defaults to the current run
@@ -13432,9 +13739,9 @@ export default function Home() {
     () => overlayCurrentRunValues(persistedRunValues, currentRunId, v),
     [persistedRunValues, currentRunId, v],
   );
-  const needsWarehouseSnapshot = activeTab === "warehouse" || activeTab === "quality" || screenMode === "warehouse";
+  const needsWarehouseSnapshot = activeTab === "warehouse" || activeTab === "quality";
   const needsInventorySnapshot = activeTab === "inventory";
-  const needsSummarySnapshot = activeTab === "summary" || screenMode === "summary";
+  const needsSummarySnapshot = activeTab === "summary";
   // The server derives run lines and summary stats without today's ingredient
   // swaps, so this device's math must win while any swap is active.
   const serverRunMapsMatchSwaps = !dayState.substitutions?.length;
@@ -13680,6 +13987,7 @@ export default function Home() {
   // never keep a closure from an earlier Home render.
   const warehouseTabCtxValue = useMemo<WarehouseTabContextValue>(() => ({
     activePackagingRows, activeRunNeedDetails, activeRunValues, activeRuns, activeWarehouseRows,
+    cycleCountScheduleError, cycleCountSchedules, markCountedMutation,
     dayState, freezerPullPlan,
     freezerPullSuggestions: [
       "Dough", "Sauce", ...frontlineRecipeNames, ...mixes.map(m => m.name),
@@ -13694,6 +14002,7 @@ export default function Home() {
     setPinError, setPinInput, setScheduleDeleteConfirm, setScheduledDays, setScheduleView,
     setShowPinDialog, setShowScheduleDialog, todayScheduledValues, toggleStagedItem,
   }), [activePackagingRows, activeRunNeedDetails, activeRunValues, activeRuns, activeWarehouseRows,
+    cycleCountScheduleError, cycleCountSchedules, markCountedMutation,
     dayState, freezerPullPlan, freezerSurplus, freezerSurplusBusy,
     frontlineRecipeNames, mixes, doughIngredients, frontlineIngredients,
     cheeseIngredients, mixIngredients, ingredientTypes, pepTypes,
@@ -13719,9 +14028,11 @@ export default function Home() {
     mixPlanItems, mixes, scheduledDays, saveMixAlreadyMadeOptimistically,
     acknowledgeMixAlreadyMadeSave]);
   const setupTabCtxValue = useMemo<SetupTabContextValue>(() => ({
-    circles, commitMissingField, currentRun, doughSubTab, form,
+    applyRunSuggestion, circles, commitMissingField, currentRun, doughSubTab, form,
+    getRunSuggestionAcceptWarning,
     gripSheets, isManager, isSupervisor, shipper, skidStacking, v,
-  }), [circles, commitMissingField, currentRun, doughSubTab, form,
+  }), [applyRunSuggestion, circles, commitMissingField, currentRun, doughSubTab, form,
+    getRunSuggestionAcceptWarning,
     gripSheets, isManager, isSupervisor, shipper, skidStacking, v]);
 
   // ── Context value for extracted sub-components ──────────────────────────
@@ -13735,6 +14046,7 @@ export default function Home() {
   const homeCtxValue = useMemo(() => ({
     ArrowRight, Button, Calendar, CalendarDays, CalendarPlus, CameraFilePicker,
     CheeseReconcilePanel, ChevronDown, ChevronLeft, ConfirmDeleteButton, DeferredCheeseRecipesManager,
+    DeferredCycleCountManager,
     DeferredDieLineDefaultsManager, DeferredFreezerPullItemsManager,
     DeferredMixesManager, DeferredNamedRecipesManager, DeferredProductionRulesManager,
     DeferredStaffManagementSurface, DeferredSurface, DialogLayerProvider, FileSpreadsheet,
@@ -13743,13 +14055,14 @@ export default function Home() {
     ScheduledRecipeWarningCard, Settings, TouchSelect, Trash2, Upload, X,
     HOME_DIALOG_CARD_CLASS, HOME_DIALOG_CARD_SCROLL_CLASS,
     HOME_DIALOG_OVERLAY_CLASS, PENDING_DUPLICATE_REVIEW_SCAN, PRODUCTION_START_TIME_KEY,
-    SHIFT_START_TIME_KEY, DEFAULT_DIE_TYPES, DEFAULT_PEP_TYPES, DEFAULT_VALUES,
+    SHIFT_START_TIME_KEY, DEFAULT_CYCLE_COUNT_SECTIONS, DEFAULT_DIE_TYPES, DEFAULT_PEP_TYPES, DEFAULT_VALUES,
     applyAcknowledgedMixSave, applyAcknowledgedNamedRecipeSave, buildProgressAwareTimelineRuns,
-    calculateDayTimeline, canExportSpec, canImportPremixOrCheese,
+    calculateDayTimeline, canAccessGoldRetention, canExportSpec, canImportPremixOrCheese,
     canImportProfileGuide, canImportSpec, canManageAllergens, canManageFactorySettings,
     canManageQc, canUseAiTools, checkScheduleSwapEligibility, confirmationDialog,
     directoryReady, doughGuideImportInputRef, enabledImporterTypes, handleSpecPhotoImport,
-    importReopenRequest, legacyHistoryProblem, loadAuditLogCard,
+    importReopenRequest, importGoldRetentionReminders, legacyHistoryProblem, loadAuditLogCard,
+    loadImportGoldApprovalsCard, loadImportGoldLabCard, loadImportGoldRetentionCard,
     loadDataHealthWorkspace, loadImportHistoryPanel,
     loadMixedImportReviewQueue, loadMixReconcilePanel, loadSpecReconcilePanel, loadSyncConflictStatsCard,
     loadWorkbookWorkflow, manageDialogRef, manageDialogReturnFocusRef, mixedImportQueue, noteBreadcrumb,
@@ -13815,7 +14128,7 @@ export default function Home() {
     ignoredMergeFilterQuery, visibleIgnoredMerges, scopedIgnoredMerges, restoringIgnoredMergeKey,
     mergeTargetOptions, mergeUniverse, mergeUniverseRanked, mergedAwayTomb, mgIngInput, mgNamesInput,
     mgPresetRows, mgSelectedPreset, mgStandaloneInput, mixIngredients, mixMakeDay, mixNameBrandTags,
-    mixRecipeNames, mixes, moveRecipeName, moveRecipePresetKey, moveRun, nameCleanupRef,
+    mixRecipeNames, mixes, moveRecipeName, moveRecipePresetKey, moveRun, applyOptimizedScheduleOrder, nameCleanupRef,
     nameConsolidationRef, namedPoolSnapRef, newPin, newPinConfirm, newReasonInput, nextRunDieType,
     noFacilityPin, noteChange, openScheduleEditor, selectScheduleEditorDate, openSetupEditor, pauseDecisionRunId, pauseRun, pendingForegroundStopRunId, pendingForegroundRunControl, pendingMixPushRef,
     pendingResetCount, pep1ShowB, pep2ShowB, pepTypes, performScheduleMove, persistFloorModeEnabled,
@@ -13892,7 +14205,7 @@ export default function Home() {
     freezerSurplus, freezerSurplusLoaded, freezerSurplusBusy, freezerSurplusError,
     freezerSurplusConfirmations, freezerSurplusConfirmationsLoaded, freezerSurplusConfirmationsError,
     batchWeightsLoaded, blankRunIds, blockingViolations, brandFlavors, brandInput, brands,
-    canApproveResets, canEditRules, canManageInventory, canManageProfiles, canManageStaff,
+    canAccessGoldRetention, canApproveResets, canEditRules, canManageInventory, canManageProfiles, canManageStaff,
     directoryReady, enabledImporterTypes, importReopenRequest, mixedImportQueue,
     pendingDuplicateReviewCount, recentlyIgnoredMerge, scheduleBreakSummary,
     scheduleBreaksExpanded, scheduleCalendarOpen, scheduleEditorBreaks,
@@ -13919,7 +14232,7 @@ export default function Home() {
     lastEndedRun, lastRunRecall, learnedBatchWeightRows, learnedBatchWeights,
     manageBrandFilter, manageCategory, manageInput,
     manualStopEnd, manualStopNotes, manualStopReason, manualStopStart, manualStopType,
-    me, mergeBatchBusy, mergeBfBrand, mergeBfMode, mergeBusy, mergeCategory,
+    importGoldRetentionReminders, me, mergeBatchBusy, mergeBfBrand, mergeBfMode, mergeBusy, mergeCategory,
     mergeConfirming, mergeError, mergeFromImport, mergeFullUniverse,
     mergeMap, mergePoolLabel, mergePreviewCount, mergeSources, mergeStaleCi,
     mergeStaleNames, mergeSuggestBusy, mergeSuggestError, mergeSuggestKey,
@@ -14491,6 +14804,17 @@ export default function Home() {
                     )}
                   </DropdownMenuItem>
                 )}
+                {canReviewIncidents && (
+                  <DropdownMenuItem onSelect={() => setActiveTab("incidents")}>
+                    <AlertTriangle className="mr-2 h-4 w-4" />
+                    Review incidents
+                    {unreviewedIncidentCount > 0 && (
+                      <span className="ml-auto rounded-full bg-amber-800 px-1.5 text-[10px] font-bold leading-5 text-white">
+                        {unreviewedIncidentCount}
+                      </span>
+                    )}
+                  </DropdownMenuItem>
+                )}
                 <AppUpdateMenuEntry
                   state={appUpdateState}
                   developmentPreview={appUpdateDevelopmentPreview}
@@ -14648,6 +14972,75 @@ export default function Home() {
                 onDismiss={dismissForegroundRecoveryNotice}
               />
             )}
+            {activeTab === "run" && canAccessGoldRetention && (
+              importGoldRetentionReminders.isError ? (
+                <div
+                  className="mb-3 flex flex-col gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+                  role="status"
+                  data-testid="gold-retention-reminder-error"
+                >
+                  <span>Gold Lab deadline reminders are unavailable. Open the retention register to retry.</span>
+                  <button
+                    type="button"
+                    className="min-h-11 shrink-0 rounded border border-border px-3 py-2 text-sm font-medium"
+                    onClick={() => {
+                      setManageCategory("gold-retention");
+                      setManageInput("");
+                      setPinChangeMsg("");
+                      setShowManageDialog(true);
+                    }}
+                  >
+                    Open retention register
+                  </button>
+                </div>
+              ) : (importGoldRetentionReminders.data?.dueSoonCount ?? 0) +
+                  (importGoldRetentionReminders.data?.overdueCount ?? 0) > 0 && (
+                  <section
+                    className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3"
+                    aria-label="Gold Lab retention reminders"
+                    data-testid="gold-retention-reminders"
+                  >
+                    <p className="mb-2 text-sm font-medium">Gold Lab retention reminders</p>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                      {Boolean(importGoldRetentionReminders.data?.dueSoonCount) && (
+                        <button
+                          type="button"
+                          className="min-h-11 rounded border border-border px-3 py-2 text-left text-sm font-medium"
+                          data-testid="gold-retention-due-soon-reminder"
+                          onClick={() => {
+                            setManageCategory("gold-retention");
+                            setManageInput("");
+                            setPinChangeMsg("");
+                            setShowManageDialog(true);
+                          }}
+                        >
+                          {importGoldRetentionReminders.data!.dueSoonCount} deadline
+                          {importGoldRetentionReminders.data!.dueSoonCount === 1 ? "" : "s"} due within 7 days
+                        </button>
+                      )}
+                      {Boolean(importGoldRetentionReminders.data?.overdueCount) && (
+                        <button
+                          type="button"
+                          className="min-h-11 rounded border border-destructive/40 px-3 py-2 text-left text-sm font-medium text-destructive"
+                          data-testid="gold-retention-overdue-reminder"
+                          onClick={() => {
+                            setManageCategory("gold-retention");
+                            setManageInput("");
+                            setPinChangeMsg("");
+                            setShowManageDialog(true);
+                          }}
+                        >
+                          {importGoldRetentionReminders.data!.overdueCount} overdue deadline
+                          {importGoldRetentionReminders.data!.overdueCount === 1 ? "" : "s"}
+                        </button>
+                      )}
+                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Manual reminders only; no case details or customer data are shown here.
+                    </p>
+                  </section>
+                )
+            )}
             <HomeStationTabs activeTab={activeTab} onTabChange={(tab) => setActiveTab(tab as HomeTab)}>
               {/* ─── RUN ─── */}
               <ProductionLineDepartment run={<LiveRunTabContent />} />
@@ -14735,6 +15128,10 @@ export default function Home() {
                   canViewPhotos={canManageInventory || hasCapability("manage-qc")}
                   openImportReviewRequestId={openImportReviewRequestId}
                 />
+              </TabsContent>}
+
+              {canReviewIncidents && <TabsContent value="incidents">
+                <QcIncidentsSurface />
               </TabsContent>}
 
               <ManagementDepartment staff={<DeferredStaffManagementSurface />} />

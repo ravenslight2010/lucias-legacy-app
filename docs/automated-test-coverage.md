@@ -10,13 +10,13 @@ selectors, or authentication fixtures into this app.
 
 ## One automatic result, full underlying coverage
 
-[`readiness.yml`](../.github/workflows/readiness.yml) runs on every branch push,
-weekday schedules, and manual dispatch. It waits for 12
-required workflow results: workspace, security, browser, API load, lockfile,
-codegen, PWA, CodeQL, installer, actionlint, schema drift, and API coverage.
-The **Legacy automated readiness result** check fails unless every required
-result succeeds. Missing, skipped, cancelled and unknown job results are
-**BLOCKED**, never PASS. Failed jobs are FAIL.
+[`readiness.yml`](../.github/workflows/readiness.yml) runs on every pull request,
+every push to `main`, weekday schedules, and manual dispatch. It waits for all
+13 required gates: workspace, security, browser, API load, lockfile, codegen,
+PWA, mobile-browser/Safari, CodeQL, installer, actionlint, schema, and API coverage. The **Legacy
+automated readiness result** check fails unless every required gate succeeds.
+Missing, skipped, cancelled and unknown job results are **BLOCKED**, never PASS.
+Failed jobs are FAIL.
 
 All required results belong to the same workflow revision and run attempt;
 there is no API polling, previous-commit green-status reuse, external service,
@@ -31,11 +31,11 @@ Run local checks that are supported in the current environment. A test,
 type-check, or build that runs and fails is a failure to investigate, not an
 infrastructure limitation. If a required check cannot run because the local
 environment lacks its operating system, disposable database service, browser
-engine, physical-device endpoint, or hosted-runner resources, use GitHub Actions
+engine, or hosted-runner resources, use GitHub Actions
 instead of weakening the check or claiming a substitute proves the same thing.
 
 Use **Legacy automated readiness** (`.github/workflows/readiness.yml`) when the
-complete repository result is needed. It checks the 12 required workflows
+complete repository result is needed. It checks the 13 required workflows
 listed above for the same workflow revision and attempt, and it supports manual
 dispatch.
 Use the focused workflows for diagnosis:
@@ -47,8 +47,7 @@ Use the focused workflows for diagnosis:
 - `Playwright` (`.github/workflows/playwright.yml`) accepts the `suite` input
   for a focused browser run.
 - `Security and dependencies`
-  (`.github/workflows/security.yml`), `Mobile browser coverage`
-  (`.github/workflows/mobile-platforms.yml`), and `API load workload`
+  (`.github/workflows/security.yml`) and `API load workload`
   (`.github/workflows/api-load-workload.yml`) can each be manually dispatched
   for their own checks.
 
@@ -71,6 +70,11 @@ ran when it was not triggered. Successful aggregate status also does not mean
 every individual test ran; inspect retained reports and preserve the
 environment-dependent and private-fixture limits below.
 
+Readiness keeps one active run per ref. A newer commit on the same pull request
+ref cancels its superseded run; that cancellation is not a test result for the
+newer commit. Only the completed run for the current PR head or main revision
+counts as evidence.
+
 ## Coverage map
 
 The complete V1/V2 source-file comparison and newly adapted planning scenarios
@@ -87,11 +91,14 @@ baseline, including restored shared-builder and tooling tests.
 | Shared domain logic | Every shared package with a test command, live calculation, inventory, matching and aliases | `ci.yml` |
 | Importers | Available synthetic spec, dough/sauce, cheese, premix, shipping, schedule and reconciliation unit tests; API/import persistence tests | `ci.yml` |
 | Import review and application | Audited import review/dialogs, authority checks and ordinary importer browser specs | `playwright.yml` |
+| Import Gold, run insights, and incident review | Synthetic opt-in Gold capture and approvals, responsive retention screens, advisory run suggestions, and incident/field-evidence review | Dedicated Chromium/WebKit lanes in `playwright.yml` |
 | Database and auth | Disposable PostgreSQL API integration tests, role boundaries, session/security tests | `ci.yml` |
 | Sync and data loss | Dedicated server convergence tests plus browser recovery, lifecycle and authority lanes | Both CI and Playwright |
-| Browser engines | Full 241-case Chromium and WebKit contracts; focused authenticated WebKit journeys; Firefox desktop/narrow lifecycle and reconnect journeys | `playwright.yml` |
+| Browser engines | Full 243-case Chromium and Playwright WebKit contracts on Linux and Windows; focused authenticated WebKit journeys; Firefox desktop/narrow lifecycle and reconnect journeys | `playwright.yml` |
+| Cold browser setup | Uncached Chromium/WebKit installation and launch smoke on browser-toolchain changes, weekday schedules, or manual dispatch; the job summary states when it is intentionally not run | `playwright.yml` |
 | Responsive/accessibility | Phone/tablet emulation, keyboard/axe, calendar, reduced-motion, recipe-picker and related browser tests | `playwright.yml` |
-| PWA and mobile web | Offline/update/account handoff and WebKit PWA emulation; no physical-device lane | `playwright.yml` |
+| PWA and mobile web | Offline/update/account handoff, iPhone-like WebKit and Pixel-like Chromium emulation, including the macOS WebKit handoff; no physical-device checks | `playwright.yml`, `pwa-checks.yml` |
+| Branded browser evidence | Separate Google Chrome Stable channel report; native macOS Safari WebDriver version and runner identity | `playwright.yml`, `mobile-platforms.yml` |
 | Security | Credential-pattern tests/scan, dependency audit/review, extended CodeQL, production CSP browser checks | `security.yml`, Playwright |
 | Portable behavior | Linux database-backed full workspace and Windows portable units/build/type checks | `ci.yml` |
 | Gate integrity | **New** missing/cancelled/failed/malformed-result regression tests, safe reporting and orchestrator wiring guards | `pnpm test:readiness`, final summary |
@@ -105,11 +112,38 @@ the real authenticated lifecycle/reconnect/report tests rather than mocking
 those app behaviors. Narrow Firefox is responsive desktop-engine emulation,
 not a claim of physical Firefox Android support.
 
+Import Gold browser tests keep real-source capture disabled. The local evaluator
+points to an unavailable loopback port, so the assigned scoring test verifies
+safe failure without contacting an external provider. The provider-success test
+remains explicitly skipped unless a separately approved private evaluator is
+configured; source-bound capture also remains skipped until the UI can select a
+verified approval tied to the reviewed input. Neither skip is evidence that a
+real provider or capture integration passed.
+
 The phone and reduced-motion mixed-engine configs also stop passing the
 Chromium executable to WebKit through their global launch options. Regression
 guards keep those executable overrides engine-specific. Previously the hosted
 WebKit jobs could actually try to launch Chromium as WebKit and fail before
 the intended tests ran.
+
+The Windows browser matrix runs the full 243-case Chromium and WebKit suites,
+plus the designated focused Firefox desktop/narrow lifecycle and reconnect
+lanes, against an isolated local PostgreSQL cluster.
+Google Chrome Stable stays in its own Linux-only channel lane. Native Safari
+runs on macOS through Apple's WebDriver; Playwright WebKit is reported separately
+and is not called Safari. The single macOS PWA offline-handoff lane runs
+Playwright WebKit on macOS 15 Intel, separate from native Safari.
+The system-CA CSP lane stays Linux-only because it installs a disposable
+certificate in Ubuntu's trust store.
+Windows repeats the shared regression matrix on a second hosted operating
+system, adding runner minutes instead of replacing Linux coverage. The focused
+Chrome and Safari checks validate browser identity without duplicating every
+full suite; no paid or physical-device provider is required.
+The clean, uncached browser-install smoke is separate from the full regression
+matrix. It runs when browser-toolchain files change, on scheduled checks, or
+when manually dispatched. Skipping that extra setup smoke does not skip or gate
+the required Chromium/WebKit regression shards on pull requests or main pushes;
+the browser-selection job records the reason.
 
 The CSP harness also explicitly trusts its generated disposable certificate
 authority in Playwright's Node workers and, for the opted-in Linux Actions
@@ -154,7 +188,7 @@ specific accessibility defects rather than excluding the failing assertions.
 
 ## What PASS does and does not mean
 
-PASS means all twelve required gates listed above succeeded for the tested
+PASS means all thirteen required gates listed above succeeded for the tested
 revision. The readiness workflow and
 [`automated-readiness.mjs`](../scripts/src/automated-readiness.mjs) define the
 authoritative gate list. Full Chromium and WebKit shards also verify that every
@@ -176,12 +210,14 @@ The workspace summaries classify known private-workbook, source-library,
 opt-in workbook-audit and omitted Docker/Caddy cases. Browser shard summaries
 include skipped counts and Playwright skip annotations; any skipped assigned
 case still makes full-shard coverage incomplete. The macOS WebKit PWA summary
-reports its skipped count and annotations, and identifies a skipped case when
-the test did not provide an annotation. Physical-device checks are opt-in:
-when their endpoints or isolated test URL are missing, the step says `NOT RUN`
-with the missing requirement instead of treating the unavailable check as a
-test pass. Failures to run required jobs or tests remain workflow failures;
+also reports skipped counts and annotations, identifying a skipped case when
+the test did not provide one. There are no physical-device checks; phone
+coverage is browser emulation only. Failures to run required jobs or tests
+remain workflow failures;
 these reporting steps do not change the readiness gate.
+- No automatic or manual test requires a physical Android/iOS device endpoint.
+  Native macOS Safari is a desktop browser check, not physical iPhone/iPad
+  evidence or a native mobile app build.
 - The Docker/Caddy deployment harness and optional mockup sandbox require files
   intentionally omitted from the archive.
 - Browser emulation is not physical-device evidence. Axe and keyboard checks
@@ -202,6 +238,7 @@ The only remaining test-level skip gates in browser/importer `.spec.ts` and
 | `e2e/run-live-status-recovery.spec.ts` | The scenario runs in phone-sized Chromium emulation and the full browser projects. | Full Chromium and WebKit; isolated phone recovery config. |
 | `e2e/run-startup-slow-network.spec.ts` | One reload case is desktop WebKit-specific. | `focused-startup-reload` selects only `desktop-webkit` and greps for that case. |
 | `e2e/task3494-audited-import.spec.ts` | This authenticated importer journey is a single-engine regression. | `audited-import` selects Chromium. |
+| `e2e/import-gold-apply.spec.ts` | The private evaluator needs a separately approved endpoint; real-source capture needs an approval bound to the reviewed input. | Unavailable local scoring and ordinary no-capture imports run in dedicated lanes; neither skipped path counts as a pass. |
 | `src/workbookPreparationAudit.test.ts` | This opt-in qualification depends on a private workbook corpus, not deterministic regression behavior. | Deliberately outside automated regression; related import behavior runs with synthetic fixtures. |
 
 Cases marked `@focused-only` have dedicated CI assignments:

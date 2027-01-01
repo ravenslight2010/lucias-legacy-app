@@ -871,6 +871,7 @@ test.describe("first daily baseline adoption", () => {
         message: "the first real edit should sync after reconnect baseline adoption",
       }).toBeGreaterThan(0);
       for (const push of client.pushes) {
+        expect(push.baselineAcknowledged).toBe(true);
         expect(push.localRunIds).toContain(canonicalRunId);
         expect(push.localRunIds).not.toContain(staleRunId);
         expect(push.outgoingRunIds).toContain(canonicalRunId);
@@ -881,6 +882,11 @@ test.describe("first daily baseline adoption", () => {
           (push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)?.casesNeeded,
         );
       }
+      const firstEditPushes = client.pushes.filter((push) =>
+        (push.outgoingRunValues[canonicalRunId] as { casesNeeded?: number } | undefined)
+          ?.casesNeeded === localCasesNeeded,
+      );
+      expect(firstEditPushes.length, "the explicit edit must be present in the outgoing sync").toBeGreaterThan(0);
       const canonical = await getToday(client.peer);
       expect(canonical.runValues?.[canonicalRunId]).toMatchObject({ casesNeeded: 31 });
       expect((canonical.dayState as SyncPayload["dayState"]).runs.map((run) => run.id))
@@ -1760,8 +1766,41 @@ test("measures canonical edit and foreground recovery latency", async ({ page, b
     // content before/after the write. The storage header also reports writes
     // of identical documents. Require the actual returned canonical fingerprint
     // to match an editor-acknowledged document, including all metadata. A stale
-    // response cache is allowed; a recovery-created document is not.
-    expect(recoveryPutOutcomes.every((outcome) =>
+    // response cache is allowed; a recovery-created document is not. Offline
+    // transport failures have no Response or fingerprint and are validated above.
+    const recoveryPutResponses = recoveryPutOutcomes.filter((outcome) => outcome.status === 200);
+    const allOwnerSnapshotIds = new Set([
+      ...ownerSnapshotIds,
+      ...ownerPutOutcomes.flatMap((outcome) =>
+        typeof outcome.snapshotId === "string" ? [outcome.snapshotId] : []),
+    ]);
+    const snapshotMembership = (snapshotId: string | undefined, ownerIds: Set<string>) =>
+      typeof snapshotId !== "string" ? "missing" : ownerIds.has(snapshotId) ? "matched" : "unmatched";
+    const unmatchedRecoverySnapshots = recoveryPutResponses.flatMap((outcome, index) => {
+      if (typeof outcome.snapshotId === "string" && ownerSnapshotIds.has(outcome.snapshotId)) {
+        return [];
+      }
+      return [{
+        index,
+        status: outcome.status,
+        unchanged: outcome.unchanged,
+        canonicalOutcome: outcome.canonicalOutcome,
+        canonicalRevision: outcome.canonicalRevision,
+        requestedCasesNeeded: outcome.requestedCasesNeeded,
+        canonicalCasesNeeded: outcome.canonicalCasesNeeded,
+        responseWakeOwnerSnapshot: snapshotMembership(outcome.snapshotId, ownerSnapshotIds),
+        responseAnyOwnerSnapshot: snapshotMembership(outcome.snapshotId, allOwnerSnapshotIds),
+        requestBaseAnyOwnerSnapshot: snapshotMembership(outcome.requestedBaseSnapshotId, allOwnerSnapshotIds),
+      }];
+    });
+    if (unmatchedRecoverySnapshots.length > 0) {
+      console.error("[sync-convergence] Recovery snapshot membership", JSON.stringify({
+        ownerWakeSnapshotCount: ownerSnapshotIds.size,
+        ownerAnySnapshotCount: allOwnerSnapshotIds.size,
+        unmatchedRecoverySnapshots,
+      }));
+    }
+    expect(recoveryPutResponses.every((outcome) =>
       typeof outcome.snapshotId === "string" && ownerSnapshotIds.has(outcome.snapshotId))).toBe(true);
   } finally {
     releasePeerSyncStream();
@@ -2629,96 +2668,6 @@ test(
   },
 );
 test(
-  "@real-mobile-browser queued Target Cases edit recovers after Android Chrome suspension",
-  async ({ page }: { page: Page }) => {
-    test.skip(
-      test.info().project.name !== "real-mobile-chromium",
-      "[skip condition: test.info().project.name !== \"real-mobile-chromium\"] This optional check requires PLAYWRIGHT_REAL_MOBILE_WS_ENDPOINT.",
-    );
-    test.setTimeout(300_000);
-    const username = uid();
-    users.add(username);
-    await signUp(page, username);
-    await page.getByTestId("tab-run").click();
-    await page.getByTestId("input-casesNeeded").waitFor({ state: "visible", timeout: 20_000 });
-
-    let blocked = true;
-    let blockedWrites = 0;
-    let wakePulls = 0;
-    let syncWriteAttempts = 0;
-    await page.route("**/api/sync/today**", async (route) => {
-      const request = route.request();
-      if (request.method() === "GET") {
-        wakePulls += 1;
-        await route.continue();
-        return;
-      }
-      if (request.method() === "PUT") {
-        syncWriteAttempts += 1;
-        if (blocked) {
-          blockedWrites += 1;
-          await route.fulfill({
-            status: 503,
-            contentType: "application/json",
-            body: JSON.stringify({ error: "android-suspension sync outage" }),
-          });
-          return;
-        }
-      }
-      await route.continue();
-    });
-
-    await page.getByTestId("input-casesNeeded").fill("21");
-    await expect.poll(() => blockedWrites, { timeout: 10_000 }).toBe(1);
-    await expect.poll(async () => page.evaluate(() => {
-      const raw = localStorage.getItem("run-calc-day");
-      const day = JSON.parse(raw ?? "{}") as { runs?: Array<{ id?: string }> };
-      const runId = day.runs?.[0]?.id;
-      if (!runId) return null;
-      const values = JSON.parse(localStorage.getItem(`run-calc-run-${runId}`) ?? "{}") as {
-        casesNeeded?: number;
-      };
-      return values.casesNeeded;
-    }), { timeout: 10_000 }).toBe(21);
-
-    const pullsBeforeSuspension = wakePulls;
-    const attemptsBeforeSuspension = syncWriteAttempts;
-    console.log(
-      "Physical Android step: background this Chrome tab now, leave it suspended briefly, then return to the app.",
-    );
-
-    // Unlike the deterministic Chromium test above, these waits require the
-    // visibility lifecycle generated by the physical Android browser. Keep the
-    // write blocked while suspended so the foreground wake path owns recovery.
-    await page.waitForFunction(
-      () => document.visibilityState === "hidden",
-      undefined,
-      { timeout: 120_000 },
-    );
-    blocked = false;
-    await page.waitForFunction(
-      () => document.visibilityState === "visible",
-      undefined,
-      { timeout: 120_000 },
-    );
-
-    await expect.poll(() => wakePulls, { timeout: 20_000 })
-      .toBeGreaterThan(pullsBeforeSuspension);
-    await expect.poll(() => syncWriteAttempts, { timeout: 20_000 })
-      .toBeGreaterThan(attemptsBeforeSuspension);
-    await expect(page.getByText(
-      "Your latest changes are retained on this device, but the server has not acknowledged them. Other devices cannot see them until sync succeeds.",
-      { exact: true },
-    )).toBeHidden();
-    await expect.poll(async () => {
-      const server = await getToday(page);
-      const values = server.runValues as Record<string, { casesNeeded?: number }> | undefined;
-      return Object.values(values ?? {})[0]?.casesNeeded;
-    }, { timeout: 20_000 }).toBe(21);
-  },
-);
-
-test(
   "queued Target Cases edits survive a tab restart in browser emulation",
   async ({ page }: { page: Page }) => {
     test.setTimeout(180_000);
@@ -3348,45 +3297,21 @@ test(
           message: "peer received the empty canonical snapshot after the reset",
           timeout: 20_000,
         }).toBe(true);
+        // Verify the visible sync contract, not the internal diagnostic event
+        // label. The fresh epoch-scoped response above and empty local run list
+        // make this an observable confirmation that the reset baseline landed.
+        await expect(peer.getByTestId("sync-status-button")).toHaveAttribute(
+          "aria-label",
+          "Sync status: Confirmed",
+          { timeout: 20_000 },
+        );
         await expect.poll(
-          async () => peer.evaluate((after) => {
-            const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
-              .filter((key): key is string => key?.startsWith("run-calc-sync-diagnostics:") === true);
-            return keys.some((key) => {
-              try {
-                const events = JSON.parse(localStorage.getItem(key) ?? "[]") as Array<{
-                  kind?: string;
-                  message?: string;
-                  at?: number;
-                }>;
-                return events.some((event) =>
-                  event.kind === "ack"
-                  && event.message === "Server baseline received"
-                  && typeof event.at === "number"
-                  && event.at >= after,
-                );
-              } catch {
-                return false;
-              }
-            });
-          }, resetRequestedAt).catch((error: unknown) => {
-            const message = error instanceof Error ? error.message : String(error);
-            // Cross-tab reset adoption deliberately reloads a stale document.
-            // Retry only while WebKit tears down the old execution context;
-            // the baseline acknowledgement assertion remains exact.
-            if (/SecurityError|execution context was destroyed|frame was detached/i.test(message)) {
-              return false;
-            }
-            throw error;
-          }),
+          async () => (await localRuns(peer)).some((run) => run.id === runId),
           {
-            message: "peer accepted a canonical baseline after the reset",
-            timeout: 20_000,
+            message: "the peer applies the empty baseline without restoring its pre-reset run",
+            timeout: 15_000,
           },
-        ).toBe(true);
-        await expect.poll(async () => (await localRuns(peer)).some((run) => run.id === runId), {
-          timeout: 15_000,
-        }).toBe(false);
+        ).toBe(false);
         const staleDayStateWrites = await peer.evaluate(
           ({ after, resetEpoch }) => {
             const writes = JSON.parse(

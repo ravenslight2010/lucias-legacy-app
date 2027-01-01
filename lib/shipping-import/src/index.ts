@@ -225,7 +225,7 @@ export function mapCount(raw: string): number | undefined {
  * anything else still falls back to the strict numeric rule.
  */
 export function mapPizzasPerCase(raw: string): number | undefined {
-  const m = raw.trim().match(/^(\d+)\s*[-–x×]\s*(\d+)\s*[- ]?\s*(?:pack|pk)s?$/i);
+  const m = raw.trim().match(/^(\d+)\s*[-–x×]\s*(\d+)\s*(?:-\s*)?(?:pack|pk)s?$/i);
   if (m) {
     const n = Number(m[1]) * Number(m[2]);
     return Number.isSafeInteger(n) && n > 0 ? n : undefined;

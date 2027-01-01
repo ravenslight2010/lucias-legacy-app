@@ -6,6 +6,19 @@ the current browser-test guidance.
 For skip classifications, focused-lane assignments, and readiness boundaries,
 see [Automated V1 test coverage](../../../docs/automated-test-coverage.md).
 
+## Automatic browser platforms
+
+Pull requests and pushes to `main` run the fail-closed readiness workflow. The
+full four-shard Playwright Chromium and WebKit suites cover Linux and Windows.
+Focused Firefox desktop and narrow-screen lifecycle/reconnect lanes run on both
+operating systems. Branded Google Chrome runs separately on Linux; macOS runs
+the WebKit PWA-emulation suite and a native Safari WebDriver smoke. Playwright
+WebKit is not Safari, and no physical Android/iOS device endpoint or native
+mobile app is part of automatic coverage.
+
+The disposable system-CA CSP test is Linux-only because it installs a temporary
+certificate in Ubuntu's trust store. The lane remains required in readiness.
+
 ## Suite boundaries
 
 | Suite/config | Classification | Database behavior |
@@ -24,7 +37,13 @@ see [Automated V1 test coverage](../../../docs/automated-test-coverage.md).
 | `playwright.pwa-morning.config.ts` | isolated account, disposable database | tablet-sized stale-day → one sign-in → mount-time rollover smoke; attaches request and browser-log evidence |
 | `playwright.smoke.config.ts` | cross-device release signal | runs the compact sign-in → start/pause/resume → reload → one failed sync pull → online recovery journey at desktop and phone sizes |
 | `playwright.webkit.config.ts` | bounded cross-browser release signal | runs only `release-webkit-smoke.spec.ts` in Desktop Safari/WebKit: authentication/current-run lifecycle, failed sync pull recovery, and manager report preview; retains revision-bound JSON evidence |
-| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the same 241-case CI inventory as Chromium (240 reviewed release identities plus one CI-only archive test), with independent shards, database services, HTML/JSON reports, and failure artifacts |
+| `playwright.webkit-ci.config.ts` | full-browser Playwright WebKit coverage | runs the current 243-case CI inventory, with independent four-shard assignments, database services, HTML/JSON reports, and failure artifacts |
+| `playwright.chrome-ci.config.ts` | branded Google Chrome browser check | records Chrome Stable version and runner identity separately from bundled Playwright Chromium |
+| `playwright.import-gold.config.ts` | safe Import Gold local-scoring failure | keeps real-source capture off and points local scoring at an unavailable loopback endpoint |
+| `playwright.import-gold-ordinary.config.ts` | ordinary importer regression | verifies the same synthetic workbook path with Import Gold explicitly disabled |
+| `playwright.import-gold-approvals.config.ts` | Gold Lab approval lifecycle | runs manager approval, role, persistence, and responsive checks in Chromium and WebKit |
+| `playwright.import-gold-lab.config.ts` | Gold Lab responsive and retention flows | runs the complete retention/cleanup panel suite at desktop, phone, and tablet sizes in Chromium and WebKit |
+| `playwright.feature-review.config.ts` | operational feature regressions | runs run-insights and AI-outage reviewability in Chromium and WebKit |
 
 The phone and PWA configs intentionally do not extend the main config. This
 prevents destructive live-day setup from being inherited by independent layout
@@ -41,8 +60,8 @@ E2E_TEST_DB=1 E2E_APPROVED_DESTRUCTIVE_MODE=1 \
 The smoke captures the single sign-in, authenticated Home result, relevant
 auth/sync responses, and browser errors in
 `pwa-morning-login-evidence.json`. PWA and WebKit coverage uses browser
-emulation; it does not claim verification on physical iOS devices or native
-operating-system behavior.
+emulation. A separate macOS job verifies native Safari; neither check claims
+physical iPhone/iPad behavior or native mobile application coverage.
 
 ## Database safety
 
@@ -185,41 +204,55 @@ E2E_TEST_DB=1 E2E_APPROVED_DESTRUCTIVE_MODE=1 \
   pnpm --filter @workspace/run-calculator run test:e2e:webkit
 ```
 
-Run one case from the full CI WebKit inventory locally on a supported Linux
-host. Install WebKit and its native system dependencies once:
+Run one case from the full CI WebKit inventory locally. The command creates a
+temporary PostgreSQL cluster and database, applies the schema, and points the
+API server and browser fixtures at that database. It stops the cluster and
+removes its temporary files when the run exits. Install WebKit and its native
+system dependencies once:
 
 ```sh
 pnpm --filter @workspace/run-calculator exec playwright install --with-deps webkit
 ```
 
-Point `DATABASE_URL` at a dedicated disposable PostgreSQL database whose name
-contains `e2e`, `test`, or `tmp`, then select a single spec and case:
+Select a single spec and case:
 
 ```sh
-DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/webkit_e2e \
-  pnpm --filter @workspace/run-calculator run test:e2e:webkit-ci:local -- \
+pnpm --filter @workspace/run-calculator run test:e2e:webkit-ci:local -- \
   e2e/screen-off-wake.spec.ts \
   --grep "A. running run: counter jumps by full 50-case delta in one wake tick"
 ```
 
-The local command starts the API and web servers against that same
-`DATABASE_URL`, points fixture requests at the local API, and uses the
-`playwright.webkit-ci.config.ts` native WebKit project. The database safety
-guard rejects production deployments and databases without a local host,
-disposable-name marker, or explicit approved-test-mode flags. Do not set the
-approved-mode flags to bypass the disposable-name requirement for this command.
+The local command uses the `playwright.webkit-ci.config.ts` native WebKit
+project, starts local API and web servers, and sets `DATABASE_URL` and
+`PLAYWRIGHT_API_BASE_URL` from the same newly-created local cluster. It accepts
+exactly one existing spec and one non-empty `--grep` case pattern to prevent
+accidentally starting the full inventory. It does not read or use an existing
+`DATABASE_URL`, shared development database, or production database.
+Focused-run evidence is kept separate from CI output: test attachments and
+results go to `test-results/local-webkit-focused/`, the HTML report goes to
+`playwright-report/local-webkit-focused/`, and the JSON report goes to
+`playwright-report/local-webkit-focused-results.json`. Full CI WebKit runs
+continue using `test-results/ci-webkit/` and `playwright-report/ci-webkit/`.
+
+Verification on 2026-12-21: the documented runner created and migrated a
+disposable local PostgreSQL 16.10 database, and the selected wake case passed
+(`1 passed`). The host was Replit Nix on Linux x86_64 with Node 26.15.0; the
+browser was Playwright 1.65.2 using its native Linux WebKit/WPE 2.55.0 runtime
+in headless mode. The case simulated document visibility and clock changes in
+the browser; it did not test physical screen suspension, iPhone/iPad Safari, or
+a physical device.
 
 This native WebKit command is supported on a Linux host where Playwright can
 install its browser dependencies. In the current Replit Nix workspace, the
-existing Nix launcher successfully started Playwright WebKit during
-verification; completing the test still requires a local PostgreSQL service
-and a disposable database. A browser-launch check alone is not a passing
-application test. On other Nix containers, an unavailable EGL platform may
+Nix launcher now selects Mesa's EGL vendor config from the same runtime data
+directories, which resolved the page-start failure seen during verification.
+A browser-launch check alone is not a passing application test.
+On other Nix containers, an unavailable EGL platform may
 still prevent launch even after the browser and shared libraries are installed.
-A passing Playwright WebKit run is browser-engine evidence, not physical
-iPhone/iPad Safari or device testing.
+A passing Playwright WebKit run is browser-engine evidence, not native Safari
+or physical iPhone/iPad testing.
 
-Run the focused Safari-emulated recipe-picker journey across desktop, phone,
+Run the focused Playwright WebKit recipe-picker journey across desktop, phone,
 tablet portrait, and tablet landscape:
 
 ```sh
@@ -233,8 +266,10 @@ The spec also requires an explicitly disposable database name if invoked directl
 
 This isolated journey exercises the shared IngredientSelect and TypeDropdown
 through Setup Profiles and live Setup, including selection, add/clear behavior,
-accessible labels, and touch-dialog focus restoration. The four WebKit projects
-are browser emulations; they do not verify native iOS Safari behavior.
+accessible labels, and touch-dialog focus restoration. The four projects use
+Playwright WebKit with desktop, phone, and tablet device emulation. They do not
+verify native Safari or physical iOS behavior. The native Safari check runs
+separately on macOS.
 
 Run the isolated Schedule access, nested-picker, and save/reload journeys across desktop,
 phone, and both tablet orientations in Chromium and WebKit:
@@ -279,11 +314,11 @@ and a 390×844 phone-sized Chromium layout. The test creates and removes its
 own account, and clears only today's disposable live-day row before each
 project run.
 
-Run destructive browser coverage only with an approved disposable database:
+Run destructive browser coverage in a fresh disposable PostgreSQL database:
 
 ```sh
-E2E_TEST_DB=1 E2E_APPROVED_DESTRUCTIVE_MODE=1 \
-  pnpm --filter @workspace/run-calculator run test:e2e
+bash scripts/src/run-isolated-browser-suite.sh \
+  --playwright-config=playwright.config.ts
 ```
 
 The main suite uses one worker to keep its factory-wide live-day reset
@@ -316,23 +351,21 @@ discovery with the owner-reviewed case identities and verify that every case is
 assigned exactly once across its engine's four shards. CI job summaries report
 per-shard outcomes, wall time, summed test-attempt time, and whether browser
 setup used a cold cache, a compatible restored cache, or an exact warm hit.
-These are Playwright WebKit results and do not claim native iOS behavior. The
-current reviewed contract contains 241 cases. The checked-in
-WebKit timing manifest was calibrated from the successful four-shard
+These are Playwright WebKit results, not physical iPhone or iPad Safari
+validation, and do not claim native iOS behavior. The current Chromium and
+Playwright WebKit contracts each contain 243 identities. The exact-once
+inventory checks and checked-in WebKit timing manifest are validated against
+that current inventory. The earlier 241-case calibration at
 [run 50451600724](https://github.com/ravenslight2010/lucias-legacy-app/actions/runs/50451600724)
-at revision `031005cc673b210e0e9a56c3345d9765d4817044`. Its built-in shard counts
-were 70 / 73 / 39 / 59; all 241 cases passed with no retries, skips, flaky cases,
-or errors. The new measured assignments contain 46 / 70 / 66 / 59 cases, with
-estimated summed test durations of 1,269,751 / 1,273,765 / 1,270,496 /
-1,269,632 ms (a 4,133 ms spread). These are measured-case-time estimates, not
-the actual wall times of future runs. The previous 251-case calibration is
-historical evidence only; it is not valid for the current inventory. The
-measured-selection path validates its
-manifest against the installed Playwright version and complete reviewed
-inventory, recomputes its duration balancing, and passes exact test lists to
-execution, inventory checks, and reporting. It never adds built-in sharding on
-top of those lists. A missing or stale manifest fails rather than silently
-using the built-in shard split.
+and the previous 251-case calibration are historical evidence only; their case
+counts and shard timings do not describe the current contract. Current
+assignments, hosted outcomes, and accepted timing evidence are recorded in
+[`docs/full-webkit-ci-evidence.md`](../../../docs/full-webkit-ci-evidence.md).
+The measured-selection path validates its manifest against the installed
+Playwright version and complete reviewed inventory, recomputes its duration
+balancing, and passes exact test lists to execution, inventory checks, and
+reporting. It never adds built-in sharding on top of those lists. A missing or
+stale manifest fails rather than silently using the built-in shard split.
 
 Recalibrate before relying on routine WebKit shards whenever the reviewed
 full-browser identity inventory changes (including a case's file or title),
@@ -352,7 +385,7 @@ Manual dispatch supports
 `suite: webkit-calibration`, `suite: full-browsers` (all eight full-engine
 shards), or `suite: webkit` (all four full-WebKit shards), plus
 `cold_browser_cache: true` to bypass browser restoration. Routine CI retains
-all 37 lanes. Current cold- and warm-cache coverage, reliability, timing, and
+all 43 lanes. Current cold- and warm-cache coverage, reliability, timing, and
 remaining parity findings are recorded in
 [`docs/full-webkit-ci-evidence.md`](../../../docs/full-webkit-ci-evidence.md).
 

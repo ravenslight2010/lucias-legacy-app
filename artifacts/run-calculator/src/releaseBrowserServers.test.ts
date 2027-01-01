@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { resolve } from "node:path";
 import {
   RELEASE_BROWSER_BASE_URL,
   releaseBrowserBaseUrl,
@@ -33,10 +34,12 @@ describe("release browser server isolation", () => {
     );
     expect(releaseBrowserWebServers()).toEqual([
       expect.objectContaining({
+        cwd: resolve(process.cwd(), "../api-server"),
         url: "http://127.0.0.1:18083/api/readyz",
         reuseExistingServer: false,
       }),
       expect.objectContaining({
+        cwd: process.cwd(),
         url: RELEASE_BROWSER_BASE_URL,
         reuseExistingServer: false,
       }),

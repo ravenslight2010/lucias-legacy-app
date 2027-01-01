@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import type { FormValues, RunMeta } from "../types";
+import type { RunSuggestion } from "../runInsights";
 
 // ─── SetupTabCtx: narrow context for the Setup tab panel ─────────────────────
 // SetupContent subscribes here instead of the full HomeCtx. Like
@@ -22,6 +23,8 @@ export interface SetupTabContextValue {
   currentRun: RunMeta | undefined;
   doughSubTab: "dough" | "crusts";
   commitMissingField: (key: string, value: string | number) => void;
+  applyRunSuggestion: (suggestion: RunSuggestion) => Promise<string>;
+  getRunSuggestionAcceptWarning: (suggestion: RunSuggestion) => string | null;
 }
 
 export const SetupTabCtx = createContext<SetupTabContextValue | null>(null);

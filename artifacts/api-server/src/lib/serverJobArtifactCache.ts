@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CanonicalReportExportFormat } from "./canonicalReportExport";
@@ -44,8 +44,9 @@ export async function writeServerJobArtifact(jobId: string, format: CanonicalRep
   if (bytes.byteLength > MAX_BYTES) throw new Error("Export artifact exceeds 64 MiB cache limit");
   await pruneServerJobArtifacts();
   const path = artifactPath(jobId, format);
-  const temp = `${path}.${process.pid}.tmp`;
-  await writeFile(temp, bytes);
+  const temp = `${path}.${randomUUID()}.tmp`;
+  // Never follow or reuse a file someone else put in the temp directory.
+  await writeFile(temp, bytes, { flag: "wx", mode: 0o600 });
   await rename(temp, path);
   await pruneServerJobArtifacts();
   return { byteLength: bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex") };

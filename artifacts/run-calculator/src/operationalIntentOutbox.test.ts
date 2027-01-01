@@ -147,6 +147,201 @@ describe("operational intent outbox", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it("retains a terminal rejection when its full review write exceeds storage quota", async () => {
+    const data = canonicalData({ runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } } });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      ...confirmed("conflicted", data), code: "section_changed",
+    }), { status: 409 })));
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
+      if (key.includes("manual-section-pending")) {
+        const record = JSON.parse(value) as { deliveryState?: string; baseValues?: Record<string, number> };
+        if (record.deliveryState === "rejected" && Object.keys(record.baseValues ?? {}).length > 0) {
+          throw new DOMException("quota", "QuotaExceededError");
+        }
+      }
+      originalSetItem.call(this, key, value);
+    });
+
+    expect(await submitManualSection({
+      runId: "run-1", section: "dough", observedGeneration: "run-1:100",
+      baseRevision: 2, values: { traysOnLine: 7, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    })).toBe("conflicted");
+
+    const evidence = Object.keys(localStorage).map((key) => {
+      try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; }
+    }).find((record) => record?.runId === "run-1" && record?.section === "dough");
+    expect(evidence).toMatchObject({
+      values: { traysOnLine: 7, batchesReady: 0 },
+      baseValues: {},
+      deliveryState: "rejected",
+      failure: "section_changed",
+    });
+  });
+
+  it("records a terminal rejection before the response body finishes", async () => {
+    const data = canonicalData({ runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } } });
+    let releaseBody!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        releaseBody = () => {
+          controller.enqueue(new TextEncoder().encode(JSON.stringify({
+            ...confirmed("conflicted", data),
+            code: "section_changed",
+          })));
+          controller.close();
+        };
+      },
+    });
+    const fetcher = vi.fn().mockResolvedValue(new Response(body, { status: 409 }));
+    vi.stubGlobal("fetch", fetcher);
+
+    const submission = submitManualSection({
+      id: "delayed-conflict-body",
+      runId: "run-1",
+      section: "dough",
+      observedGeneration: "run-1:100",
+      baseRevision: 2,
+      values: { traysOnLine: 3, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    });
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    const key = "run-calculator:manual-section-pending:v1:live:operator-1:delayed-conflict-body";
+    const retainedBeforeBody = JSON.parse(localStorage.getItem(key) ?? "null");
+    releaseBody();
+
+    expect(await submission).toBe("conflicted");
+    expect(retainedBeforeBody).toMatchObject({
+      id: "delayed-conflict-body",
+      deliveryState: "rejected",
+    });
+    expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({
+      deliveryState: "rejected",
+      failure: "section_changed",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not let a queued duplicate erase a retained terminal rejection", async () => {
+    const data = canonicalData({ runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } } });
+    const conflictResponse = () => new Response(JSON.stringify({
+      ...confirmed("conflicted", data),
+      code: "section_changed",
+    }), { status: 409 });
+    let releaseFirst!: (response: Response) => void;
+    const fetcher = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { releaseFirst = resolve; }))
+      .mockResolvedValue(conflictResponse());
+    vi.stubGlobal("fetch", fetcher);
+    const input = {
+      id: "same-terminal-request",
+      runId: "run-1",
+      section: "dough",
+      observedGeneration: "run-1:100",
+      baseRevision: 2,
+      values: { traysOnLine: 3, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    };
+
+    const first = submitManualSection(input);
+    await vi.waitFor(() => expect(releaseFirst).toBeTypeOf("function"));
+    const duplicate = submitManualSection(input);
+    releaseFirst(conflictResponse());
+
+    expect(await first).toBe("conflicted");
+    expect(await duplicate).toBe("conflicted");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const retained = JSON.parse(localStorage.getItem(
+      "run-calculator:manual-section-pending:v1:live:operator-1:same-terminal-request",
+    ) ?? "null");
+    expect(retained).toMatchObject({
+      id: "same-terminal-request",
+      deliveryState: "rejected",
+      failure: "section_changed",
+    });
+  });
+
+  it("keeps an earlier rejection until a newer correction is accepted", async () => {
+    const data = canonicalData({ runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } } });
+    const conflictResponse = () => new Response(JSON.stringify({
+      ...confirmed("conflicted", data),
+      code: "section_changed",
+    }), { status: 409 });
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(conflictResponse())
+      .mockResolvedValueOnce(conflictResponse());
+    vi.stubGlobal("fetch", fetcher);
+    const firstInput = {
+      id: "first-rejected-correction",
+      runId: "run-1",
+      section: "dough",
+      observedGeneration: "run-1:100",
+      baseRevision: 2,
+      values: { traysOnLine: 7, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    };
+
+    expect(await submitManualSection(firstInput)).toBe("conflicted");
+    expect(await submitManualSection({
+      ...firstInput,
+      id: "second-rejected-correction",
+      values: { traysOnLine: 8, batchesReady: 0 },
+    })).toBe("conflicted");
+
+    for (const id of ["first-rejected-correction", "second-rejected-correction"]) {
+      expect(JSON.parse(localStorage.getItem(
+        `run-calculator:manual-section-pending:v1:live:operator-1:${id}`,
+      ) ?? "null")).toMatchObject({
+        id,
+        deliveryState: "rejected",
+        failure: "section_changed",
+      });
+    }
+  });
+
+  it("clears superseded rejection evidence only after a newer correction is accepted", async () => {
+    const conflictedData = canonicalData({
+      runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } },
+    });
+    const acceptedData = canonicalData({
+      runValues: { "run-1": { traysOnLine: 8, batchesReady: 0 } },
+    });
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ...confirmed("conflicted", conflictedData),
+        code: "section_changed",
+      }), { status: 409 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(
+        confirmed("accepted", acceptedData),
+      ), { status: 200 })));
+    const keyPrefix = "run-calculator:manual-section-pending:v1:live:operator-1:";
+
+    expect(await submitManualSection({
+      id: "superseded-rejected-correction",
+      runId: "run-1",
+      section: "dough",
+      observedGeneration: "run-1:100",
+      baseRevision: 2,
+      values: { traysOnLine: 7, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    })).toBe("conflicted");
+    expect(localStorage.getItem(`${keyPrefix}superseded-rejected-correction`)).not.toBeNull();
+
+    expect(await submitManualSection({
+      id: "accepted-replacement-correction",
+      runId: "run-1",
+      section: "dough",
+      observedGeneration: "run-1:100",
+      baseRevision: 3,
+      values: { traysOnLine: 8, batchesReady: 0 },
+      baseValues: { traysOnLine: 2, batchesReady: 0 },
+    })).toBe("accepted");
+
+    expect(localStorage.getItem(`${keyPrefix}superseded-rejected-correction`)).toBeNull();
+    expect(localStorage.getItem(`${keyPrefix}accepted-replacement-correction`)).toBeNull();
+  });
+
   it("fences a manual-section reply across leaving and returning to the same account", async () => {
     const adopt = vi.fn(); setOperationalIntentCanonicalAdopter(adopt);
     let release!: (response: Response) => void;
@@ -185,6 +380,41 @@ describe("operational intent outbox", () => {
       runValues: { "run-1": { traysOnLine: 7, batchesReady: 0 } },
     }))), { status: 200 }));
     expect(await pending).toBe("accepted");
+  });
+
+  it("retains a terminal rejection for its original owner after an identity change", async () => {
+    const adopt = vi.fn(); setOperationalIntentCanonicalAdopter(adopt);
+    let release!: (response: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { release = resolve; })));
+    const pending = submitManualSection({
+      runId: "run-1", section: "dough", observedGeneration: "run-1:100",
+      values: { traysOnLine: 7, batchesReady: 0 },
+      baseValues: { traysOnLine: 1, batchesReady: 0 },
+    });
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    const finishOriginal = release;
+    setOperationalIntentIdentity(null);
+    setOperationalIntentIdentity({ scope: "live", userId: "operator-2" });
+    finishOriginal(new Response(JSON.stringify({
+      ...confirmed("conflicted", canonicalData({
+        runValues: { "run-1": { traysOnLine: 2, batchesReady: 0 } },
+      })),
+      code: "section_changed",
+    }), { status: 409 }));
+
+    expect(await pending).toBe("identity-mismatch");
+    expect(adopt).not.toHaveBeenCalled();
+    const rejected = Object.keys(localStorage).map((key) => {
+      try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; }
+    }).find((record) => record?.owner === "live:operator-1");
+    expect(rejected).toMatchObject({
+      owner: "live:operator-1",
+      runId: "run-1",
+      section: "dough",
+      values: { traysOnLine: 7, batchesReady: 0 },
+      deliveryState: "rejected",
+      failure: "section_changed",
+    });
   });
 
   it("emits locale-independent completion lines accepted by the server contract", () => {

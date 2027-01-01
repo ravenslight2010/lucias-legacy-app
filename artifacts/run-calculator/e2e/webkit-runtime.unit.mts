@@ -1,19 +1,40 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { webkitLaunchOptions } from "./webkit-runtime.ts";
 
 const previousConfigured = process.env.PLAYWRIGHT_WEBKIT_LIBRARY_PATH;
 const previousLibraryPath = process.env.LD_LIBRARY_PATH;
 const previousGioModules = process.env.GIO_EXTRA_MODULES;
+const previousEglVendorConfig =
+  process.env.__EGL_VENDOR_LIBRARY_FILENAMES;
+const previousXdgDataDirs = process.env.XDG_DATA_DIRS;
 const previousHostValidation =
   process.env.PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS;
 const previousCi = process.env.CI;
 const previousDevDomain = process.env.REPLIT_DEV_DOMAIN;
+const temporaryXdgDataDirectory = mkdtempSync(
+  join(tmpdir(), "webkit-egl-vendor-"),
+);
+const eglVendorConfigPath = join(
+  temporaryXdgDataDirectory,
+  "glvnd",
+  "egl_vendor.d",
+  "50_mesa.json",
+);
 
 try {
+  mkdirSync(join(temporaryXdgDataDirectory, "glvnd", "egl_vendor.d"), {
+    recursive: true,
+  });
+  writeFileSync(eglVendorConfigPath, "{}");
   process.env.PLAYWRIGHT_WEBKIT_LIBRARY_PATH =
     "  /configured/webkit:/configured/extra  ";
   process.env.LD_LIBRARY_PATH = "/existing/lib";
   process.env.GIO_EXTRA_MODULES = "  /configured/gio/modules  ";
+  process.env.XDG_DATA_DIRS = temporaryXdgDataDirectory;
+  process.env.__EGL_VENDOR_LIBRARY_FILENAMES = "/configured/egl.json";
   process.env.CI = "true";
   delete process.env.PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS;
 
@@ -35,6 +56,11 @@ try {
     options.env.GIO_EXTRA_MODULES,
     "/configured/gio/modules",
     "the WebKit launch must keep the configured GIO TLS modules",
+  );
+  assert.equal(
+    options.env.__EGL_VENDOR_LIBRARY_FILENAMES,
+    eglVendorConfigPath,
+    "the WebKit child must receive the Mesa EGL vendor config from XDG data directories",
   );
   assert.equal(
     process.env.GIO_EXTRA_MODULES,
@@ -74,6 +100,16 @@ try {
   } else {
     process.env.GIO_EXTRA_MODULES = previousGioModules;
   }
+  if (previousEglVendorConfig === undefined) {
+    delete process.env.__EGL_VENDOR_LIBRARY_FILENAMES;
+  } else {
+    process.env.__EGL_VENDOR_LIBRARY_FILENAMES = previousEglVendorConfig;
+  }
+  if (previousXdgDataDirs === undefined) {
+    delete process.env.XDG_DATA_DIRS;
+  } else {
+    process.env.XDG_DATA_DIRS = previousXdgDataDirs;
+  }
   if (previousHostValidation === undefined) {
     delete process.env.PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS;
   } else {
@@ -87,6 +123,7 @@ try {
   }
   if (previousDevDomain === undefined) delete process.env.REPLIT_DEV_DOMAIN;
   else process.env.REPLIT_DEV_DOMAIN = previousDevDomain;
+  rmSync(temporaryXdgDataDirectory, { recursive: true, force: true });
 }
 
 console.log("WebKit runtime launcher tests passed.");

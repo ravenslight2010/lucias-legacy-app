@@ -219,6 +219,47 @@ describe("wrong access code is rejected", () => {
   });
 });
 
+describe("facility code manager status", () => {
+  it("reports configured secrets without returning their values", async () => {
+    const manager = await signUp({
+      username: MANAGER_USERNAME,
+      password: "manager-password",
+      accessCode: MANAGER_CODE,
+    });
+    const managerBody = await manager.json() as { token: string };
+    const response = await fetch(`${baseUrl}/api/signup-code/status`, {
+      headers: { authorization: `Bearer ${managerBody.token}` },
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json() as Record<string, unknown>;
+    expect(body).toMatchObject({ enabled: true, source: "environment" });
+    expect(JSON.stringify(body)).not.toContain(STAFF_CODE);
+    expect(JSON.stringify(body)).not.toContain(MANAGER_CODE);
+    const disableEnvironmentCode = await fetch(`${baseUrl}/api/signup-code/status`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", authorization: `Bearer ${managerBody.token}` },
+      body: JSON.stringify({ enabled: false }),
+    });
+    expect(disableEnvironmentCode.status).toBe(409);
+  });
+
+  it("reports no configured code when server secrets and app-managed codes are absent", async () => {
+    const manager = await signUp({
+      username: MANAGER_USERNAME,
+      password: "manager-password",
+      accessCode: MANAGER_CODE,
+    });
+    const managerBody = await manager.json() as { token: string };
+    delete process.env.STAFF_SIGNUP_CODE;
+    delete process.env.INITIAL_MANAGER_ACCESS_CODE;
+    const response = await fetch(`${baseUrl}/api/signup-code/status`, {
+      headers: { authorization: `Bearer ${managerBody.token}` },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ enabled: false, source: "none" });
+  });
+});
+
 describe("sign-up fails closed when no STAFF_SIGNUP_CODE is configured", () => {
   it("rejects every code with 403 when STAFF_SIGNUP_CODE is unset", async () => {
     delete process.env.STAFF_SIGNUP_CODE;
@@ -412,6 +453,12 @@ describe("production account lifecycle routes", () => {
     expect(rotated.status).toBe(201);
     const next = await rotated.json() as { secret: string };
     expect(next.secret).toBeTruthy();
+    const statusResponse = await fetch(`${baseUrl}/api/signup-code/status`, {
+      headers: { authorization: `Bearer ${manager.token}` },
+    });
+    const statusBody = await statusResponse.json() as Record<string, unknown>;
+    expect(statusBody).toMatchObject({ enabled: true, source: "database" });
+    expect(JSON.stringify(statusBody)).not.toContain(next.secret);
     const oldAttempt = await signUp({ username: "old-code-user", password: "password123", accessCode: oldCode });
     expect(oldAttempt.status).toBe(403);
     const disable = await fetch(`${baseUrl}/api/signup-code/status`, {
@@ -423,8 +470,8 @@ describe("production account lifecycle routes", () => {
     const disabledAttempt = await signUp({ username: "disabled-code-user", password: "password123", accessCode: next.secret });
     expect(disabledAttempt.status).toBe(403);
     expect((await signIn(MANAGER_USERNAME, "manager-password")).token).toBeTruthy();
-    const status = await fetch(`${baseUrl}/api/signup-code/status`, { headers: { authorization: `Bearer ${manager.token}` } });
-    const counters = await status.json() as { successfulUses: number; failedUses: number };
+    const countersResponse = await fetch(`${baseUrl}/api/signup-code/status`, { headers: { authorization: `Bearer ${manager.token}` } });
+    const counters = await countersResponse.json() as { successfulUses: number; failedUses: number };
     expect(counters.failedUses).toBeGreaterThan(0);
     expect(counters.successfulUses).toBeGreaterThanOrEqual(0);
   }, 30_000);

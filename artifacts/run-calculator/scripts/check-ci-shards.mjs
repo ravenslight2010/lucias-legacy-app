@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { playwrightCliInvocation } from "./playwright-cli.mjs";
 import { ciShardArguments } from "./webkit-shard-selection.mjs";
 import {
   buildChromiumShardLists,
@@ -11,8 +12,16 @@ import {
 } from "./chromium-shard-selection.mjs";
 
 const calculatorRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const playwrightCli = resolve(calculatorRoot, "node_modules/.bin/playwright");
-const engine = process.env.CI_BROWSER_ENGINE === "webkit" ? "webkit" : "chromium";
+const engineArguments = process.argv.slice(2);
+if (
+  engineArguments.length > 1 ||
+  (engineArguments.length === 1 && !/^--engine=(?:chromium|webkit)$/u.test(engineArguments[0]))
+) {
+  throw new Error("Use only --engine=chromium or --engine=webkit.");
+}
+const requestedEngine = engineArguments[0]?.slice("--engine=".length);
+const engine = requestedEngine
+  ?? (process.env.CI_BROWSER_ENGINE === "webkit" ? "webkit" : "chromium");
 const config = engine === "webkit"
   ? "playwright.webkit-ci.config.ts"
   : "playwright.ci.config.ts";
@@ -44,9 +53,12 @@ assert.equal(
 );
 
 function discoverTests(extraArgs = [], configName = config) {
+  const invocation = playwrightCliInvocation(calculatorRoot, [
+    "test", "--list", "--reporter=list", "--config", configName, ...extraArgs,
+  ]);
   const result = spawnSync(
-    playwrightCli,
-    ["test", "--list", "--reporter=list", "--config", configName, ...extraArgs],
+    invocation.command,
+    invocation.args,
     {
       cwd: calculatorRoot,
       env: shardEnvironment,
@@ -121,28 +133,30 @@ if (
   );
 }
 
-const releaseExpectedTests = countIdentities(
-  readIdentityArray("FULL_BROWSER_EXPECTED_CASE_IDENTITIES"),
-);
-const releaseDiscoveredTests = countIdentities(
-  discoverTests(["--reporter=list"], "playwright.config.ts"),
-);
-const releaseMismatch = differences(releaseExpectedTests, releaseDiscoveredTests);
-const releaseDuplicates = [...releaseDiscoveredTests]
-  .filter(([, count]) => count > 1)
-  .map(([identity, count]) => `${identity} (found ${count} times)`);
-if (
-  releaseMismatch.missing.length > 0 ||
-  releaseMismatch.unexpected.length > 0 ||
-  releaseDuplicates.length > 0
-) {
-  const sections = [
-    ["missing from the reviewed release contract", releaseMismatch.missing],
-    ["unexpected in the release inventory", releaseMismatch.unexpected],
-    ["duplicate release identities", releaseDuplicates],
-  ].filter(([, values]) => values.length > 0)
-    .map(([label, values]) => `${label}:\n${values.map((value) => `  ${value}`).join("\n")}`);
-  throw new Error(`Chromium release inventory mismatch:\n${sections.join("\n")}`);
+if (engine === "chromium") {
+  const releaseExpectedTests = countIdentities(
+    readIdentityArray("FULL_BROWSER_EXPECTED_CASE_IDENTITIES"),
+  );
+  const releaseDiscoveredTests = countIdentities(
+    discoverTests(["--reporter=list"], "playwright.config.ts"),
+  );
+  const releaseMismatch = differences(releaseExpectedTests, releaseDiscoveredTests);
+  const releaseDuplicates = [...releaseDiscoveredTests]
+    .filter(([, count]) => count > 1)
+    .map(([identity, count]) => `${identity} (found ${count} times)`);
+  if (
+    releaseMismatch.missing.length > 0 ||
+    releaseMismatch.unexpected.length > 0 ||
+    releaseDuplicates.length > 0
+  ) {
+    const sections = [
+      ["missing from the reviewed release contract", releaseMismatch.missing],
+      ["unexpected in the release inventory", releaseMismatch.unexpected],
+      ["duplicate release identities", releaseDuplicates],
+    ].filter(([, values]) => values.length > 0)
+      .map(([label, values]) => `${label}:\n${values.map((value) => `  ${value}`).join("\n")}`);
+    throw new Error(`Chromium release inventory mismatch:\n${sections.join("\n")}`);
+  }
 }
 
 const selections = engine === "webkit"

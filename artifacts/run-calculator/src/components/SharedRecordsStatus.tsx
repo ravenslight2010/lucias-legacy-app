@@ -33,17 +33,28 @@ export function SharedRecordsStatus() {
   if (!me) return null;
   const identity = `${me.sandbox ? "sandbox" : "live"}:authenticated-facility:${me.userId}`;
   const evidence = retainedSharedRecordEvidence(identity, me.capabilities.includes("manage-profiles"));
+  const profileStatus = profileReadStatus();
   const unavailable = [
-    profileReadStatus() !== "ready" ? "Setup profiles" : null,
+    profileStatus !== "ready" ? "Setup profiles" : null,
     runTemplatesStatus() !== "ready" ? "Run templates" : null,
     completedHistoryStatus() !== "ready" ? "Completed history" : null,
   ].filter(Boolean);
   const pending = pendingCompletedHistoryCount();
   const pendingProfiles = pendingProfileWriteCount();
   const pendingTemplates = pendingRunTemplateCount();
+  const profileReadiness = (
+    <span
+      data-testid="shared-records-profile-readiness"
+      data-state={profileStatus}
+      hidden
+      aria-hidden="true"
+    />
+  );
   if (!unavailable.length && !pending && !pendingProfiles && !pendingTemplates && !evidence.length
-    && !reviewError && !reviewNotice) return null;
-  return <aside role="status" data-testid="shared-records-status" className="mb-3 rounded-md border border-amber-500 p-3 text-sm">
+    && !reviewError && !reviewNotice) return profileReadiness;
+  return <>
+    {profileReadiness}
+    <aside role="status" data-testid="shared-records-status" className="mb-3 rounded-md border border-amber-500 p-3 text-sm">
     {profileRecoveryIsMemoryOnly() && <p role="alert">
       Device storage could not save some profile edits. Keep this page open and reconnect
       before leaving; those edits cannot survive a reload until acknowledged by the server.
@@ -102,5 +113,6 @@ export function SharedRecordsStatus() {
     </details>}
     {reviewError && <p role="alert" className="mt-2">{reviewError}</p>}
     {reviewNotice && <p role="status" aria-live="polite" className="mt-2">{reviewNotice}</p>}
-  </aside>;
+    </aside>
+  </>;
 }

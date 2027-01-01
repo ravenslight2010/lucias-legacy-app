@@ -5,7 +5,7 @@ reviews:
   profile: chill
   auto_review:
     enabled: true
-    drafts: false
+    drafts: true
   auto_approvals:
     enabled: false
   path_instructions:

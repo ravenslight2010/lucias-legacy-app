@@ -46,3 +46,5 @@ externalPort = 3003
 [deployment]
 deploymentTarget = "vm"
 ignorePorts = false
+run = ["pnpm", "run", "start"]
+build = ["pnpm", "run", "build"]

@@ -11,6 +11,7 @@ import {
 import { useAppUpdateContext } from "./appUpdateContext";
 import { DropdownMenuItem } from "./ui/dropdown-menu";
 import { HostUpdatePanel } from "./HostUpdatePanel";
+import { DatabaseBackupPanel } from "./DatabaseBackupPanel";
 
 const labels: Record<UpdateState["phase"], string> = {
   unchecked: "Not checked",
@@ -224,6 +225,7 @@ export function AppUpdateDetailsDialog({
           </div>
         )}
         {!developmentPreview && <HostUpdatePanel />}
+        {!developmentPreview && <DatabaseBackupPanel />}
       </DialogContent>
     </Dialog>
   );

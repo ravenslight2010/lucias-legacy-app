@@ -179,6 +179,11 @@ function CalendarDayButton({
   ...props
 }: React.ComponentProps<typeof DayButton>) {
   const defaultClassNames = getDefaultClassNames()
+  const dateKey = [
+    day.date.getFullYear(),
+    String(day.date.getMonth() + 1).padStart(2, "0"),
+    String(day.date.getDate()).padStart(2, "0"),
+  ].join("-")
 
   const ref = React.useRef<HTMLButtonElement>(null)
   React.useEffect(() => {
@@ -190,7 +195,7 @@ function CalendarDayButton({
       ref={ref}
       variant="ghost"
       size="icon"
-      data-day={day.date.toLocaleDateString()}
+      data-day={dateKey}
       data-selected-single={
         modifiers.selected &&
         !modifiers.range_start &&

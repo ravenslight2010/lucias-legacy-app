@@ -8,7 +8,7 @@ from the V2 or V3 repositories do not establish coverage here.
 
 | Import family | Parsing and matching | Review and application | Automated evidence |
 | --- | --- | --- | --- |
-| Spec sheets and recipe blocks | Deterministic exported layouts and Lucia-style sheets; optional AI parsing for unsupported layouts; source-cell attribution, recipe linking, aliasing, chunk merge, and re-import behavior | Manager review, explicit Apply, import history, guarded correction/undo paths | `lib/spec-import/src/deterministicWorkbook.test.ts`, the other `lib/spec-import/src/*.test.ts` suites, `artifacts/run-calculator/src/specImport*.test.ts`, `SpecImportDialog.*.test.tsx`, and `task3494-audited-import.spec.ts` |
+| Spec sheets and recipe blocks | Deterministic exported layouts and Lucia-style sheets; optional AI parsing for unsupported layouts; source-cell attribution, recipe linking, aliasing, chunk merge, and re-import behavior | Manager review, explicit Apply, import history, guarded correction/undo paths | `lib/spec-import/src/deterministicWorkbook.test.ts`, the other `lib/spec-import/src/*.test.ts` suites, `artifacts/run-calculator/src/specImport*.test.ts`, `SpecImportDialog.*.test.tsx`, `photo-spec-import.spec.ts`, and `task3494-audited-import.spec.ts` |
 | Dough and sauce recipe guides | Worksheet guide parsing, flavor scope, exact/unique name matching, and ambiguous-match refusal | Review unresolved brands/recipes and apply accepted profile links | `lib/recipe-guide-import/src/recipeGuideImport.test.ts`, `artifacts/run-calculator/src/recipeGuideImport.commit.test.ts`, and `recipeGuideImportDialog.applyRows.test.tsx` |
 | Cheese recipes | Deterministic workbook parsing, ingredient rows, flavor assignments, aliases, and merge/re-import behavior | Review recipes and destructive changes before applying | `lib/cheese-import/src/index.test.ts`, cheese import and dialog tests under `artifacts/run-calculator/src/` |
 | Premix recipes | Workbook parsing, ingredient normalization, brand-aware matching, re-import merges, and stable identity | Per-mix review and explicit apply; freezer-pull updates use the existing commit path | `lib/premix-import/src/index.test.ts`, premix dialog/commit tests under `artifacts/run-calculator/src/` |
@@ -23,9 +23,16 @@ inspect the individual job reports for the tests that actually ran.
 The V1 re-import regressions use generated `.xlsx` workbooks built from
 deterministic rows. They cover spec alias merges, cheese blend de-duplication,
 blend-name aliasing, and dough/sauce/cheese/premix merge and rename behavior.
-No committed test reads from `attached_assets/source-library` or requires a
-customer workbook. Private-corpus qualification remains a separate, optional
-activity and is not part of the automated regression result.
+`artifacts/run-calculator/src/workbookPreparationAudit.test.ts` also runs
+synthetic workbooks through the web preparation boundary in ordinary CI to
+check row/column ranges, total cell count, worksheet count, file size, and
+canonical-value safeguards without customer files or AI calls.
+
+The opt-in source-bound audit in that test reads the private-corpus evidence
+only when `WORKBOOK_AUDIT=1` is explicitly set. That separately authorized,
+source-specific qualification is not part of the automated regression result
+and must not be reported as automated coverage. No committed test reads from
+`attached_assets/source-library` or requires a customer workbook.
 
 ## Boundaries to preserve
 

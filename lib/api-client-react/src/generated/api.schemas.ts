@@ -6578,6 +6578,13 @@ export interface ScheduleOptimizeRunInput {
   allergen: string;
   /** Die/crust type; a change between adjacent runs is a changeover */
   dieType?: string;
+  /** Sauce recipe name; a change adds changeover time */
+  sauce?: string;
+  /**
+   * Lower-cased topping names on the run; missing or empty means unknown
+   * @maxItems 200
+   */
+  toppings?: string[];
 }
 
 export type ScheduleOptimizeRuleInputType = typeof ScheduleOptimizeRuleInputType[keyof typeof ScheduleOptimizeRuleInputType];
@@ -6611,17 +6618,54 @@ export interface ScheduleOptimizeRuleInput {
   after?: string;
 }
 
+/**
+ * Minutes of line time for each kind of changeover.
+ */
+export interface ScheduleChangeoverMinutes {
+  /**
+   * @minimum 0
+   * @maximum 240
+   */
+  fast: number;
+  /**
+   * @minimum 0
+   * @maximum 240
+   */
+  average: number;
+  /**
+   * @minimum 0
+   * @maximum 240
+   */
+  sauce: number;
+  /**
+   * @minimum 0
+   * @maximum 240
+   */
+  die: number;
+  /**
+   * @minimum 0
+   * @maximum 240
+   */
+  allergen: number;
+}
+
 export interface ScheduleOptimizeInput {
   /** The runs planned for the day, in their current order */
   runs: ScheduleOptimizeRunInput[];
   /** Factory production rules (optional; only sequence rules apply) */
   rules?: ScheduleOptimizeRuleInput[];
+  /** The factory changeover minutes; defaults apply when omitted */
+  changeoverMinutes?: ScheduleChangeoverMinutes;
+  /** The run already on the line ahead of these runs; scored but never moved */
+  precedingRun?: ScheduleOptimizeRunInput;
 }
 
 export interface ScheduleMetrics {
   allergenViolations: number;
   ruleViolations: number;
   changeovers: number;
+  /** Total line time lost between consecutive runs */
+  changeoverMinutes: number;
 }
 
 export interface ScheduleOptimizeResponse {

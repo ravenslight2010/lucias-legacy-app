@@ -4,6 +4,7 @@ import {
   CalendarDays,
   CalendarPlus,
   CheckSquare,
+  ClipboardCheck,
   ChevronDown,
   ListChecks,
   Package,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useWarehouseTabCtx } from "../contexts/WarehouseTabCtx";
+import { buildCycleCountDueList } from "@workspace/cycle-count";
 import { computeSummaryStats, fmtTime, runLabel, todayStr } from "../utils";
 import { loadRunValues } from "../storage";
 import { DEFAULT_VALUES, type RunMeta } from "../types";
@@ -35,6 +37,7 @@ export default memo(function WarehouseTabContent() {
   );
   const {
     activePackagingRows, activeRunNeedDetails, activeRunValues, activeRuns, activeWarehouseRows,
+    cycleCountSchedules, cycleCountScheduleError, markCountedMutation,
     dayState, freezerPullPlan, freezerPullSuggestions,
     freezerSurplus, freezerSurplusBusy, freezerSurplusError, freezerSurplusLoaded,
     scheduledAttentionState, scheduledLoadError, confirmRunSurplus, openScheduleManager,
@@ -63,6 +66,67 @@ export default memo(function WarehouseTabContent() {
                   </p>
                 </div>
                 <WarehouseSwitchoverBanner />
+                {cycleCountScheduleError ? (
+                  <p
+                    role="alert"
+                    className="mb-4 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
+                  >
+                    Cycle-count schedules could not be loaded. Check your connection and try again.
+                  </p>
+                ) : (() => {
+                  const due = buildCycleCountDueList({
+                    schedules: cycleCountSchedules,
+                    today: todayStr(),
+                  });
+                  if (due.length === 0) return null;
+                  return (
+                    <Card
+                      className="mb-4 border-border/50 border-l-4 border-l-amber-500 bg-card/60 shadow-md"
+                      data-testid="cycle-count-due"
+                    >
+                      <CardHeader className="pb-2 pt-4 px-5">
+                        <CardTitle className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+                          <ClipboardCheck className="h-4 w-4" />
+                          Time to Count
+                          <span className="ml-1 text-xs font-normal normal-case text-amber-500/80">
+                            ({due.length} section{due.length === 1 ? "" : "s"} due)
+                          </span>
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-2 px-4 pb-4">
+                        {markCountedMutation.isError && (
+                          <p role="alert" className="text-xs text-red-400">
+                            The count could not be saved. Check your connection and try again.
+                          </p>
+                        )}
+                        {due.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex flex-col gap-2 rounded-md border border-border/40 bg-background/50 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-semibold">{item.section}</div>
+                              <div className="text-[11px] text-muted-foreground">
+                                {item.daysSince === null
+                                  ? `Never counted · every ${item.cadenceDays} days`
+                                  : `Last counted ${item.lastCountedAt} · ${item.daysSince} days ago${item.overdueDays > 0 ? ` (${item.overdueDays} days overdue)` : ""}`}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => markCountedMutation.mutate(item.id)}
+                              disabled={markCountedMutation.isPending}
+                              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 text-xs font-semibold text-amber-500 disabled:opacity-50"
+                            >
+                              <ClipboardCheck className="h-3.5 w-3.5" />
+                              Mark counted
+                            </button>
+                          </div>
+                        ))}
+                      </CardContent>
+                    </Card>
+                  );
+                })()}
                 <details className="mb-4 rounded-xl border border-border/50 bg-card/60 shadow-md">
                   <summary className="cursor-pointer list-none px-5 py-4 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
                     Manage freezer-pull items

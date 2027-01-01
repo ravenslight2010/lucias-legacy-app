@@ -13,11 +13,18 @@ const JWT_PATTERN = /\b[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b
 const TOKEN_PATTERN = /\b(?:bearer\s+)?[A-Za-z0-9_-]{24,}(?:\.[A-Za-z0-9_-]{12,}){0,2}\b/gi;
 const CONTACT_PATTERN = /\b(?:[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|\+?\d[\d ()-]{7,}\d)\b/g;
 const FILE_PATH_PATTERN = /(?:file:\/\/)?(?:[A-Za-z]:\\|\/(?:Users|home|var|tmp|workspace|app|opt)\/)(?:[^:\s()[\]]+[\\/])*[^:\s()[\]]+/g;
-const QUERY_PATTERN = /([a-z][a-z0-9+.-]*:\/\/[^\s?#]+|\/[^\s?#]*)\?[^\s#]*/gi;
+
+/** Hide the query string of any URL or path. One pass per word, so no backtracking. */
+function redactQueries(raw: string): string {
+  return raw.replace(/[^\s#]+/g, (word) => {
+    const slash = word.indexOf("/");
+    const query = slash < 0 ? -1 : word.indexOf("?", slash + 1);
+    return query < 0 ? word : `${word.slice(0, query)}?[redacted]`;
+  });
+}
 
 export function redactDiagnosticText(raw: string, maxChars: number): string {
-  return raw
-    .replace(QUERY_PATTERN, "$1?[redacted]")
+  return redactQueries(raw)
     .replace(CONTACT_PATTERN, "[contact redacted]")
     .replace(FILE_PATH_PATTERN, "[path redacted]")
     .replace(JWT_PATTERN, "[token redacted]")

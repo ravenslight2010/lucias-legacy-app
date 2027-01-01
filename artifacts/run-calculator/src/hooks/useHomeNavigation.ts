@@ -14,6 +14,7 @@ export const HOME_TABS = [
   "inventory",
   "mixes",
   "quality",
+  "incidents",
   "staff",
   "summary",
 ] as const;
@@ -40,6 +41,7 @@ function resetPageScroll(): void {
 function loadHashTab(): HomeTab | null {
   if (typeof window === "undefined") return null;
   const hash = window.location.hash;
+  // Incident links open the Summary action queue; the Incidents tab is menu-only.
   return hash === "#sync-diagnostics" || hash === "#incidents" || hash.startsWith("#incidents/")
     ? "summary"
     : null;

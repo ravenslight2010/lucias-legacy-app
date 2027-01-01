@@ -256,7 +256,7 @@ export function validateRestoreTarget({ env = process.env, confirmTargetDb } = {
   return { rawUrl: env.RESTORE_TARGET_DATABASE_URL, parsed: target };
 }
 
-function deriveKey(passphrase, salt) {
+export function deriveKey(passphrase, salt) {
   return crypto.scryptSync(passphrase, salt, 32, SCRYPT_PARAMS);
 }
 
@@ -269,7 +269,7 @@ async function fileExists(filePath) {
   }
 }
 
-async function readEnvelopeParts(inputPath) {
+export async function readEnvelopeParts(inputPath) {
   const info = await stat(inputPath);
   if (!info.isFile() || info.size < HEADER_BYTES + AUTH_TAG_BYTES) {
     throw new Error("Encrypted backup file is missing, truncated, or invalid.");

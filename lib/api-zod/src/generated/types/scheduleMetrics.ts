@@ -10,4 +10,6 @@ export interface ScheduleMetrics {
   allergenViolations: number;
   ruleViolations: number;
   changeovers: number;
+  /** Total line time lost between consecutive runs */
+  changeoverMinutes: number;
 }

@@ -17,8 +17,8 @@
 // @workspace/api-zod's extensionless internal imports, and the esm banner shims
 // google-auth-library's dynamic require.) Expected output ends with
 // "ALL CHECKS PASSED — full round-trip with no data loss." Raw AI output and
-// the sanitized parse are dumped to /tmp/spec-e2e-{raw,parsed}.json for triage
-// (scenario 2 dumps to /tmp/spec-sauce-e2e-{raw,parsed}.json).
+// the sanitized parse are dumped to <tmp>/spec-e2e-*/spec-e2e-{raw,parsed}.json for triage
+// (scenario 2 dumps spec-sauce-e2e-{raw,parsed}.json in the same directory).
 // Last verified passing (2 consecutive runs): 2026-08-18, gemini-2.5-flash.
 // Model switched to gemini-3.6-flash on main (2026-09-23, SPEC_PARSE_VERSION
 // 40); re-run this harness before treating it as the calibration reference.
@@ -33,8 +33,9 @@
 // through the real /ai/parse-spec-sheet endpoint). Run BOTH after changing the
 // AI model — this one stresses parse rules, that one stresses size limits.
 import { pathToFileURL } from "node:url";
-import { resolve } from "node:path";
-import { writeFileSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { writeFileSync, readFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 import {
   buildSpecExportGrids,
@@ -183,11 +184,13 @@ const grids = buildSpecExportGrids(input, {
   sauce: true,
   cheese: true,
 });
+// A fresh private directory, so no other local user can pre-create these files.
+const outDir = mkdtempSync(join(tmpdir(), "spec-e2e-"));
 const wb = XLSX.utils.book_new();
 for (const g of grids) {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(g.rows), g.name);
 }
-const file = "/tmp/spec-recipes-e2e.xlsx";
+const file = join(outDir, "spec-recipes-e2e.xlsx");
 writeFileSync(file, XLSX.write(wb, { type: "buffer", bookType: "xlsx" }));
 console.log(`Wrote ${file} with sheets: ${grids.map((g: SheetGrid) => g.name).join(", ")}`);
 
@@ -254,9 +257,9 @@ async function callParseModel(sys: string, usr: string): Promise<{ content: stri
 }
 
 const { content, raw: rawOut } = await callParseModel(system, user);
-writeFileSync("/tmp/spec-e2e-raw.json", content);
+writeFileSync(join(outDir, "spec-e2e-raw.json"), content);
 const parsed = sanitizeParseSpecSheet(rawOut, body as never);
-writeFileSync("/tmp/spec-e2e-parsed.json", JSON.stringify(parsed, null, 2));
+writeFileSync(join(outDir, "spec-e2e-parsed.json"), JSON.stringify(parsed, null, 2));
 
 // ── 5. Deterministic diff vs the originals ──────────────────────────────────
 const failures: string[] = [];
@@ -415,7 +418,7 @@ const sauceGrid: SheetGrid = {
 };
 const wbS = XLSX.utils.book_new();
 XLSX.utils.book_append_sheet(wbS, XLSX.utils.aoa_to_sheet(sauceGrid.rows), sauceGrid.name);
-const sauceFile = "/tmp/spec-sauce-e2e.xlsx";
+const sauceFile = join(outDir, "spec-sauce-e2e.xlsx");
 writeFileSync(sauceFile, XLSX.write(wbS, { type: "buffer", bookType: "xlsx" }));
 const wbS2 = XLSX.read(readFileSync(sauceFile), { type: "buffer" });
 const sauceGrids: SheetGrid[] = wbS2.SheetNames.map((name) => {
@@ -445,9 +448,9 @@ const { content: sauceContent, raw: sauceRaw } = await callParseModel(
   saucePrompt.system,
   saucePrompt.user,
 );
-writeFileSync("/tmp/spec-sauce-e2e-raw.json", sauceContent);
+writeFileSync(join(outDir, "spec-sauce-e2e-raw.json"), sauceContent);
 const sauceParsed = sanitizeParseSpecSheet(sauceRaw, sauceBody as never);
-writeFileSync("/tmp/spec-sauce-e2e-parsed.json", JSON.stringify(sauceParsed, null, 2));
+writeFileSync(join(outDir, "spec-sauce-e2e-parsed.json"), JSON.stringify(sauceParsed, null, 2));
 
 const sauceWarnings = (p: typeof sauceParsed) =>
   (p.warnings ?? []).filter((w) => /sauce/i.test(w.message));

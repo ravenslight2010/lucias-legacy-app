@@ -3725,8 +3725,9 @@ export async function commitSpecImport(
   // hydrate rows from the pool) can select them. Matched by name against the
   // existing pool so an import never duplicates a manager's curated recipe.
   // A regular spec refreshes compatible blend shares and recipe assignment
-  // details, but never turns its per-pizza ounces into the pool's per-batch
-  // pounds. A failed shared-pool write rejects the explicit manager Apply.
+  // details. Its per-pizza ounces never become batch pounds unless the manager
+  // explicitly confirmed the source rows are pounds during review. A failed
+  // shared-pool write rejects the explicit manager Apply.
   // SPEC-WINS: every dough/sauce recipe this sheet carries rows for also
   // replaces the matching SERVER pool recipe's ingredient rows — the
   // dough/sauce pickers hydrate rows from the pools, so without this the
@@ -3734,9 +3735,10 @@ export async function commitSpecImport(
   // No "update existing" opt-in anymore: the spec sheet is the source of
   // truth for recipe content. Explicit referenceOnly review picks ("use my
   // existing recipe, don't touch it") are still honored. DOUGH/SAUCE ONLY:
-  // cheese rows are never replaced here — spec sheets carry per-PIZZA ounces
-  // while the cheese pool's rows are per-BATCH pounds (the Cheese Mix Recipe
-  // Specs workbook importer owns those).
+  // cheese rows are not replaced here from an unconfirmed or ounce-valued
+  // spec — those values are per-PIZZA, while the pool stores per-BATCH pounds.
+  // The Cheese Mix Recipe Specs workbook or explicit pounds confirmation owns
+  // those batch-weight updates.
   const updateTargets = (applyParsed.recipes ?? []).filter(
     (r): r is typeof r & { name: string } =>
       !r.referenceOnly &&

@@ -5,6 +5,7 @@
  * API specification. Canonical shared-record GET responses expose X-Master-Data-Epoch. Shared-record mutations retain their original read epoch and return 409 after a guarded change if it is missing or stale. A fresh GET does not rebase an older queued intent.
  * OpenAPI spec version: 0.1.0
  */
+import type { ScheduleChangeoverMinutes } from './scheduleChangeoverMinutes';
 import type { ScheduleOptimizeRuleInput } from './scheduleOptimizeRuleInput';
 import type { ScheduleOptimizeRunInput } from './scheduleOptimizeRunInput';
 
@@ -13,4 +14,8 @@ export interface ScheduleOptimizeInput {
   runs: ScheduleOptimizeRunInput[];
   /** Factory production rules (optional; only sequence rules apply) */
   rules?: ScheduleOptimizeRuleInput[];
+  /** The factory changeover minutes; defaults apply when omitted */
+  changeoverMinutes?: ScheduleChangeoverMinutes;
+  /** The run already on the line ahead of these runs; scored but never moved */
+  precedingRun?: ScheduleOptimizeRunInput;
 }

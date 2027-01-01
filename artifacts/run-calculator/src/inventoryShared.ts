@@ -1,4 +1,5 @@
 import type { FormValues } from "./types";
+import type { ChangeoverMinutes } from "@workspace/production-rules";
 import type { GetFieldChecksParams, FieldChecksReportPopulation } from "@workspace/api-client-react";
 export type { GetFieldChecksParams } from "@workspace/api-client-react";
 import { DEFAULT_PEP_TYPES } from "./types";
@@ -1122,9 +1123,16 @@ export type StaffInvitation = { id: string; role: string; createdAt: string; exp
 export const listStaffInvitations = () => api<StaffInvitation[]>("/staff-invitations");
 export const revokeStaffInvitation = (id: string) =>
   api<null>(`/staff-invitations/${encodeURIComponent(id)}`, { method: "DELETE" });
-export const fetchSignupCodeStatus = () => api<{ enabled: boolean; successfulUses: number; failedUses: number; rotatedAt: string | null }>("/signup-code/status");
+export type SignupCodeStatus = {
+  enabled: boolean;
+  source: "database" | "environment" | "none";
+  successfulUses: number;
+  failedUses: number;
+  rotatedAt: string | null;
+};
+export const fetchSignupCodeStatus = () => api<SignupCodeStatus>("/signup-code/status");
 export const setSignupCodeEnabledRequest = (enabled: boolean) =>
-  api<{ enabled: boolean; successfulUses: number; failedUses: number; rotatedAt: string | null }>("/signup-code/status", { method: "PATCH", body: JSON.stringify({ enabled }) });
+  api<SignupCodeStatus>("/signup-code/status", { method: "PATCH", body: JSON.stringify({ enabled }) });
 export const rotateSignupCodeRequest = () => api<{ secret: string }>("/signup-code/rotate", { method: "POST" });
 export const acceptStaffInvitation = (invitation: string, username: string, password: string) =>
   api<AuthResult>("/auth/accept-invitation", {
@@ -1583,3 +1591,111 @@ export const markIncidentReviewed = (id: string) =>
   api<Incident>(`/incidents/${encodeURIComponent(id)}/review`, { method: "POST" });
 export const markIncidentResolved = (id: string) =>
   api<Incident>(`/incidents/${encodeURIComponent(id)}/resolve`, { method: "POST" });
+
+export type AnomalySeverity = "low" | "medium" | "high";
+export type AnomalyRunInput = {
+  brand: string;
+  flavor: string;
+  casesPlanned: number;
+  casesProduced: number;
+  downtimeMinutes: number;
+  stoppageCount: number;
+};
+export type AnomalyResult = {
+  anomalies: Array<{
+    severity: AnomalySeverity;
+    runLabel: string;
+    description: string;
+  }>;
+  checkedRuns: number;
+  baselineRuns: number;
+  note?: string;
+};
+
+export type ScheduleRunInput = {
+  id: string;
+  label: string;
+  brand: string;
+  flavor: string;
+  allergen: string;
+  dieType?: string;
+  sauce?: string;
+  toppings?: string[];
+};
+export type ScheduleOptimizeOptions = {
+  changeoverMinutes?: ChangeoverMinutes;
+  precedingRun?: ScheduleRunInput;
+};
+export type ScheduleRuleInput = {
+  id: string;
+  name: string;
+  type: "sequence";
+  enforcement: "flexible" | "strict";
+  enabled: boolean;
+  attribute?: string;
+  before?: string;
+  after?: string;
+};
+export type ScheduleOptimizeResult = {
+  order: string[];
+  changed: boolean;
+  improved: boolean;
+  before: {
+    allergenViolations: number;
+    ruleViolations: number;
+    changeovers: number;
+    changeoverMinutes: number;
+  };
+  after: {
+    allergenViolations: number;
+    ruleViolations: number;
+    changeovers: number;
+    changeoverMinutes: number;
+  };
+  note?: string;
+};
+
+export type IncidentCluster = {
+  theme: string;
+  rootCauseHypothesis: string;
+  recommendedAction: string;
+  severity: "low" | "medium" | "high";
+  incidentIds: string[];
+  incidentCount: number;
+};
+export type IncidentClustersResult = {
+  clusters: IncidentCluster[];
+  totalIncidents: number;
+  generatedAt: number;
+  note?: string;
+  evidence: {
+    windowDays: number;
+    sampleCount: number;
+    platforms: string[];
+    builds: string[];
+    screens: string[];
+    confidence: "limited" | "moderate" | "strong";
+  };
+};
+
+export const requestAnomalies = (today: AnomalyRunInput[], history: AnomalyRunInput[]) =>
+  api<AnomalyResult>("/operations-insights/anomalies", {
+    method: "POST",
+    body: JSON.stringify({ today, history }),
+  });
+
+export const requestIncidentClusters = (lookbackDays = 30) =>
+  api<IncidentClustersResult>("/operations-insights/incident-patterns", {
+    method: "POST",
+    body: JSON.stringify({ lookbackDays }),
+  });
+
+export const requestScheduleOptimize = (
+  runs: ScheduleRunInput[],
+  rules: ScheduleRuleInput[] = [],
+  options: ScheduleOptimizeOptions = {},
+) =>
+  api<ScheduleOptimizeResult>("/operations-insights/schedule-order", {
+    method: "POST",
+    body: JSON.stringify({ runs, rules, ...options }),
+  });

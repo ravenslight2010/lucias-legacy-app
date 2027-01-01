@@ -8,16 +8,57 @@ function Log([string]$Message) {
   Add-Content -LiteralPath $LogFile -Value ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $Message)
 }
 Log "Lucia Legacy start (user: $env:USERNAME)"
-Set-Content -LiteralPath (Join-Path $InstallRoot "config\supervisor.pid") -Value $PID -Encoding ASCII
+try {
+  Set-Content -LiteralPath (Join-Path $InstallRoot "config\supervisor.pid") -Value $PID -Encoding ASCII -ErrorAction Stop
+} catch {
+  Log "FAIL: supervisor PID marker could not be written ($($_.Exception.GetType().Name))"
+  exit 1
+}
 
 $EnvFile = Join-Path $InstallRoot "config\.env"
-if (Test-Path $EnvFile) {
-  Get-Content $EnvFile | ForEach-Object {
-    if ($_ -match '^\s*([^#=]+)=(.*)$') {
-      [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), "Process")
-    }
-  }
+$databaseUrlLoaded = $false
+$loadedEnvironmentNames = @()
+if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) {
+  Log "FAIL: protected environment file not found"
+  exit 1
 }
+Log "Loading protected environment config"
+try {
+  $environmentLines = @(Get-Content -LiteralPath $EnvFile -ErrorAction Stop)
+} catch {
+  Log "FAIL: protected environment file could not be read ($($_.Exception.GetType().Name))"
+  exit 1
+}
+foreach ($rawLine in $environmentLines) {
+  $line = ([string]$rawLine).TrimStart([char]0xFEFF)
+  if ([string]::IsNullOrWhiteSpace($line) -or $line.TrimStart().StartsWith("#")) {
+    continue
+  }
+  $environmentMatch = [regex]::Match($line, '^\s*([^#=]+?)\s*=(.*)$')
+  if (-not $environmentMatch.Success) { continue }
+  $name = $environmentMatch.Groups[1].Value.Trim()
+  if ($name -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { continue }
+  $value = $environmentMatch.Groups[2].Value.Trim()
+  try {
+    Set-Item -Path "Env:$name" -Value $value -ErrorAction Stop
+  } catch {
+    Log "FAIL: protected environment variable $name could not be loaded ($($_.Exception.GetType().Name))"
+    exit 1
+  }
+  $loadedEnvironmentNames += $name
+  if ($name -eq "DATABASE_URL") { $databaseUrlLoaded = -not [string]::IsNullOrWhiteSpace($value) }
+}
+if (-not $databaseUrlLoaded) {
+  $loadedKeys = if ($loadedEnvironmentNames.Count) { $loadedEnvironmentNames -join "," } else { "none" }
+  Log "FAIL: DATABASE_URL was not loaded from the protected environment file (keys: $loadedKeys)"
+  exit 1
+}
+$databaseUrl = $env:DATABASE_URL
+if ([string]::IsNullOrWhiteSpace($databaseUrl)) {
+  Log "FAIL: DATABASE_URL was not available to the supervisor process"
+  exit 1
+}
+Log "Loaded protected environment config (DATABASE_URL present; value not recorded)"
 
 # Lets the API show and start in-app server updates on this PC.
 $env:LUCIA_HOST_INSTALL_ROOT = $InstallRoot

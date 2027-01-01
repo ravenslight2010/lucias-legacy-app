@@ -7,6 +7,7 @@ import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { dropReservedNames } from "./lib/reservedKeys";
 import { enhancedErrorMessages } from "./middlewares/errorMessagesEnhanced";
 import { httpSecurityHeaders } from "./middlewares/httpSecurity";
 import { configureTrustedProxy } from "./middlewares/proxyTrust";
@@ -95,7 +96,7 @@ app.use(httpSecurityHeaders);
 
 app.use(cors(buildCorsOptions()));
 app.use(cookieParser());
-app.use(express.json({ limit: "10mb" }));
+app.use(express.json({ limit: "10mb", reviver: dropReservedNames }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
 app.use("/api", router);

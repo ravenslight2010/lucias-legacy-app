@@ -151,6 +151,8 @@ export default function StaffRolesCard() {
   const resetDecisionFocusPending = useRef(false);
   const [inviteRole, setInviteRole] = useState("operator");
   const [inviteSecret, setInviteSecret] = useState<{ secret: string; expiresAt: string } | null>(null);
+  const [confirmSignupCodeRotation, setConfirmSignupCodeRotation] = useState(false);
+  const [signupCodeCopyMessage, setSignupCodeCopyMessage] = useState("");
 
   const isIdle = useIdle();
   const jitter = useMemo(() => Math.floor(Math.random() * 10_000), []);
@@ -264,7 +266,25 @@ export default function StaffRolesCard() {
     mutationFn: (enabled: boolean) => setSignupCodeEnabledRequest(enabled),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["signup-code-status"] }),
   });
-  const rotateCodeMutation = useMutation({ mutationFn: rotateSignupCodeRequest });
+  const rotateCodeMutation = useMutation({
+    mutationFn: rotateSignupCodeRequest,
+    onSuccess: () => {
+      setConfirmSignupCodeRotation(false);
+      setSignupCodeCopyMessage("");
+      qc.invalidateQueries({ queryKey: ["signup-code-status"] });
+    },
+  });
+
+  async function copySignupCode(): Promise<void> {
+    const code = rotateCodeMutation.data?.secret;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setSignupCodeCopyMessage("Copied. Store it somewhere approved and share it only with new staff.");
+    } catch {
+      setSignupCodeCopyMessage("Copy is unavailable here. Select the code above and copy it manually.");
+    }
+  }
 
   const staff: StaffMember[] = data ?? [];
   const roles: RoleDefinition[] = rolesQuery.data ?? [];
@@ -430,17 +450,65 @@ export default function StaffRolesCard() {
           </div>
         </div>
         <div className="rounded-md border border-border/40 bg-muted/10 p-3 space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Legacy sign-up code</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Facility sign-up code</p>
           <p className="text-xs text-muted-foreground">
-            {signupCodeQuery.data?.enabled ? "Enabled" : "Disabled"} · {signupCodeQuery.data?.successfulUses ?? 0} successful uses · {signupCodeQuery.data?.failedUses ?? 0} failed attempts
+            {signupCodeQuery.data?.source === "environment"
+              ? "Enabled from server configuration. The existing code is hidden."
+              : signupCodeQuery.data?.enabled
+                ? "Enabled"
+                : "Disabled"}
+            {" · "}{signupCodeQuery.data?.successfulUses ?? 0} successful uses
+            {" · "}{signupCodeQuery.data?.failedUses ?? 0} failed attempts
           </p>
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={() => signupCodeMutation.mutate(!signupCodeQuery.data?.enabled)} disabled={signupCodeMutation.isPending}>
-              {signupCodeQuery.data?.enabled ? "Disable" : "Enable"}
+          <p className="text-xs text-muted-foreground">
+            For security, an existing code cannot be viewed. Changing it disables the old code and shows the replacement once.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {signupCodeQuery.data?.source === "database" && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => signupCodeMutation.mutate(!signupCodeQuery.data?.enabled)}
+                disabled={signupCodeQuery.isLoading || signupCodeMutation.isPending}
+              >
+                {signupCodeQuery.data?.enabled ? "Disable" : "Enable"}
+              </Button>
+            )}
+            <Button size="sm" variant="outline" onClick={() => setConfirmSignupCodeRotation(true)} disabled={rotateCodeMutation.isPending}>
+              Change code
             </Button>
-            <Button size="sm" variant="outline" onClick={() => rotateCodeMutation.mutate()} disabled={rotateCodeMutation.isPending}>Rotate</Button>
           </div>
-          {rotateCodeMutation.data && <p className="break-all font-mono text-xs select-all">New code (copy now): {rotateCodeMutation.data.secret}</p>}
+          {signupCodeMutation.isError && <p role="alert" className="text-xs text-red-500">Could not update the facility code.</p>}
+          {rotateCodeMutation.isError && <p role="alert" className="text-xs text-red-500">Could not change the facility code.</p>}
+          {confirmSignupCodeRotation && (
+            <div className="space-y-2 rounded border border-amber-500/40 bg-amber-500/10 p-2" role="group" aria-label="Confirm facility code change">
+              <p className="text-xs">
+                The current code stops working immediately. New staff must use the replacement code.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => setConfirmSignupCodeRotation(false)}>Cancel</Button>
+                <Button size="sm" onClick={() => rotateCodeMutation.mutate()} disabled={rotateCodeMutation.isPending}>
+                  {rotateCodeMutation.isPending ? "Changing…" : "Replace facility code"}
+                </Button>
+              </div>
+            </div>
+          )}
+          {rotateCodeMutation.data && (
+            <div className="space-y-2 rounded border border-amber-500/40 bg-amber-500/10 p-2" aria-live="polite">
+              <p className="text-xs">Copy and save this replacement now. It will not be shown again.</p>
+              <p className="break-all font-mono text-xs select-all" data-testid="rotated-facility-code">
+                {rotateCodeMutation.data.secret}
+              </p>
+              {signupCodeCopyMessage && <p role="status" className="text-xs">{signupCodeCopyMessage}</p>}
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => void copySignupCode()}>Copy code</Button>
+                <Button size="sm" variant="outline" onClick={() => {
+                  rotateCodeMutation.reset();
+                  setSignupCodeCopyMessage("");
+                }}>Done</Button>
+              </div>
+            </div>
+          )}
         </div>
         {isLoading && (
           <p className="text-xs text-muted-foreground italic flex items-center gap-1.5">

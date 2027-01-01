@@ -323,7 +323,6 @@ export function useHomeFormLifecycle({
     lastLocalEditRef,
     readOnly,
   ]);
-
   useEffect(() => {
     // The previous run/scope's delayed callback captured its immutable identity.
     // Persist it before settling the visible form for a different identity.

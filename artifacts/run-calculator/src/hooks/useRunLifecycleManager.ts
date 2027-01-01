@@ -92,6 +92,12 @@ export function useRunLifecycleManager(deps: {
   operationalCanonicalRevisionRef?: MutableRefObject<number>;
   operationalIntentBlocksLifecycle?: (runId: string) => boolean;
   syncWritePending?: () => boolean;
+  reportRunInsightsAfterFinalize?: (
+    endedRuns: RunMeta[],
+    todayRuns: RunMeta[],
+    signal?: AbortSignal,
+  ) => Promise<void>;
+  getRunInsightsSignal?: () => AbortSignal | undefined;
 }) {
   const [pauseDecisionRunId, setPauseDecisionRunId] = useState<string | null>(null);
   const pauseDecisionPauseIdRef = useRef<string | null>(null);
@@ -109,10 +115,15 @@ export function useRunLifecycleManager(deps: {
   const pauseRunRef = useRef<() => void>(() => {});
   const resumeRunRef = useRef<() => void>(() => {});
   const endRunRef = useRef<(expectedRunId?: string) => void>(() => {});
+  // An unacknowledged write cannot settle while the browser is offline. Do not
+  // let that retry state prevent an operator command from reaching the durable
+  // offline outbox; online commands still wait for canonical adoption first.
+  const syncWriteBlocksLifecycle = () =>
+    deps.browserIsOnline() && (deps.syncWritePending?.() ?? false);
   const lifecycleBlocked = (runId: string, waitForAdoption = true) =>
     (waitForAdoption && (deps.operationalAdoptionInFlightRef?.current ?? 0) > 0) ||
     (deps.operationalIntentBlocksLifecycle?.(runId) ?? false) ||
-    (deps.syncWritePending?.() ?? false);
+    syncWriteBlocksLifecycle();
   const clearPendingControlForRun = (runId: string) => {
     if (deps.foregroundRunControlIntentRef.current?.runId !== runId) return;
     deps.foregroundRunControlIntentRef.current = null;
@@ -122,7 +133,7 @@ export function useRunLifecycleManager(deps: {
   const lifecycleBlockerLabels = (runId: string) => [
     (deps.operationalAdoptionInFlightRef?.current ?? 0) > 0 ? "server state adoption" : null,
     deps.operationalIntentBlocksLifecycle?.(runId) ? "pending operational action" : null,
-    deps.syncWritePending?.() ? "pending sync write" : null,
+    syncWriteBlocksLifecycle() ? "pending sync write" : null,
   ].filter((label): label is string => Boolean(label));
   const canonicalRevision = () => deps.operationalCanonicalRevisionRef?.current ?? 0;
   const queueForegroundRunControl = (
@@ -216,7 +227,7 @@ export function useRunLifecycleManager(deps: {
         deps.formHandoffRef.current ||
         (deps.operationalAdoptionInFlightRef?.current ?? 0) > 0 ||
         (deps.operationalIntentBlocksLifecycle?.(runId) ?? false) ||
-        (deps.syncWritePending?.() ?? false)
+        syncWriteBlocksLifecycle()
       ) {
         scheduleDeferredLifecyclePoll(poll, 25);
         return;
@@ -272,7 +283,28 @@ export function useRunLifecycleManager(deps: {
             "Start was not applied because the displayed run changed. Review the current run.",
           );
         }
-      } else endRunRef.current(runId);
+      } else {
+        const endedRun = deps.dayStateRef.current.runs
+          .find((candidate) => candidate.id === runId);
+        if (endedRun?.endedAt) {
+          if (deps.foregroundStopIntentRef.current?.runId === runId) {
+            deps.foregroundStopIntentRef.current = null;
+            deps.setPendingForegroundStopRunId(null);
+          }
+          clearPendingControlForRun(runId);
+          if (
+            !deps.foregroundSyncBarrierRef.current
+            && !deps.foregroundStopIntentRef.current
+            && !deps.foregroundRunControlIntentRef.current
+          ) deps.setAutoTrackBlocked(false);
+          deps.showForegroundRecoveryNotice(
+            "outcome",
+            "Stop was not applied because this run had already ended. No other run was stopped.",
+          );
+        } else {
+          endRunRef.current(runId);
+        }
+      }
     };
     scheduleDeferredLifecyclePoll(poll, 0);
     return true;
@@ -546,6 +578,9 @@ export function useRunLifecycleManager(deps: {
     deps.setDayState(next);
     deps.saveDayState(next);
     deps.schedulePush(next, 0);
+    if (autoEnded.length > 0 && deps.reportRunInsightsAfterFinalize) {
+      void deps.reportRunInsightsAfterFinalize(autoEnded, runs, deps.getRunInsightsSignal?.()).catch(() => {});
+    }
   });
   startRunRef.current = startRun;
 
@@ -922,6 +957,14 @@ export function useRunLifecycleManager(deps: {
     } else deps.setActiveStopId(null);
     deps.setConfirmDeleteStopId(null);
     deps.schedulePush(next, 0);
+    const finalizedRun = next.runs.find((run) => run.id === activeRun.id);
+    if (finalizedRun && deps.reportRunInsightsAfterFinalize) {
+      void deps.reportRunInsightsAfterFinalize(
+        [finalizedRun],
+        next.runs,
+        deps.getRunInsightsSignal?.(),
+      ).catch(() => {});
+    }
   });
   endRunRef.current = endRun;
 

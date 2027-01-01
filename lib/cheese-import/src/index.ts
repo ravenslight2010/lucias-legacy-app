@@ -165,7 +165,7 @@ export function cheeseImportId(brand: string, name: string): string {
     collapseWs(s)
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "");
+      .replace(/^-|-$/g, "");
   const b = slug(brand);
   const n = slug(name);
   return b ? `cheese:${b}:${n}` : `cheese:${n}`;

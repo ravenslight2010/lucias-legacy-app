@@ -110,8 +110,34 @@ function Stop-AppListeners {
   }
 }
 
+function Write-StartupFailureDiagnostics {
+  $logRoot = Join-Path $installRoot "logs"
+  $latestSupervisorLog = Get-ChildItem -LiteralPath $logRoot -Filter "start-*.log" -File -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  $logs = @()
+  if ($latestSupervisorLog) { $logs += $latestSupervisorLog.FullName }
+  $logs += @((Join-Path $logRoot "api.err.log"), (Join-Path $logRoot "api.out.log"))
+  foreach ($path in $logs) {
+    $name = [IO.Path]::GetFileName($path)
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+      Write-Output "Startup diagnostic: $name is unavailable."
+      continue
+    }
+    Write-Output "Startup diagnostic: final $name lines (bounded and sanitized)."
+    Get-Content -LiteralPath $path -Tail 30 -ErrorAction SilentlyContinue | ForEach-Object {
+      $line = [string]$_
+      $line = $line -replace '(?i)postgres(?:ql)?://\S+', '[redacted-database-url]'
+      $line = $line -replace '(?i)bearer\s+\S+', 'Bearer [redacted]'
+      $line = $line -replace '(?i)(password|secret|token|authorization|cookie|api[-_]?key|database_url)\s*[:=]\s*\S+', '$1=[redacted]'
+      if ($line.Length -gt 500) { $line = $line.Substring(0, 500) }
+      Write-Output $line
+    }
+  }
+}
+
 function Wait-ForAppReady([int]$TimeoutSeconds) {
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  $environmentLoaded = $false
   while ((Get-Date) -lt $deadline) {
     $webReady = $false
     $liveReady = $false
@@ -133,13 +159,24 @@ function Wait-ForAppReady([int]$TimeoutSeconds) {
     $webListening = @(Get-ListeningConnections 443).Count -gt 0
     $apiListening = @(Get-ListeningConnections 8080).Count -gt 0
     $taskRunning = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -eq "Running"
-    if ($webListening -and $apiListening -and $webReady -and $liveReady -and $databaseReady -and $taskRunning) {
+    $latestSupervisorLog = Get-ChildItem -LiteralPath (Join-Path $installRoot "logs") `
+      -Filter "start-*.log" -File -ErrorAction SilentlyContinue |
+      Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($latestSupervisorLog) {
+      $environmentLoaded = Select-String -LiteralPath $latestSupervisorLog.FullName `
+        -Pattern "Loaded protected environment config \(DATABASE_URL present; value not recorded\)" `
+        -Quiet -ErrorAction SilentlyContinue
+    }
+    if ($webListening -and $apiListening -and $webReady -and $liveReady -and
+        $databaseReady -and $taskRunning -and $environmentLoaded) {
       return
     }
     Start-Sleep -Seconds 1
   }
+  Write-StartupFailureDiagnostics
   throw ("The SYSTEM startup task did not restore both listeners and database-backed readiness in time. " +
-    "webListening=$webListening apiListening=$apiListening web=$webReady livez=$liveReady readyz=$databaseReady taskRunning=$taskRunning")
+    "webListening=$webListening apiListening=$apiListening web=$webReady livez=$liveReady " +
+    "readyz=$databaseReady taskRunning=$taskRunning environmentLoaded=$environmentLoaded")
 }
 
 function Wait-ForApiCrashRecovery([int]$CrashedApiProcessId, [int]$ExpectedWebProcessId, [int]$TimeoutSeconds) {

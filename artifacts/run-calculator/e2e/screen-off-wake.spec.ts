@@ -75,7 +75,7 @@ import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 // ── config ────────────────────────────────────────────────────────────────────
 
 function uid(): string {
-  return `e2esow${Math.random().toString(36).slice(2, 9)}`;
+  return `e2esow${crypto.randomUUID().replace(/-/g, "").slice(0, 7)}`;
 }
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -123,31 +123,23 @@ test.afterAll(async () => {
  * After setting values, DOM assertions confirm all nine inputs hold the
  * expected numbers before returning.
  */
-async function fillFormValues(page: Page, casesPerSkid = "10"): Promise<void> {
+async function fillFormValues(
+  page: Page,
+  casesPerSkid = "10",
+  pizzasPerCase = "6",
+): Promise<void> {
   // Step 1 — confirm the run is pending before touching any inputs
   await page
     .locator('[data-testid="button-start-run"]')
     .waitFor({ state: "visible", timeout: 10_000 });
 
-  // Step 2 — open the "Line Setup" collapsible section
-  // The <summary> element is always clickable (its parent content may have
-  // pointer-events-none for non-supervisors, but the summary itself does not).
-  const lineSetupDetails = page.locator("details").filter({
-    has: page.locator("summary", { hasText: /line.?setup/i }),
-  });
-  await lineSetupDetails.first().waitFor({ state: "attached", timeout: 5_000 });
-  const isOpen = await lineSetupDetails
-    .first()
-    .evaluate((el) => (el as HTMLDetailsElement).open);
-  if (!isOpen) {
-    await lineSetupDetails.locator("summary").first().click();
-    await page.waitForTimeout(200); // CSS transition
-  }
+  // Step 2 — open Line Setup in the active Run tab, not a hidden tab panel.
+  await openLineSetupSection(page);
 
   // Step 3 — set values via native setter + bubbling events
   // (React Testing Library's proven pattern for controlled inputs)
   const results: Record<string, boolean> = await page.evaluate(
-    (requestedCasesPerSkid) => {
+    ({ requestedCasesPerSkid, requestedPizzasPerCase }) => {
       const nativeSetter = Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
         "value",
@@ -182,10 +174,10 @@ async function fillFormValues(page: Page, casesPerSkid = "10"): Promise<void> {
       const fields: Array<[string, string]> = [
         ["input-cycleSpeed", "30"],
         ["input-crustsPerCycle", "2"],
-        // Keep this fixture independent of the factory baseline. Its expected
-        // cadence is 30 × 2 × 1 = 60 pizzas per minute.
+        // Keep this fixture independent of the factory baseline. Tests may
+        // choose pizzasPerCase to control the server-owned case cadence.
         ["input-speedAdjustment", "1"],
-        ["input-pizzasPerCase", "6"],
+        ["input-pizzasPerCase", requestedPizzasPerCase],
         ["input-casesPerSkid", requestedCasesPerSkid],
         // Keep the live form's extra case buffer aligned with the seeded
         // run-values snapshot used by the output-card assertion below.
@@ -203,7 +195,10 @@ async function fillFormValues(page: Page, casesPerSkid = "10"): Promise<void> {
 
       return hit;
     },
-    casesPerSkid,
+    {
+      requestedCasesPerSkid: casesPerSkid,
+      requestedPizzasPerCase: pizzasPerCase,
+    },
   );
 
   // Step 4 — fail immediately if any element was not found in the DOM
@@ -253,7 +248,7 @@ async function fillFormValues(page: Page, casesPerSkid = "10"): Promise<void> {
   expect(domValues.cycleSpeed, "cycleSpeed not set in DOM").toBe("30");
   expect(domValues.crustsPerCycle, "crustsPerCycle not set in DOM").toBe("2");
   expect(domValues.speedAdjustment, "speedAdjustment not set in DOM").toBe("1");
-  expect(domValues.pizzasPerCase, "pizzasPerCase not set in DOM").toBe("6");
+  expect(domValues.pizzasPerCase, "pizzasPerCase not set in DOM").toBe(pizzasPerCase);
   expect(domValues.casesPerSkid, "casesPerSkid not set in DOM").toBe(
     casesPerSkid,
   );
@@ -313,11 +308,11 @@ async function simulateWake(page: Page): Promise<void> {
 /** Keep server-pushed updates from bypassing tests of the HTTP wake pull. */
 async function blockSyncEventStream(
   page: Page,
-  options: { keepWebKitQuietStreamOpen?: boolean } = {},
+  options: { keepQuietStreamOpen?: boolean } = {},
 ): Promise<void> {
-  await page.addInitScript((keepWebKitQuietStreamOpen) => {
+  await page.addInitScript((keepQuietStreamOpen) => {
     const OriginalEventSource = window.EventSource;
-    if (keepWebKitQuietStreamOpen) {
+    if (keepQuietStreamOpen) {
       const quietEventSource = (
         url: string | URL,
         init?: EventSourceInit,
@@ -367,7 +362,7 @@ async function blockSyncEventStream(
         }
       }
     };
-  }, options.keepWebKitQuietStreamOpen === true);
+  }, options.keepQuietStreamOpen === true);
 }
 
 async function currentForegroundSyncAck(page: Page): Promise<number> {
@@ -998,6 +993,24 @@ async function setMachineTimes(
   }
 }
 
+async function openLineSetupSection(page: Page) {
+  const activePanel = page.locator(
+    ".station-tabs [role='tabpanel'][data-state='active']",
+  );
+  const details = activePanel.locator("details").filter({
+    hasText: /line.?setup/i,
+  }).first();
+  await expect(details).toBeAttached({ timeout: 5_000 });
+  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) {
+    await details.locator("summary").click();
+  }
+  await expect.poll(
+    () => details.evaluate((element) => (element as HTMLDetailsElement).open),
+    { timeout: 5_000 },
+  ).toBe(true);
+  return details;
+}
+
 async function readDoughCounters(page: Page): Promise<{
   trays: number;
   batches: number;
@@ -1442,12 +1455,14 @@ async function setupAndStartRun(
     initialDoughCounters?: { trays: number; batches: number };
     verifyInitialDoughCounters?: boolean;
     pauseBeforeReturn?: boolean;
+    pizzasPerCase?: string;
   } | boolean = {},
 ): Promise<number> {
   const options: {
     initialDoughCounters?: { trays: number; batches: number };
     verifyInitialDoughCounters?: boolean;
     pauseBeforeReturn?: boolean;
+    pizzasPerCase?: string;
   } =
     typeof optionsOrPauseBeforeReturn === "boolean"
       ? {}
@@ -1554,7 +1569,7 @@ async function setupAndStartRun(
     .toBeGreaterThan(0);
 
   await page.locator('[data-testid="tab-run"]').click();
-  await fillFormValues(page, casesPerSkid);
+  await fillFormValues(page, casesPerSkid, options.pizzasPerCase);
 
   // Install the hidden-doc mock and date proxy BEFORE Start Run so the app
   // begins from the runner's current wall time.
@@ -1645,7 +1660,7 @@ async function setupAndStartRun(
     speedAdjustment: 1,
     cycleSpeed: 30,
     crustsPerCycle: 2,
-    pizzasPerCase: 6,
+    pizzasPerCase: Number(options.pizzasPerCase ?? "6"),
     casesPerSkid: Number(casesPerSkid),
     freezerTime: 5,
   });
@@ -2223,6 +2238,74 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await page.evaluate((ms) => {
         (window as unknown as Record<string, unknown>).__testFakeMs = ms;
       }, activeBaseMs);
+      const doughClaimChannels = new Set([
+        "tray-consume",
+        "tray-produce",
+        "batch-consume",
+        "batch-produce",
+        "hopper",
+      ]);
+      const autoTrackClaimEvidence: Array<Record<string, unknown>> = [];
+      const autoTrackClaimResponseTasks: Promise<void>[] = [];
+      const doughClaimRequestEvidence = (
+        request: Request,
+        phase: "request" | "response",
+      ): Record<string, unknown> | undefined => {
+        if (
+          request.method() !== "POST"
+          || new URL(request.url()).pathname !== "/api/sync/auto-track/claim"
+        ) return undefined;
+        try {
+          const claim = (request.postDataJSON() as {
+            claim?: {
+              eventId?: string;
+              channel?: string;
+              sequence?: number;
+              dueAt?: number;
+              nextDueAt?: number;
+            };
+          }).claim;
+          if (!claim?.channel || !doughClaimChannels.has(claim.channel)) return undefined;
+          return {
+            phase,
+            observedAt: Date.now(),
+            eventId: claim.eventId,
+            channel: claim.channel,
+            sequence: claim.sequence,
+            dueAt: claim.dueAt,
+            nextDueAt: claim.nextDueAt,
+          };
+        } catch {
+          return undefined;
+        }
+      };
+      const recordDoughClaimRequest = (request: Request) => {
+        const evidence = doughClaimRequestEvidence(request, "request");
+        if (evidence) autoTrackClaimEvidence.push(evidence);
+      };
+      const recordDoughClaimResponse = (response: Response) => {
+        const evidence = doughClaimRequestEvidence(response.request(), "response");
+        if (!evidence) return;
+        const task = (async () => {
+          let result: {
+            outcome?: string;
+            state?: { sequence?: number; nextDueAt?: number };
+          } = {};
+          try {
+            result = await response.json() as typeof result;
+          } catch {}
+          autoTrackClaimEvidence.push({
+            ...evidence,
+            status: response.status(),
+            outcome: result.outcome,
+            stateSequence: result.state?.sequence,
+            stateNextDueAt: result.state?.nextDueAt,
+          });
+        })();
+        autoTrackClaimResponseTasks.push(task);
+      };
+      page.on("request", recordDoughClaimRequest);
+      page.on("response", recordDoughClaimResponse);
       await setupResume.click();
       await expect
         .poll(async () => (await readLiveRunMeta(page)).pausedAt ?? 0)
@@ -2244,18 +2327,50 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       const firstBatchTarget = beforeFirstCorrection.batches > 0
         ? beforeFirstCorrection.batches - 1
         : beforeFirstCorrection.batches + 1;
+      const manualCorrectionStartedAt = Date.now();
       await writeDoughCounter(page, "batchesReady", firstBatchTarget, 0);
       const firstAutoResume = page.getByRole("button", { name: /resume auto tracking/i });
       await expect(firstAutoResume).toBeVisible();
+      const firstAutoResumeClickedAt = Date.now();
       await firstAutoResume.click();
       await page.waitForTimeout(400);
       const firstCorrection = {
         trays: beforeFirstCorrection.trays,
         batches: firstBatchTarget,
       };
-      expect(await readDoughCounters(page), "first Auto Resume must not write immediately").toEqual(
-        firstCorrection,
-      );
+      const firstObserved = await readDoughCounters(page);
+      try {
+        expect(firstObserved, "first Auto Resume must not write immediately").toEqual(
+          firstCorrection,
+        );
+      } catch (error) {
+        page.off("request", recordDoughClaimRequest);
+        page.off("response", recordDoughClaimResponse);
+        await Promise.all(autoTrackClaimResponseTasks);
+        const snapshot = await readLiveRunSnapshot(page).catch(() => null);
+        console.error("[screen-off-wake] First Auto Resume diagnostics", JSON.stringify({
+          beforeFirstCorrection,
+          expected: firstCorrection,
+          observed: firstObserved,
+          fakeNow: await page.evaluate(() => Date.now()),
+          hidden: await page.evaluate(() => document.hidden),
+          manualCorrectionStartedAt,
+          firstAutoResumeClickedAt,
+          autoTrackClaims: autoTrackClaimEvidence.slice(-16),
+          canonical: snapshot ? {
+            revision: snapshot.canonicalRevision,
+            runValuesUpdatedAt: snapshot.runValuesUpdatedAt,
+            trays: snapshot.values.traysOnLine,
+            batches: snapshot.values.batchesReady,
+            serverBatchConsumptionDueAt: snapshot.serverBatchConsumptionDueAt,
+            formDoughCounters: snapshot.formDoughCounters,
+          } : null,
+        }));
+        throw error;
+      }
+      page.off("request", recordDoughClaimRequest);
+      page.off("response", recordDoughClaimResponse);
+      await Promise.all(autoTrackClaimResponseTasks);
       await waitForDoughCountersAcknowledged(page, firstCorrection);
 
       await writeDoughCounter(page, "traysOnLine", 3);
@@ -2414,9 +2529,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     "speed adjustment during a dough run stays aligned across screen wake",
     async ({ page }, testInfo) => {
       test.slow();
-      await blockSyncEventStream(page, {
-        keepWebKitQuietStreamOpen: testInfo.project.name === "webkit",
-      });
+      // This journey suppresses server pushes so the HTTP wake pull is
+      // observable; it does not test transport reconnection on any engine.
+      await blockSyncEventStream(page, { keepQuietStreamOpen: true });
       const safeBaseMs = await setupAndStartRun(
         page,
         "10",
@@ -2448,23 +2563,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await resumeDoughTrackingIfVisible(page);
       await page.locator('[data-testid="tab-run"]').click();
 
-    const lineSetupDetails = page
-      .locator("details")
-      .filter({
-        has: page.locator("summary", { hasText: /line.?setup/i }),
-      })
-      .first();
-    if (
-      !(await lineSetupDetails.evaluate(
-        (element) => (element as HTMLDetailsElement).open,
-      ))
-    ) {
-      await lineSetupDetails.locator("summary").click();
-    }
-    const speedInput = page
-      .getByTestId("input-speedAdjustment")
-      .filter({ visible: true })
-      .first();
+    const lineSetupDetails = await openLineSetupSection(page);
+    const speedInput = lineSetupDetails.getByTestId("input-speedAdjustment");
     await expect(speedInput).toBeVisible();
     expect(
       Number(await speedInput.inputValue()),
@@ -2507,11 +2607,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           });
       }, { timeout: 15_000 }).toBe("converged");
       await page.locator('[data-testid="tab-run"]').click();
-      if (!(await lineSetupDetails.evaluate(
-        (element) => (element as HTMLDetailsElement).open,
-      ).catch(() => false))) {
-        await lineSetupDetails.locator("summary").click();
-      }
+      await openLineSetupSection(page);
       await expect(speedInput).toBeVisible();
 
       await waitForSyncWritesToDrain(page);
@@ -3580,13 +3676,8 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         drainSyncBeforeResume: true,
       });
       await page.locator('[data-testid="tab-run"]').click();
-      const lineSetupDetails = page.locator("details").filter({
-        has: page.locator("summary", { hasText: /line.?setup/i }),
-      }).first();
-      if (!(await lineSetupDetails.evaluate((element) => (element as HTMLDetailsElement).open))) {
-        await lineSetupDetails.locator("summary").click();
-      }
-      const speedInput = page.getByTestId("input-speedAdjustment").filter({ visible: true }).first();
+      const lineSetupDetails = await openLineSetupSection(page);
+      const speedInput = lineSetupDetails.getByTestId("input-speedAdjustment");
       await expect(speedInput).toBeVisible();
       await waitForSyncWritesToDrain(page);
       const speedEditedAt = Math.max(safeBaseMs + 1_000, Date.now() + 60_000);
@@ -4890,7 +4981,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
 
   test("E. one device keeps a paired Packaging correction through wake and reload", async ({
     page,
-  }) => {
+  }, testInfo) => {
     test.slow();
     await blockSyncEventStream(page);
     const autoTrackClaimChannels: string[] = [];
@@ -5063,12 +5154,18 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       })();
       manualSectionResponseTasks.push(task);
     });
-    const safeBaseMs = await setupAndStartRun(page, "48");
+    const testPizzasPerCase = "15";
+    const safeBaseMs = await setupAndStartRun(page, "48", [], {
+      pizzasPerCase: testPizzasPerCase,
+    });
     // Keep the browser and server clocks aligned. The isolated fixture can
     // shift the canonical run start backward, so line phases and the local
     // client-owned case tracker both observe the same elapsed time.
     const baselineAt = Date.now();
-    const targetElapsedMs = 12 * 60_000 + 48_500;
+    // 15 pizzas/case yields four cases/minute; after the five-minute freezer
+    // window, 19.5 active minutes produce the same 78-case baseline while
+    // leaving a fifteen-second server cadence for the manual correction.
+    const targetElapsedMs = 24 * 60_000 + 30_000 + 500;
     const startOffsetMs = Math.max(
       0,
       targetElapsedMs - Math.max(0, baselineAt - safeBaseMs),
@@ -5086,6 +5183,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await followRealDateNow(page);
     await simulateOnlineWake(page);
     await waitForCaseCounterChange(page, 0, 8_000);
+    // Freeze at the first acknowledged scheduled case. Otherwise the following
+    // 15-second case can arrive while the test navigates to Packaging.
+    const correctionClockMs = await page.evaluate(() => Date.now());
+    await stopFollowingRealDateNow(page);
+    await mockDateNow(page, correctionClockMs, { tick: false });
     expect(await readCaseTotal(page)).toBe(78);
 
     await page.locator('[data-testid="tab-packaging"]').click();
@@ -5099,7 +5201,21 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // Reproduce the operator's paired correction while auto tracking is live:
     // subtract one completed skid, then add fifteen cases to that same skid.
     // 1/30 -> 0/30 -> 0/45. The 48-case maximum permits the full correction.
+    // The first automatic case remains acknowledged; the later tick is allowed
+    // only after the canonical correction is accepted and Resume is explicit.
+    const manualCorrectionResponseStart = manualSectionResponses.length;
     await page.locator('[data-testid="btn-dec-skidsCompleted"]').click();
+    await expect.poll(
+      () => manualSectionResponses.slice(manualCorrectionResponseStart).some((response) =>
+        response.section === "packaging"
+        && response.status === 200
+        && response.canonicalSkids === 0
+        && response.canonicalCases === 30),
+      {
+        timeout: 15_000,
+        message: "the first Packaging correction should be accepted before adding cases",
+      },
+    ).toBe(true);
     for (let i = 0; i < 15; i++) {
       await page.locator('[data-testid="btn-inc-casesOnCurrentSkid"]').click();
     }
@@ -5213,6 +5329,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       "canonical correction must retain its run identity",
     ).not.toBe("");
     await waitForSyncWritesToDrain(page);
+    await followRealDateNow(page);
 
     // Reproduce the operator's explicit Resume after the paired correction.
     // The action must be acknowledged before the device is backgrounded.
@@ -5271,7 +5388,33 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await mockDateNow(page, firstWakeNowMs, { tick: false });
     const wakeStartedAt = Date.now();
     await simulateOnlineWake(page);
-    await expect(cases).toHaveText("46", { timeout: 15_000 });
+    try {
+      await expect(cases).toHaveText("46", { timeout: 15_000 });
+    } catch (error) {
+      await Promise.allSettled([
+        ...caseClaimResponseTasks,
+        ...manualSectionResponseTasks,
+      ]);
+      const snapshot = await readLiveRunSnapshot(page).catch(() => null);
+      console.error("[screen-off-wake] Packaging wake diagnostics", JSON.stringify({
+        observedCases: await cases.textContent().catch(() => null),
+        resumeAt,
+        firstWakeNowMs,
+        wakeStartedAt,
+        postResumeClaims: caseClaimResponses.slice(resumeClaimStartIndex),
+        recentManualSections: manualSectionResponses.slice(-8),
+        canonical: snapshot ? {
+          revision: snapshot.canonicalRevision,
+          runValuesUpdatedAt: snapshot.runValuesUpdatedAt,
+          values: {
+            skidsCompleted: snapshot.values.skidsCompleted,
+            casesOnCurrentSkid: snapshot.values.casesOnCurrentSkid,
+          },
+          packagingProgress: snapshot.packagingProgress,
+        } : null,
+      }));
+      throw error;
+    }
     await expect(skids).toContainText("0");
     // Freeze the helper-driven wall clock as soon as the first post-Resume case
     // lands. The next case is held below while its server acknowledgment waits.
@@ -5483,11 +5626,11 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     ).toBeGreaterThan(dueNowMs);
     expect(afterDueBeat.coordination?.nextDueAt).toBe(firstNextCaseDueMs);
     // This fixture uses 30 cycles/min × 2 pizzas/cycle × 1 speed adjustment
-    // and 6 pizzas/case. A claim can be sent after its scheduled deadline, so
+    // and the test's 15 pizzas/case. A claim can arrive after its deadline, so
     // subtracting the request's execution time from nextDueAt would understate
     // the cadence by the amount of that late delivery.
-    const casePeriodMs = (6 / (30 * 2 * 1)) * 60_000;
-    expect(casePeriodMs, "the fixture's configured case cadence").toBe(6_000);
+    const casePeriodMs = (Number(testPizzasPerCase) / (30 * 2 * 1)) * 60_000;
+    expect(casePeriodMs, "the fixture's configured case cadence").toBe(15_000);
     const caseRequestCount = () =>
       autoTrackClaimChannels.filter((channel) => channel === "case").length;
     const clientCaseRequestCountAfterResume = caseRequestCount();
@@ -5926,20 +6069,58 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       finalCanonicalProgress.skidsCompleted * 48
         + finalCanonicalProgress.casesOnCurrentSkid,
     ).toBeGreaterThanOrEqual(48);
-    const lastClientAcknowledgedCases = await page.evaluate((runId) => {
+    type PackagingDisplayCheck = {
+      visibleCases: number | null;
+      acknowledgedCases: number | null;
+      consistent: boolean;
+    };
+    const readPackagingDisplayCheck = () => page.evaluate((runId) => {
       const progress = JSON.parse(
         localStorage.getItem("run-calc-packaging-progress") ?? "{}",
-      ) as Record<string, { casesOnCurrentSkid?: number }>;
-      return progress[runId]?.casesOnCurrentSkid;
+      ) as Record<string, { casesOnCurrentSkid?: unknown }>;
+      const panel = document.querySelector<HTMLElement>(
+        ".station-tabs [role='tabpanel'][data-state='active']",
+      );
+      const visibleText = panel
+        ?.querySelector<HTMLElement>('[data-testid="text-casesOnCurrentSkid"]')
+        ?.textContent?.trim();
+      const visibleCases = visibleText === undefined ? null : Number(visibleText);
+      const acknowledged = progress[runId]?.casesOnCurrentSkid;
+      return {
+        visibleCases: Number.isFinite(visibleCases) ? visibleCases : null,
+        acknowledgedCases: typeof acknowledged === "number" ? acknowledged : null,
+        consistent: typeof acknowledged === "number"
+          && Number.isFinite(visibleCases)
+          && visibleCases === acknowledged,
+      };
     }, canonicalRunId);
-    expect(lastClientAcknowledgedCases).toEqual(expect.any(Number));
-    if (typeof lastClientAcknowledgedCases !== "number") {
-      throw new Error("the last client-acknowledged Packaging value was missing");
+    let lastPackagingDisplayCheck: PackagingDisplayCheck | null = null;
+    try {
+      await expect.poll(async () => {
+        lastPackagingDisplayCheck = await readPackagingDisplayCheck();
+        return lastPackagingDisplayCheck.consistent;
+      }, {
+        timeout: 10_000,
+        message: "the Packaging display must match the exact locally adopted progress register",
+      }).toBe(true);
+    } catch (error) {
+      const latestPackagingDisplayCheck = await readPackagingDisplayCheck().catch(() => null);
+      await testInfo.attach("packaging-display-register-diagnostic.json", {
+        body: Buffer.from(JSON.stringify({
+          expectedCanonicalProgress: {
+            skidsCompleted: expectedFinalSkids,
+            casesOnCurrentSkid: expectedFinalCases,
+          },
+          lastPackagingDisplayCheck,
+          latestPackagingDisplayCheck,
+        }, null, 2)),
+        contentType: "application/json",
+      });
+      throw error;
     }
-    // This journey blocks the sync event stream deliberately. The background
-    // server tick is canonical before reload, while the UI must retain the last
-    // client-acknowledged value until the next canonical read.
-    await expect(cases).toHaveText(String(lastClientAcknowledgedCases), { timeout: 10_000 });
+    // A direct API read above is intentionally not treated as a frame the page
+    // adopted. The displayed count is compared with the client register instead;
+    // a newer canonical server frame is checked after the reload boundary below.
     dueNowMs = await page.evaluate(() => Date.now());
 
     // The authoritative beat is the source of truth for this paired
@@ -6840,7 +7021,6 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
           }
         }, stale.runId);
       const localUpdatedAtBeforeEdit = await readLocalRunValuesUpdatedAt();
-      sleepingPage.on("request", recordClaim);
       sleepingPage.on("request", recordRecoveryPut);
       sleepingPage.on("response", recordRecoveryPutResponse);
       sleepingPage.on("requestfailed", recordRecoveryPutFailure);
@@ -6894,6 +7074,9 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         heldRecoveryPullCount = Math.max(0, heldRecoveryPullCount - 1);
         recoveryPullAbortedCount += 1;
       });
+      // Pre-wake claims are ordinary auto-track activity. Record from the
+      // recovery boundary so every claim issued before remount is still caught.
+      sleepingPage.on("request", recordClaim);
       trackRecoveryPushes = true;
       await peer.setOffline(false);
       await sleepingPage.evaluate(() =>

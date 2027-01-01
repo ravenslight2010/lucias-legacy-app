@@ -161,7 +161,8 @@ function assertOperationId(operationId: string): string {
 export function createImportOperationId(): string {
   const uuid = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+    // randomUUID needs a secure context; getRandomValues also works over plain HTTP.
+    : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   return `import-${uuid}`;
 }
 

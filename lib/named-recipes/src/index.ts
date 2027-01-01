@@ -1295,7 +1295,7 @@ export function namedRecipeFromDraft(draft: {
   const slug = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, "");
   const prefix = draft.idPrefix.replace(/[^a-z0-9]+/gi, "").toLowerCase();
   return normalizeNamedRecipe({
     id: slug ? `${prefix}:${slug}` : `${prefix}:${name.toLowerCase()}`,

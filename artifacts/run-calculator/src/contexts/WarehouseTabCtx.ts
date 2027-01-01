@@ -5,6 +5,8 @@ import type { ScheduledDay } from "../scheduledDays";
 import type { FreezerSurplusConfirmation } from "../freezerSurplus";
 import type { WarehouseArea } from "../warehouseGrouping";
 import type { computeSummaryStats } from "../utils";
+import type { UseMutationResult } from "@tanstack/react-query";
+import type { CycleCountSchedule } from "@workspace/cycle-count";
 
 // ─── WarehouseTabCtx: narrow context for the Warehouse tab panel ──────────────
 // WarehouseTabContent subscribes here instead of the full HomeCtx. Like
@@ -67,6 +69,9 @@ export interface WarehouseTabContextValue {
   setShowPinDialog: Dispatch<SetStateAction<boolean>>;
   setShowScheduleDialog: Dispatch<SetStateAction<boolean>>;
   todayScheduledValues: FormValues[];
+  cycleCountSchedules: CycleCountSchedule[];
+  cycleCountScheduleError: Error | null;
+  markCountedMutation: UseMutationResult<CycleCountSchedule[], Error, string, unknown>;
   toggleStagedItem: (runId: string, rowKey: string, desiredChecked: boolean) => void;
 }
 

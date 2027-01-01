@@ -374,10 +374,10 @@ export function addCheeseRecipesIfAbsent(
  * Pure — shared by web + mobile so a spec-import cheese recipe is identical on
  * both platforms.
  *
- * Component `lbs` values from a SpecCheeseRecipeDraft are proportional amounts
- * (the spec sheet's per-pizza ounces used as ratio seeds). `ozPerPizza` is
- * deliberately NOT written onto recipe components — that column belongs to
- * applicator slots, not recipes.
+ * Component `lbs` values from a SpecCheeseRecipeDraft are real batch pounds
+ * only when a manager confirmed that unit; otherwise they remain zero and the
+ * share percentages preserve the spec's ratios. `ozPerPizza` is deliberately
+ * NOT written onto recipe components — that column belongs to applicator slots.
  */
 export function specCheeseDraftToRecipe(draft: {
   name: string;
@@ -396,7 +396,7 @@ export function specCheeseDraftToRecipe(draft: {
   const slug = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, "");
   return normalizeCheeseRecipe({
     id: slug ? `cheese:spec:${slug}` : name.toLowerCase(),
     name,
@@ -524,15 +524,14 @@ export function addCheeseRecipesIfAbsentByName(
   // (components, flavors, brand) but preserve manager-typed fields the spec
   // sheet cannot carry. Keeps the existing stable id and display name.
   //
-  // COMPONENT GUARD: spec sheets store per-pizza ounces in the `lbs` field as a
-  // parser quirk; `collectSpecImportCheeseRecipes` normalises these to `lbs: 0`
-  // with `sharePct` as the ratio seed. Overwriting a manager's curated
-  // per-BATCH pounds (e.g. 207 lbs) with those zero stubs would corrupt the
-  // pool, so components are only replaced when the candidate carries at least
-  // one component with lbs > 0 (i.e. it comes from a Cheese Mix Recipe Specs
-  // workbook, not a regular spec sheet). When the candidate has all lbs=0 we
-  // keep the existing components and only update flavors and brand, which are
-  // always safe to refresh from the import.
+  // COMPONENT GUARD: spec sheets usually store per-pizza ounces in the `lbs`
+  // field as a parser quirk. Unless a manager explicitly confirms pounds,
+  // `collectSpecImportCheeseRecipes` normalizes those rows to `lbs: 0` and uses
+  // `sharePct` as the ratio seed. Overwriting curated per-batch pounds with
+  // those stubs would corrupt the pool. Components are replaced only when the
+  // candidate carries a positive batch pound value, from either a cheese
+  // workbook or an explicit pounds confirmation. Otherwise the existing batch
+  // weights are kept and only safe assignment/share data is refreshed.
   const upsertAtIdx = (idx: number, c: CheeseRecipe): void => {
     const prev = merged[idx];
     if (alreadyUpdated.has(prev.id)) return; // first candidate wins per existing recipe
@@ -641,7 +640,7 @@ function respecCheeseId(id: string, name: string): string {
   const slug = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, "");
   return slug ? `cheese:spec:${slug}` : id;
 }
 

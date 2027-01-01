@@ -50,6 +50,42 @@ describe("collectSpecImportCheeseRecipes", () => {
     });
   });
 
+  it("stores batch pounds only after the manager explicitly confirms pounds", () => {
+    const pounds = collectSpecImportCheeseRecipes(
+      parsed([
+        cheeseRecipe({
+          confirmedRowsUnit: "lbs",
+          rows: [
+            { ingredient: "Mozzarella", lbs: 30 },
+            { ingredient: "Provolone", lbs: 10 },
+          ],
+        }),
+      ]),
+      none,
+    );
+    expect(pounds[0].components).toEqual([
+      { ingredient: "Mozzarella", lbs: 30, sharePct: 75 },
+      { ingredient: "Provolone", lbs: 10, sharePct: 25 },
+    ]);
+
+    const ounces = collectSpecImportCheeseRecipes(
+      parsed([
+        cheeseRecipe({
+          confirmedRowsUnit: "oz",
+          rows: [
+            { ingredient: "Mozzarella", lbs: 30 },
+            { ingredient: "Provolone", lbs: 10 },
+          ],
+        }),
+      ]),
+      none,
+    );
+    expect(ounces[0].components).toEqual([
+      { ingredient: "Mozzarella", lbs: 0, sharePct: 75 },
+      { ingredient: "Provolone", lbs: 0, sharePct: 25 },
+    ]);
+  });
+
   it("skips names that route to Mixes (standalone 'mix' word, 2+ ingredients)", () => {
     const drafts = collectSpecImportCheeseRecipes(
       parsed([

@@ -1,3 +1,4 @@
+import { isReservedName } from "./reservedKeys";
 import { initializeApplicatorStockOnRunStart, initializeSauceStockOnRunStart } from "@workspace/live-calc";
 import { canonicalSyncJson, isOperationalControl, type OperationalControl } from "@workspace/sync-contract";
 
@@ -52,7 +53,7 @@ export function parseOperationalIntent(
   const x = input as Record<string, unknown>;
   if (x.version !== 1 || typeof x.id !== "string" || !ID.test(x.id)
     || typeof x.date !== "string" || !/^\d{4}-\d\d-\d\d$/.test(x.date)
-    || typeof x.runId !== "string" || !ID.test(x.runId)
+    || typeof x.runId !== "string" || !ID.test(x.runId) || isReservedName(x.runId)
     || typeof x.observedGeneration !== "string" || !ID.test(x.observedGeneration)
     || !Number.isSafeInteger(x.resetEpoch) || (x.resetEpoch as number) < 0
     || !["pause", "resume", "lifecycle", "correction", "control"].includes(String(x.action))) return reject("identity");

@@ -9,43 +9,13 @@ if [[ "$spec" != "src/routes/sync.convergence.integration.test.ts" ]]; then
 fi
 
 cd "$repo_root"
-postgres_tools="$(node --input-type=module -e '
-  import { resolvePostgresTools } from "./scripts/src/postgres-tools.mjs";
-  const tools = resolvePostgresTools();
-  console.log([tools.initdb, tools.pg_ctl, tools.createdb].join("\t"));
-')"
-read -r initdb_bin pg_ctl_bin createdb_bin <<<"$postgres_tools"
-for tool in "$initdb_bin" "$pg_ctl_bin" "$createdb_bin"; do
-  if [[ ! -x "$tool" ]]; then
-    echo "Required PostgreSQL server tool is unavailable: $tool" >&2
-    exit 2
-  fi
-done
-
-tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/run-calc-sync-convergence.XXXXXX")"
-data_dir="$tmp_dir/data"
-socket_dir="$tmp_dir/socket"
-mkdir -p "$socket_dir"
-
-cleanup() {
-  if [[ -d "$data_dir" ]]; then
-    "$pg_ctl_bin" -D "$data_dir" -m fast -w stop >/dev/null 2>&1 || true
-  fi
-  rm -rf -- "$tmp_dir"
-}
-trap cleanup EXIT
-
-port="$(node -e 'const net = require("node:net"); const server = net.createServer(); server.listen(0, "127.0.0.1", () => { console.log(server.address().port); server.close(); });')"
+source "$repo_root/scripts/src/isolated-postgres.sh"
+isolated_postgres_prepare run-calc-sync-convergence
+port="$(isolated_postgres_allocate_ports 1)"
 database="sync_convergence_test_$$"
-database_url="postgresql://postgres@127.0.0.1:${port}/${database}"
+isolated_postgres_start "$database" "$port"
 
-"$initdb_bin" -D "$data_dir" --username=postgres --auth-local=trust --auth-host=trust --no-locale --encoding=UTF8
-"$pg_ctl_bin" -D "$data_dir" \
-  -o "-h 127.0.0.1 -p $port -k $socket_dir -c listen_addresses=127.0.0.1" \
-  -l "$tmp_dir/postgres.log" -w start
-"$createdb_bin" --host=127.0.0.1 --port="$port" --username=postgres "$database"
-
-export DATABASE_URL="$database_url"
+export DATABASE_URL="$ISOLATED_POSTGRES_DATABASE_URL"
 export NODE_ENV=test
 export SYNC_CONVERGENCE_DISPOSABLE_DB=1
 export E2E_TEST_DB=1

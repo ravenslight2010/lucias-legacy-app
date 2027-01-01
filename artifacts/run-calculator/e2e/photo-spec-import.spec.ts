@@ -977,6 +977,14 @@ test("persists every ingredient from a photographed multi-ingredient cheese reci
   const cheeseRecipeInput = review.locator('input[aria-label^="Name for recipe "]');
   await expect(cheeseRecipeInput).toHaveCount(1);
   await cheeseRecipeInput.fill(EDITED_CHEESE_RECIPE);
+  const poundsConfirmation = review.getByRole("button", {
+    name: /^Confirm .+ row values are pounds$/i,
+  });
+  await expect(poundsConfirmation).toHaveCount(1);
+  await poundsConfirmation.click();
+  await expect(poundsConfirmation).toHaveAttribute("aria-pressed", "true");
+  await expect(review.getByTestId(/spec-recipe-rows-unit-confirmed/))
+    .toContainText("Confirmed as pounds");
 
   await review.getByRole("button", { name: /^Apply \d+ items?$/ }).click();
   await confirmSpecSafetyReview(page);

@@ -14,6 +14,7 @@ import type ProductionRulesManager from "../components/ProductionRulesManager";
 import type FreezerPullItemsManager from "../components/FreezerPullItemsManager";
 import type CheeseRecipesManager from "../components/CheeseRecipesManager";
 import type DieLineDefaultsManager from "../components/DieLineDefaultsManager";
+import type CycleCountManager from "../components/CycleCountManager";
 import type NamedRecipesManager from "../components/NamedRecipesManager";
 import type ManageSettingsDialog from "../components/ManageSettingsDialog";
 import type ScheduledDaysDialog from "../components/ScheduledDaysDialog";
@@ -124,6 +125,8 @@ const loadCheeseRecipesManager: ModuleLoader<typeof CheeseRecipesManager> = () =
   import("../components/CheeseRecipesManager");
 const loadDieLineDefaultsManager: ModuleLoader<typeof DieLineDefaultsManager> = () =>
   import("../components/DieLineDefaultsManager");
+const loadCycleCountManager: ModuleLoader<typeof CycleCountManager> = () =>
+  import("../components/CycleCountManager");
 const loadNamedRecipesManager: ModuleLoader<typeof NamedRecipesManager> = () =>
   import("../components/NamedRecipesManager");
 const loadManageSettingsDialog: ModuleLoader<typeof ManageSettingsDialog> = () =>
@@ -141,6 +144,7 @@ export function preloadManagementEditors(): void {
     loadFreezerPullItemsManager(),
     loadCheeseRecipesManager(),
     loadDieLineDefaultsManager(),
+    loadCycleCountManager(),
     loadNamedRecipesManager(),
     loadMixesManager(),
   ]).catch(() => {});
@@ -209,6 +213,18 @@ export function DeferredDieLineDefaultsManager(
     <DeferredSurface
       label="die defaults"
       load={loadDieLineDefaultsManager}
+      componentProps={props}
+    />
+  );
+}
+
+export function DeferredCycleCountManager(
+  props: ComponentProps<typeof CycleCountManager>,
+) {
+  return (
+    <DeferredSurface
+      label="cycle-count schedules"
+      load={loadCycleCountManager}
       componentProps={props}
     />
   );

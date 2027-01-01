@@ -1,0 +1,450 @@
+{
+  "agentskills-spec": {
+    "title": "Agent Skills Specification",
+    "url": "https://agentskills.io/specification",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: primary standard",
+    "savedEvidence": "research/sources/catalog-snippets.md"
+  },
+  "agentskills-support": {
+    "title": "Adding Skills Support",
+    "url": "https://agentskills.io/client-implementation/adding-skills-support",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: primary standard implementation guidance",
+    "savedEvidence": "research/sources/catalog-snippets.md"
+  },
+  "anthropic-skills-repo": {
+    "title": "anthropics/skills repository",
+    "url": "https://github.com/anthropics/skills",
+    "publicationDate": "Repository created 2025-09-22; current maintenance date not established",
+    "tier": "Tier 1: first-party repository",
+    "savedEvidence": "research/sources/catalog-04-anthropic-skills-repo.md"
+  },
+  "openai-codex-skills": {
+    "title": "OpenAI Codex Agent Skills",
+    "url": "https://developers.openai.com/codex/skills",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party platform documentation",
+    "savedEvidence": "research/sources/catalog-03-openai-codex-skills.md"
+  },
+  "vscode-agent-skills": {
+    "title": "VS Code Agent Skills reference",
+    "url": "https://code.visualstudio.com/docs/agents/reference/agent-skills-reference",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party adopter documentation",
+    "savedEvidence": "research/sources/catalog-05-vscode-skill-reference.md"
+  },
+  "github-copilot-skills": {
+    "title": "Adding agent skills for GitHub Copilot",
+    "url": "https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/customize-cloud-agent/add-skills",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: first-party platform documentation",
+    "savedEvidence": "research/sources/gapfill-catalog-02-github-trust.md"
+  },
+  "anthropic-aaif-donation": {
+    "title": "Donating Agent Skills to the Agentic AI Foundation",
+    "url": "https://www.anthropic.com/news/donating-agent-skills-to-the-agentic-ai-foundation",
+    "publicationDate": "2026-10-22",
+    "tier": "Tier 1: primary vendor announcement",
+    "savedEvidence": "research/sources/gapfill-catalog-01-governance.md"
+  },
+  "agentskills-governance": {
+    "title": "Agent Skills governance policy",
+    "url": "https://github.com/agentskills/agentskills/blob/main/GOVERNANCE.md",
+    "publicationDate": "Search excerpt says adopted 2026-11-04; not independently verified",
+    "tier": "Tier 1: primary project source, snippet only",
+    "savedEvidence": "research/sources/gapfill-catalog-snippets.md"
+  },
+  "agentskills-descriptions": {
+    "title": "Optimizing skill descriptions",
+    "url": "https://agentskills.io/skill-creation/optimizing-descriptions",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: primary standard authoring guidance",
+    "savedEvidence": "research/sources/authoring-02-description-matching.md"
+  },
+  "agentskills-best-practices": {
+    "title": "Best practices for skill creators",
+    "url": "https://agentskills.io/skill-creation/best-practices",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: primary standard authoring guidance",
+    "savedEvidence": "research/sources/eval-04-agentskills-practices.md"
+  },
+  "anthropic-skill-creation": {
+    "title": "Create custom skills",
+    "url": "https://claude.com/docs/skills/how-to",
+    "publicationDate": "Fetched page metadata says modified 2026-12-16; not independently corroborated",
+    "tier": "Tier 1: first-party documentation",
+    "savedEvidence": "research/sources/authoring-04-anthropic-skill-workflow.md"
+  },
+  "google-skill-lifecycle": {
+    "title": "How Google builds, tests, and scales Agent Skills",
+    "url": "https://cloud.google.com/blog/topics/developers-practitioners/behind-the-scenes-how-we-build-test-and-scale-google-agent-skills",
+    "publicationDate": "Fetched page metadata says 2026-08-03; not independently corroborated",
+    "tier": "Tier 1: first-party engineering blog",
+    "savedEvidence": "research/sources/authoring-03-google-lifecycle.md"
+  },
+  "claude-enterprise-skills": {
+    "title": "Skills for enterprise",
+    "url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/enterprise",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: first-party platform documentation",
+    "savedEvidence": "research/sources/security-01-claude-enterprise.md"
+  },
+  "anthropic-skill-best-practices": {
+    "title": "Skill authoring best practices",
+    "url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party platform documentation, snippet only",
+    "savedEvidence": "research/sources/authoring-snippets.md"
+  },
+  "openai-skill-evals": {
+    "title": "Testing Agent Skills Systematically with Evals",
+    "url": "https://developers.openai.com/blog/eval-skills",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party developer guidance",
+    "savedEvidence": "research/sources/eval-01-openai-skill-evals.md"
+  },
+  "agentskills-eval": {
+    "title": "Evaluating skill output quality",
+    "url": "https://agentskills.io/skill-creation/evaluating-skills",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: primary standard documentation, snippet only",
+    "savedEvidence": "research/sources/eval-snippets.md"
+  },
+  "skillsbench": {
+    "title": "SkillsBench: Benchmarking How Well Agent Skills Work Across Diverse Tasks",
+    "url": "https://arxiv.org/abs/2602.12670",
+    "publicationDate": "Submitted 2026-02-13; v4 revised 2026-06-14",
+    "tier": "Tier 2: primary research preprint",
+    "savedEvidence": "research/sources/eval-05-skillsbench-abstract.md"
+  },
+  "openai-agent-evals": {
+    "title": "Evaluate agent workflows",
+    "url": "https://developers.openai.com/api/docs/guides/agent-evals",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party developer documentation, snippet only",
+    "savedEvidence": "research/sources/eval-snippets.md"
+  },
+  "playwright-ci": {
+    "title": "Continuous Integration",
+    "url": "https://playwright.dev/docs/ci",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: official tool documentation",
+    "savedEvidence": "research/sources/eval-06-playwright-ci.md"
+  },
+  "playwright-best-practices": {
+    "title": "Best Practices",
+    "url": "https://playwright.dev/docs/best-practices",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: official tool documentation",
+    "savedEvidence": "research/sources/testing-06-playwright-best-practices.md"
+  },
+  "github-actions-ci": {
+    "title": "Continuous integration - GitHub Docs",
+    "url": "https://docs.github.com/en/actions/get-started/continuous-integration",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party platform documentation, snippet only",
+    "savedEvidence": "research/sources/eval-snippets.md"
+  },
+  "android-ci-automation": {
+    "title": "Types of CI automation",
+    "url": "https://developer.android.com/training/testing/continuous-integration/automation",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: first-party platform documentation",
+    "savedEvidence": "research/sources/gapfill-device-01-android-ci.md"
+  },
+  "android-managed-devices": {
+    "title": "Scale your tests with build-managed devices",
+    "url": "https://developer.android.com/studio/test/managed-devices",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: first-party platform documentation",
+    "savedEvidence": "research/sources/gapfill-device-02-android-managed-devices.md"
+  },
+  "apple-xcode-cloud": {
+    "title": "About continuous integration and delivery with Xcode Cloud",
+    "url": "https://developer.apple.com/documentation/xcode/about-continuous-integration-and-delivery-with-xcode-cloud",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: first-party platform documentation",
+    "savedEvidence": "research/sources/gapfill-device-03-apple-xcode-cloud.md"
+  },
+  "apple-device-hub": {
+    "title": "Device Hub: simulated and physical testing",
+    "url": "https://developer.apple.com/documentation/xcode/testing-in-simulator-versus-testing-on-hardware-devices",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago); URL returned Device Hub page",
+    "tier": "Tier 1: first-party platform documentation; redirected content",
+    "savedEvidence": "research/sources/gapfill-device-04-apple-simulator-vs-hardware.md"
+  },
+  "playwright-emulation": {
+    "title": "Emulation",
+    "url": "https://playwright.dev/docs/emulation",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: official tool documentation",
+    "savedEvidence": "research/sources/gapfill-device-05-playwright-emulation.md"
+  },
+  "android-emulator": {
+    "title": "Run apps on the Android Emulator",
+    "url": "https://developer.android.com/studio/run/emulator",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: first-party platform documentation",
+    "savedEvidence": "research/sources/gapfill-device-06-android-emulator.md"
+  },
+  "nvidia-trust-pipeline": {
+    "title": "A Trust Pipeline for Agent Skills and Plugins",
+    "url": "https://docs.nvidia.com/skills/agent-skill-trust-pipeline",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: first-party vendor documentation",
+    "savedEvidence": "research/sources/security-02-nvidia-trust-pipeline.md"
+  },
+  "owasp-skill-checklist": {
+    "title": "Skill Security Assessment Checklist",
+    "url": "https://owasp.org/www-project-agentic-skills-top-10/checklist.html",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: OWASP project guidance",
+    "savedEvidence": "research/sources/security-03-owasp-checklist.md"
+  },
+  "owasp-agent-security": {
+    "title": "AI Agent Security Cheat Sheet",
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/AI_Agent_Security_Cheat_Sheet.html",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: OWASP project guidance, snippet only",
+    "savedEvidence": "research/sources/security-snippets.md"
+  },
+  "nvidia-skill-scanning": {
+    "title": "Scan Agent Skills and Plugins Before Installation",
+    "url": "https://docs.nvidia.com/skills/scanning-agent-skills",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: first-party vendor documentation, snippet only",
+    "savedEvidence": "research/sources/security-snippets.md"
+  },
+  "nvidia-skill-signing": {
+    "title": "Verify Signed Agent Skills and Plugins",
+    "url": "https://docs.nvidia.com/skills/signing-agent-skills",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: first-party vendor documentation, snippet only",
+    "savedEvidence": "research/sources/security-snippets.md"
+  },
+  "snyk-threat-landscape": {
+    "title": "Exploring the Threat Landscape of Agent Skills",
+    "url": "https://research.snyk.io/blog/agent-skills-threat-landscape",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 2: vendor study, snippet only; methodology unreviewed",
+    "savedEvidence": "research/sources/security-snippets.md"
+  },
+  "usenix-malicious-skills": {
+    "title": "Detecting and Understanding Malicious Agent Skills in the Wild",
+    "url": "https://www.usenix.org/system/files/usenixsecurity26-liu-yi.pdf",
+    "publicationDate": "2026 conference paper per search result; full paper not reviewed",
+    "tier": "Tier 2: research lead, snippet only",
+    "savedEvidence": "research/sources/security-snippets.md"
+  },
+  "cloudflare-agent-skills": {
+    "title": "Agent Skills",
+    "url": "https://developers.cloudflare.com/agents/concepts/agent-skills",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party adopter documentation, snippet only",
+    "savedEvidence": "research/sources/catalog-snippets.md"
+  },
+  "lambdatest-agent-skills": {
+    "title": "LambdaTest agent-skills repository",
+    "url": "https://github.com/LambdaTest/agent-skills",
+    "publicationDate": "Repository created 2026-03-27 per search metadata",
+    "tier": "Tier 2: vendor-maintained skill examples",
+    "savedEvidence": "research/sources/testing-03-agent-skills.md"
+  },
+  "openai-skills-catalog": {
+    "title": "openai/skills catalog",
+    "url": "https://github.com/openai/skills",
+    "publicationDate": "not shown; deprecation claim is snippet-only",
+    "tier": "Tier 1: first-party repository, status not independently verified",
+    "savedEvidence": "research/sources/catalog-snippets.md"
+  },
+  "openai-codex-plugins": {
+    "title": "OpenAI Codex Plugins",
+    "url": "https://developers.openai.com/codex/plugins",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party platform documentation, snippet only",
+    "savedEvidence": "research/sources/catalog-snippets.md"
+  },
+  "suede-methodology": {
+    "title": "Agent Skills Directory methodology",
+    "url": "https://skills.suedeai.ai/directory/methodology",
+    "publicationDate": "not shown",
+    "tier": "Tier 3: community directory's self-described methodology",
+    "savedEvidence": "research/sources/catalog-snippets.md"
+  },
+  "agentic-skills-method": {
+    "title": "AgenticSkills methodology",
+    "url": "https://agenticskills.io/methodology",
+    "publicationDate": "not shown",
+    "tier": "Tier 3: community directory's self-described methodology",
+    "savedEvidence": "research/sources/catalog-snippets.md"
+  },
+  "agent-skills-md-method": {
+    "title": "Agent-Skills.md methodology",
+    "url": "https://agent-skills.md/methodology",
+    "publicationDate": "not shown",
+    "tier": "Tier 3: community directory methodology",
+    "savedEvidence": "research/sources/catalog-snippets.md"
+  },
+  "arxiv-skill-maintenance": {
+    "title": "From Registry to Repository: How AI Agent Skills Are Written, Adapted, and Maintained",
+    "url": "https://arxiv.org/html/2607.00911v2",
+    "publicationDate": "2026-07 per version identifier",
+    "tier": "Tier 2: research preprint; review status not established",
+    "savedEvidence": "research/sources/catalog-snippets.md"
+  },
+  "community-skill-compatibility": {
+    "title": "Agent Skills Open Standard: Which Tools Support SKILL.md",
+    "url": "https://claudeskillshunt.com/guides/agent-skills-open-standard",
+    "publicationDate": "Search excerpt says updated 2026-12-20",
+    "tier": "Tier 3: community editorial guide",
+    "savedEvidence": "research/sources/catalog-snippets.md"
+  },
+  "openai-api-skills": {
+    "title": "Skills | OpenAI API",
+    "url": "https://developers.openai.com/api/docs/guides/tools-skills",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party API documentation, snippet only",
+    "savedEvidence": "research/sources/gapfill-catalog-snippets.md"
+  },
+  "anthropic-skill-overview": {
+    "title": "Agent Skills overview",
+    "url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party platform documentation, snippet only",
+    "savedEvidence": "research/sources/gapfill-catalog-snippets.md"
+  },
+  "anthropic-skill-creator": {
+    "title": "Anthropic skill-creator/SKILL.md",
+    "url": "https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party repository skill, snippet only",
+    "savedEvidence": "research/sources/authoring-snippets.md"
+  },
+  "anthropic-engineering-skills": {
+    "title": "Equipping agents for the real world with Agent Skills",
+    "url": "https://anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party engineering article, snippet only",
+    "savedEvidence": "research/sources/authoring-snippets.md"
+  },
+  "aws-devops-skills": {
+    "title": "Best practices for writing AWS DevOps Agent Skills",
+    "url": "https://aws.amazon.com/blogs/mt/best-practices-for-writing-aws-devops-agent-skills",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party technical blog, snippet only",
+    "savedEvidence": "research/sources/authoring-snippets.md"
+  },
+  "aws-quick-skills": {
+    "title": "How skills and agents work in AWS Quick",
+    "url": "https://aws.amazon.com/blogs/machine-learning/how-skills-and-agents-work-in-aws-quick",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party product blog, snippet only",
+    "savedEvidence": "research/sources/authoring-snippets.md"
+  },
+  "google-adk-skills": {
+    "title": "Developer's Guide to Building ADK Agents with Skills",
+    "url": "https://developers.googleblog.com/en/developers-guide-to-building-adk-agents-with-skills",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party developer blog, snippet only",
+    "savedEvidence": "research/sources/authoring-snippets.md"
+  },
+  "openai-eval-best-practices": {
+    "title": "Evaluation best practices",
+    "url": "https://developers.openai.com/api/docs/guides/evaluation-best-practices",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party API documentation, snippet only",
+    "savedEvidence": "research/sources/eval-snippets.md"
+  },
+  "playwright-retries": {
+    "title": "Retries",
+    "url": "https://playwright.dev/docs/test-retries",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: official tool documentation, snippet only",
+    "savedEvidence": "research/sources/testing-snippets.md"
+  },
+  "playwright-parallelism": {
+    "title": "Parallelism",
+    "url": "https://playwright.dev/docs/test-parallel",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: official tool documentation, snippet only",
+    "savedEvidence": "research/sources/testing-snippets.md"
+  },
+  "playwright-browser-contexts": {
+    "title": "Isolation",
+    "url": "https://playwright.dev/docs/browser-contexts",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: official tool documentation; fetch returned 429",
+    "savedEvidence": "research/sources/testing-snippets.md"
+  },
+  "playwright-trace-viewer": {
+    "title": "Trace Viewer",
+    "url": "https://playwright.dev/docs/trace-viewer",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: official tool documentation, snippet only",
+    "savedEvidence": "research/sources/testing-snippets.md"
+  },
+  "android-cli-testing": {
+    "title": "Test from the command line",
+    "url": "https://developer.android.com/studio/test/command-line",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: first-party platform documentation",
+    "savedEvidence": "research/sources/testing-05-android-emulator.md"
+  },
+  "expo-simulators-ci": {
+    "title": "Run Expo Simulators sessions in CI",
+    "url": "https://docs.expo.dev/eas/simulators/how-to/run-in-ci",
+    "publicationDate": "not shown",
+    "tier": "Tier 1: first-party platform documentation, snippet only",
+    "savedEvidence": "research/sources/testing-snippets.md"
+  },
+  "saucelabs-appium": {
+    "title": "Appium Testing with Emulators and Simulators",
+    "url": "https://docs.saucelabs.com/mobile-apps/automated-testing/appium/virtual-devices",
+    "publicationDate": "not shown",
+    "tier": "Tier 2: commercial platform documentation, snippet only",
+    "savedEvidence": "research/sources/testing-snippets.md"
+  },
+  "testdino-playwright": {
+    "title": "testdino-hq/playwright-skill",
+    "url": "https://github.com/testdino-hq/playwright-skill",
+    "publicationDate": "not shown",
+    "tier": "Tier 2: maintainer repository, snippet only",
+    "savedEvidence": "research/sources/testing-snippets.md"
+  },
+  "fishzjp-qa-skills": {
+    "title": "fishzjp/qa-skills",
+    "url": "https://github.com/fishzjp/qa-skills",
+    "publicationDate": "not shown",
+    "tier": "Tier 3: community repository, snippet only",
+    "savedEvidence": "research/sources/testing-snippets.md"
+  },
+  "owasp-supply-chain": {
+    "title": "AST02 — Supply Chain Compromise",
+    "url": "https://owasp.org/www-project-agentic-skills-top-10/ast02",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: OWASP project guidance, snippet only",
+    "savedEvidence": "research/sources/security-snippets.md"
+  },
+  "owasp-untrusted-instructions": {
+    "title": "AST05 — Untrusted External Instructions",
+    "url": "https://owasp.org/www-project-agentic-skills-top-10/ast05.html",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: OWASP project guidance, snippet only",
+    "savedEvidence": "research/sources/security-snippets.md"
+  },
+  "owasp-prompt-injection": {
+    "title": "LLM01:2026 Prompt Injection",
+    "url": "https://genai.owasp.org/llm2026/llm012026-prompt-injection",
+    "publicationDate": "2026 per page title; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: OWASP risk taxonomy, snippet only",
+    "savedEvidence": "research/sources/security-snippets.md"
+  },
+  "nvidia-release-checklist": {
+    "title": "Release Checklist",
+    "url": "https://docs.nvidia.com/skills/release-checklist",
+    "publicationDate": "not shown; accessed 2026-12-26 (America/Chicago)",
+    "tier": "Tier 1: first-party vendor documentation, snippet only",
+    "savedEvidence": "research/sources/security-snippets.md"
+  }
+}

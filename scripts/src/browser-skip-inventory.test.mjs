@@ -51,10 +51,9 @@ test("all browser and importer skip gates remain explicitly inventoried", () => 
 
   assert.deepEqual(actual, {
     "e2e/home-opening-measurement.spec.ts": 1,
-    "e2e/phone-layout.spec.ts": 1,
+    "e2e/import-gold-apply.spec.ts": 3,
     "e2e/run-live-status-recovery.spec.ts": 2,
     "e2e/run-startup-slow-network.spec.ts": 1,
-    "e2e/sync-convergence.spec.ts": 1,
     "e2e/task3494-audited-import.spec.ts": 1,
     "src/brandRenameReimportRealWorkbooks.test.ts": 2,
     "src/mergeReimportRealWorkbooks.test.ts": 2,
@@ -112,7 +111,7 @@ test("focused regressions have explicit automated lane assignments", () => {
 });
 
 test("full-suite file exclusions are assigned to another lane or documented as optional infrastructure", () => {
-  const config = readFileSync(path.join(calculatorRoot, "playwright.config.ts"), "utf8");
+  const config = readFileSync(path.join(calculatorRoot, "playwright.base.config.ts"), "utf8");
   const ignoredBlock = config.match(/testIgnore:\s*\[([\s\S]*?)\],/u)?.[1];
   assert.ok(ignoredBlock, "could not find the full-suite file exclusion list");
   const ignoredFiles = [...ignoredBlock.matchAll(/"([^"]+\.spec\.ts)"/gu)]
@@ -124,14 +123,18 @@ test("full-suite file exclusions are assigned to another lane or documented as o
     "live-authority-continuation.spec.ts",
     "calendar.spec.ts",
     "release-webkit-smoke.spec.ts",
+    "branded-browser-runtime.spec.ts",
     "csp-production.spec.ts",
     "docker-caddy-browser-smoke.spec.ts",
     "home-opening-measurement.spec.ts",
-    "**/android-chrome-device.spec.ts",
-    "**/ios-safari-pwa-device.spec.ts",
     "reduced-motion.spec.ts",
     "webkit-https.spec.ts",
     "recipe-picker-webkit.spec.ts",
+    "ai-outage-reviewability.spec.ts",
+    "import-gold-apply.spec.ts",
+    "import-gold-approvals-authenticated.spec.ts",
+    "import-gold-lab-responsive.spec.ts",
+    "run-insights.spec.ts",
   ]);
 
   const assignedLaneByFile = new Map([
@@ -140,18 +143,26 @@ test("full-suite file exclusions are assigned to another lane or documented as o
     ["live-authority-continuation.spec.ts", "authority-desktop"],
     ["calendar.spec.ts", "calendar"],
     ["release-webkit-smoke.spec.ts", "webkit"],
+    ["branded-browser-runtime.spec.ts", "google-chrome"],
     ["csp-production.spec.ts", "csp-security"],
     ["home-opening-measurement.spec.ts", "home-opening"],
     ["reduced-motion.spec.ts", "reduced-motion"],
     ["webkit-https.spec.ts", "pwa"],
     ["recipe-picker-webkit.spec.ts", "recipe-picker"],
+    ["ai-outage-reviewability.spec.ts", "feature-review"],
+    ["import-gold-apply.spec.ts", ["import-gold-apply", "import-gold-ordinary"]],
+    ["import-gold-approvals-authenticated.spec.ts", "import-gold-approvals"],
+    ["import-gold-lab-responsive.spec.ts", "import-gold-lab"],
+    ["run-insights.spec.ts", "feature-review"],
   ]);
   for (const [file, laneName] of assignedLaneByFile) {
     assert.ok(ignoredFiles.includes(file), `${file}: expected exclusion is missing`);
-    assert.ok(
-      BROWSER_CI_LANES.some((lane) => lane.lane === laneName),
-      `${file}: assigned lane ${laneName} is missing`,
-    );
+    for (const name of Array.isArray(laneName) ? laneName : [laneName]) {
+      assert.ok(
+        BROWSER_CI_LANES.some((lane) => lane.lane === name),
+        `${file}: assigned lane ${name} is missing`,
+      );
+    }
   }
 
   const fullCiRunsHistory = BROWSER_CI_LANES.some((lane) => lane.config === "ci") &&

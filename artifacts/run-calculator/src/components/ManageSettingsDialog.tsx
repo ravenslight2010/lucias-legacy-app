@@ -77,6 +77,7 @@ export default function ManageSettingsDialog(): ReactElement {
     canApproveResets,
     serverRole,
     canManageQc,
+    canAccessGoldRetention,
     manageCategory,
     canManageAllergens,
     Settings,
@@ -252,10 +253,15 @@ export default function ManageSettingsDialog(): ReactElement {
     propagateCheeseRecipeUpdates,
     CheeseReconcilePanel,
     DeferredDieLineDefaultsManager,
+    DeferredCycleCountManager,
+    DEFAULT_CYCLE_COUNT_SECTIONS,
     DeferredStaffManagementSurface,
     loadDataHealthWorkspace,
     loadSyncConflictStatsCard,
     loadAuditLogCard,
+    loadImportGoldLabCard,
+    loadImportGoldRetentionCard,
+    loadImportGoldApprovalsCard,
     me,
     ManageRunsPanel,
     confirmationDialog,
@@ -325,8 +331,13 @@ export default function ManageSettingsDialog(): ReactElement {
           ...(canManageInventory ? [{ key: "mixes", label: "Mix Recipes" }] : []),
           ...(canManageInventory ? [{ key: "cheeseRecipes", label: "Cheese Recipes" }] : []),
           ...(canManageInventory ? [{ key: "dieDefaults", label: "Die Defaults" }] : []),
+          ...(canManageInventory ? [{ key: "cycleCount", label: "Cycle Counts" }] : []),
           ...(canManageStaff || canApproveResets ? [{ key: "staff", label: "Staff" }] : []),
-           ...(canManageStaff ? [{ key: "audit", label: "Data Health & Audit" }] : []),
+          ...(canManageStaff ? [{ key: "audit", label: "Data Health & Audit" }] : []),
+          ...(canAccessGoldRetention ? [{ key: "gold-retention", label: "Gold Lab Retention" }] : []),
+          ...((serverRole === "manager" || serverRole === "qc-manager") && (canManageStaff || canManageQc)
+            ? [{ key: "gold-approvals", label: "Gold Lab Approvals" }]
+            : []),
         ];
         const allTabs = [...groupedTabs, ...standaloneTabs];
         const isGrouped = groupedTabs.some(t => t.key === manageCategory);
@@ -338,8 +349,10 @@ export default function ManageSettingsDialog(): ReactElement {
           dough: "Dough", sauce: "Sauce", cheeseRecipes: "Cheese", mixes: "Mix Recipes",
           brands: "Brands", flavors: "Flavors", ingredientTypes: "Applicator Types",
           pepTypes: "Pep Types", dieTypes: "Die Types", "ingredient-weights": "Ingredient Weights",
-          rules: "Rules", dieDefaults: "Die Defaults",
-            staff: "Staff", audit: "Data Health & Audit", pin: "Change PIN",
+          rules: "Rules", dieDefaults: "Die Defaults", cycleCount: "Cycle Counts",
+          staff: "Staff", audit: "Data Health & Audit",
+          "gold-retention": "Gold Lab Retention", "gold-approvals": "Gold Lab Approvals",
+          pin: "Change PIN",
           allergens: "Allergen Mappings",
           import: "Import", setupProfiles: "Setup Profiles", merge: "Merge",
           times: "Shift Times", runs: "Manage Runs",
@@ -367,9 +380,13 @@ export default function ManageSettingsDialog(): ReactElement {
             subTabs: [
               "times",
               ...(canEditRules ? ["rules"] : []),
-              ...(canManageInventory ? ["dieDefaults"] : []),
+              ...(canManageInventory ? ["dieDefaults", "cycleCount"] : []),
               ...(canManageStaff || canApproveResets ? ["staff"] : []),
               ...(canManageStaff ? ["audit"] : []),
+              ...(canAccessGoldRetention ? ["gold-retention"] : []),
+              ...((serverRole === "manager" || serverRole === "qc-manager") && (canManageStaff || canManageQc)
+                ? ["gold-approvals"]
+                : []),
               "pin",
               ...(isSupervisor ? ["runs"] : []),
             ],
@@ -535,7 +552,7 @@ export default function ManageSettingsDialog(): ReactElement {
               </div>
 
               {/* Content */}
-              <fieldset aria-busy={undoBusy} disabled={undoBusy || (!directoryReady && !["pin", "staff", "audit", "rules", "runs"].includes(manageCategory))}
+              <fieldset aria-busy={undoBusy} disabled={undoBusy || (!directoryReady && !["pin", "staff", "audit", "gold-retention", "gold-approvals", "cycleCount", "rules", "runs"].includes(manageCategory))}
                 className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
                 {!directoryReady && <p role="status" className="mb-3 text-sm text-amber-500">Operational lists unavailable. Connect online and use Retry operational lists above.</p>}
                 {/* Grouped panel (Dough / Sauce / Cheese / Mix) */}
@@ -1639,6 +1656,10 @@ export default function ManageSettingsDialog(): ReactElement {
                   <DeferredDieLineDefaultsManager dieTypes={dieTypes} />
                 )}
 
+                {manageCategory === "cycleCount" && canManageInventory && (
+                  <DeferredCycleCountManager suggestions={DEFAULT_CYCLE_COUNT_SECTIONS} />
+                )}
+
                 {/* Staff (roster + roles) */}
                 {manageCategory === "staff" && (canManageStaff || canApproveResets) && (
                   <div className="space-y-4">
@@ -1671,13 +1692,35 @@ export default function ManageSettingsDialog(): ReactElement {
                       load={loadAuditLogCard}
                       componentProps={{}}
                     />
+                    <DeferredSurface
+                      label="Import Gold evaluation"
+                      load={loadImportGoldLabCard}
+                      componentProps={{}}
+                    />
                   </div>
+                )}
+                {manageCategory === "gold-retention" && canAccessGoldRetention && (
+                  <DeferredSurface
+                    label="Gold Lab retention"
+                    load={loadImportGoldRetentionCard}
+                    componentProps={{ standalone: true }}
+                  />
+                )}
+                {manageCategory === "gold-approvals" &&
+                  (serverRole === "manager" || serverRole === "qc-manager") &&
+                  (canManageStaff || canManageQc) && (
+                    <DeferredSurface
+                      key={`gold-approvals:${me?.userId}:${me?.sandbox}`}
+                      label="Gold Lab approvals"
+                      load={loadImportGoldApprovalsCard}
+                      componentProps={{}}
+                    />
                 )}
                 {/* Manage runs — supervisor-only panel to remove individual or blank runs */}
                 {manageCategory === "runs" && canManageFactorySettings && <ManageRunsPanel />}
 
                 {confirmationDialog}
-                {serverRole === "manager" && canManageFactorySettings && !["pin", "import", "rules", "staff", "audit", "setupProfiles", "runs"].includes(manageCategory) && (
+                {serverRole === "manager" && canManageFactorySettings && !["pin", "import", "rules", "staff", "audit", "gold-retention", "gold-approvals", "cycleCount", "setupProfiles", "runs"].includes(manageCategory) && (
                   <SharedMasterDataHistory identity={`${me?.userId}:${me?.sandbox ? "sandbox" : "live"}`}
                     canUndo={canManageInventory && canManageProfiles}
                     revision={sharedHistoryRevision} onRefresh={refreshGuardedMasterData} onBusyChange={setUndoBusy} mutationBusy={undoBusy}
@@ -1687,7 +1730,7 @@ export default function ManageSettingsDialog(): ReactElement {
                       confirmLabel: "Undo" })} />
                 )}
                 {/* Device-only evidence is not an administrative server history. */}
-                {serverRole === "manager" && canManageFactorySettings && !["pin", "import", "rules", "staff", "audit", "setupProfiles", "runs"].includes(manageCategory) && (
+                {serverRole === "manager" && canManageFactorySettings && !["pin", "import", "rules", "staff", "audit", "gold-retention", "gold-approvals", "cycleCount", "setupProfiles", "runs"].includes(manageCategory) && (
                   <div className="mt-6 pt-4 border-t border-border">
                     <h3 className="text-sm font-semibold mb-1">Device-only change notices</h3>
                     {(legacyHistoryProblem || changeHistory.some((item) => item.evidence === "legacy-only")) && (
