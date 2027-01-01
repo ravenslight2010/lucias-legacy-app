@@ -437,6 +437,9 @@ test("local HTTPS setup probes loopback before waiting for Caddy's local root", 
   assert.match(probe, /\$request\.Proxy = \$null/);
   assert.match(setup, /\$null = Invoke-LegacyLocalHttpsProbe/);
   assert.match(startup, /\$null = Invoke-LegacyLocalHttpsProbe/);
+  assert.match(startup, /\$startupEnvironmentFile = Join-Path \$installRoot "config\\\.env"/);
+  assert.match(startup, /\*S-1-5-18:F/);
+  assert.match(startup, /icacls\.exe \$startupEnvironmentFile \/inheritance:r \/grant:r \$environmentRules/);
   assert.match(startup, /Write-StartupFailureDiagnostics/);
   assert.match(startup, /proxy\.err\.log/);
 });

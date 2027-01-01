@@ -356,6 +356,18 @@ try {
     -NonInteractive -ExecutionPolicy Bypass -File $hostConfigurator -InstallRoot $installRoot *> $hostConfigLog
   Assert ($LASTEXITCODE -eq 0) "Could not configure the disposable local HTTPS proxy."
 
+  # Match setup's final secret-file ACLs before launching the app as SYSTEM.
+  # The host configurator applies inheritable directory rules; existing files
+  # also need direct SYSTEM access after inheritance is removed.
+  $startupEnvironmentFile = Join-Path $installRoot "config\.env"
+  $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $environmentRules = @("*S-1-5-18:F", "*S-1-5-32-544:F")
+  if ($installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    $environmentRules += "*${installerSid}:F"
+  }
+  & icacls.exe $startupEnvironmentFile /inheritance:r /grant:r $environmentRules 1>$null
+  Assert ($LASTEXITCODE -eq 0) "Could not protect the startup simulation environment file."
+
   . (Join-Path $PSScriptRoot "register-legacy-startup-task.ps1")
   $startupTaskCreated = $true
   Register-LegacyAppStartupTask -InstallRoot $installRoot
