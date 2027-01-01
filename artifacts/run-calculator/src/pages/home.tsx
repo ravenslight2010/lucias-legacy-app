@@ -3574,7 +3574,7 @@ export default function Home() {
     schedules: cycleCountSchedules,
     error: cycleCountScheduleError,
   } = useCycleCountSchedules(
-    activeTab === "warehouse" || screenMode === "warehouse",
+    activeTab === "warehouse",
   );
   const markCountedMutation = useMutation({
     mutationFn: markCycleCountCounted,
@@ -13739,9 +13739,9 @@ export default function Home() {
     () => overlayCurrentRunValues(persistedRunValues, currentRunId, v),
     [persistedRunValues, currentRunId, v],
   );
-  const needsWarehouseSnapshot = activeTab === "warehouse" || activeTab === "quality" || screenMode === "warehouse";
+  const needsWarehouseSnapshot = activeTab === "warehouse" || activeTab === "quality";
   const needsInventorySnapshot = activeTab === "inventory";
-  const needsSummarySnapshot = activeTab === "summary" || screenMode === "summary";
+  const needsSummarySnapshot = activeTab === "summary";
   // The server derives run lines and summary stats without today's ingredient
   // swaps, so this device's math must win while any swap is active.
   const serverRunMapsMatchSwaps = !dayState.substitutions?.length;

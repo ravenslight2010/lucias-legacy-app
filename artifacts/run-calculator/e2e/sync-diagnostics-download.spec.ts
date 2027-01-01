@@ -19,7 +19,7 @@ const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const testUsernames = new Set<string>();
 
 function uid(): string {
-  return `e2e_sync_diag_${Math.random().toString(36).slice(2, 10)}`;
+  return `e2e_sync_diag_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
 }
 
 async function mockDateNow(page: Page, fakeMs: number): Promise<void> {

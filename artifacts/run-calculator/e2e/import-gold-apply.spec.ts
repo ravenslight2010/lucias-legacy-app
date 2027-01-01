@@ -503,7 +503,6 @@ test("source-bound Gold capture remains unavailable until an approval picker exi
   const cheeseName = `gold-cheese-${suffix}.xlsx`;
   const failedSpecName = `gold-failed-spec-${suffix}.xlsx`;
   const interceptedAiPaths: string[] = [];
-  let appliedCaseIds = new Set<number>();
   let failedApplyMutationApplied = false;
   let accountToken: string | undefined;
   let initialIds: Set<number> | undefined;
@@ -564,7 +563,6 @@ test("source-bound Gold capture remains unavailable until an approval picker exi
     const cookieHeader = account.cookieHeader;
     const initialCases = await listCases(api, cookieHeader);
     initialIds = new Set(initialCases.map((item) => item.id));
-    appliedCaseIds = new Set(initialIds);
 
     await uploadFromSettings(
       page,
@@ -600,7 +598,7 @@ test("source-bound Gold capture remains unavailable until an approval picker exi
     const afterSuccessfulApplies = await listCases(api, cookieHeader);
     const newCases = afterSuccessfulApplies.filter((item) => !initialIds.has(item.id));
     expect(newCases.map((item) => item.importType).sort()).toEqual(["cheese", "premix", "spec"]);
-    appliedCaseIds = new Set(afterSuccessfulApplies.map((item) => item.id));
+    const appliedCaseIds = new Set(afterSuccessfulApplies.map((item) => item.id));
 
     const lab = await openImportGoldLab(page);
     for (const item of newCases) {

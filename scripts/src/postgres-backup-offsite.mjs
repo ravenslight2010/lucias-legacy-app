@@ -392,11 +392,11 @@ export function signAwsV4Request({
 
 function decodeXmlEntities(text) {
   return text
-    .replace(/&amp;/gu, "&")
     .replace(/&lt;/gu, "<")
     .replace(/&gt;/gu, ">")
     .replace(/&quot;/gu, '"')
-    .replace(/&apos;/gu, "'");
+    .replace(/&apos;/gu, "'")
+    .replace(/&amp;/gu, "&");
 }
 
 export function parseS3ListXml(xml) {
@@ -817,14 +817,22 @@ function detectWebhookFormat(urlString, explicitFormat) {
     }
     return normalized;
   }
-  const lower = urlString.toLowerCase();
-  if (lower.includes("discord.com/api/webhooks/") || lower.includes("discordapp.com/api/webhooks/")) {
+  let host = "";
+  let path = "";
+  try {
+    const url = new URL(urlString);
+    host = url.hostname.toLowerCase();
+    path = url.pathname.toLowerCase();
+  } catch {
+    return "json";
+  }
+  if ((host === "discord.com" || host === "discordapp.com") && path.startsWith("/api/webhooks/")) {
     return "discord";
   }
-  if (lower.includes("hooks.slack.com/")) {
+  if (host === "hooks.slack.com") {
     return "slack";
   }
-  if (lower.includes("ntfy.sh/")) {
+  if (host === "ntfy.sh") {
     return "ntfy";
   }
   return "json";

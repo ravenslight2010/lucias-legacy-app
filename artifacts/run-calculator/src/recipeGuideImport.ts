@@ -151,11 +151,11 @@ function extractDocxXmlText(xml: string): string {
 
 function decodeXmlEntities(s: string): string {
   return s
-    .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&apos;/g, "'")
-    .replace(/&quot;/g, '"');
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&");
 }
 
 // ─── Prepare ─────────────────────────────────────────────────────────────────

@@ -75,7 +75,7 @@ import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
 // ── config ────────────────────────────────────────────────────────────────────
 
 function uid(): string {
-  return `e2esow${Math.random().toString(36).slice(2, 9)}`;
+  return `e2esow${crypto.randomUUID().replace(/-/g, "").slice(0, 7)}`;
 }
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";

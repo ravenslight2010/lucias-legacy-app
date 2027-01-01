@@ -21,7 +21,7 @@ const API_BASE = requireLocalFixtureApiOrigin(
 const recipeIds = new Set<string>();
 
 function uid(prefix: string): string {
-  return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
 }
 
 async function signIn(page: Page, username: string): Promise<void> {

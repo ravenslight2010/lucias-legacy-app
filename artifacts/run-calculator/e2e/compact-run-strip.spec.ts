@@ -27,7 +27,7 @@ import { signUpAndHandleOnboarding } from "./onboarding";
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 function uid(): string {
-  return `e2estrip${Math.random().toString(36).slice(2, 9)}`;
+  return `e2estrip${crypto.randomUUID().replace(/-/g, "").slice(0, 7)}`;
 }
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "Welcome2Lucias!";
@@ -85,7 +85,7 @@ async function resetTodayRunFixture(page: Page): Promise<void> {
     connectionString: requireIsolatedTestDatabase("CompactRunStrip fixture reset"),
   });
   const today = localDate();
-  const runId = `compact-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const runId = `compact-${Date.now().toString(36)}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
   const seedStamp = Date.now();
   await page.context().setOffline(true);
   try {

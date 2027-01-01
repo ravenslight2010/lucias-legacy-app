@@ -103,7 +103,7 @@ test.describe("multi-device convergence", () => {
   test("simultaneous edits converge to one canonical value on both devices", async ({
     browser,
   }, testInfo) => {
-    const username = `e2e_multi_${Math.random().toString(36).slice(2, 10)}`;
+    const username = `e2e_multi_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
     users.add(username);
     const runId = uniqueRunId("simultaneous");
     const session = await MultiDeviceSession.create(
@@ -190,7 +190,7 @@ test.describe("multi-device convergence", () => {
   test("offline peer adopts the active edit after wake and reload", async ({
     browser,
   }, testInfo) => {
-    const username = `e2e_multi_${Math.random().toString(36).slice(2, 10)}`;
+    const username = `e2e_multi_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
     users.add(username);
     const session = await MultiDeviceSession.create(
       browser,
@@ -278,7 +278,7 @@ test.describe("multi-device convergence", () => {
     browser,
     playwright,
   }, testInfo) => {
-    const username = `e2e_multi_${Math.random().toString(36).slice(2, 10)}`;
+    const username = `e2e_multi_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
     const fixtures = await AuthorizedBrowserFixtures.create(
       playwright,
       requireLocalFixtureApiOrigin("second operator reconnect fixtures"),
@@ -407,7 +407,7 @@ test.describe("multi-device convergence", () => {
   test("offline peer cannot resurrect a deleted run after reconnect and reload", async ({
     browser,
   }, testInfo) => {
-    const username = `e2e_multi_${Math.random().toString(36).slice(2, 10)}`;
+    const username = `e2e_multi_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
     users.add(username);
     const session = await MultiDeviceSession.create(browser, (page) => signUp(page, username));
     const runId = uniqueRunId("delete");
@@ -480,7 +480,7 @@ test.describe("multi-device convergence", () => {
   test("reset epoch prevents an offline peer from re-adopting cleared state", async ({
     browser,
   }, testInfo) => {
-    const username = `e2e_multi_${Math.random().toString(36).slice(2, 10)}`;
+    const username = `e2e_multi_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
     users.add(username);
     const session = await MultiDeviceSession.create(browser, (page) => signUp(page, username));
     const runId = uniqueRunId("reset");

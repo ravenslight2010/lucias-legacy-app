@@ -65,7 +65,7 @@ test.afterAll(async () => {
 });
 
 function uid(): string {
-  return `e2e_live_tabs_${Math.random().toString(36).slice(2, 9)}`;
+  return `e2e_live_tabs_${crypto.randomUUID().replace(/-/g, "").slice(0, 7)}`;
 }
 
 async function createAuthorizedServerFixture(

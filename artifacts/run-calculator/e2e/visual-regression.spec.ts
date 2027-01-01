@@ -9,7 +9,7 @@ import { captureNavigationPageErrors } from "./breakPlanningEvidence";
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const test = testForRoutedTransport();
-const suffix = Math.random().toString(36).slice(2, 10);
+const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
 const username = `visual_${suffix}`;
 const phoneUsername = `visual_phone_${suffix}`;
 const tabletUsername = `visual_tablet_${suffix}`;

@@ -26,7 +26,9 @@ let _authTokenGetter: AuthTokenGetter | null = null;
  * Pass `null` to clear the base URL.
  */
 export function setBaseUrl(url: string | null): void {
-  _baseUrl = url ? url.replace(/\/+$/, "") : null;
+  let end = url?.length ?? 0;
+  while (end > 0 && url![end - 1] === "/") end -= 1;
+  _baseUrl = url ? url.slice(0, end) : null;
 }
 
 /**

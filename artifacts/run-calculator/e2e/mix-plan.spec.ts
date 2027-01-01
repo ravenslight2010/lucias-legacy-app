@@ -76,7 +76,7 @@ test.describe.configure({ mode: "parallel" });
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 function uid(): string {
-  return `e2emp${Math.random().toString(36).slice(2, 9)}`;
+  return `e2emp${crypto.randomUUID().replace(/-/g, "").slice(0, 7)}`;
 }
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
@@ -1517,7 +1517,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
             casesNeeded: cases1, pizzasPerCase: ppc, casesPerLayer: 0,
           }));
 
-          const runId2 = `e2e-run2-${Math.random().toString(36).slice(2, 9)}`;
+          const runId2 = `e2e-run2-${crypto.randomUUID().replace(/-/g, "").slice(0, 7)}`;
           day.runs.push({ id: runId2, brand: brand2 });
           localStorage.setItem(RUN_KEY(runId2), JSON.stringify({
             pep1Type: ingredient, pep1OzPerPizza: oz2,
@@ -1948,7 +1948,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
             casesNeeded: cases1, pizzasPerCase: ppc, casesPerLayer: 0,
           }));
 
-          const runId2 = `e2e-partial-run2-${Math.random().toString(36).slice(2, 9)}`;
+          const runId2 = `e2e-partial-run2-${crypto.randomUUID().replace(/-/g, "").slice(0, 7)}`;
           day.runs.push({ id: runId2, brand: brand2 });
           localStorage.setItem(RUN_KEY(runId2), JSON.stringify({
             pep1Type: ingredient, pep1OzPerPizza: oz2,
@@ -2903,7 +2903,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
             casesNeeded: cases1, pizzasPerCase: ppc, casesPerLayer: 0,
           }));
 
-          const runId2 = `e2e-livemulti-run2-${Math.random().toString(36).slice(2, 9)}`;
+          const runId2 = `e2e-livemulti-run2-${crypto.randomUUID().replace(/-/g, "").slice(0, 7)}`;
           day.runs.push({ id: runId2, brand: brand2 });
           localStorage.setItem(RUN_KEY(runId2), JSON.stringify({
             pep1Type: ingredient, pep1OzPerPizza: oz2,
