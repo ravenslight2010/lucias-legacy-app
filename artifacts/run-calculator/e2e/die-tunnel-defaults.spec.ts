@@ -40,6 +40,7 @@ async function clearToday(): Promise<void> {
 
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "Welcome2Lucias!";
 const testUsernames = new Set<string>();
+const testDieTypes = new Map<"live" | "sandbox", Set<string>>();
 
 test.beforeEach(clearToday);
 test.afterEach(clearToday);
@@ -49,6 +50,12 @@ test.afterAll(async () => {
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   try {
     await db.connect();
+    for (const [scope, ids] of testDieTypes) {
+      await db.query(
+        "DELETE FROM die_types WHERE scope = $1 AND id = ANY($2::text[])",
+        [scope, [...ids]],
+      );
+    }
     await cleanupTestUsers(db, testUsernames);
   } finally {
     await db.end().catch(() => {});
@@ -138,13 +145,16 @@ async function waitForSyncWritesToSettle(page: Page): Promise<void> {
   await syncStatus.click();
 }
 
-async function seedDieTypes(scope: "live" | "sandbox"): Promise<void> {
+async function seedDieTypes(scope: "live" | "sandbox", names: string[]): Promise<void> {
   const db = new Client({
     connectionString: requireIsolatedTestDatabase("die tunnel defaults fixture"),
   });
   try {
     await db.connect();
-    for (const name of ['7" Dies', '12"']) {
+    const ids = testDieTypes.get(scope) ?? new Set<string>();
+    for (const name of names) ids.add(name.toLowerCase());
+    testDieTypes.set(scope, ids);
+    for (const name of names) {
       await db.query(
         `INSERT INTO die_types (id, scope, name, created_at, updated_at)
          VALUES ($1, $2, $3, NOW(), NOW())
@@ -172,8 +182,13 @@ test.describe("run-form die defaults and split timer", () => {
     const identity = await identityResponse.json() as { userId?: string; sandbox?: boolean };
     expect(identity.userId).toBeTruthy();
     // The fixture must match the authenticated user's scope; seed only after
-    // sign-in so the test exercises the authenticated server pool.
-    await seedDieTypes(identity.sandbox ? "sandbox" : "live");
+    // sign-in so the test exercises the authenticated server pool. Use unique
+    // labels so merged-away tombstones from another test cannot hide the
+    // seeded picker options.
+    const dieSuffix = username.slice(-8);
+    const die7Name = `7" Dies ${dieSuffix}`;
+    const die12Name = `12" ${dieSuffix}`;
+    await seedDieTypes(identity.sandbox ? "sandbox" : "live", [die7Name, die12Name]);
     let authenticated = false;
     let reloadStarted = false;
     const authenticatedDieTypeRequests = new Set<Request>();
@@ -210,14 +225,14 @@ test.describe("run-form die defaults and split timer", () => {
     }
     expect(appDieTypesResponse.ok()).toBe(true);
     const dieTypesBody = await appDieTypesResponse.json() as { names?: unknown };
-    expect(dieTypesBody.names).toEqual(expect.arrayContaining(['7" Dies', '12"']));
+    expect(dieTypesBody.names).toEqual(expect.arrayContaining([die7Name, die12Name]));
     await openRunForm(page);
 
     const pressOven = page.getByLabel("Press / Oven transit (min)");
     const frontline = page.getByLabel("Frontline transit (min)");
     const packaging = page.getByLabel("Wrapper / Packaging transit (min)");
-    const die7 = page.getByRole("button", { name: '7" Dies', exact: true });
-    const die12 = page.getByRole("button", { name: '12"', exact: true });
+    const die7 = page.getByRole("button", { name: die7Name, exact: true });
+    const die12 = page.getByRole("button", { name: die12Name, exact: true });
 
     await expect(die7).toBeVisible({ timeout: 15_000 });
     await die7.click();
