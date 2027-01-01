@@ -7,6 +7,7 @@ if ($env:GITHUB_ACTIONS -ne "true" -or $env:RUNNER_OS -ne "Windows" -or
 }
 
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\.."))
+. (Join-Path $PSScriptRoot "local-https-probe.ps1")
 $installRoot = "C:\runcalc\legacy"
 $taskName = "LuciaLegacyApp"
 $databaseName = "legacy_startup_" + [Guid]::NewGuid().ToString("N")
@@ -65,7 +66,16 @@ function Install-LocalRootTrust {
   $publicCopy = Join-Path $root "public\local-root-ca.crt"
   $deadline = (Get-Date).AddSeconds(45)
   while ((Get-Date) -lt $deadline -and -not (Test-Path -LiteralPath $source -PathType Leaf)) {
+    $null = Invoke-LegacyLocalHttpsProbe
     Start-Sleep -Milliseconds 500
+  }
+  if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+    $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    $taskInfo = if ($task) { Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction SilentlyContinue } else { $null }
+    $taskState = if ($task) { [string]$task.State } else { "missing" }
+    $lastTaskResult = if ($taskInfo) { [string]$taskInfo.LastTaskResult } else { "unavailable" }
+    Write-Output "Startup simulation task state: $taskState; last result: $lastTaskResult"
+    Write-StartupFailureDiagnostics
   }
   Assert (Test-Path -LiteralPath $source -PathType Leaf) "Caddy did not create its local root certificate."
   Copy-Item -LiteralPath $source -Destination $publicCopy -Force
@@ -116,7 +126,12 @@ function Write-StartupFailureDiagnostics {
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
   $logs = @()
   if ($latestSupervisorLog) { $logs += $latestSupervisorLog.FullName }
-  $logs += @((Join-Path $logRoot "api.err.log"), (Join-Path $logRoot "api.out.log"))
+  $logs += @(
+    (Join-Path $logRoot "api.err.log"),
+    (Join-Path $logRoot "api.out.log"),
+    (Join-Path $logRoot "proxy.err.log"),
+    (Join-Path $logRoot "proxy.out.log")
+  )
   foreach ($path in $logs) {
     $name = [IO.Path]::GetFileName($path)
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {

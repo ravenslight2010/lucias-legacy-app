@@ -11,6 +11,7 @@ param(
   [string]$TestFailureStage = "none"
 )
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "local-https-probe.ps1")
 if ($UpdateMode -and ($TestMode -or $env:LUCIA_LEGACY_UPDATE_MODE -ne "1")) {
   throw "Update mode is reserved for the scheduled host updater."
 }
@@ -790,6 +791,7 @@ function Install-LocalRootTrust {
   $publicCopy = Join-Path $programDataRoot "public\local-root-ca.crt"
   $deadline = (Get-Date).AddSeconds(30)
   while ((Get-Date) -lt $deadline -and -not (Test-Path -LiteralPath $source -PathType Leaf)) {
+    $null = Invoke-LegacyLocalHttpsProbe
     Start-Sleep -Milliseconds 500
   }
   if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
