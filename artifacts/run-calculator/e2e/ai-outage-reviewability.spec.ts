@@ -155,9 +155,21 @@ async function openMoreMenu(page: Page): Promise<void> {
   await expect(page.getByRole("menu")).toBeVisible();
 }
 
-async function openManagement(page: Page): Promise<void> {
+async function openImportReview(page: Page): Promise<void> {
   await openMoreMenu(page);
-  await page.getByRole("menuitem", { name: "Operations Insights", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog");
+  await expect(settings).toBeVisible();
+  await settings.getByRole("button", { name: "Tools", exact: true }).click();
+  await settings.getByRole("button", { name: "Import", exact: true }).click();
+}
+
+async function openSummaryInsights(page: Page): Promise<void> {
+  await openMoreMenu(page);
+  await page.getByRole("menuitem", { name: "Summary", exact: true }).click();
+  const insights = page.getByTestId("summary-operations-insights");
+  await expect(insights).toBeVisible();
+  await insights.locator("summary").click();
   await expect(page.getByText("Production Recap", { exact: true })).toBeVisible();
 }
 
@@ -195,16 +207,24 @@ test("keeps deterministic management workflows reviewable when enrichment is una
     onboarding: { visibilityTimeout: 5_000 },
   });
   await promoteToManager(username);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("app-loading")).toBeHidden({ timeout: 25_000 });
 
   await page.evaluate(
     ({ brand, flavor, secondFlavor, firstRunId, secondRunId }) => {
+      const now = new Date();
+      const localDate = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, "0"),
+        String(now.getDate()).padStart(2, "0"),
+      ].join("-");
       localStorage.setItem("run-calc-day", JSON.stringify({
         runs: [
           { id: firstRunId, brand, flavor, seeded: false },
           { id: secondRunId, brand, flavor: secondFlavor, seeded: false },
         ],
         currentIndex: 0,
-        date: new Date().toISOString().slice(0, 10),
+        date: localDate,
         resetAt: 0,
         substitutions: [],
         substitutionLog: [],
@@ -232,7 +252,7 @@ test("keeps deterministic management workflows reviewable when enrichment is una
   await dismissOnboardingIfPresent(page, { visibilityTimeout: 5_000 });
   await hideDevelopmentBanner(page);
 
-  await openManagement(page);
+  await openImportReview(page);
 
   // The deterministic discrepancy remains available when its optional
   // enrichment is unavailable.
@@ -249,6 +269,8 @@ test("keeps deterministic management workflows reviewable when enrichment is una
   await expect(historyPanel.getByText("Source → landed reconciliation", { exact: true })).toBeVisible();
   await expect(historyPanel).toContainText("One recipe needs review.");
 
+  await page.getByRole("button", { name: "Close settings", exact: true }).click();
+  await openSummaryInsights(page);
   await page.getByRole("button", { name: "Today", exact: true }).click();
   const summaryResult = page.getByTestId("summary-result");
   await expect(summaryResult).toContainText("24 cases made against 30 planned");
@@ -265,7 +287,7 @@ test("keeps deterministic management workflows reviewable when enrichment is una
   await expect(page.getByTestId("schedule-order-0")).toContainText(`${BRAND} – ${SECOND_SCHEDULE_FLAVOR}`);
   await expect(page.getByTestId("schedule-order-1")).toContainText(`${BRAND} – ${EXISTING_FLAVOR}`);
   await page.getByTestId("button-schedule-apply").click();
-  await expect(page.getByText("Run order updated", { exact: false })).toBeVisible();
+  await expect(page.getByText("Suggested order applied", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByText("Order restored", { exact: true })).toBeVisible();
 });

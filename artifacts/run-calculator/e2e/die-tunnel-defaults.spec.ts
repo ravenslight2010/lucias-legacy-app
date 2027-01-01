@@ -7,7 +7,7 @@
  * protects the form wiring and the values visible in the controlled inputs.
  */
 
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Request, type Response } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { cleanupTestUsers, requireIsolatedTestDatabase } from "./isolation";
@@ -138,7 +138,7 @@ async function waitForSyncWritesToSettle(page: Page): Promise<void> {
   await syncStatus.click();
 }
 
-async function seedDieTypes(): Promise<void> {
+async function seedDieTypes(scope: "live" | "sandbox"): Promise<void> {
   const db = new Client({
     connectionString: requireIsolatedTestDatabase("die tunnel defaults fixture"),
   });
@@ -147,10 +147,10 @@ async function seedDieTypes(): Promise<void> {
     for (const name of ['7" Dies', '12"']) {
       await db.query(
         `INSERT INTO die_types (id, scope, name, created_at, updated_at)
-         VALUES ($1, 'live', $2, NOW(), NOW())
+         VALUES ($1, $2, $3, NOW(), NOW())
          ON CONFLICT (id, scope) DO UPDATE
            SET name = EXCLUDED.name, updated_at = NOW()`,
-        [name.toLowerCase(), name],
+        [name.toLowerCase(), scope, name],
       );
     }
   } finally {
@@ -164,20 +164,53 @@ test.describe("run-form die defaults and split timer", () => {
   }) => {
     const username = uid();
     testUsernames.add(username);
-    // Populate the server-owned factory pool before the page's first
-    // reconciliation so the rendered picker proves fresh-device loading.
-    await seedDieTypes();
-    const appDieTypesResponsePromise = page.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return url.pathname === "/api/die-types" && response.request().method() === "GET";
-    });
     await signUpAndDismissOnboarding(page, username, "TestPass123!");
-    const appDieTypesResponse = await appDieTypesResponsePromise;
+    const identityResponse = await page.request.get("/api/me", {
+      headers: { "cache-control": "no-cache" },
+    });
+    expect(identityResponse.ok()).toBe(true);
+    const identity = await identityResponse.json() as { userId?: string; sandbox?: boolean };
+    expect(identity.userId).toBeTruthy();
+    // The fixture must match the authenticated user's scope; seed only after
+    // sign-in so the test exercises the authenticated server pool.
+    await seedDieTypes(identity.sandbox ? "sandbox" : "live");
+    let authenticated = false;
+    let reloadStarted = false;
+    const authenticatedDieTypeRequests = new Set<Request>();
+    const markAuthenticated = (response: Response) => {
+      if (new URL(response.url()).pathname === "/api/me" && response.ok()) {
+        authenticated = true;
+      }
+    };
+    const trackAuthenticatedDieTypeRequest = (request: Request) => {
+      if (
+        authenticated
+        && reloadStarted
+        && request.method() === "GET"
+        && new URL(request.url()).pathname === "/api/die-types"
+      ) {
+        authenticatedDieTypeRequests.add(request);
+      }
+    };
+    page.on("response", markAuthenticated);
+    page.on("request", trackAuthenticatedDieTypeRequest);
+    const appDieTypesResponsePromise = page.waitForResponse(
+      (response) => authenticatedDieTypeRequests.delete(response.request()),
+      { timeout: 25_000 },
+    );
+    let appDieTypesResponse: Response;
+    try {
+      reloadStarted = true;
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
+      appDieTypesResponse = await appDieTypesResponsePromise;
+    } finally {
+      page.off("response", markAuthenticated);
+      page.off("request", trackAuthenticatedDieTypeRequest);
+    }
     expect(appDieTypesResponse.ok()).toBe(true);
     const dieTypesBody = await appDieTypesResponse.json() as { names?: unknown };
     expect(dieTypesBody.names).toEqual(expect.arrayContaining(['7" Dies', '12"']));
-    // The Home shell can render while /api/me is still resolving. Wait for
-    // identity hydration before checking the auth-gated master-data merge.
     await openRunForm(page);
 
     const pressOven = page.getByLabel("Press / Oven transit (min)");
