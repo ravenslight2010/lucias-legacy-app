@@ -3293,10 +3293,19 @@ export function scanProfileDieTypes(): string[] {
   return raw;
 }
 
+// Last die list read from the server pool (/api/die-types). The factory-data
+// copy under DIE_TYPES_KEY can be missing or behind that pool, and hydrating it
+// replaces the local list. Operators cannot write that copy back, so without
+// this their Die Type picker would empty on the next refresh.
+let serverDieTypePool: string[] = [];
+export function setServerDieTypePool(names: string[]): void {
+  serverDieTypePool = [...names];
+}
+
 export function healDieTypesFromProfiles(extra: string[] = []): string[] {
   const stored = loadList(DIE_TYPES_KEY, DEFAULT_DIE_TYPES);
   const raw: string[] = [];
-  for (const name of [...stored, ...extra]) {
+  for (const name of [...stored, ...serverDieTypePool, ...extra]) {
     const t = (name ?? "").trim();
     if (t) raw.push(t);
   }
