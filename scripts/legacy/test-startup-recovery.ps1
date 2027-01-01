@@ -7,6 +7,7 @@ if ($env:GITHUB_ACTIONS -ne "true" -or $env:RUNNER_OS -ne "Windows" -or
 }
 
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\.."))
+. (Join-Path $PSScriptRoot "local-https-probe.ps1")
 $installRoot = "C:\runcalc\legacy"
 $taskName = "LuciaLegacyApp"
 $databaseName = "legacy_startup_" + [Guid]::NewGuid().ToString("N")
@@ -65,7 +66,16 @@ function Install-LocalRootTrust {
   $publicCopy = Join-Path $root "public\local-root-ca.crt"
   $deadline = (Get-Date).AddSeconds(45)
   while ((Get-Date) -lt $deadline -and -not (Test-Path -LiteralPath $source -PathType Leaf)) {
+    $null = Invoke-LegacyLocalHttpsProbe
     Start-Sleep -Milliseconds 500
+  }
+  if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+    $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    $taskInfo = if ($task) { Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction SilentlyContinue } else { $null }
+    $taskState = if ($task) { [string]$task.State } else { "missing" }
+    $lastTaskResult = if ($taskInfo) { [string]$taskInfo.LastTaskResult } else { "unavailable" }
+    Write-Output "Startup simulation task state: $taskState; last result: $lastTaskResult"
+    Write-StartupFailureDiagnostics
   }
   Assert (Test-Path -LiteralPath $source -PathType Leaf) "Caddy did not create its local root certificate."
   Copy-Item -LiteralPath $source -Destination $publicCopy -Force
@@ -116,7 +126,12 @@ function Write-StartupFailureDiagnostics {
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
   $logs = @()
   if ($latestSupervisorLog) { $logs += $latestSupervisorLog.FullName }
-  $logs += @((Join-Path $logRoot "api.err.log"), (Join-Path $logRoot "api.out.log"))
+  $logs += @(
+    (Join-Path $logRoot "api.err.log"),
+    (Join-Path $logRoot "api.out.log"),
+    (Join-Path $logRoot "proxy.err.log"),
+    (Join-Path $logRoot "proxy.out.log")
+  )
   foreach ($path in $logs) {
     $name = [IO.Path]::GetFileName($path)
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
@@ -340,6 +355,18 @@ try {
   & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile `
     -NonInteractive -ExecutionPolicy Bypass -File $hostConfigurator -InstallRoot $installRoot *> $hostConfigLog
   Assert ($LASTEXITCODE -eq 0) "Could not configure the disposable local HTTPS proxy."
+
+  # Match setup's final secret-file ACLs before launching the app as SYSTEM.
+  # The host configurator applies inheritable directory rules; existing files
+  # also need direct SYSTEM access after inheritance is removed.
+  $startupEnvironmentFile = Join-Path $installRoot "config\.env"
+  $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $environmentRules = @("*S-1-5-18:F", "*S-1-5-32-544:F")
+  if ($installerSid -notin @("S-1-5-18", "S-1-5-32-544")) {
+    $environmentRules += "*${installerSid}:F"
+  }
+  & icacls.exe $startupEnvironmentFile /inheritance:r /grant:r $environmentRules 1>$null
+  Assert ($LASTEXITCODE -eq 0) "Could not protect the startup simulation environment file."
 
   . (Join-Path $PSScriptRoot "register-legacy-startup-task.ps1")
   $startupTaskCreated = $true

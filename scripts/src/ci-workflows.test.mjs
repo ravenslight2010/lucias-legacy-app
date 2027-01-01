@@ -418,6 +418,32 @@ test("Windows installer formats the Caddyfile before adapting it", () => {
   );
 });
 
+test("local HTTPS setup probes loopback before waiting for Caddy's local root", () => {
+  const probe = readFileSync(
+    new URL("../../scripts/legacy/local-https-probe.ps1", import.meta.url),
+    "utf8",
+  );
+  const setup = readFileSync(
+    new URL("../../scripts/legacy/setup.ps1", import.meta.url),
+    "utf8",
+  );
+  const startup = readFileSync(
+    new URL("../../scripts/legacy/test-startup-recovery.ps1", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(probe, /ServerCertificateValidationCallback/);
+  assert.match(probe, /RequestUri\.IsLoopback/);
+  assert.match(probe, /\$request\.Proxy = \$null/);
+  assert.match(setup, /\$null = Invoke-LegacyLocalHttpsProbe/);
+  assert.match(startup, /\$null = Invoke-LegacyLocalHttpsProbe/);
+  assert.match(startup, /\$startupEnvironmentFile = Join-Path \$installRoot "config\\\.env"/);
+  assert.match(startup, /\*S-1-5-18:F/);
+  assert.match(startup, /icacls\.exe \$startupEnvironmentFile \/inheritance:r \/grant:r \$environmentRules/);
+  assert.match(startup, /Write-StartupFailureDiagnostics/);
+  assert.match(startup, /proxy\.err\.log/);
+});
+
 test("HTTPS setup preserves installer access to required protected files", () => {
   const configure = readFileSync(
     new URL("../../scripts/legacy/configure-host-https.ps1", import.meta.url),
