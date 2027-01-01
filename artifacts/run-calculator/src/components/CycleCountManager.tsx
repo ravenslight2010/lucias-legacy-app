@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AlertTriangle, Plus, Trash2, ClipboardCheck } from "lucide-react";
@@ -49,8 +49,17 @@ export default function CycleCountManager({
     [suggestions, scheduled],
   );
 
+  // Writes run one at a time, and each edit is applied to the newest saved
+  // schedule, so two quick edits to one row can't undo each other.
+  const writeScope = { id: "cycle-count-schedules" };
   const saveMutation = useMutation({
-    mutationFn: (next: CycleCountSchedule[]) => saveCycleCountSchedules(next),
+    scope: writeScope,
+    mutationFn: async (change: ScheduleChange) => {
+      if ("add" in change) return saveCycleCountSchedules([change.add]);
+      const saved = qc.getQueryData<CycleCountSchedule[]>(["cycleCountSchedules"]) ?? [];
+      const current = saved.find((s) => s.id === change.id);
+      return current ? saveCycleCountSchedules([{ ...current, ...change.patch }]) : saved;
+    },
     onSuccess: (saved) => {
       qc.setQueryData(["cycleCountSchedules"], saved);
       setError(null);
@@ -60,6 +69,7 @@ export default function CycleCountManager({
   });
 
   const deleteMutation = useMutation({
+    scope: writeScope,
     mutationFn: (ids: string[]) => deleteCycleCountSchedules(ids),
     onSuccess: (saved) => {
       qc.setQueryData(["cycleCountSchedules"], saved);
@@ -78,15 +88,15 @@ export default function CycleCountManager({
       setNewName("");
       return;
     }
-    saveMutation.mutate([
-      {
+    saveMutation.mutate({
+      add: {
         id: genId(),
         section: name,
         cadenceDays: DEFAULT_CADENCE_DAYS,
         lastCountedAt: null,
         enabled: true,
       },
-    ]);
+    });
     setNewName("");
   }
 
@@ -132,8 +142,8 @@ export default function CycleCountManager({
               <ScheduleEditor
                 key={schedule.id}
                 schedule={schedule}
-                disabled={busy}
-                onChange={(next) => saveMutation.mutate([next])}
+                deleting={deleteMutation.isPending}
+                onChange={(patch) => saveMutation.mutate({ id: schedule.id, patch })}
                 onDelete={() => deleteMutation.mutate([schedule.id])}
               />
             ))}
@@ -193,28 +203,56 @@ export default function CycleCountManager({
   );
 }
 
+type ScheduleChange =
+  | { add: CycleCountSchedule }
+  | { id: string; patch: Partial<CycleCountSchedule> };
+
 function ScheduleEditor({
   schedule,
-  disabled,
+  deleting,
   onChange,
   onDelete,
 }: {
   schedule: CycleCountSchedule;
-  disabled: boolean;
-  onChange: (schedule: CycleCountSchedule) => void;
+  deleting: boolean;
+  onChange: (patch: Partial<CycleCountSchedule>) => void;
   onDelete: () => void;
 }) {
-  function patch(p: Partial<CycleCountSchedule>) {
-    onChange({ ...schedule, ...p });
+  // Typing only edits these drafts. They are saved once, on blur or Enter.
+  const [section, setSection] = useState(schedule.section);
+  const [days, setDays] = useState(String(schedule.cadenceDays));
+  useEffect(() => setSection(schedule.section), [schedule.section]);
+  useEffect(() => setDays(String(schedule.cadenceDays)), [schedule.cadenceDays]);
+
+  function commitSection() {
+    const next = section.trim();
+    setSection(next || schedule.section);
+    if (next && next !== schedule.section) onChange({ section: next });
+  }
+
+  function commitDays() {
+    const parsed = Number(days);
+    const next = days.trim() && Number.isFinite(parsed)
+      ? Math.max(1, Math.trunc(parsed))
+      : schedule.cadenceDays;
+    setDays(String(next));
+    if (next !== schedule.cadenceDays) onChange({ cadenceDays: next });
+  }
+
+  function saveOnEnter(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Enter") e.currentTarget.blur();
   }
 
   return (
     <div className="rounded-md border border-border/60 bg-muted/20 p-2.5 flex flex-wrap items-center gap-2">
       <input
         type="text"
-        value={schedule.section}
-        onChange={(e) => patch({ section: e.target.value })}
-        disabled={disabled}
+        aria-label="Section name"
+        value={section}
+        onChange={(e) => setSection(e.target.value)}
+        onBlur={commitSection}
+        onKeyDown={saveOnEnter}
+        disabled={deleting}
         className="flex-1 min-w-[8rem] rounded-md border border-input bg-background px-2 py-1 text-xs font-semibold"
       />
       <div className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -222,11 +260,12 @@ function ScheduleEditor({
         <input
           type="number"
           min={1}
-          value={schedule.cadenceDays}
-          onChange={(e) =>
-            patch({ cadenceDays: Math.max(1, Math.trunc(Number(e.target.value) || 1)) })
-          }
-          disabled={disabled}
+          aria-label="Days between counts"
+          value={days}
+          onChange={(e) => setDays(e.target.value)}
+          onBlur={commitDays}
+          onKeyDown={saveOnEnter}
+          disabled={deleting}
           className="w-14 rounded-md border border-input bg-background px-2 py-1 text-xs font-mono"
         />
         <span>days</span>
@@ -240,8 +279,8 @@ function ScheduleEditor({
         <input
           type="checkbox"
           checked={schedule.enabled}
-          onChange={(e) => patch({ enabled: e.target.checked })}
-          disabled={disabled}
+          onChange={(e) => onChange({ enabled: e.target.checked })}
+          disabled={deleting}
         />
         On
       </label>
@@ -252,7 +291,7 @@ function ScheduleEditor({
       >
         <button
           type="button"
-          disabled={disabled}
+          disabled={deleting}
           title="Delete schedule"
           className="p-1 rounded-md text-red-400 hover:bg-red-950/40 disabled:opacity-50"
         >
