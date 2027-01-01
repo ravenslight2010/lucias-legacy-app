@@ -175,7 +175,8 @@ export async function applyAiRetentionCleanup(now = new Date()): Promise<AiReten
   const scope = currentScope();
   await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${markerPrefix(scope)}))`);
-    const c = await limitedCandidates(tx, scope, now);
+    // A transaction holds one connection, so its reads must run one at a time.
+    const c = await limitedCandidates(tx, scope, now, true);
     const counts = [c.turns, c.facts, c.incidents, c.thumbnails, c.observations].map((rows) => rows.length);
     const total = counts.reduce((sum, value) => sum + value, 0);
     if (total === 0) return;
