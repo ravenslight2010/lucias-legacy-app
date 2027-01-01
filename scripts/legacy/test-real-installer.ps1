@@ -886,7 +886,10 @@ try {
   Assert ($sessionMeResult.userId -eq $acceptanceUserId) "The HTTPS cookie session did not persist after sign-in."
   Assert-ApplicationCanReadMarker $acceptanceToken $databaseMarker
 
-  $syncToday = Get-Date -Format "yyyy-MM-dd"
+  # The server reads the live day by facility (Central) date, while hosted runners
+  # use UTC. A runner-local date hides the run from the updater every evening.
+  $syncToday = [System.TimeZoneInfo]::ConvertTimeBySystemTimeZoneId(
+    [DateTime]::UtcNow, "Central Standard Time").ToString("yyyy-MM-dd")
   $syncBaseline = Invoke-WebRequest -Uri "$script:lanClientUrl/api/sync/today?today=$syncToday" `
     -WebSession $acceptanceWebSession -UseBasicParsing -TimeoutSec 20
   $syncData = $syncBaseline.Content | ConvertFrom-Json
