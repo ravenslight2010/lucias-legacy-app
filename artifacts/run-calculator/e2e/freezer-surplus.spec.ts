@@ -40,13 +40,15 @@ type Fixture = {
   lotId?: string;
 };
 
-function localDate(): string {
-  const date = new Date();
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
+async function browserLocalDate(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const date = new Date();
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+  });
 }
 
 async function createManager(
@@ -207,8 +209,8 @@ async function seedFivePendingRuns(
   page: Page,
   db: Client,
   fixture: Fixture,
+  date: string,
 ): Promise<void> {
-  const date = localDate();
   const runIds = [
     fixture.runId,
     fixture.secondRunId,
@@ -754,7 +756,6 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
     fifthRunId: uniqueTestId("sequential_run_5"),
     futureRunId: uniqueTestId("sequential_future_run"),
   };
-  const date = localDate();
   testUsernames.add(fixture.username);
   const browserErrors: string[] = [];
   const classifiedWebkitReadCancellations: string[] = [];
@@ -779,7 +780,10 @@ test("keeps Start, Packaging progress, End, and explicit-none receipts run-bound
     await db.connect();
     await createManager(request, db, fixture.username);
     await signIn(page, fixture.username);
-    await seedFivePendingRuns(page, db, fixture);
+    // Capture one date from the browser after sign-in; the hosted suite can
+    // cross midnight while earlier tests run or while setup is in flight.
+    const date = await browserLocalDate(page);
+    await seedFivePendingRuns(page, db, fixture, date);
 
     const runIds = [
       fixture.runId,
