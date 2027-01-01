@@ -693,7 +693,7 @@ function parseDeterministicRecipeSheet(
       flush();
       continue;
     }
-    const recipeMatch = first.match(/^Recipe\s*:\s*(.+)$/i);
+    const recipeMatch = first.match(/^Recipe\s*:(.+)$/i);
     if (recipeMatch) {
       flush();
       current = {
@@ -1283,7 +1283,42 @@ export function mergeParsedSpecImports(
 /** A blend composition parsed out of a single applicator-type string. */
 export type EmbeddedBlend = { name: string; rows: RecipeRow[] };
 
-const BLEND_PAIR_RE = /(\d+(?:\.\d+)?)\s+([A-Za-z][^,()]*)/g;
+// Bounded repeats keep a long run of digits or spaces from backtracking.
+const BLEND_PAIR_RE = /(\d{1,12}(?:\.\d{1,12})?)\s{1,20}([A-Za-z][^,()]*)/g;
+
+/** Drop trailing characters that match `chars`. Linear, unlike /[...]+$/. */
+function trimTrailing(s: string, chars: RegExp): string {
+  let end = s.length;
+  while (end > 0 && chars.test(s[end - 1]!)) end -= 1;
+  return s.slice(0, end);
+}
+
+/**
+ * Same groups as /\(([^)]*)\)/g, found by scanning so that many unclosed "("
+ * cannot make the search quadratic.
+ */
+function parenGroups(s: string): Array<{ start: number; end: number; match: string; inner: string }> {
+  const groups: Array<{ start: number; end: number; match: string; inner: string }> = [];
+  let start = s.indexOf("(");
+  while (start !== -1) {
+    const close = s.indexOf(")", start + 1);
+    if (close === -1) break;
+    groups.push({ start, end: close + 1, match: s.slice(start, close + 1), inner: s.slice(start + 1, close) });
+    start = s.indexOf("(", close + 1);
+  }
+  return groups;
+}
+
+/** Replace every parenthetical with a space. */
+function blankParens(s: string): string {
+  let out = "";
+  let from = 0;
+  for (const group of parenGroups(s)) {
+    out += `${s.slice(from, group.start)} `;
+    from = group.end;
+  }
+  return out + s.slice(from);
+}
 
 /**
  * Strip a leading spec-sheet "Applicator" row label (e.g. "Applicator - ",
@@ -1317,7 +1352,7 @@ export function parseEmbeddedBlend(type: string): EmbeddedBlend | null {
   let m: RegExpExecArray | null;
   while ((m = BLEND_PAIR_RE.exec(text))) {
     const lbs = Number(m[1]);
-    const ingredient = m[2].replace(/[\s,;:.–-]+$/g, "").trim();
+    const ingredient = trimTrailing(m[2], /[\s,;:.–-]/).trim();
     if (!Number.isFinite(lbs) || lbs <= 0 || lbs > 100) continue;
     if (ingredient.length < 3 || !/[A-Za-z]{3}/.test(ingredient)) continue;
     if (firstIdx === null) firstIdx = m.index;
@@ -1873,7 +1908,7 @@ function doughFamilyDistinctiveTokens(name: string): string[] {
   // masa} and falls back to plain "Masa Dough" instead of preferring the
   // more-specific natural variant. Stripping parens gives "Masa Dough,
   // Natural" → {masa, natural} ⊆ {natural, masa} → correct winner.
-  const stripped = name.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+  const stripped = blankParens(name).replace(/\s+/g, " ").trim();
   return specImportNameMatchKey(stripped)
     .split(" ")
     .filter(
@@ -2178,6 +2213,21 @@ export function collectSpecImportCheeseLinkSuggestions(
 }
 
 /**
+ * Text ahead of the last "Mixing Procedure" marker that follows the word
+ * "dough" and a separator, or null when there is none.
+ */
+function textBeforeMixingProcedure(base: string): string | null {
+  const marks = [...base.matchAll(/mixing\s+procedure\b/gi)]
+    .filter((mark) => mark.index > 0 && /[\s\-–—_·,;:]/.test(base[mark.index - 1]!));
+  const doughs = [...base.matchAll(/\bdough\b/gi)].reverse();
+  for (const dough of doughs) {
+    const mark = marks.find((candidate) => candidate.index > dough.index + dough[0].length);
+    if (mark) return trimTrailing(base.slice(0, mark.index), /[\s\-–—_·,;:]/);
+  }
+  return null;
+}
+
+/**
  * Derive the dough FAMILY name from an imported workbook's file name: a dough
  * mixing-procedure workbook is named after its family ("CRB Dough Mixing
  * Procedure - 38.xlsx" → "CRB Dough"). Used as the collapse anchor when the
@@ -2200,10 +2250,10 @@ export function specImportDoughFamilyHintFromFileName(
   // cutting at the first "dough" token collapsed both files onto one hint and
   // combined two distinct families. Fall back to the up-to-"dough" prefix when
   // the file name carries no "Mixing Procedure" marker.
-  const mp = /^(.*\bdough\b.*?)[\s\-–—_·,;:]+mixing\s+procedure\b/i.exec(base);
-  const m = mp ?? /^(.*?\bdough\b)/i.exec(base);
-  if (!m) return null;
-  const hint = m[1]!.replace(/[\s\-_·,;:]+$/g, "").trim();
+  const beforeMarker = textBeforeMixingProcedure(base);
+  const head = beforeMarker ?? /^(.*?\bdough\b)/i.exec(base)?.[1];
+  if (head === undefined) return null;
+  const hint = trimTrailing(head, /[\s\-_·,;:]/).trim();
   // Require a distinctive token besides the generic word "dough" itself —
   // a file named just "Dough Mixing Procedure" carries no family identity.
   const tokens = hint.split(/\s+/).filter(Boolean);
@@ -2591,8 +2641,8 @@ export function parentheticalNameCandidates(name: string): string[] {
     seen.add(ci);
     out.push(t);
   };
-  push(raw.replace(/\([^)]*\)/g, " "));
-  for (const m of raw.matchAll(/\(([^)]*)\)/g)) push(m[1]);
+  push(blankParens(raw));
+  for (const group of parenGroups(raw)) push(group.inner);
   return out;
 }
 
@@ -2710,7 +2760,7 @@ export function cleanSpecCheeseRecipeName(name: string): string {
   if (blend && /[a-z]/i.test(blend.name)) trimmed = blend.name;
   const stripped = trimmed
     .replace(
-      /[\s(\-\u2013\u2014#]+\d+(?:[.,]\d+)?\s*(?:oz|ozs|ounce|ounces|lb|lbs|#)?\)?\s*$/i,
+      /[\s(\-\u2013\u2014#]{1,20}\d{1,8}(?:[.,]\d{1,8})?\s{0,20}(?:oz|ozs|ounce|ounces|lb|lbs|#)?\)?\s{0,20}$/i,
       "",
     )
     .trim();
@@ -2758,13 +2808,19 @@ export function canonicalizeSpecImportCheeseRecipeNames(
 // Stripping them yields the clean pool name ("Aldo's Sauce (made in house)" →
 // "Aldo's Sauce"). A parenthetical that names a DIFFERENT product ("(Mild)")
 // is left alone — only these qualifier shapes are dropped.
-const NAMED_RECIPE_QUALIFIER_PAREN_RE =
-  /^\s*(?:legacy|made[\s-]*in[\s-]*house|in[\s-]*house|house[\s-]*made|home[\s-]*made|ready[\s-]*made|bought|purchased|[^()]*\brecipes?\b[^()]*|[^()]*\bmade[\s-]*in[\s-]*house[^()]*)\s*$/i;
+const NAMED_RECIPE_QUALIFIER_RE =
+  /^(?:legacy|made[\s-]*in[\s-]*house|in[\s-]*house|house[\s-]*made|home[\s-]*made|ready[\s-]*made|bought|purchased)$/i;
+
+function isNamedRecipeQualifier(inner: string): boolean {
+  if (NAMED_RECIPE_QUALIFIER_RE.test(inner.trim())) return true;
+  return !/[()]/.test(inner)
+    && (/\brecipes?\b/i.test(inner) || /\bmade[\s-]{0,20}in[\s-]{0,20}house/i.test(inner));
+}
 
 // Leading pizza-size token on a recipe name segment: `11"`, `7”`, `12 in`,
 // `12-inch`, `16in.` — sizes belong to the die/profile, not the recipe name.
 const LEADING_SIZE_TOKEN_RE =
-  /^\d+(?:[.,]\d+)?\s*(?:"|\u201d|''|\u2033|-?\s*in(?:ch(?:es)?)?\b\.?)\s*/i;
+  /^\d{1,8}(?:[.,]\d{1,8})?\s*(?:"|\u201d|''|\u2033|(?:-\s*)?in(?:ch(?:es)?)?\b\.?)\s*/i;
 
 // Generic wrapper words that mean "this cell is the crust/dough column label,
 // the real recipe name is in the parenthetical": "Parbake Crust (…)".
@@ -2773,9 +2829,9 @@ const GENERIC_CRUST_BASE_RE =
 
 function stripQualifierParens(name: string): string {
   let out = name;
-  for (const m of name.matchAll(/\(([^)]*)\)/g)) {
-    if (NAMED_RECIPE_QUALIFIER_PAREN_RE.test(m[1] ?? "")) {
-      out = out.replace(m[0], " ");
+  for (const group of parenGroups(name)) {
+    if (isNamedRecipeQualifier(group.inner)) {
+      out = out.replace(group.match, " ");
     }
   }
   return out.replace(/\s+/g, " ").trim();
@@ -2813,16 +2869,16 @@ export function cleanSpecSauceName(name: string): string {
 export function cleanSpecDoughName(name: string): string {
   const raw = (name ?? "").replace(/\s+/g, " ").trim();
   if (!raw) return raw;
-  const parens = [...raw.matchAll(/\(([^)]*)\)/g)];
+  const parens = parenGroups(raw);
   if (parens.length) {
-    const base = raw.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+    const base = blankParens(raw).replace(/\s+/g, " ").trim();
     if (GENERIC_CRUST_BASE_RE.test(base)) {
       // Unwrap: recipe name lives in the (first letter-bearing) parenthetical.
       for (const m of parens) {
-        const inner = (m[1] ?? "").trim();
+        const inner = m.inner.trim();
         if (!/[a-z]/i.test(inner)) continue;
         const segs = inner
-          .split(/\s*[-\u2013\u2014]\s*/)
+          .split(/[-\u2013\u2014]/)
           .map((s) => s.trim())
           .filter((s) => s && !/\bdies?\b/i.test(s) && /[a-z]/i.test(s));
         let cleaned = segs.join(" - ").replace(LEADING_SIZE_TOKEN_RE, "").trim();
@@ -2835,8 +2891,9 @@ export function cleanSpecDoughName(name: string): string {
   // Not a generic-crust wrapper: strip sourcing qualifiers + a trailing
   // "- 11" Dies" style die segment.
   let out = stripQualifierParens(raw);
+  const dash = Math.max(out.lastIndexOf("-"), out.lastIndexOf("\u2013"), out.lastIndexOf("\u2014"));
+  if (dash !== -1 && /\bdies?\b/i.test(out.slice(dash + 1))) out = out.slice(0, dash);
   out = out
-    .replace(/\s*[-\u2013\u2014]\s*[^-\u2013\u2014]*\bdies?\b[^-\u2013\u2014]*$/i, "")
     .replace(/\s+/g, " ")
     .trim();
   return out && /[a-z]/i.test(out) ? out : raw;
@@ -3759,10 +3816,8 @@ const DIGIT_GUARDED_ALIAS_KINDS = new Set<string>(["brand", "flavor", "appType",
  */
 export function specNameParenSignature(name: string): string {
   const groups: string[] = [];
-  const re = /\(([^)]*)\)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(name ?? "")) !== null) {
-    const key = specImportNameMatchKey(m[1]);
+  for (const group of parenGroups(name ?? "")) {
+    const key = specImportNameMatchKey(group.inner);
     if (key) groups.push(key);
   }
   return groups.sort().join("|");
@@ -4781,7 +4836,7 @@ export function isCatchAllFlavor(flavor: string, kind: string): boolean {
 /** Matches a stick-applied pep name — a topping applied as whole sticks through
  * the stick applicator: pepperoni ("Pepperoni", "Pep Stick") OR a cheese stick
  * ("Cheese Stick", "Mozzarella Stick"). These are pep TYPES, not recipes. Pure. */
-const STICK_PEP_NAME_RE = /pepp?eroni|pep\s*stick|(?:cheese|mozz\w*)\s*stick/i;
+const STICK_PEP_NAME_RE = /pepp?eroni|pep\s{0,20}stick|(?:cheese|mozz\w{0,40})\s{0,20}stick/i;
 
 /** DICED pepperoni is a topping ingredient (part of a cheese/topping blend), NOT
  * a stick pep type — the ONE pepperoni exception that stays a cheese recipe. Pure. */
@@ -4986,8 +5041,7 @@ export function extractSheetCrustDoughName(
   for (const cell of ctx.cells) {
     const original = cell.original;
     if (!/\(/.test(original)) continue;
-    const base = original
-      .replace(/\([^)]*\)/g, " ")
+    const base = blankParens(original)
       .replace(/\s+/g, " ")
       .trim();
     if (!GENERIC_CRUST_BASE_RE.test(base)) continue;
@@ -5065,7 +5119,7 @@ export function groundProfileFlavor(
 /** Generic trailing words the parse prompt REQUIRES the model to drop from a
  * brand ("Basha's Original Pizzas" -> brand "Basha's Original"). Used both to
  * accept such transforms as grounded and to clean a cell we snap a brand to. */
-const GENERIC_BRAND_TRAILER_RE = /\s+(pizzas?|recipes?|specs?)\s*$/i;
+const GENERIC_BRAND_TRAILER_RE = /\s(pizzas?|recipes?|specs?)\s*$/i;
 
 /** Strip generic trailing words ("Pizzas", "Recipe", "Specs") from a snapped
  * brand candidate, repeatedly, so snapping to a raw header cell returns the

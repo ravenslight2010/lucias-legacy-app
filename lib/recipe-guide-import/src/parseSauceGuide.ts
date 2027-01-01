@@ -67,6 +67,35 @@ function parseFlavors(raw: string): string[] | null {
   return parts.length ? parts : [];
 }
 
+/** The first " at Noz" that leaves at least one character after `from`. */
+function findAmount(line: string, from: number): { before: string; oz: string; end: number } | null {
+  const amount = / at ([\d.]+) ?oz/gi;
+  amount.lastIndex = from + 1;
+  const m = amount.exec(line);
+  return m ? { before: line.slice(from, m.index), oz: m[1]!, end: amount.lastIndex } : null;
+}
+
+/** Split "Brand uses Recipe on|for Flavors at Noz rest". */
+function matchRuleLine(line: string) {
+  const uses = / uses /gi;
+  uses.lastIndex = 1;
+  const u = uses.exec(line);
+  if (!u) return null;
+  const onFor = / (?:on|for) /gi;
+  onFor.lastIndex = uses.lastIndex + 1;
+  const o = onFor.exec(line);
+  if (!o) return null;
+  const amount = findAmount(line, onFor.lastIndex);
+  if (!amount) return null;
+  return {
+    brand: line.slice(0, u.index),
+    recipe: line.slice(u.index + u[0].length, o.index),
+    flavors: amount.before,
+    oz: amount.oz,
+    rest: line.slice(amount.end),
+  };
+}
+
 /**
  * Parse the sauce guide plain text (one rule per non-blank line) into
  * structured rows. Lines that don't match the expected pattern are skipped.
@@ -79,18 +108,15 @@ export function parseSauceGuide(text: string): SauceGuideRow[] {
     if (!line) continue;
 
     // Main pattern: Brand uses Recipe (on|for) Flavors at Noz
-    // The recipe name runs up to the last "(on|for)" before "at \d+oz".
-    // We use a greedy match for the recipe to allow multi-word recipe names.
-    const m = line.match(
-      /^(.+?)\s+uses\s+(.+?)\s+(?:on|for)\s+(.+?)\s+at\s+([\d.]+)\s*oz(.*)?$/i,
-    );
+    // `line` has single spaces, so each keyword is found once, left to right.
+    const m = matchRuleLine(line);
     if (!m) continue;
 
-    const brand = norm(m[1]);
-    const recipeRaw = norm(m[2]);
-    const flavorRaw = norm(m[3]);
-    const oz = parseFloat(m[4]);
-    const remainder = norm(m[5] ?? "");
+    const brand = norm(m.brand);
+    const recipeRaw = norm(m.recipe);
+    const flavorRaw = norm(m.flavors);
+    const oz = parseFloat(m.oz);
+    const remainder = norm(m.rest);
 
     if (!brand || !recipeRaw || !(oz > 0)) continue;
 
@@ -100,11 +126,14 @@ export function parseSauceGuide(text: string): SauceGuideRow[] {
     rows.push({ brand, recipeName, flavors, ozPerPizza: oz, sourceLine: line });
 
     // "and on Flavor at Xoz" / "and for Flavor at Xoz" continuations
-    const andPattern = /\band\s+(?:on|for)\s+(.+?)\s+at\s+([\d.]+)\s*oz/gi;
-    let am: RegExpExecArray | null;
-    while ((am = andPattern.exec(remainder)) !== null) {
-      const fl2 = parseFlavors(norm(am[1]));
-      const oz2 = parseFloat(am[2]);
+    const andPattern = /\band (?:on|for) /gi;
+    let and: RegExpExecArray | null;
+    while ((and = andPattern.exec(remainder)) !== null) {
+      const am = findAmount(remainder, and.index + and[0].length);
+      if (!am) break;
+      andPattern.lastIndex = am.end;
+      const fl2 = parseFlavors(norm(am.before));
+      const oz2 = parseFloat(am.oz);
       if (oz2 > 0) {
         rows.push({
           brand,

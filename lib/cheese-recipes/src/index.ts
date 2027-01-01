@@ -396,7 +396,7 @@ export function specCheeseDraftToRecipe(draft: {
   const slug = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, "");
   return normalizeCheeseRecipe({
     id: slug ? `cheese:spec:${slug}` : name.toLowerCase(),
     name,
@@ -640,7 +640,7 @@ function respecCheeseId(id: string, name: string): string {
   const slug = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, "");
   return slug ? `cheese:spec:${slug}` : id;
 }
 

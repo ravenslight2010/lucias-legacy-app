@@ -140,14 +140,14 @@ function parseNum(s: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-const PER_PIZZA_RE = /per\s*t?\s*pizza/i; // tolerates the "Pert Pizza" typo
+const PER_PIZZA_RE = /per\s{0,20}(?:t\s{0,20})?pizza/i; // tolerates the "Pert Pizza" typo
 const TOTAL_RE = /^total$/;
 
 // Footer / summary labels that are NOT components. Matched on the normalized
 // ingredient-column text (prefix match). Tolerates the sheet's typos
 // ("TOTAL AMOUTN", "#OF MIXES", etc.).
 const STOP_LABEL_RE =
-  /^(max batches|total cases|cases needed|total amount|total amoutn|amount needed|amount of mix|total needed|amount already|amount being|amount drained|pull for mix|#\s*of mixes|per batch|per\s*t?\s*pizza|is prep|pounds|lbs)\b/;
+  /^(max batches|total cases|cases needed|total amount|total amoutn|amount needed|amount of mix|total needed|amount already|amount being|amount drained|pull for mix|#\s*of mixes|per batch|per\s{0,20}(?:t\s{0,20})?pizza|is prep|pounds|lbs)\b/;
 
 // "Pull 3 Days Early" / "PULL OLD MIX 2 DAYS PRIOR" → captures the day count.
 const DAYS_EARLY_RE = /pull\s+(?:old\s+mix\s+)?(\d+)\s+days?\s+(?:early|prior|ahead|before)/i;
@@ -864,7 +864,7 @@ function slug(s: string): string {
   return s
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, "");
 }
 
 /**

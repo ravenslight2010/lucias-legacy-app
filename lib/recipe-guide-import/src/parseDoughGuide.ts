@@ -80,6 +80,17 @@ function splitOnTopLevelCommas(s: string): string[] {
   return parts;
 }
 
+/** Split at the last "=" that follows a ")", scanning rather than backtracking. */
+function splitAtNameEquals(cell: string): { left: string; right: string } | null {
+  if (/[\n\r\u2028\u2029]/.test(cell)) return null;
+  for (let at = cell.lastIndexOf("="); at > 0; at = cell.lastIndexOf("=", at - 1)) {
+    const left = cell.slice(0, at).trimEnd();
+    const right = cell.slice(at + 1);
+    if (left.length > 1 && left.endsWith(")") && right) return { left, right };
+  }
+  return null;
+}
+
 /**
  * Parse the Pizza-to-Dough workbook into structured rows.
  * Accepts an array of SheetGrids; scans every sheet, picks rows that match
@@ -105,11 +116,11 @@ export function parseDoughGuide(grids: ReadonlyArray<SheetGrid>): DoughGuideRow[
       // Strategy: require the left side to end with ")" then tolerate any
       // amount of whitespace around the "=".  This avoids splitting on "="
       // inside a recipe name like "Malted Barley Recipe (Thick)".
-      const splitMatch = cell.match(/^(.+\))\s*=\s*(.+)$/);
-      if (!splitMatch) continue;
+      const split = splitAtNameEquals(cell);
+      if (!split) continue;
 
-      const leftPart = splitMatch[1].trim();
-      const recipeName = splitMatch[2].trim();
+      const leftPart = split.left.trim();
+      const recipeName = split.right.trim();
       if (!recipeName) continue;
 
       // Extract brand and flavor list: "Brand (f1, f2)" or "Brand 7" (all)"
