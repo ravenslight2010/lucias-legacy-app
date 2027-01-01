@@ -205,6 +205,7 @@ async function seedLiveRunsBeforeAppLoad(
   currentIndex = 0,
 ): Promise<void> {
   await page.addInitScript(({ seeds: initSeeds, currentIndex: initCurrentIndex }) => {
+    const now = new Date();
     localStorage.setItem("run-calc-day", JSON.stringify({
       runs: initSeeds.map((seed) => ({
         id: seed.runId,
@@ -213,7 +214,13 @@ async function seedLiveRunsBeforeAppLoad(
         seeded: false,
       })),
       currentIndex: initCurrentIndex,
-      date: new Date().toISOString().slice(0, 10),
+      // Match the browser's local calendar key. ISO conversion shifts the
+      // fixture to tomorrow for browsers west of UTC near midnight.
+      date: [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, "0"),
+        String(now.getDate()).padStart(2, "0"),
+      ].join("-"),
       // Keep a test-local seed ahead of any blank baseline left by a prior
       // authenticated startup. The run is intentionally not a pristine seed,
       // so same-day sync still merges it additively.
@@ -5019,7 +5026,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
     const component1 = `RegCompA_${suffix}`;
     const component2 = `RegCompB_${suffix}`;
     const brand = `Brand_${suffix}`;
-    const today = todayStr();
+    const today = await browserTodayStr(page);
 
     const COMPONENT_1_PER_PIZZA_OZ = 2.0;
     const COMPONENT_2_PER_PIZZA_OZ = 1.0;
