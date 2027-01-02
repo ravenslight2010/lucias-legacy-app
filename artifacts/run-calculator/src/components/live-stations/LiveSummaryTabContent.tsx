@@ -29,11 +29,6 @@ import ManageRunsPanel from "../../components/ManageRunsPanel";
 import ReorderCard from "../../components/ReorderCard";
 import UseFirstCard from "../../components/UseFirstCard";
 import ScheduledRecipeWarningCard from "../../components/ScheduledRecipeWarningCard";
-import ManagerAttentionDialog, {
-  buildManagerAttentionItems,
-  managerAttentionCount,
-  type ManagerAttentionItem,
-} from "../../components/ManagerAttentionDialog";
 import ApplicatorEvidenceReview from "../../components/ApplicatorEvidenceReview";
 import { RecipeShareButtons } from "../../components/RecipeShareButtons";
 import AlertSettingsDialog from "../../components/AlertSettingsDialog";
@@ -45,35 +40,9 @@ import { useFreezerPullItems } from "../../hooks/useFreezerPullItems";
 import { useDropdownScrollKeeper } from "../../hooks/useDropdownScrollKeeper";
 import { useSupervisorPin } from "../../hooks/useSupervisorPin";
 import { updateSupervisorPin } from "../../supervisorPinApi";
-import {
-  buildFreezerPullPlan,
-  isMatchingSurplusProduct,
-  summarizeSurplusForRun,
-  type FreezerSurplusLedger,
-} from "@workspace/freezer-pull";
-import {
-  confirmFreezerSurplus,
-  fetchFreezerSurplus,
-  getFreezerSurplusRemainingMs,
-  replaceFreezerSurplusAllocation,
-} from "../../freezerSurplus";
 import { useMixes } from "../../hooks/useMixes";
 import { useOptimisticMixUpdates } from "../../hooks/useOptimisticMixUpdates";
 import { useIngredients } from "../../hooks/useIngredients";
-import {
-  invalidateMasterDataBootstrap,
-  invalidateMasterDataSlice,
-  setMasterDataSlice,
-  shouldRefreshMasterData,
-} from "../../masterData";
-import {
-  saveIngredients as saveIngredientsRemote,
-  deleteIngredients as deleteIngredientsRemote,
-  mergeIngredientsRemote,
-  mergeCatalogEntriesByName,
-  findOrBuildIngredient,
-} from "../../ingredients";
-import { buildIngredientUniverse, type IngredientCategory } from "@workspace/ingredient-catalog";
 import {
   buildMixPlan,
   OZ_PER_LB,
