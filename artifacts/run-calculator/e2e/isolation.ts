@@ -1,3 +1,4 @@
+import { localDay } from "./localDay";
 import { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import type {
@@ -738,7 +739,7 @@ export class AuthorizedBrowserFixtures {
 
   async seedTodaySync(fixture: TodaySyncFixture): Promise<string> {
     await this.start();
-    const date = fixture.date ?? new Date().toISOString().slice(0, 10);
+    const date = fixture.date ?? localDay();
     const headers = { Cookie: `rc_auth=${fixture.token}` };
     const epochResponse = await this.request.get(
       `${this.apiBase}/api/sync/reset-epoch`,
@@ -793,7 +794,7 @@ export class AuthorizedBrowserFixtures {
   async seedCanonicalTodaySnapshot(fixture: TodaySyncFixture): Promise<string> {
     const connectionString = requireIsolatedTestDatabase("seed canonical browser snapshot");
     await this.start();
-    const date = fixture.date ?? new Date().toISOString().slice(0, 10);
+    const date = fixture.date ?? localDay();
     const dayState = fixture.payload.dayState as JsonRecord | undefined;
     if (!dayState || !Array.isArray(dayState.runs) || "operationalProjection" in fixture.payload) {
       throw new Error("Canonical browser fixture requires a daily run snapshot, without a persisted projection.");
@@ -1061,4 +1062,29 @@ export class AuthorizedBrowserFixtures {
     this.usernames.clear();
     this.roleNames.clear();
   }
+}
+
+/**
+ * A new browser has no remembered data-reset epoch. Once any earlier test has
+ * reset data, the app wipes and reloads shortly after it opens, which destroys
+ * the page under a running check. Call this before the first navigation.
+ */
+export async function rememberResetEpoch(
+  page: import("@playwright/test").Page,
+  apiBase: string,
+  token: string,
+): Promise<void> {
+  const response = await page.request.get(`${apiBase}/api/sync/reset-epoch`, {
+    headers: { Cookie: `rc_auth=${token}` },
+  });
+  if (!response.ok()) {
+    throw new Error(`Reset epoch lookup failed with HTTP ${response.status()}`);
+  }
+  const { epoch } = await response.json() as { epoch: number };
+  await page.addInitScript((current) => {
+    // Opaque initial frames have no storage to write to.
+    if (window.location.origin !== "null") {
+      window.localStorage.setItem("run-calc-reset-epoch", JSON.stringify(current));
+    }
+  }, epoch);
 }

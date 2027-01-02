@@ -1,3 +1,4 @@
+import { facilityDate } from "../lib/facilityTime";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { and, eq, inArray } from "drizzle-orm";
 import {
@@ -30,13 +31,6 @@ const router: IRouter = Router();
 // "manage-inventory" since this is warehouse/inventory master-data.
 
 const MAX_BATCH = 500;
-
-// Server's current date as YYYY-MM-DD, used as a fallback to stamp a section as
-// counted. The due math is calendar-day based (cadence in days), so date
-// granularity is sufficient.
-function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 // Validate a client-supplied "today" as an actual YYYY-MM-DD calendar date (not
 // just the right shape). The clients compute their due list from the LOCAL
@@ -194,7 +188,7 @@ router.post(
     const parsedBody = MarkCycleCountCountedBody.safeParse(req.body ?? {});
     const countedOn =
       (parsedBody.success ? parseLocalDay(parsedBody.data.today) : null) ??
-      todayStr();
+      facilityDate();
 
     try {
       const updated = await db

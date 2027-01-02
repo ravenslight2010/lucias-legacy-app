@@ -1,3 +1,4 @@
+import { facilityDayEnd, facilityDayStart } from "../lib/facilityTime";
 import { and, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import * as z from "zod";
@@ -663,8 +664,8 @@ router.get("/reports/handoff", requireCapability("review-incidents"), async (req
   if (!parsed.success) { res.status(400).json({ error: "A valid production date is required" }); return; }
   const date = parsed.data.date;
   const scope = currentScope();
-  const start = new Date(`${date}T00:00:00.000Z`);
-  const end = new Date(`${date}T23:59:59.999Z`);
+  const start = facilityDayStart(date);
+  const end = facilityDayEnd(date);
   const unavailable = (note: string) => ({ availability: "unavailable" as const, note, itemCount: 0 });
   const sources: ShiftHandoffDigest["sources"] = {
     incidents: unavailable("Incident history is unavailable."),
@@ -853,15 +854,15 @@ router.post(
       db.select().from(qualityChecksTable).where(
         and(
           eq(qualityChecksTable.scope, scope),
-          gte(qualityChecksTable.createdAt, new Date(`${periodStart}T00:00:00Z`)),
-          lte(qualityChecksTable.createdAt, new Date(`${periodEnd}T23:59:59.999Z`)),
+          gte(qualityChecksTable.createdAt, facilityDayStart(periodStart)),
+          lte(qualityChecksTable.createdAt, facilityDayEnd(periodEnd)),
         ),
       ),
       db.select().from(incidentsTable).where(
         and(
           eq(incidentsTable.scope, scope),
-          gte(incidentsTable.createdAt, new Date(`${periodStart}T00:00:00Z`)),
-          lte(incidentsTable.createdAt, new Date(`${periodEnd}T23:59:59.999Z`)),
+          gte(incidentsTable.createdAt, facilityDayStart(periodStart)),
+          lte(incidentsTable.createdAt, facilityDayEnd(periodEnd)),
         ),
       ),
       db.select().from(inventoryItemsTable).where(eq(inventoryItemsTable.scope, scope)),
@@ -884,8 +885,8 @@ router.post(
       const ledgerRows = await db.select().from(inventoryLedgerTable).where(
         and(
           eq(inventoryLedgerTable.scope, scope),
-          gte(inventoryLedgerTable.createdAt, new Date(`${periodStart}T00:00:00Z`)),
-          lte(inventoryLedgerTable.createdAt, new Date(`${periodEnd}T23:59:59.999Z`)),
+          gte(inventoryLedgerTable.createdAt, facilityDayStart(periodStart)),
+          lte(inventoryLedgerTable.createdAt, facilityDayEnd(periodEnd)),
         ),
       );
       historicalInventory = {

@@ -87,7 +87,7 @@ describe("foreground wake sync barrier", () => {
       configurable: true,
       get: () => hidden,
     });
-    vi.setSystemTime(new Date("2026-09-14T23:59:59Z"));
+    vi.setSystemTime(new Date("2026-09-14T23:59:59"));
 
     const yesterday = "2026-09-14";
     const today = "2026-09-15";
@@ -167,7 +167,7 @@ describe("foreground wake sync barrier", () => {
       scheduler.start();
       hidden = true;
       document.dispatchEvent(new Event("visibilitychange"));
-      vi.setSystemTime(new Date("2026-09-15T00:00:02Z"));
+      vi.setSystemTime(new Date("2026-09-15T00:00:02"));
       await act(async () => {
         hidden = false;
         document.dispatchEvent(new Event("visibilitychange"));

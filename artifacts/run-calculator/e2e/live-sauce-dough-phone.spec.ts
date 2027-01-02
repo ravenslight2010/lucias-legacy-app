@@ -7,6 +7,7 @@
  * asserted through the browser.
  */
 
+import { localDay } from "./localDay";
 import { expect, test, type Page } from "@playwright/test";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
 import {
@@ -45,7 +46,7 @@ test.beforeAll(async ({ playwright }) => {
 
 test.beforeEach(async () => {
   await authorizedFixtures.removeTodaySync([
-    new Date().toISOString().slice(0, 10),
+    localDay(),
   ]);
 });
 
@@ -60,7 +61,7 @@ test.afterEach(async ({ request }) => {
 
 test.afterAll(async () => {
   await authorizedFixtures?.cleanup({
-    syncDates: [new Date().toISOString().slice(0, 10)],
+    syncDates: [localDay()],
   });
 });
 
@@ -126,7 +127,7 @@ async function createAuthorizedServerFixture(
     values,
     updatedAt: now,
   });
-  const date = new Date().toISOString().slice(0, 10);
+  const date = localDay();
   await authorizedFixtures.seedCanonicalTodaySnapshot({
     token: auth.token,
     senderId: `frontline-fixture-${username}`,
@@ -291,7 +292,7 @@ async function runAuthoritativeAutoTrackTick(
   nowMs: number,
   options: { rearm?: boolean; startOffsetMs?: number } = {},
 ): Promise<{ builtClaims: number; accepted: number; outcomes: Record<string, number> }> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   const response = await page.request.post(`/api/sync/e2e/auto-track-tick?today=${today}`, {
     data: {
       nowMs,
@@ -430,7 +431,7 @@ test("Sauce stock edits sync to a peer and persist after tab changes and reload"
   await page.getByRole("button", { name: /pause.?run/i }).click();
   await expect(page.getByRole("button", { name: /resume.?run/i })).toBeVisible();
   const readCanonicalPausedAt = async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     const response = await page.request.get(`/api/sync/today?today=${today}`);
     expect(response.ok(), `canonical pause read failed: ${response.status()}`).toBe(true);
     const sync = await response.json() as {
@@ -440,7 +441,7 @@ test("Sauce stock edits sync to a peer and persist after tab changes and reload"
   };
   await expect.poll(readCanonicalPausedAt, { timeout: 8_000 }).toBeGreaterThan(0);
   const readCanonicalSauceStock = async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     const response = await page.request.get(`/api/sync/today?today=${today}`);
     expect(response.ok(), `canonical stock read failed: ${response.status()}`).toBe(true);
     const sync = await response.json() as {
@@ -488,7 +489,7 @@ test("Sauce stock edits sync to a peer and persist after tab changes and reload"
     await peerPage.getByTestId("tab-sauce").click();
     await expect(peerPage.getByTestId("sauce-stock-on-hand")).toContainText(correctedStockText);
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     const response = await page.request.get(`/api/sync/today?today=${today}`);
     expect(response.ok(), `canonical sync read failed: ${response.status()}`).toBe(true);
     const sync = await response.json() as {
@@ -677,7 +678,7 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   await expect(page.getByRole("button", { name: /pause.?run/i })).toBeVisible();
 
   const readCanonicalApp1Values = async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     const response = await page.request.get(`/api/sync/today?today=${today}`);
     expect(response.ok(), `canonical stock read failed: ${response.status()}`).toBe(true);
     const sync = await response.json() as {
@@ -722,7 +723,7 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
   const readCanonicalApp1BatchesMade = async () =>
     (await readCanonicalApp1Values()).app1BatchesMade;
   const app1SectionMatchesCanonical = async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     const response = await page.request.get(`/api/sync/today?today=${today}`);
     if (!response.ok()) return false;
     const sync = await response.json() as {
@@ -744,7 +745,7 @@ test("Frontline App1 batch supply survives off-tab work, adjustment, pause, and 
     );
   };
   const readCanonicalPausedAt = async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     const response = await page.request.get(`/api/sync/today?today=${today}`);
     expect(response.ok(), `canonical pause read failed: ${response.status()}`).toBe(true);
     const sync = await response.json() as {

@@ -295,10 +295,10 @@ async function selectAuditExportRows(
   const conditions: SQL[] = [eq(auditLogsTable.scope, scope)];
   if (query.action) conditions.push(eq(auditLogsTable.action, query.action));
   if (query.startDate) {
-    conditions.push(sql`${auditLogsTable.createdAt} >= ${query.startDate}::timestamp`);
+    conditions.push(sql`${auditLogsTable.createdAt} >= ${query.startDate}::timestamptz`);
   }
   if (query.endDate) {
-    conditions.push(sql`${auditLogsTable.createdAt} <= ${query.endDate}::timestamp`);
+    conditions.push(sql`${auditLogsTable.createdAt} <= ${query.endDate}::timestamptz`);
   }
 
   return db.select({
@@ -444,11 +444,11 @@ router.get(
       if (actionQuery.action) conditions.push(eq(auditLogsTable.action, actionQuery.action));
 
       if (startDate) {
-        conditions.push(sql`${auditLogsTable.createdAt} >= ${startDate}::timestamp`);
+        conditions.push(sql`${auditLogsTable.createdAt} >= ${startDate}::timestamptz`);
       }
 
       if (endDate) {
-        conditions.push(sql`${auditLogsTable.createdAt} <= ${endDate}::timestamp`);
+        conditions.push(sql`${auditLogsTable.createdAt} <= ${endDate}::timestamptz`);
       }
       if (cursor) {
         conditions.push(or(

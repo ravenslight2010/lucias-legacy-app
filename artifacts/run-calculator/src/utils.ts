@@ -135,7 +135,11 @@ export function genId(): string {
 }
 
 export function todayStr(): string {
-  const d = new Date();
+  return localDateStr(new Date());
+}
+
+/** The calendar date where the device is, never the UTC date. */
+export function localDateStr(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 

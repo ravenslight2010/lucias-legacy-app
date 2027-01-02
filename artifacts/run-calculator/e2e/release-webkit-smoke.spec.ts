@@ -6,6 +6,7 @@
  * reconnect recovery, and a manager's authoritative report preview.
  */
 
+import { localDay } from "./localDay";
 import { expect, test, type Page, type Request } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { Client } from "pg";
@@ -260,7 +261,7 @@ test.afterEach(async ({ page }, testInfo) => {
 });
 
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localDay();
 }
 
 async function signUp(page: Page, username: string): Promise<void> {

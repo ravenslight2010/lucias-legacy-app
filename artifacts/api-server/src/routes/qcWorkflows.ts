@@ -13,7 +13,7 @@ import {
   qcWorkflowEventsTable,
   type QcWorkflowEventRow,
 } from "@workspace/db";
-import { facilityDate } from "../lib/facilityTime";
+import { facilityDate, facilityDayEnd, facilityDayStart } from "../lib/facilityTime";
 import {
   evaluateQcComponents,
   resolveQcExpectedComponents,
@@ -1059,9 +1059,12 @@ function numericBrix(value: unknown): number | null {
 function parseDateParam(value: unknown, endOfDay = false): Date | null | undefined {
   if (value === undefined) return null;
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(value)) return undefined;
-  const date = new Date(value.length === 10
-    ? `${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}Z`
-    : value);
+  if (value.length === 10) {
+    // A bare date means that calendar day at the facility, not in UTC.
+    if (Number.isNaN(Date.parse(`${value}T00:00:00.000Z`))) return undefined;
+    return endOfDay ? facilityDayEnd(value) : facilityDayStart(value);
+  }
+  const date = new Date(value);
   return Number.isFinite(date.getTime()) ? date : undefined;
 }
 

@@ -1,3 +1,4 @@
+import { localDay } from "./localDay";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -182,7 +183,7 @@ test("editor-applied recipe revisions have scoped QC review, stale conflict prot
   const apiOrigin = requireLocalFixtureApiOrigin("QC recipe-review synthetic verification");
   requireDedicatedTestDatabase("QC recipe-review synthetic verification");
   const runId = uniqueTestId("recipe-review-run");
-  const date = new Date().toISOString().slice(0, 10);
+  const date = localDay();
   const recipeName = uniqueTestId("Synthetic QC dough");
   const diagnostics: string[] = [];
   const routeFailures: string[] = [];

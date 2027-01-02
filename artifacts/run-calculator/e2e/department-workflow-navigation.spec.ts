@@ -8,6 +8,7 @@
  * shared live-day rows are deleted.
  */
 
+import { localDay } from "./localDay";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
@@ -27,7 +28,7 @@ import { DEFAULT_VALUES } from "../src/types";
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const API_BASE = requireLocalFixtureApiOrigin("department workflow browser check");
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = localDay();
 const testUsernames = new Set<string>();
 let fixtures: AuthorizedBrowserFixtures | undefined;
 

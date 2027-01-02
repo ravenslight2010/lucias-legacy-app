@@ -76,7 +76,8 @@ test("Gold Lab approval metadata lifecycle, authorization, errors, and responsiv
     const mutationRequests: string[] = [];
     page.on("request", (request) => {
       const pathname = new URL(request.url()).pathname;
-      if (request.method() !== "GET" && pathname.startsWith("/api/")) {
+      // Only approval writes matter here; the app posts background diagnostics on its own.
+      if (request.method() !== "GET" && pathname.startsWith("/api/import-gold/")) {
         mutationRequests.push(`${request.method()} ${pathname}`);
       }
     });

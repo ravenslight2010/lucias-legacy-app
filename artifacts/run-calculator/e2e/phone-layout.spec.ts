@@ -1,3 +1,4 @@
+import { localDay } from "./localDay";
 import { test, expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import * as XLSX from "xlsx";
@@ -982,7 +983,7 @@ test.describe("phone layout smoke", () => {
         onboardingSeen: true,
       });
       const runId = uniqueTestId("floor_mode_run");
-      const today = new Date().toISOString().slice(0, 10);
+      const today = localDay();
       const now = Date.now();
       await fixtures.seedTodaySync({
         token: account.token,
@@ -1060,7 +1061,7 @@ test.describe("phone layout smoke", () => {
           .locator("xpath=following-sibling::strong[1]"),
       ).toHaveText("No command receipt");
       await syncStatus.click();
-      const currentTestDate = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+      const currentTestDate = await page.evaluate(() => ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date()));
       const readResetEpochState = async () => {
         const response = await page.request.get(`/api/sync/today?today=${currentTestDate}`);
         if (!response.ok()) return { clientEpoch: -1, serverEpoch: -2, canonicalRevision: -1 };
@@ -2609,7 +2610,7 @@ test.describe("phone layout smoke", () => {
             senderId: uniqueTestId("touch-picker-sender"),
             payload: {
               dayState: {
-                date: new Date().toISOString().slice(0, 10),
+                date: localDay(),
                 runs: [{ id: runId, brand, flavor, casesNeeded: 1, seeded: false }],
                 currentIndex: 0,
                 resetAt: 0,

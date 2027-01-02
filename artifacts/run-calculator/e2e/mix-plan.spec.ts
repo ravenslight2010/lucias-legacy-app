@@ -56,6 +56,7 @@ import { Client } from "pg";
 import {
   AuthorizedBrowserFixtures,
   DEFAULT_MANAGER_CAPABILITIES,
+  rememberResetEpoch,
   requireIsolatedTestDatabase,
 } from "./isolation";
 import {
@@ -138,7 +139,7 @@ async function signUpAndDismissOnboarding(
         localStorage.setItem("run-calc-day", JSON.stringify({
           runs: [{ id: runId, brand: "", flavor: "", seeded: false }],
           currentIndex: 0,
-          date: new Date().toISOString().slice(0, 10),
+          date: ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date()),
           // Today's resetAt is also the server's auth boundary. Keep this
           // same-day fixture at the stable baseline instead of manufacturing a
           // future reset that can invalidate the account's just-issued session.
@@ -547,7 +548,7 @@ async function seedLiveRunsAfterAppLoad(
         seeded: false,
       })),
       currentIndex: initCurrentIndex,
-      date: new Date().toISOString().slice(0, 10),
+      date: ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date()),
       resetAt: 0,
       substitutions: [],
       substitutionLog: [],
@@ -977,6 +978,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         value: account.token,
         url: API_BASE,
       }]);
+      await rememberResetEpoch(page, API_BASE, account.token);
       const emptyDayStartPromise = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&

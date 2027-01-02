@@ -7,6 +7,7 @@
  * and individual failed-write regressions belong to their focused suites.
  */
 
+import { localDay } from "./localDay";
 import { expect, test as baseTest, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { selectCanonicalFixtureRun } from "./canonical-run-selection";
@@ -39,7 +40,7 @@ test.beforeEach(async () => {
   try {
     await db.connect();
     await db.query("DELETE FROM daily_sync WHERE date = $1", [
-      new Date().toISOString().slice(0, 10),
+      localDay(),
     ]);
   } finally {
     await db.end().catch(() => {});
@@ -72,7 +73,7 @@ async function seedPendingRun(page: Page): Promise<string> {
       runs?: Array<Record<string, unknown>>;
       currentIndex?: number;
     };
-    const today = new Date().toISOString().slice(0, 10);
+    const today = ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
     localStorage.setItem(
       dayKey,
       JSON.stringify({
@@ -94,7 +95,7 @@ async function seedPendingRun(page: Page): Promise<string> {
   // trying to mutate React state from the fixture.
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   const epochResponse = await page.request.get("/api/sync/reset-epoch", {
     failOnStatusCode: true,
   });
@@ -188,7 +189,7 @@ async function readCanonicalRun(
   startedAt?: number;
   pausedAt?: number;
 } | undefined> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   const response = await page.request.get(`/api/sync/today?today=${today}`, {
     failOnStatusCode: true,
   });

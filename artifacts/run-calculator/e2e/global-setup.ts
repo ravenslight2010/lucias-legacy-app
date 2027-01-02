@@ -9,6 +9,7 @@
  * operational database.
  */
 
+import { localDay } from "./localDay";
 import type { FullConfig } from "@playwright/test";
 import { Client } from "pg";
 import { requireIsolatedTestDatabase } from "./isolation";
@@ -18,7 +19,7 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
   const client = new Client({ connectionString: url });
   try {
     await client.connect();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     await client.query("DELETE FROM daily_sync WHERE date = $1", [today]);
     // Browser journeys create durable operational fixtures. This setup runs
     // only with requireIsolatedTestDatabase's explicit disposable-test guard,

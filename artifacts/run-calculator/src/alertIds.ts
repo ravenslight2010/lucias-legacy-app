@@ -1,11 +1,13 @@
+import { localDateStr, todayStr } from "./utils";
+
 /** Matches the server's opaque stable alert ID format without exposing run text. */
 export async function stableAlertId(
   runId: string,
   generation: number,
   suffix: string,
-  day: string | Date = new Date(),
+  day: string | Date = todayStr(),
 ): Promise<string> {
-  const date = typeof day === "string" ? day : day.toISOString().slice(0, 10);
+  const date = typeof day === "string" ? day : localDateStr(day);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid alert day.");
   // A scheduled run ID can be reused after reset. Include the canonical start
   // timestamp so the replacement run does not inherit the prior run's receipts.

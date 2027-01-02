@@ -1,3 +1,4 @@
+import { localDay } from "./localDay";
 import { expect, test, type Locator, type Page, type Request, type Route } from "@playwright/test";
 import { Client } from "pg";
 import {
@@ -335,7 +336,7 @@ test.beforeEach(async () => {
     // left by the previous browser/viewport before exercising the idle path.
     const dates = [
       ...new Set([
-        new Date().toISOString().slice(0, 10),
+        localDay(),
         new Date().toLocaleDateString("en-CA"),
       ]),
     ];

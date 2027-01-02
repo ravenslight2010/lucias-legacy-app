@@ -1,3 +1,4 @@
+import { localDateStr, todayStr } from "../utils";
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { exportAuditLogsPdf } from "@workspace/api-client-react";
@@ -70,15 +71,16 @@ function actionLabel(action: string): string {
 function defaultStartDate(): string {
   const d = new Date();
   d.setDate(d.getDate() - 30);
-  return d.toISOString().slice(0, 10);
+  return localDateStr(d);
 }
 function defaultEndDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayStr();
 }
 
 function exportDate(value: string, endOfDay = false): string | undefined {
   if (!value) return undefined;
-  return `${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}Z`;
+  // Date inputs are local calendar days, so send the local day's instants.
+  return new Date(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}`).toISOString();
 }
 
 function pdfDownloadError(error: unknown): string {
@@ -110,8 +112,8 @@ export default function AuditLogCard() {
 
   const params = new URLSearchParams({
     ...(committedAction ? { action: committedAction } : {}),
-    ...(committedStart ? { startDate: committedStart } : {}),
-    ...(committedEnd ? { endDate: committedEnd + "T23:59:59" } : {}),
+    ...(committedStart ? { startDate: exportDate(committedStart)! } : {}),
+    ...(committedEnd ? { endDate: exportDate(committedEnd, true)! } : {}),
     limit: String(Math.min(Math.max(1, committedLimit), 200)),
   });
 

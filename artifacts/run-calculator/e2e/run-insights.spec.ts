@@ -30,6 +30,7 @@
  *   pnpm --filter @workspace/run-calculator exec playwright test run-insights
  */
 
+import { localDay } from "./localDay";
 import { randomUUID } from "node:crypto";
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { Client } from "pg";
@@ -305,7 +306,7 @@ test.beforeAll(async ({ playwright }) => {
 test.afterAll(async () => {
   try {
     await authorizedFixtures?.cleanup({
-      syncDates: [new Date().toISOString().slice(0, 10)],
+      syncDates: [localDay()],
     });
   } finally {
     await db?.end().catch(() => {});
@@ -344,7 +345,7 @@ test.describe("Run Insights — accept, dismiss, follow-up", () => {
     );
     await authorizedFixtures.removeBrandProfiles();
     await authorizedFixtures.removeTodaySync([
-      new Date().toISOString().slice(0, 10),
+      localDay(),
     ]);
   });
 
@@ -356,7 +357,7 @@ test.describe("Run Insights — accept, dismiss, follow-up", () => {
     await db.query("DELETE FROM run_suggestions WHERE brand LIKE 'InsightBrand%_e2e_ri_%'");
     await authorizedFixtures.removeBrandProfiles();
     await authorizedFixtures.removeTodaySync([
-      new Date().toISOString().slice(0, 10),
+      localDay(),
     ]);
   });
 

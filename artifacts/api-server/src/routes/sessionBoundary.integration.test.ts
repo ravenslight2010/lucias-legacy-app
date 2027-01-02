@@ -27,6 +27,7 @@ import express, { type Express } from "express";
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import pg from "pg";
 import { signLegacyTokenForTests } from "../lib/auth";
+import { facilityDate } from "../lib/facilityTime";
 
 // NOTE: do NOT statically import anything that pulls in @workspace/db (e.g.
 // ../lib/sessionBoundary) here — the db pool binds to process.env.DATABASE_URL
@@ -56,21 +57,20 @@ const SCHEDULER = "scheduler-1";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 
+// Ask the server's own calendar (this suite pins FACILITY_TIME_ZONE to UTC), so
+// the rows written here match the row the fence reads whatever the host zone is.
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 function todayStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return facilityDate();
 }
 
 function tomorrowStr(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return facilityDate(Date.now() + DAY_MS);
 }
 
 function yesterdayStr(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return facilityDate(Date.now() - DAY_MS);
 }
 
 beforeAll(async () => {

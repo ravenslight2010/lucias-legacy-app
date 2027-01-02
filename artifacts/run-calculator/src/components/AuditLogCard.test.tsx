@@ -90,15 +90,15 @@ describe("AuditLogCard PDF export", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     const listUrl = new URL(fetchMock.mock.calls[1]?.[0] as string, "http://localhost");
-    expect(listUrl.searchParams.get("startDate")).toBe("2026-01-01");
-    expect(listUrl.searchParams.get("endDate")).toBe("2026-01-02T23:59:59");
+    expect(listUrl.searchParams.get("startDate")).toBe("2026-01-01T06:00:00.000Z");
+    expect(listUrl.searchParams.get("endDate")).toBe("2026-01-03T05:59:59.999Z");
     expect(listUrl.searchParams.get("limit")).toBe("7");
     expect(listUrl.searchParams.get("action")).toBe("role_changed");
 
     await userEvent.click(screen.getByRole("button", { name: "PDF" }));
     await waitFor(() => expect(exportAuditLogsPdf).toHaveBeenCalledWith({
-      startDate: "2026-01-01T00:00:00.000Z",
-      endDate: "2026-01-02T23:59:59.999Z",
+      startDate: "2026-01-01T06:00:00.000Z",
+      endDate: "2026-01-03T05:59:59.999Z",
       limit: 7,
       action: "role_changed",
     }));
@@ -130,8 +130,8 @@ describe("AuditLogCard PDF export", () => {
 
     await waitFor(() => {
       expect(exportAuditLogsPdf).toHaveBeenCalledWith({
-        startDate: `${startDate}T00:00:00.000Z`,
-        endDate: `${endDate}T23:59:59.999Z`,
+        startDate: new Date(`${startDate}T00:00:00.000`).toISOString(),
+        endDate: new Date(`${endDate}T23:59:59.999`).toISOString(),
         limit: 100,
       });
       expect(createObjectURL).toHaveBeenCalledWith(pdf);

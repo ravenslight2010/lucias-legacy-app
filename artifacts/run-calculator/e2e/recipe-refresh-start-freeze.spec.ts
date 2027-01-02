@@ -1,3 +1,4 @@
+import { localDay } from "./localDay";
 import {
   expect,
   test,
@@ -19,7 +20,7 @@ const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const PASSWORD = "TestPass123!";
 const API_BASE =
   process.env.PLAYWRIGHT_BASE_URL ?? `https://${process.env.REPLIT_DEV_DOMAIN}`;
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = localDay();
 const TOMORROW = new Date(Date.parse(`${TODAY}T00:00:00Z`) + 86_400_000)
   .toISOString()
   .slice(0, 10);

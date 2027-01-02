@@ -7,6 +7,7 @@
  * timed Dough pause expires cleanly instead of replaying stale elapsed time.
  */
 
+import { localDay } from "./localDay";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import {
@@ -46,7 +47,7 @@ async function deleteTodaySyncRow(): Promise<void> {
   try {
     await db.connect();
     await db.query("DELETE FROM daily_sync WHERE date = $1", [
-      new Date().toISOString().slice(0, 10),
+      localDay(),
     ]);
   } finally {
     await db.end().catch(() => {});
@@ -273,7 +274,7 @@ async function readCanonicalDoughValues(
   page: Page,
   runId: string,
 ): Promise<{ traysOnLine?: number; batchesReady?: number } | null> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   const response = await page.request.get(`/api/sync/today?today=${today}`);
   if (!response.ok()) return null;
   const body = await response.json() as {
@@ -312,7 +313,7 @@ async function readCanonicalCaseProgress(page: Page, runId: string): Promise<{
     lastExpectedCases?: number;
   } | null;
 } | null> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   const response = await page.request.get(`/api/sync/today?today=${today}`);
   if (!response.ok()) return null;
   const body = await response.json() as {
@@ -417,7 +418,7 @@ async function observeDoughTimerControlEvents(page: Page, runId: string): Promis
 }
 
 async function advanceServerToFirstTrayTick(page: Page): Promise<void> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   type Snapshot = {
     serverTime?: number;
     operationalProjection?: {
@@ -473,7 +474,7 @@ async function advanceServerCaseWhileDoughPaused(page: Page, runId: string): Pro
   }, runId);
   expect(control?.pausedAt, "Dough-only pause must be active before the case tick").toBeGreaterThan(0);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   // Use the authoritative next due boundary as the deterministic test clock.
   // Wall-clock time can pass the short Dough pause while the browser waits for
   // canonical correction evidence, even though the due boundary was inside it.
