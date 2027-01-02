@@ -37,6 +37,52 @@ import "./sync-main-to-replit.test.mjs";
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
 
+function actionInputValues(source, actionName, inputName) {
+  const lines = source.split(/\r?\n/);
+  const values = [];
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const action = lines[index].match(/^(\s*)-\s*uses:\s*([^\s#]+)/);
+    if (!action || !action[2].startsWith(`${actionName}@`)) continue;
+
+    const stepIndent = action[1];
+    let inputCount = 0;
+    for (let next = index + 1; next < lines.length; next += 1) {
+      const nextStep = lines[next].match(/^(\s*)-\s*(?:uses|name|run):/);
+      if (nextStep?.[1] === stepIndent) break;
+
+      const input = lines[next].match(
+        new RegExp(`^\\s+${inputName}:\\s*["']?([^"'#\\s]+)`),
+      );
+      if (input) {
+        values.push(input[1]);
+        inputCount += 1;
+      }
+    }
+    assert.equal(inputCount, 1, `${actionName}: expected one ${inputName} input`);
+  }
+
+  return values;
+}
+
+function assertWorkflowToolVersions(name, source, expectedNodeMajor, expectedPnpmVersion) {
+  for (const version of actionInputValues(source, "actions/setup-node", "node-version")) {
+    assert.match(
+      version,
+      new RegExp(`^${expectedNodeMajor}(?:\\.|$)`),
+      `${name}: Node.js ${version} does not match .nvmrc major ${expectedNodeMajor}`,
+    );
+  }
+
+  for (const version of actionInputValues(source, "pnpm/action-setup", "version")) {
+    assert.equal(
+      version,
+      expectedPnpmVersion,
+      `${name}: pnpm ${version} does not match package.json pin ${expectedPnpmVersion}`,
+    );
+  }
+}
+
 test("branch drift formatting reports local ahead and behind counts", () => {
   assert.deepEqual(parseRevListCounts("3\t7\n"), { leftOnly: 3, rightOnly: 7 });
   assert.equal(
@@ -550,31 +596,57 @@ test("pull requests automatically review dependencies and run Windows installer 
   assert.doesNotMatch(reusableSecurity, /Review pull request dependencies/);
 });
 
-test("the app runtime and shared Node types stay aligned at Node 26", () => {
+test("workflow tool version guard rejects Node.js and pnpm drift", () => {
+  assert.throws(
+    () =>
+      assertWorkflowToolVersions(
+        "fixture.yml",
+        "steps:\n  - uses: actions/setup-node@sha\n    with:\n      node-version: 24",
+        "26",
+        "10.34.10",
+      ),
+    /Node\.js 24 does not match \.nvmrc major 26/,
+  );
+  assert.throws(
+    () =>
+      assertWorkflowToolVersions(
+        "fixture.yml",
+        "steps:\n  - uses: pnpm/action-setup@sha\n    with:\n      version: 10.34.9",
+        "26",
+        "10.34.10",
+      ),
+    /pnpm 10\.34\.9 does not match package\.json pin 10\.34\.10/,
+  );
+});
+
+test("the app runtime and workflow tool versions stay aligned", () => {
   const packageJson = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   const workspace = readFileSync(new URL("../../pnpm-workspace.yaml", import.meta.url), "utf8");
   const repl = readFileSync(new URL("../../.replit", import.meta.url), "utf8");
   const nvmrc = readFileSync(new URL("../../.nvmrc", import.meta.url), "utf8").trim();
+  const runtimeGuide = readFileSync(new URL("../../replit.md", import.meta.url), "utf8");
+  const nodeMajor = /^\d+/.exec(nvmrc)?.[0];
+  const pnpmVersion = /^pnpm@(.+)$/.exec(packageJson.packageManager)?.[1];
 
-  assert.match(packageJson.engines.node, /^>=26$/);
-  assert.match(workspace, /^  '@types\/node': \^26\./m);
-  assert.match(repl, /nodejs-26/);
-  assert.match(nvmrc, /^26\./);
+  assert.ok(nodeMajor, ".nvmrc must contain a Node.js version");
+  assert.ok(pnpmVersion, "package.json must pin pnpm in packageManager");
+  assert.equal(
+    /^>=?(\d+)/.exec(packageJson.engines.node)?.[1],
+    nodeMajor,
+    "package.json Node.js engine must agree with the .nvmrc major",
+  );
+  assert.match(workspace, new RegExp(`^  '@types/node': \\^${nodeMajor}\\.`, "m"));
+  assert.match(repl, new RegExp(`nodejs-${nodeMajor}`));
+  assert.match(
+    runtimeGuide,
+    /runs whichever pnpm\s+Replit provides, which can be an older patch than the pin/s,
+  );
 
-  for (const name of [
-    "ci.yml",
-    "playwright.yml",
-    "security.yml",
-    "production-backup.yml",
-    "readiness.yml",
-    "mobile-platforms.yml",
-    "api-load-workload.yml",
-  ]) {
+  for (const name of readdirSync(workflowDirectory).filter((entry) => entry.endsWith(".yml"))) {
     const source = read(name);
-    assert.match(source, /node-version: 26/, `${name}: Node.js setup must use 26`);
-    assert.doesNotMatch(source, /node-version: 24/, `${name}: stale Node.js 24 setup`);
+    assertWorkflowToolVersions(name, source, nodeMajor, pnpmVersion);
   }
-  assert.match(read("playwright.yml"), /ubuntu24\.04-node26-/);
+  assert.match(read("playwright.yml"), new RegExp(`ubuntu24\\.04-node${nodeMajor}-`));
 });
 
 test("one automatic orchestrator runs all gates on pull requests and main pushes", () => {
