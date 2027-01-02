@@ -49,7 +49,6 @@
  *     --grep 'two live sessions converge through visible retry after an offline wake'
  */
 
-import { localDay } from "./localDay";
 import {
   expect,
   type Browser,
@@ -96,7 +95,7 @@ test.beforeAll(async ({ playwright }) => {
 
 test.afterAll(async () => {
   await authorizedFixtures?.cleanup({
-    syncDates: [localDay()],
+    syncDates: [new Date().toISOString().slice(0, 10)],
   });
 });
 
@@ -465,7 +464,7 @@ async function simulateOnlineWake(page: Page): Promise<void> {
           status: response.status(),
           headers: response.headers(),
         }),
-        expectedDate: requestUrl.searchParams.get("today") ?? localDay(),
+        expectedDate: requestUrl.searchParams.get("today") ?? new Date().toISOString().slice(0, 10),
         requestedSnapshotId: requestSnapshot,
         isCurrent: () => true,
         adoptUnchanged: () => undefined,
@@ -580,7 +579,7 @@ async function mockDateNow(
     const configured = (window as unknown as Record<string, unknown>).__testFixtureDate;
     return typeof configured === "string"
       ? configured
-      : ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+      : new Date().toISOString().slice(0, 10);
   });
   const response = await page.request.post(
     `/api/sync/e2e/auto-track-tick?today=${fixtureDate}`,
@@ -614,7 +613,7 @@ async function tickServerWithoutAdvancingBrowserClock(
     const configured = (window as unknown as Record<string, unknown>).__testFixtureDate;
     return typeof configured === "string"
       ? configured
-      : ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+      : new Date().toISOString().slice(0, 10);
   });
   const response = await page.request.post(
     `/api/sync/e2e/auto-track-tick?today=${fixtureDate}`,
@@ -1069,7 +1068,7 @@ async function readLiveRunSnapshot(page: Page): Promise<{
     const configured = (window as unknown as Record<string, unknown>).__testFixtureDate;
     const today = typeof configured === "string"
       ? configured
-      : ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+      : new Date().toISOString().slice(0, 10);
     const response = await fetch(`/api/sync/today?today=${today}`, {
       cache: "no-store",
     });
@@ -1268,7 +1267,7 @@ async function readLiveRunMeta(page: Page): Promise<{
     const configured = (window as unknown as Record<string, unknown>).__testFixtureDate;
     const today = typeof configured === "string"
       ? configured
-      : ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+      : new Date().toISOString().slice(0, 10);
     const response = await fetch(`/api/sync/today?today=${today}`, {
       cache: "no-store",
     });
@@ -1478,7 +1477,7 @@ async function setupAndStartRun(
     password: "TestPass123!",
     capabilities,
   });
-  const seedDate = localDay();
+  const seedDate = new Date().toISOString().slice(0, 10);
   await authorizedFixtures.seedTodaySync({
     token: account.token,
     senderId: `fixture:${username}`,
@@ -1639,7 +1638,7 @@ async function setupAndStartRun(
   // Arm the server-owned wall-clock channels at the exact run start. Later
   // mocked wake times invoke the same authoritative tick path and SSE update
   // used in production instead of relying on retired browser-side mutations.
-  const fixtureDate = localDay(new Date(canonicalStartedAt));
+  const fixtureDate = new Date(canonicalStartedAt).toISOString().slice(0, 10);
   const tick = await page.request.post(`/api/sync/e2e/auto-track-tick?today=${fixtureDate}`, {
     data: { nowMs: canonicalStartedAt, rearm: true },
   });
@@ -1700,7 +1699,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
    */
   test.beforeEach(async () => {
     await authorizedFixtures.removeTodaySync([
-      localDay(),
+      new Date().toISOString().slice(0, 10),
     ]);
   });
 
@@ -1931,7 +1930,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await page.setViewportSize({ width: 390, height: 844 });
       const safeBaseMs = await setupAndStartRun(page);
       const lineHistoryStartOffsetMs = 10 * 60_000;
-      const fixtureDate = localDay(new Date(safeBaseMs));
+      const fixtureDate = new Date(safeBaseMs).toISOString().slice(0, 10);
       const offsetStartResponse = await page.request.post(
         `/api/sync/e2e/auto-track-tick?today=${fixtureDate}`,
         {
@@ -2110,7 +2109,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await mockDateNow(page, drainAt, { tick: false });
       await simulateWake(page);
       const drainTick = await page.request.post(
-        `/api/sync/e2e/auto-track-tick?today=${localDay(new Date(safeBaseMs))}`,
+        `/api/sync/e2e/auto-track-tick?today=${new Date(safeBaseMs).toISOString().slice(0, 10)}`,
         { data: { nowMs: drainAt } },
       );
       expect(drainTick.ok(), `authoritative drain tick failed: ${drainTick.status()}`).toBe(true);
@@ -4833,7 +4832,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await page.waitForFunction(
         async () => {
           const response = await fetch(
-            `/api/sync/today?today=${((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date())}`,
+            `/api/sync/today?today=${new Date().toISOString().slice(0, 10)}`,
             {
               cache: "no-store",
             },
@@ -4921,7 +4920,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await sleepingPage.waitForTimeout(5_500);
       const sharedStillStopped = await page.evaluate(async () => {
         const res = await fetch(
-          `/api/sync/today?today=${((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date())}`,
+          `/api/sync/today?today=${new Date().toISOString().slice(0, 10)}`,
           {
             cache: "no-store",
           },
@@ -4957,7 +4956,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         .waitFor({ state: "visible", timeout: 15_000 });
       const stoppedAfterReload = await sleepingPage.evaluate(async () => {
         const res = await fetch(
-          `/api/sync/today?today=${((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date())}`,
+          `/api/sync/today?today=${new Date().toISOString().slice(0, 10)}`,
           {
             cache: "no-store",
           },
@@ -5173,7 +5172,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     );
     await simulateScreenOff(page);
     const elapsedFixture = await page.request.post(
-      `/api/sync/e2e/auto-track-tick?today=${localDay(new Date(baselineAt))}`,
+      `/api/sync/e2e/auto-track-tick?today=${new Date(baselineAt).toISOString().slice(0, 10)}`,
       { data: { nowMs: baselineAt, startOffsetMs, rearm: true } },
     );
     expect(
@@ -5230,7 +5229,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         .poll(
           async () => {
             const snapshot = await page.evaluate(async () => {
-            const today = ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+            const today = new Date().toISOString().slice(0, 10);
             const response = await fetch(`/api/sync/today?today=${today}`, {
               cache: "no-store",
             });
@@ -5317,7 +5316,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     }
     const canonicalRunId = await page.evaluate(async () => {
       const response = await fetch(
-        `/api/sync/today?today=${((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date())}`,
+        `/api/sync/today?today=${new Date().toISOString().slice(0, 10)}`,
         { cache: "no-store" },
       );
       const body = (await response.json()) as {
@@ -5477,7 +5476,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     });
 
     const resumedPackaging = await page.evaluate(async (runId) => {
-      const today = ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+      const today = new Date().toISOString().slice(0, 10);
       const response = await fetch(`/api/sync/today?today=${today}`, {
         cache: "no-store",
       });
@@ -5570,7 +5569,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     dueNowMs = Date.now();
     const readAfterDueBeat = async () => page.evaluate(async (runId) => {
       const response = await fetch(
-        `/api/sync/today?today=${((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date())}`,
+        `/api/sync/today?today=${new Date().toISOString().slice(0, 10)}`,
         { cache: "no-store" },
       );
       if (!response.ok) throw new Error(`canonical due read failed: ${response.status}`);
@@ -5618,7 +5617,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       const configured = (window as unknown as Record<string, unknown>).__testFixtureDate;
       return typeof configured === "string"
         ? configured
-        : ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+        : new Date().toISOString().slice(0, 10);
     });
     const firstNextCaseDueMs = Number(clientCaseClaim?.stateNextDueAt ?? 0);
     expect(
@@ -6163,7 +6162,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         string,
         { skidsCompleted?: number; casesOnCurrentSkid?: number }
       >;
-      const today = ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+      const today = new Date().toISOString().slice(0, 10);
       const response = await fetch(`/api/sync/today?today=${today}`, {
         cache: "no-store",
       });
@@ -6228,7 +6227,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await page.getByTestId("pause-run").click();
     await expect(page.getByTestId("resume-run")).toBeVisible();
     await page.waitForFunction(async (id) => {
-      const today = ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+      const today = new Date().toISOString().slice(0, 10);
       const response = await fetch(`/api/sync/today?today=${today}`, { cache: "no-store" });
       if (!response.ok) return false;
       const sync = await response.json() as {
@@ -6248,7 +6247,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
 
     const initial = await page.waitForFunction(
       async (id) => {
-        const today = ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+        const today = new Date().toISOString().slice(0, 10);
         const response = await fetch(`/api/sync/today?today=${today}`, {
           cache: "no-store",
         });
@@ -6413,7 +6412,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
         .poll(
           async () =>
             page.evaluate(async (id) => {
-              const today = ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+              const today = new Date().toISOString().slice(0, 10);
               const response = await fetch(`/api/sync/today?today=${today}`, {
                 cache: "no-store",
               });
@@ -6501,7 +6500,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // register are durably stored before the second active browser joins.
     await page.waitForFunction(
       async () => {
-        const today = ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+        const today = new Date().toISOString().slice(0, 10);
         const response = await fetch(`/api/sync/today?today=${today}`);
         const body = (await response.json()) as {
           packagingProgress?: Record<string, { casesOnCurrentSkid?: number }>;
@@ -6571,7 +6570,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       // We later replay this as its unaware automatic tick with a newer
       // whole-run timestamp; the older correction generation must still lose.
       const staleSnapshot = await peerPage.evaluate(async () => {
-        const today = ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+        const today = new Date().toISOString().slice(0, 10);
         const response = await fetch(`/api/sync/today?today=${today}`);
         return (await response.json()) as {
           dayState?: { currentRunId?: string; runs?: Array<{ id?: string }> };
@@ -6700,7 +6699,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
 
           const epochResponse = await fetch("/api/sync/reset-epoch");
           const { epoch } = (await epochResponse.json()) as { epoch: number };
-          const today = ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+          const today = new Date().toISOString().slice(0, 10);
           const response = await fetch(
             `/api/sync/today?today=${today}&epoch=${epoch}`,
             {
@@ -6759,7 +6758,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
 
       const serverState = await page.evaluate(
         async ({ id }) => {
-          const today = ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date());
+          const today = new Date().toISOString().slice(0, 10);
           const response = await fetch(`/api/sync/today?today=${today}`);
           const body = (await response.json()) as {
             runValues?: Record<

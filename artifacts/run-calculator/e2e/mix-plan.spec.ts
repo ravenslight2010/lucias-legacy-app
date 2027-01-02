@@ -56,6 +56,7 @@ import { Client } from "pg";
 import {
   AuthorizedBrowserFixtures,
   DEFAULT_MANAGER_CAPABILITIES,
+  rememberResetEpoch,
   requireIsolatedTestDatabase,
 } from "./isolation";
 import {
@@ -977,6 +978,7 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
         value: account.token,
         url: API_BASE,
       }]);
+      await rememberResetEpoch(page, API_BASE, account.token);
       const emptyDayStartPromise = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&

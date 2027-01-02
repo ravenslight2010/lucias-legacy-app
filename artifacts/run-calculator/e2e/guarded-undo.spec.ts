@@ -99,7 +99,7 @@ async function getBrands(page: Page): Promise<string[]> {
   return Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : [];
 }
 
-function utcToday(): string {
+function localToday(): string {
   return localDay();
 }
 
@@ -398,14 +398,14 @@ test("guarded server Undo, legacy evidence, access, pagination, and responsive c
   const sourceName = uniqueTestId(`${projectFixture}_source`);
   const targetName = uniqueTestId(`${projectFixture}_target`);
   const renamedTarget = uniqueTestId(`${projectFixture}_renamed`);
-  const accountPrefix = testInfo.project.name.replace(/[^a-z0-9]/giu, "").slice(0, 20);
+  const accountPrefix = testInfo.project.name.replace(/[^a-z0-9]/giu, "").slice(0, 10);
   const accountName = (role: string) => uniqueTestId(`undo_${accountPrefix}_${role}`);
   const managerA = accountName("manager_a");
   const managerB = accountName("manager_b");
   const staff = accountName("staff");
   const screenshots = join("generated-artifacts", "guarded-undo-browser", testInfo.project.name);
   await mkdir(screenshots, { recursive: true });
-  const liveDate = utcToday();
+  const liveDate = localToday();
   const liveRunId = uniqueTestId("guardedlive");
 
   const contextB = await browser.newContext({

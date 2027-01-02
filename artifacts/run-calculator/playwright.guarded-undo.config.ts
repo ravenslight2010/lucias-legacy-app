@@ -26,7 +26,7 @@ export default defineConfig({
       process.env.PLAYWRIGHT_BASE_URL ?? `https://${process.env.REPLIT_DEV_DOMAIN}`,
     ),
     headless: true,
-    timezoneId: "UTC",
+    timezoneId: "America/Chicago",
     serviceWorkers: "block",
     trace: "off",
     screenshot: "off",

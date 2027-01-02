@@ -1063,3 +1063,28 @@ export class AuthorizedBrowserFixtures {
     this.roleNames.clear();
   }
 }
+
+/**
+ * A new browser has no remembered data-reset epoch. Once any earlier test has
+ * reset data, the app wipes and reloads shortly after it opens, which destroys
+ * the page under a running check. Call this before the first navigation.
+ */
+export async function rememberResetEpoch(
+  page: import("@playwright/test").Page,
+  apiBase: string,
+  token: string,
+): Promise<void> {
+  const response = await page.request.get(`${apiBase}/api/sync/reset-epoch`, {
+    headers: { Cookie: `rc_auth=${token}` },
+  });
+  if (!response.ok()) {
+    throw new Error(`Reset epoch lookup failed with HTTP ${response.status()}`);
+  }
+  const { epoch } = await response.json() as { epoch: number };
+  await page.addInitScript((current) => {
+    // Opaque initial frames have no storage to write to.
+    if (window.location.origin !== "null") {
+      window.localStorage.setItem("run-calc-reset-epoch", JSON.stringify(current));
+    }
+  }, epoch);
+}

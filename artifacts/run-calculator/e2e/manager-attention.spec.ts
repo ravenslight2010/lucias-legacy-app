@@ -6,6 +6,7 @@ import { Client } from "pg";
 import {
   AuthorizedBrowserFixtures,
   DEFAULT_MANAGER_CAPABILITIES,
+  rememberResetEpoch,
   requireIsolatedTestDatabase,
   uniqueTestId,
 } from "./isolation";
@@ -110,6 +111,8 @@ test("manager-attention header and More-menu badges meet small-text contrast", a
         body: JSON.stringify({ count: 1 }),
       }));
     await page.context().addCookies([{ name: "rc_auth", value: account.token, url: API_BASE }]);
+
+    await rememberResetEpoch(page, API_BASE, account.token);
 
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
