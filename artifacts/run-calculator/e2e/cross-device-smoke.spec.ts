@@ -34,7 +34,7 @@ function uid(): string {
 }
 
 test.beforeEach(async () => {
-  const url = requireIsolatedTestDatabase("cross-device smoke beforeEach");
+  requireIsolatedTestDatabase("cross-device smoke beforeEach");
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   try {
     await db.connect();
@@ -199,14 +199,6 @@ async function readCanonicalRun(
   };
   return body.dayState?.runs?.find((run) => run.id === runId);
 }
-async function dismissPauseDecision(page: Page): Promise<void> {
-  const noButton = page.getByTestId("pause-stop-tunnel-no");
-  // The decision prompt is intentionally short-lived and may resolve to its
-  // safe default while the page is re-rendering. The persisted pausedAt check
-  // below is the authoritative assertion; a disappearing prompt is harmless.
-  await noButton.click({ timeout: 1_000 }).catch(() => {});
-}
-
 test("staff lifecycle recovers across desktop and phone layouts", async ({
   page,
 }) => {

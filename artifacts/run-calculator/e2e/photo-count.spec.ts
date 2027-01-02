@@ -15,8 +15,6 @@ import {
   requireIsolatedTestDatabase,
   uniqueTestId,
 } from "./isolation";
-import { signUpAndHandleOnboarding } from "./onboarding";
-
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";
 const API_BASE =
@@ -24,15 +22,6 @@ const API_BASE =
 const PRODUCT = `Photo Count Product ${uniqueTestId("photo")}`;
 const UNIT = "cases";
 const testUsernames = new Set<string>();
-
-async function signUp(page: Page, username: string): Promise<void> {
-  await signUpAndHandleOnboarding(page, username, PASSWORD, {
-    signupCode: SIGNUP_CODE,
-    afterSignUp: async (currentPage) => {
-      await currentPage.keyboard.press("Escape");
-    },
-  });
-}
 
 async function createManager(
   request: APIRequestContext,

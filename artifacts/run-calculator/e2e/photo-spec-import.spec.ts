@@ -129,16 +129,6 @@ async function signUp(page: Page, username: string): Promise<void> {
   });
 }
 
-async function signIn(page: Page, username: string): Promise<void> {
-  await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
-  await page.locator("#username").waitFor({ state: "visible", timeout: 20_000 });
-  await page.locator("#username").fill(username);
-  await page.locator("#password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByTestId("tab-run").waitFor({ state: "attached", timeout: 25_000 });
-  await dismissWelcome(page);
-}
-
 async function reloadAsManager(page: Page): Promise<void> {
   // The sign-up session remains valid while the fixture promotes its user in
   // the database. Reloading re-reads /api/me with that same session, avoiding

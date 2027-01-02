@@ -155,7 +155,6 @@ test("Packaging correction and acknowledged Resume converge across tabs, reload 
     const resumed = await canonical(b, date);
     expect(resumed.packagingProgress[runId].correctionGeneration).toBe(progress.correctionGeneration);
     expect(resumed.runValues[runId].casesOnCurrentSkid).toBe(progress.casesOnCurrentSkid);
-    const resumeAcknowledgedAt = Date.now();
     try {
       await expect.poll(async () => Number(await b.getByTestId("text-casesOnCurrentSkid").textContent()), {
         // The canonical server worker is scheduled every 15 seconds and this

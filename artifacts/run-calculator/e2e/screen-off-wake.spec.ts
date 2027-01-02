@@ -61,7 +61,6 @@ import { doughContinuationEvidence, type AcceptedDoughClaim } from "./dough-cont
 import { consumeForegroundRecoveryResponse } from "../src/foregroundRecoveryResponse";
 import { testForRoutedTransport } from "./routed-transport-fixture";
 import {
-  computeCasesInFreezer,
   computeCasesOnLine,
 } from "@workspace/inventory-math";
 import {
@@ -872,24 +871,6 @@ async function installOperationalProjectionOverride(
         .__testOperationalProjection = value;
     }, nextProjection);
   };
-}
-
-/**
- * Restore the original Date object.
- * Call this only at the very end of a test (or not at all — each test uses
- * an isolated page context that is closed after the test).  Never call this
- * mid-test: restoring real time can make `Date.now()` jump past midnight and
- * trigger the daily auth reset, logging the user out.
- */
-async function restoreDate(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const w = window as unknown as Record<string, unknown>;
-    const orig = w.__origDate as typeof Date | undefined;
-    if (orig) {
-      window.Date = orig;
-      w.__testDateProxyInstalled = false;
-    }
-  });
 }
 
 // ── assertion helpers ─────────────────────────────────────────────────────────
@@ -1726,7 +1707,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
   //
   //  If the old 2-case-per-tick cap were still present, delta would be 2.
   //
-  //  restoreDate() is NOT called mid-test: restoring real time would make
+  //  The fake clock stays installed for the entire test: restoring real time would make
   //  Date.now() jump to the actual wall clock (potentially past midnight),
   //  triggering the daily auth reset and navigating to the sign-in page.
   //  Each test has its own page context which is closed after the test.
@@ -1745,7 +1726,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     await mockDateNow(page, safeBaseMs + 15 * 60_000);
     await simulateOnlineWake(page);
     await waitForCaseCounterChange(page, 0, 8_000);
-    // Do NOT restoreDate here — see comment above.
+    // Do not restore real time here; see the midnight-safety note above.
 
     const casesBaseline = await readCaseTotal(page);
     expect(
@@ -1781,7 +1762,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
   //  `(runStatus === "running" || drainActive)` — paused satisfies neither,
   //  so the effect exits before writing to skidsCompleted/casesOnCurrentSkid.
   //
-  //  Same midnight-safety approach as Test A (no mid-test restoreDate).
+  //  Same midnight-safety approach as Test A; keep the fake clock installed.
   // ──────────────────────────────────────────────────────────────────────────
   test("B. paused run: counter stays frozen after screen-off + wake", async ({
     page,
@@ -1810,7 +1791,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     // ── Screen-off + clock advance + wake while paused ──────────────────
     // useAutoTrack.ts guard: `(runStatus === "running" || drainActive)`
     // Paused → neither true → early return → no write to case counter.
-    // Do NOT call restoreDate here (see Test A comment on midnight safety).
+    // Do not restore real time here (see Test A's midnight-safety note).
     await simulateScreenOff(page);
     await mockDateNow(page, safeBaseMs + 20 * 60_000);
     await simulateOnlineWake(page);
@@ -2142,11 +2123,6 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
       await page.setViewportSize({ width: 390, height: 844 });
       const setOperationalProjection = await installOperationalProjectionOverride(page);
       const safeBaseMs = await setupAndStartRun(page);
-      const occupancy = {
-        ppm: 60,
-        pizzasPerCase: 6,
-        freezerTimeMin: 5,
-      };
       const requestedPauseAt = safeBaseMs + 2 * 60_000;
       const pausedCheckAt = safeBaseMs + 12 * 60_000;
 
@@ -6841,7 +6817,7 @@ test.describe("screen-off / wake — case counter lifecycle", () => {
     browser,
   }: { page: Page; browser: Browser }, testInfo) => {
     test.slow();
-    const safeBaseMs = await setupAndStartRun(
+    await setupAndStartRun(
       page,
       "10",
       DEFAULT_MANAGER_CAPABILITIES,

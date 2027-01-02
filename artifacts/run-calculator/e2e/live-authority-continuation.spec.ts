@@ -36,8 +36,6 @@ const API_TIMEOUT = 10_000;
 const selectedContinuation = process.env.LIVE_AUTHORITY_CASE
   ? selectLiveAuthorityContinuationCase(process.env.LIVE_AUTHORITY_CASE)
   : undefined;
-const OFFLINE_NOTICE =
-  /Your (?:local change is retained on this device\. It is not shared until the server acknowledges it|latest changes are retained on this device, but the server has not acknowledged them)/i;
 
 function nanoid(size = 18): string {
   const alphabet = "useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_G5";

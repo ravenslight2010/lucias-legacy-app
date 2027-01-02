@@ -30,12 +30,62 @@ import {
   parseRevListCounts,
 } from "./check-branch-drift.mjs";
 import { renderBrandedChromeSummary } from "./report-branded-chrome.mjs";
+import {
+  renderLowDependencyRiskSummary,
+  runDependencyAudit,
+} from "./report-low-dependency-risks.mjs";
 import { renderPlaywrightMobileSummary } from "./report-playwright-mobile.mjs";
 import { startWindowsBrowserPostgresCluster } from "./start-windows-browser-postgres.mjs";
 import "./sync-main-to-replit.test.mjs";
 
 const workflowDirectory = new URL("../../.github/workflows/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, workflowDirectory), "utf8");
+
+function actionInputValues(source, actionName, inputName) {
+  const lines = source.split(/\r?\n/);
+  const values = [];
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const action = lines[index].match(/^(\s*)-\s*uses:\s*([^\s#]+)/);
+    if (!action || !action[2].startsWith(`${actionName}@`)) continue;
+
+    const stepIndent = action[1];
+    let inputCount = 0;
+    for (let next = index + 1; next < lines.length; next += 1) {
+      const nextStep = lines[next].match(/^(\s*)-\s*(?:uses|name|run):/);
+      if (nextStep?.[1] === stepIndent) break;
+
+      const input = lines[next].match(
+        new RegExp(`^\\s+${inputName}:\\s*["']?([^"'#\\s]+)`),
+      );
+      if (input) {
+        values.push(input[1]);
+        inputCount += 1;
+      }
+    }
+    assert.equal(inputCount, 1, `${actionName}: expected one ${inputName} input`);
+  }
+
+  return values;
+}
+
+function assertWorkflowToolVersions(name, source, expectedNodeMajor, expectedPnpmVersion) {
+  for (const version of actionInputValues(source, "actions/setup-node", "node-version")) {
+    assert.match(
+      version,
+      new RegExp(`^${expectedNodeMajor}(?:\\.|$)`),
+      `${name}: Node.js ${version} does not match .nvmrc major ${expectedNodeMajor}`,
+    );
+  }
+
+  for (const version of actionInputValues(source, "pnpm/action-setup", "version")) {
+    assert.equal(
+      version,
+      expectedPnpmVersion,
+      `${name}: pnpm ${version} does not match package.json pin ${expectedPnpmVersion}`,
+    );
+  }
+}
 
 test("branch drift formatting reports local ahead and behind counts", () => {
   assert.deepEqual(parseRevListCounts("3\t7\n"), { leftOnly: 3, rightOnly: 7 });
@@ -48,6 +98,133 @@ test("branch drift formatting reports local ahead and behind counts", () => {
     }),
     "local main ahead: 3; behind: 7 (origin/main)",
   );
+});
+
+test("low dependency risk summary reports only low advisories and affected paths", () => {
+  const summary = renderLowDependencyRiskSummary({
+    advisories: {
+      "101": {
+        severity: "low",
+        module_name: "low-package",
+        findings: [{ paths: ["app>low-package", "worker>low-package"] }],
+        fixAvailable: { name: "low-package", version: "1.2.3" },
+        title: "Unrelated advisory details",
+        url: "https://example.test/advisory",
+      },
+      "202": {
+        severity: "moderate",
+        module_name: "moderate-package",
+        findings: [{ paths: ["app>moderate-package"] }],
+      },
+    },
+    vulnerabilities: {
+      "new-format-package": {
+        severity: "low",
+        nodes: ["node_modules/workspace/node_modules/new-format-package"],
+      },
+    },
+    metadata: { registry: "private-registry.example", token: "must-not-appear" },
+  });
+
+  assert.match(summary, /`low-package` — `app>low-package`/);
+  assert.match(summary, /`low-package` — `worker>low-package`/);
+  assert.match(summary, /`app>low-package` \(fixed in `1\.2\.3`\)/);
+  assert.match(summary, /`new-format-package` — `node_modules\/workspace\/node_modules\/new-format-package`/);
+  assert.doesNotMatch(summary, /moderate-package|Unrelated advisory|example\.test|private-registry|must-not-appear/);
+});
+
+test("low dependency risk summary omits missing, ranged, or conflicting fixed versions", () => {
+  const summary = renderLowDependencyRiskSummary({
+    advisories: {
+      missing: {
+        severity: "low",
+        module_name: "missing-fix",
+        paths: ["app>missing-fix"],
+      },
+      ranged: {
+        severity: "low",
+        module_name: "ranged-fix",
+        paths: ["app>ranged-fix"],
+        fixAvailable: { version: ">=2.0.0" },
+        patched_versions: ">=2.0.0",
+      },
+      first: {
+        severity: "low",
+        module_name: "conflicting-fix",
+        paths: ["app>conflicting-fix"],
+        fixAvailable: { version: "1.2.3" },
+      },
+      second: {
+        severity: "low",
+        module_name: "conflicting-fix",
+        paths: ["app>conflicting-fix"],
+        fixAvailable: { version: "2.0.0" },
+      },
+    },
+  });
+
+  assert.match(summary, /`missing-fix` — `app>missing-fix`/);
+  assert.match(summary, /`ranged-fix` — `app>ranged-fix`/);
+  assert.match(summary, /`conflicting-fix` — `app>conflicting-fix`/);
+  assert.doesNotMatch(summary, /fixed in|>=2\.0\.0|patched_versions/);
+});
+
+test("low dependency risk summary clearly reports an empty advisory list", () => {
+  assert.equal(
+    renderLowDependencyRiskSummary({ advisories: {}, vulnerabilities: {} }),
+    "## Low-severity dependency advisories\n\nNo low-severity dependency advisories found.\n",
+  );
+});
+
+test("dependency audit appends its filtered summary and preserves the audit exit status", () => {
+  const temporaryDirectory = mkdtempSync(join(tmpdir(), "low-dependency-risk-summary-"));
+  const summaryPath = join(temporaryDirectory, "summary.md");
+  const output = [];
+  const calls = [];
+
+  try {
+    const exitCode = runDependencyAudit({
+      env: { GITHUB_STEP_SUMMARY: summaryPath },
+      spawn(command, args, options) {
+        calls.push({ command, args, options });
+        return {
+          status: 1,
+          stdout: JSON.stringify({
+            advisories: {
+              "303": {
+                severity: "low",
+                module_name: "sample-package",
+                findings: [{ paths: ["app>sample-package"] }],
+              },
+            },
+          }),
+        };
+      },
+      write: (text) => output.push(text),
+    });
+
+    assert.equal(exitCode, 1);
+    assert.deepEqual(calls[0].args, ["audit", "--json", "--audit-level=moderate"]);
+    assert.equal(calls[0].options.encoding, "utf8");
+    assert.match(output.join(""), /`sample-package` — `app>sample-package`/);
+    assert.equal(
+      readFileSync(summaryPath, "utf8"),
+      "## Low-severity dependency advisories\n\n- `sample-package` — `app>sample-package`\n\n",
+    );
+  } finally {
+    rmSync(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test("security workflow writes the low dependency summary while retaining its moderate threshold", () => {
+  const source = read("security.yml");
+  const reporter = readFileSync(
+    new URL("./report-low-dependency-risks.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /node scripts\/src\/report-low-dependency-risks\.mjs/);
+  assert.match(reporter, /audit", "--json", "--audit-level=moderate/);
+  assert.match(reporter, /GITHUB_STEP_SUMMARY/);
 });
 
 test("branch drift check fails clearly when a required ref is missing", () => {
@@ -516,8 +693,9 @@ test("pull requests automatically review dependencies and run Windows installer 
   );
 
   assert.match(dependencyReview, /pull_request:\s*\n\s+branches: \["main"\]/);
+  assert.match(dependencyReview, /permissions:\s*\n\s+contents: read\s*\n\s+pull-requests: read/);
   assert.match(dependencyReview, /actions\/dependency-review-action@[a-f0-9]{40}/);
-  assert.match(dependencyReview, /fail-on-severity: high/);
+  assert.match(dependencyReview, /fail-on-severity: moderate/);
   assert.match(dependencyReview, /cancel-in-progress: true/);
 
   assert.match(installerAcceptance, /pull_request:\s*\n\s+branches: \["main"\]/);
@@ -550,31 +728,122 @@ test("pull requests automatically review dependencies and run Windows installer 
   assert.doesNotMatch(reusableSecurity, /Review pull request dependencies/);
 });
 
-test("the app runtime and shared Node types stay aligned at Node 26", () => {
+test("security dependency audit blocks moderate advisories and summarizes low risks", () => {
+  const source = read("security.yml");
+  const auditJob = source.slice(source.indexOf("  dependency-audit:"));
+  const reporter = readFileSync(
+    new URL("./report-low-dependency-risks.mjs", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(auditJob, /run: node scripts\/src\/report-low-dependency-risks\.mjs/);
+  assert.match(reporter, /audit", "--json", "--audit-level=moderate/);
+  assert.match(reporter, /GITHUB_STEP_SUMMARY/);
+  assert.doesNotMatch(reporter, /write\(result\.stdout/);
+});
+
+test("security dependency audit includes development and transitive packages", () => {
+  const source = read("security.yml");
+  const auditJob = source.slice(source.indexOf("  dependency-audit:"));
+  const auditRunner = readFileSync(
+    new URL("./report-low-dependency-risks.mjs", import.meta.url),
+    "utf8",
+  );
+  const installCommand = auditJob.match(/^\s+run: pnpm install[^\n]*$/m)?.[0].trim();
+
+  assert.equal(installCommand, "run: pnpm install --frozen-lockfile",
+    "install the complete locked dependency tree, including development dependencies");
+  assert.match(auditJob, /run: node scripts\/src\/report-low-dependency-risks\.mjs/,
+    "run the full dependency audit through its summary reporter");
+  assert.match(
+    auditRunner,
+    /spawn\("pnpm", \["audit", "--json", "--audit-level=moderate"\]/,
+    "audit the complete dependency tree without production-only or development-only filtering",
+  );
+});
+
+test("security workflow reports vulnerable pinned actions by workflow", () => {
+  const source = read("security.yml");
+  const auditJob = source.slice(
+    source.indexOf("  action-vulnerability-audit:"),
+    source.indexOf("  dependency-audit:"),
+  );
+  const config = readFileSync(new URL("../zizmor.yml", workflowDirectory), "utf8");
+
+  assert.match(auditJob, /name: GitHub Actions vulnerability audit/);
+  assert.match(
+    auditJob,
+    /uses: zizmorcore\/zizmor-action@[a-f0-9]{40} # v0\.10\.0/,
+    "the vulnerability scanner itself must remain SHA-pinned",
+  );
+  assert.match(auditJob, /inputs: \.github\/workflows/);
+  assert.match(auditJob, /collect: workflows/);
+  assert.match(auditJob, /strict-collection: true/);
+  assert.match(auditJob, /online-audits: true/);
+  assert.match(auditJob, /version: 1\.34\.0/);
+  assert.match(auditJob, /advanced-security: false/);
+  assert.match(auditJob, /annotations: true/,
+    "findings must identify their workflow and pinned action in CI");
+  assert.match(auditJob, /config: \.github\/zizmor\.yml/);
+  assert.match(config, /known-vulnerable-actions/);
+  assert.doesNotMatch(
+    config,
+    /^\s+known-vulnerable-actions:\s*\n\s+disable:\s*true/m,
+    "the advisory audit must remain enabled",
+  );
+});
+
+test("workflow tool version guard rejects Node.js and pnpm drift", () => {
+  assert.throws(
+    () =>
+      assertWorkflowToolVersions(
+        "fixture.yml",
+        "steps:\n  - uses: actions/setup-node@sha\n    with:\n      node-version: 24",
+        "26",
+        "10.34.10",
+      ),
+    /Node\.js 24 does not match \.nvmrc major 26/,
+  );
+  assert.throws(
+    () =>
+      assertWorkflowToolVersions(
+        "fixture.yml",
+        "steps:\n  - uses: pnpm/action-setup@sha\n    with:\n      version: 10.34.9",
+        "26",
+        "10.34.10",
+      ),
+    /pnpm 10\.34\.9 does not match package\.json pin 10\.34\.10/,
+  );
+});
+
+test("the app runtime and workflow tool versions stay aligned", () => {
   const packageJson = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   const workspace = readFileSync(new URL("../../pnpm-workspace.yaml", import.meta.url), "utf8");
   const repl = readFileSync(new URL("../../.replit", import.meta.url), "utf8");
   const nvmrc = readFileSync(new URL("../../.nvmrc", import.meta.url), "utf8").trim();
+  const runtimeGuide = readFileSync(new URL("../../replit.md", import.meta.url), "utf8");
+  const nodeMajor = /^\d+/.exec(nvmrc)?.[0];
+  const pnpmVersion = /^pnpm@(.+)$/.exec(packageJson.packageManager)?.[1];
 
-  assert.match(packageJson.engines.node, /^>=26$/);
-  assert.match(workspace, /^  '@types\/node': \^26\./m);
-  assert.match(repl, /nodejs-26/);
-  assert.match(nvmrc, /^26\./);
+  assert.ok(nodeMajor, ".nvmrc must contain a Node.js version");
+  assert.ok(pnpmVersion, "package.json must pin pnpm in packageManager");
+  assert.equal(
+    /^>=?(\d+)/.exec(packageJson.engines.node)?.[1],
+    nodeMajor,
+    "package.json Node.js engine must agree with the .nvmrc major",
+  );
+  assert.match(workspace, new RegExp(`^  '@types/node': \\^${nodeMajor}\\.`, "m"));
+  assert.match(repl, new RegExp(`nodejs-${nodeMajor}`));
+  assert.match(
+    runtimeGuide,
+    /runs whichever pnpm\s+Replit provides, which can be an older patch than the pin/s,
+  );
 
-  for (const name of [
-    "ci.yml",
-    "playwright.yml",
-    "security.yml",
-    "production-backup.yml",
-    "readiness.yml",
-    "mobile-platforms.yml",
-    "api-load-workload.yml",
-  ]) {
+  for (const name of readdirSync(workflowDirectory).filter((entry) => entry.endsWith(".yml"))) {
     const source = read(name);
-    assert.match(source, /node-version: 26/, `${name}: Node.js setup must use 26`);
-    assert.doesNotMatch(source, /node-version: 24/, `${name}: stale Node.js 24 setup`);
+    assertWorkflowToolVersions(name, source, nodeMajor, pnpmVersion);
   }
-  assert.match(read("playwright.yml"), /ubuntu24\.04-node26-/);
+  assert.match(read("playwright.yml"), new RegExp(`ubuntu24\\.04-node${nodeMajor}-`));
 });
 
 test("one automatic orchestrator runs all gates on pull requests and main pushes", () => {
@@ -604,13 +873,35 @@ test("one automatic orchestrator runs all gates on pull requests and main pushes
   assert.doesNotMatch(autoMerge, /--auto\s*\|\|/);
   assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
   assert.match(read("api-load-workload.yml"), /workflow_call:/);
-  const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());
+  const summaryJob = source.slice(source.indexOf("  summary:"));
+  const needs = /needs: \[([^\]]+)\]/.exec(summaryJob)?.[1].split(",").map(name => name.trim());
   assert.deepEqual(needs?.sort(), [...REQUIRED_GATES].sort(),
     "The summary evaluator must require every workflow dependency");
   assert.match(source, /  security:\n    uses: \.\/\.github\/workflows\/security\.yml\n    permissions:\n      contents: read/);
   assert.match(source, /  codeql:\n    uses: \.\/\.github\/workflows\/codeql\.yml\n    permissions:\n      security-events: write\n      packages: read/);
   assert.doesNotMatch(source.split("jobs:")[0], /security-events: write/,
     "CodeQL write permission must not be granted to every readiness job");
+  const categoryCheck = source.slice(
+    source.indexOf("  codeql-category-drift:"),
+    source.indexOf("  installer:"),
+  );
+  assert.match(categoryCheck, /if: github\.event_name == 'pull_request'/);
+  assert.match(categoryCheck, /security-events: read/);
+  assert.match(categoryCheck, /GITHUB_BASE_SHA:/);
+  assert.match(categoryCheck, /GITHUB_HEAD_SHA:/);
+  assert.match(categoryCheck, /run: node scripts\/src\/check-codeql-categories\.mjs/);
+  assert.doesNotMatch(categoryCheck, /security-events: write/);
+  const categoryAudit = source.slice(
+    source.indexOf("  codeql-category-audit:"),
+    source.indexOf("  installer:"),
+  );
+  assert.match(categoryAudit, /needs: \[codeql\]/);
+  assert.match(categoryAudit, /if: always\(\) && \(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\)/);
+  assert.match(categoryAudit, /security-events: read/);
+  assert.match(categoryAudit, /fetch-depth: 0/);
+  assert.match(categoryAudit, /GITHUB_CODEQL_CATEGORY_MODE: default-branch/);
+  assert.match(categoryAudit, /run: node scripts\/src\/check-codeql-categories\.mjs/);
+  assert.doesNotMatch(categoryAudit, /security-events: write/);
   assert.match(source, /if: always\(\)/);
   assert.match(source, /READINESS_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
   assert.match(source, /run: node scripts\/src\/automated-readiness\.mjs/);

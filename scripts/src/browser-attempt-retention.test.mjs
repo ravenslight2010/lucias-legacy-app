@@ -91,7 +91,7 @@ test("cleanup defers an expired unfinished attempt owned by a live process", (t)
 });
 
 test("owner markers are create-only and stored with restrictive permissions", (t) => {
-  const { root, storage } = fixture(t);
+  const { storage } = fixture(t);
   const directory = createAttempt(
     storage,
     "72c26180-e02a-4bf9-a0c2-4db1e937c31c",

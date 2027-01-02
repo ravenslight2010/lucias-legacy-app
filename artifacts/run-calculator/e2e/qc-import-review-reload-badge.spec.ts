@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import {
   AuthorizedBrowserFixtures,
-  requireDedicatedTestDatabase,
   uniqueTestId,
 } from "./isolation";
 import { requireLocalFixtureApiOrigin } from "./isolatedApiOrigin";
@@ -26,12 +25,6 @@ async function navigateQc(page: Page) {
 async function openQc(page: Page, origin: string) {
   await page.goto(origin, { waitUntil: "domcontentloaded" });
   await navigateQc(page);
-}
-
-async function openImportReview(page: Page, origin: string) {
-  await openQc(page, origin);
-  await page.getByTestId("button-toggle-qc-import-review").click();
-  await expect(page.getByTestId("section-qc-import-review")).toBeVisible();
 }
 
 async function getBadgeCount(page: Page, testId: string): Promise<number> {
@@ -68,7 +61,6 @@ test("retained import QC reload and badge deltas", async ({ browser, playwright,
   const requestFailureCounts = new Map<string, number>();
   const cancelledRequestCounts = new Map<string, number>();
   const taskRouteFailures: string[] = [];
-  const expectedNavigationAborts = new Map<string, number>();
   const unexpectedPageErrors: string[] = [];
   const classifiedWebKitBackgroundPaths: string[] = [];
   const consoleMessages = new Set<string>();

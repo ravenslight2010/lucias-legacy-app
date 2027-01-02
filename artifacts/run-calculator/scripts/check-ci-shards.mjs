@@ -98,7 +98,7 @@ function differences(expected, actual) {
   const duplicated = [];
   const unexpected = [];
 
-  for (const [identity, count] of expected) {
+  for (const identity of expected.keys()) {
     const actualCount = actual.get(identity) ?? 0;
     if (actualCount === 0) missing.push(identity);
     if (actualCount > 1) duplicated.push(`${identity} (found ${actualCount} times)`);

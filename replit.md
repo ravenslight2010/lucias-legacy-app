@@ -9,7 +9,18 @@ being prepared. No production data or credentials belong in the repository.
 
 - Node.js 26 (configured in `.replit`), pnpm 10.34.10.
 - Run workspace commands through `bash scripts/src/run-project-pnpm.sh`.
-  The helper disables pnpm auto-version-management and runs the workspace-aligned pnpm release.
+  The helper disables pnpm auto-version-management, so it runs whichever pnpm
+  Replit provides, which can be an older patch than the pin.
+- Expected local difference: Replit's `nodejs-26` module supplies `node` 26, but
+  its `pnpm` launcher is hardcoded to Node 24. An `Unsupported engine` warning
+  naming Node 24 describes pnpm's own runtime; check project code with `node -v`.
+  The module, not `.nvmrc` or `packageManager`, selects these local versions.
+  GitHub Actions pins its versions in each workflow.
+- To run a command with the exact pinned pnpm on Node 26, opt in for that command
+  only: `npm_config_manage_package_manager_versions=true pnpm <command>`. Call
+  `pnpm` directly, because the helper overrides this setting. It may download
+  pnpm on first use. Do not enable it in `.npmrc` or for Publishing, and do not
+  use it with a newer pnpm major pin, which has previously caused a startup loop.
 - Install: `bash scripts/src/run-project-pnpm.sh install --frozen-lockfile`.
 - Test: `bash scripts/src/run-project-pnpm.sh test`.
 - Startup guard tests:
