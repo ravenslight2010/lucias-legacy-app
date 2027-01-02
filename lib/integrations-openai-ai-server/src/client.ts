@@ -427,6 +427,16 @@ function isChainAdvanceError(error: unknown, selectedModel?: string): boolean {
     isRetiredModelError(cause, selectedModel);
 }
 
+function canAdvanceAfterStreamError(
+  error: unknown,
+  selectedModel: string,
+  emittedChunk: boolean,
+  finalModel: boolean,
+): boolean {
+  // Retrying after a yielded chunk would replay partial output to the caller.
+  return !emittedChunk && !finalModel && isChainAdvanceError(error, selectedModel);
+}
+
 function isSafetyBlockedResponse(response: GenerateContentResponse): boolean {
   return Boolean(response.promptFeedback?.blockReason) ||
     (response.candidates ?? []).some((candidate) => candidate?.finishReason === "SAFETY");
@@ -804,7 +814,9 @@ function streamWithModelFallback(
         return;
       } catch (error) {
         lastError = error;
-        if (emittedChunk || finalModel || !isChainAdvanceError(error, models[index]!)) throw error;
+        if (!canAdvanceAfterStreamError(error, models[index]!, emittedChunk, finalModel)) {
+          throw error;
+        }
         fallbackTrigger = fallbackTriggerFor(error, models[index]!);
       }
     }
@@ -1006,31 +1018,30 @@ async function createLocalWithMetrics(
   options?: CreateRequestOptions,
 ): Promise<ChatResponse | AsyncIterable<ChatChunk>> {
   const startedAt = performance.now();
-  let outcome: GeminiRequestOutcome = "provider_error";
+  const recordOutcome = (outcome: GeminiRequestOutcome) => observeMetrics({
+    durationMs: boundedInteger(performance.now() - startedAt, MAX_TIMEOUT_MS * 2),
+    outcome,
+    // The local path has no model chain: it always serves rung 0 directly.
+    modelRung: 0,
+    requestResult: outcome === "success" ? "primary_success" : "attempt_failed",
+    fallbackTrigger: null,
+    retryCount: 0,
+    ...usageMetrics(),
+  });
   try {
     const result = params.stream
       ? await abortable(createLocalStream(params, options), options)
       : await abortable(createLocal(params, options), options);
-    outcome = "success";
+    recordOutcome("success");
     return result;
   } catch (error) {
-    outcome = error instanceof GeminiRequestCancelledError
+    const outcome = error instanceof GeminiRequestCancelledError
       ? "cancelled"
       : error instanceof GeminiRequestTimeoutError
         ? "timeout"
         : "provider_error";
+    recordOutcome(outcome);
     throw error;
-  } finally {
-    observeMetrics({
-      durationMs: boundedInteger(performance.now() - startedAt, MAX_TIMEOUT_MS * 2),
-      outcome,
-      // The local path has no model chain: it always serves rung 0 directly.
-      modelRung: 0,
-      requestResult: outcome === "success" ? "primary_success" : "attempt_failed",
-      fallbackTrigger: null,
-      retryCount: 0,
-      ...usageMetrics(),
-    });
   }
 }
 

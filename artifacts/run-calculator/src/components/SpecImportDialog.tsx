@@ -2021,7 +2021,7 @@ export default function SpecImportDialog({
 
               {step === 2 && (
                 <SpecImportInventoryImpact
-                  visible={open && step === 2}
+                  visible={step === 2}
                   parsed={edited}
                   run={inventoryImpactRun}
                   forceUpdateProfileKeys={new Set(
@@ -2064,7 +2064,7 @@ export default function SpecImportDialog({
                     <button
                       type="button"
                       onClick={onUseAiFallback}
-                      disabled={loading || applying}
+                      disabled={applying}
                       className="mt-2 rounded-md bg-amber-700 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
                     >
                       Retry AI interpretation

@@ -134,9 +134,9 @@ test("QC staff read the canonical upcoming schedule and refresh after an externa
   });
 
   const browserRunId = uniqueTestId("qc-planning-browser-run");
-  let testOutcome: "not completed" | "passed" | "failed" = "not completed";
+  let testOutcome: "passed" | "failed";
   let testFailure: string | null = null;
-  let cleanupStatus = "not completed";
+  let cleanupStatus: string;
   let cleanupFailure: string | null = null;
   try {
     await fixtures.seedScheduledSync({

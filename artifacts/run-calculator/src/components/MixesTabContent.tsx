@@ -331,13 +331,12 @@ export default memo(function MixesTabContent() {
                                             <MixAlreadyMadeInput
                                               mix={liveMix}
                                               saveMixes={saveMixes}
-                                               onOptimisticSave={handleOptimisticMixSave}
-                                               onSaveAcknowledged={handleAcknowledgedMixSave}
+                                              onOptimisticSave={handleOptimisticMixSave}
+                                              onSaveAcknowledged={handleAcknowledgedMixSave}
                                             />
                                           ) : null;
-
-                                        <MixSurplusStrip mixId={m.mixId} ledger={mixSurplusLedger} makeDay={ctx.mixMakeDay} canManage={ctx.canManageInventory} onLedgerChanged={setMixSurplusLedger} />
                                         })()}
+                                        <MixSurplusStrip mixId={m.mixId} ledger={mixSurplusLedger} makeDay={ctx.mixMakeDay} canManage={ctx.canManageInventory} onLedgerChanged={setMixSurplusLedger} />
                                         {m.notes && (
                                           <div className="text-[11px] text-emerald-400/70 italic mb-1.5">{m.notes}</div>
                                         )}

@@ -84,7 +84,7 @@ test("authenticated managers review committed imports with stale conflict, retry
   const contexts: Array<Awaited<ReturnType<typeof browser.newContext>>> = [];
   let persisted: { reviewEvents: number; rejected: boolean; verified: boolean; reasonsPersisted: boolean } | null = null;
   let freshBootstrapRead: { status: number; json: boolean } | null = null;
-  let fixtureCleanup = "not started";
+  let fixtureCleanup: string;
 
   try {
     await db.connect();

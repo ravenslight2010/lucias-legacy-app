@@ -30,7 +30,7 @@ test("QC manager filters, exports and reloads effective reports while staff are 
   const responses: Array<{ status: number; path: string }> = [];
   const managerBackgroundResponses: Array<{ status: number; path: string }> = [];
   let freshEvidenceReadStatus: number | null = null;
-  let outcome = "NOT REACHED";
+  let outcome: "PASS" | "FAIL";
   let failure: string | null = null;
   let managerPage: Page | null = null;
   const managerNavigations: string[] = [];

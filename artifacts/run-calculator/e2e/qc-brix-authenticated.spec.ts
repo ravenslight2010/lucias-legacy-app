@@ -92,7 +92,7 @@ test("QC manager and operator record, correct, and sign off Brix evidence", asyn
   let managerPage: AuthenticatedPage | undefined;
   let operator: AuthorizedTestAccount | undefined;
   let manager: AuthorizedTestAccount | undefined;
-  let exportSummary = "not attempted";
+  let exportSummary: string;
   let correctionStatus: number | null = null;
   let redactionStatus: number | null = null;
   const signoffStatuses: number[] = [];

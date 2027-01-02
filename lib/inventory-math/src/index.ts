@@ -881,7 +881,7 @@ export function applyRecipeSubstitutions(
         changed = true;
         break;
       }
-      if (sub.action === "swap" && current) {
+      if (sub.action === "swap") {
         const subName = (sub.substitute ?? "").trim();
         if (subName) {
           current = { ingredient: subName, lbs: numOr(sub.amount, current.lbs) };

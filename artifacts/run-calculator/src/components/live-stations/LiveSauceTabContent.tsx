@@ -388,6 +388,9 @@ export const LiveSauceTabContent = memo(function LiveSauceTabContent() {
           dueMs > 0 ? Math.min(periodSec, Math.max(0, (dueMs - nowMs) / 1000)) : periodSec;
         const expectedTotal = s ? s.expectedCases : null;
         const packGapCases = expectedTotal !== null ? expectedTotal - packedTotal : 0;
+        const packCaseNoun = new Intl.PluralRules("en").select(packGapCases) === "one"
+          ? "case"
+          : "cases";
         const packOnPace = packGapCases <= 2;
         const packBehindSec = packGapCases * casePeriodSec;
         const packagingControls = createPackagingControlAdapter({
@@ -427,7 +430,7 @@ export const LiveSauceTabContent = memo(function LiveSauceTabContent() {
                     ? "text-emerald-400 border-emerald-500/30 bg-emerald-950/20"
                     : "text-amber-400 border-amber-500/30 bg-amber-950/20"
                 }`}>
-                  {packOnPace ? "On pace" : `Behind ${packGapCases} case${packGapCases !== 1 ? "s" : ""}`}
+                  {packOnPace ? "On pace" : `Behind ${packGapCases} ${packCaseNoun}`}
                 </span>
               )}
             </div>

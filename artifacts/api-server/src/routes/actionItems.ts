@@ -19,7 +19,7 @@ const router = Router();
 const statuses = new Set(["open", "in_progress", "deferred", "resolved"]);
 const activeStatuses = ["open", "in_progress", "deferred"] as const;
 const HISTORY_PAGE_SIZE = 100;
-const refreshes = new Map<string, Promise<Candidate[]>>();
+const refreshes = new Map<string, { promise: Promise<Candidate[]> }>();
 
 type Candidate = {
   dedupKey: string;
@@ -159,7 +159,7 @@ async function candidates(executor: QueueExecutor): Promise<Candidate[]> {
 async function refreshQueue(): Promise<Candidate[]> {
   const scope = currentScope();
   const currentRefresh = refreshes.get(scope);
-  if (currentRefresh) return currentRefresh;
+  if (currentRefresh) return currentRefresh.promise;
   // Refresh all derived candidates in one upsert. The previous per-item
   // awaited loop made opening the queue scale linearly with accumulated
   // findings, delaying manually inserted queue items behind hundreds of
@@ -239,11 +239,12 @@ async function refreshQueue(): Promise<Candidate[]> {
       return items;
     }, { isolationLevel: "repeatable read" });
   })();
-  refreshes.set(scope, refresh);
+  const pending = { promise: refresh };
+  refreshes.set(scope, pending);
   try {
     return await refresh;
   } finally {
-    if (refreshes.get(scope) === refresh) refreshes.delete(scope);
+    if (refreshes.get(scope) === pending) refreshes.delete(scope);
   }
 }
 

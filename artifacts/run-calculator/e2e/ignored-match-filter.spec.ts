@@ -93,21 +93,18 @@ async function seedDoughNames(page: Page, names: string[]): Promise<void> {
 
 async function seedAliases(
   page: Page,
-  category: string,
   firstName: string,
   secondName: string,
-  brand?: string,
 ): Promise<void> {
   testAliasNames.add(firstName);
   const response = await page.request.post("/api/merge-aliases", {
     headers: await freshMasterDataSeedHeaders(page.request, "/api/merge-aliases"),
     data: {
-      category,
-      ...(category === "flavor" && brand ? { brand } : {}),
+      category: "dough",
       aliases: [{ externalName: firstName, canonicalName: secondName }],
     },
   });
-  expect(response.status(), `seed ${category} alias`).toBe(200);
+  expect(response.status(), "seed dough alias").toBe(200);
 }
 
 async function seedDenials(
@@ -147,8 +144,6 @@ async function restoreIgnoredMatch(
   panel: Locator,
   firstName: string,
   secondName: string,
-  category: string,
-  brand?: string,
 ): Promise<void> {
   const { nameA, nameB } = canonicalPair(firstName, secondName);
   const row = panel.getByRole("listitem").filter({
@@ -167,8 +162,7 @@ async function restoreIgnoredMatch(
   expect(response.status()).toBe(200);
   expect(response.request().postDataJSON()).toEqual({
     pairs: [{ nameA, nameB }],
-    category,
-    ...(category === "flavor" && brand ? { brand } : {}),
+    category: "dough",
   });
   await expect(row).toHaveCount(0);
 }
@@ -291,7 +285,7 @@ test("ignored-match search stays within category and brand and restores a filter
 
     await signInAsManager(page, username);
     await seedDoughNames(page, [firstDough, secondDough, otherDoughFirst, otherDoughSecond]);
-    await seedAliases(page, "dough", firstDough, secondDough);
+    await seedAliases(page, firstDough, secondDough);
     await seedDenials(page, "dough", [
       { nameA: firstDough, nameB: secondDough },
       { nameA: otherDoughFirst, nameB: otherDoughSecond },
@@ -345,7 +339,7 @@ test("ignored-match search stays within category and brand and restores a filter
     await dialog.getByRole("button", { name: "Dough", exact: true }).click();
     await expect(panel.getByRole("listitem")).toHaveCount(2);
     await search.fill(firstSearchFragment);
-    await restoreIgnoredMatch(page, panel, firstDough, secondDough, "dough");
+    await restoreIgnoredMatch(page, panel, firstDough, secondDough);
     await expect(panel.getByText(/No ignored matches contain/)).toBeVisible();
     await panel.getByRole("button", { name: "Clear filter", exact: true }).click();
     await expect(panel.getByRole("listitem")).toHaveCount(1);

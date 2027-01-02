@@ -32,7 +32,7 @@ export default function ImportGoldLabCard() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const refreshInFlightRef = useRef<{ promise: Promise<void> } | null>(null);
 
   const setOperationBusy = (next: boolean) => {
     busyRef.current = next;
@@ -41,7 +41,7 @@ export default function ImportGoldLabCard() {
 
   const refresh = useCallback(async (allowWhileBusy = false) => {
     if (busyRef.current && !allowWhileBusy) return;
-    if (refreshInFlightRef.current) return refreshInFlightRef.current;
+    if (refreshInFlightRef.current) return refreshInFlightRef.current.promise;
     setCleanupLoading(true);
     const pending = (async () => {
       try {
@@ -76,11 +76,12 @@ export default function ImportGoldLabCard() {
         setCleanupLoading(false);
       }
     })();
-    refreshInFlightRef.current = pending;
+    const pendingRefresh = { promise: pending };
+    refreshInFlightRef.current = pendingRefresh;
     try {
       await pending;
     } finally {
-      if (refreshInFlightRef.current === pending) refreshInFlightRef.current = null;
+      if (refreshInFlightRef.current === pendingRefresh) refreshInFlightRef.current = null;
     }
   }, []);
 
@@ -104,7 +105,7 @@ export default function ImportGoldLabCard() {
     setOperationBusy(true);
     setError(null);
     try {
-      await refreshInFlightRef.current;
+      await refreshInFlightRef.current?.promise;
       const result = await scoreImportGold(provider);
       await refresh(true);
       if (result.errorCount > 0) {
