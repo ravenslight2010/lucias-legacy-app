@@ -1,3 +1,4 @@
+import { localDay } from "./localDay";
 import type {
   Browser,
   BrowserContext,
@@ -359,7 +360,7 @@ export class MultiDeviceSession {
 }
 
 export function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localDay();
 }
 
 export function uniqueRunId(prefix: string): string {

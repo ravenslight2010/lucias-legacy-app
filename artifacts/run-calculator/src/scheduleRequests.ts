@@ -1,3 +1,4 @@
+import { todayStr } from "./utils";
 import { normalizeScheduledDays, type ScheduledDay } from "./scheduledDays";
 
 type FetchLike = typeof fetch;
@@ -12,7 +13,7 @@ function responseErrorMessage(payload: unknown, fallback: string): string {
 
 export async function fetchScheduledDays(
   fetcher: FetchLike = fetch,
-  today = new Date().toISOString().slice(0, 10),
+  today = todayStr(),
 ): Promise<ScheduledDay[]> {
   const response = await fetcher(
     `/api/sync/scheduled?include=runs&today=${encodeURIComponent(today)}`,

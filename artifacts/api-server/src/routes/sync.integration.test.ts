@@ -1,3 +1,4 @@
+import { facilityDate } from "../lib/facilityTime";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express, { type Express } from "express";
 import type { Server } from "node:http";
@@ -5758,8 +5759,8 @@ describe("DELETE /sync/:date — server-date deletion boundary", () => {
     // destructive: a client must not claim an older local date to delete the
     // server's current row. The server-date guard is intentional and must hold
     // at the local-midnight boundary.
-    const now = new Date();
-    const serverToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    // "Today" is the facility's day, whatever the host clock's zone is.
+    const serverToday = facilityDate();
     await db.insert(dailySyncTable).values(dayRow(serverToday));
 
     const res = await fetch(`${baseUrl}/api/sync/${serverToday}?today=2000-01-01`, {

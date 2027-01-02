@@ -7,6 +7,7 @@
  * canonical server response after wake.
  */
 
+import { localDay } from "./localDay";
 import {
   expect,
   type Browser,
@@ -60,7 +61,7 @@ function uid(): string {
 }
 
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localDay();
 }
 
 test.beforeEach(async () => {

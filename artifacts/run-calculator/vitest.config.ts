@@ -2,6 +2,10 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 
+// Run in the facility's time zone so "today" differs from the UTC date every
+// evening, exactly as it does on the floor, and results match on any machine.
+process.env.TZ = "America/Chicago";
+
 export default defineConfig({
   plugins: [react()],
   resolve: {

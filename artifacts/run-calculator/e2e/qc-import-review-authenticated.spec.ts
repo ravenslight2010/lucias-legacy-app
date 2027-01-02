@@ -1,3 +1,4 @@
+import { localDay } from "./localDay";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
@@ -68,7 +69,7 @@ test("authenticated managers review committed imports with stale conflict, retry
     playwright, apiOrigin, process.env.STAFF_SIGNUP_CODE ?? "",
   );
   const db = new Client({ connectionString: dbUrl });
-  const date = new Date().toISOString().slice(0, 10);
+  const date = localDay();
   const runId = uniqueTestId("import-review-run");
   const operationId = uniqueTestId("premix-review");
   const retryOperationId = uniqueTestId("premix-retry");

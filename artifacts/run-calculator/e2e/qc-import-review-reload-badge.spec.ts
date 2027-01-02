@@ -1,3 +1,4 @@
+import { localDay } from "./localDay";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
@@ -55,7 +56,7 @@ test("retained import QC reload and badge deltas", async ({ browser, playwright,
     apiOrigin,
     process.env.STAFF_SIGNUP_CODE ?? "",
   );
-  const date = new Date().toISOString().slice(0, 10);
+  const date = localDay();
   const runId = uniqueTestId("qc-reload-run");
   const verifiedOperationId = uniqueTestId("qc-reload-verified");
   const rejectedOperationId = uniqueTestId("qc-reload-rejected");

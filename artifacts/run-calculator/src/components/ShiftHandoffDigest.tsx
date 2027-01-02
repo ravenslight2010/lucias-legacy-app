@@ -1,3 +1,4 @@
+import { todayStr } from "../utils";
 import { useState } from "react";
 import { Clipboard, ClipboardCheck, Download, ExternalLink, Loader2, Lock, RefreshCw } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -46,7 +47,7 @@ function fmtWhen(value: string | null): string {
 export default function ShiftHandoffDigest({ onOpenSource }: { onOpenSource?: (source: HandoffItem["source"]) => void }) {
   const { hasCapability } = useMe();
   const allowed = hasCapability("review-incidents");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => todayStr());
   const [copied, setCopied] = useState(false);
   const query = useQuery({ queryKey: ["shift-handoff", date], queryFn: () => fetchShiftHandoff(date), enabled: false, staleTime: 0 });
   if (!allowed) return <Card><CardContent className="py-8 flex items-center gap-2 text-sm text-muted-foreground"><Lock className="h-4 w-4" /> Shift handoff digests are available to managers only.</CardContent></Card>;

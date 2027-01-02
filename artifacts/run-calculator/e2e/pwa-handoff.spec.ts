@@ -18,6 +18,7 @@
  *   pnpm --filter @workspace/run-calculator run test:pwa-handoff
  */
 
+import { localDay } from "./localDay";
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { instrumentFixtureWorker } from "./pwa-worker-diagnostics.mjs";
 import { isBackgroundWebKitNetworkDiagnostic } from "./qc-date-code-browser-diagnostics.mjs";
@@ -885,7 +886,7 @@ async function startVersionedServer(
           const requestedDate = url.searchParams.get("today");
           const date = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)
             ? requestedDate
-            : new Date().toISOString().slice(0, 10);
+            : localDay();
           const initialData = buildSessionSnapshot(date);
           const snapshotId = createHash("sha256")
             .update(canonicalSyncJson(initialData))
@@ -925,7 +926,7 @@ async function startVersionedServer(
           const requestedDate = url.searchParams.get("today");
           const date = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)
             ? requestedDate
-            : new Date().toISOString().slice(0, 10);
+            : localDay();
           const canonical = buildSessionSnapshot(date);
           sessionSnapshotReads.push({ date, activeRun: snapshotHasActiveRun });
           const snapshotId = createHash("sha256")
@@ -977,7 +978,7 @@ async function startVersionedServer(
           const canonical = lifecycleSnapshot ?? {
             syncVersion: 1,
             completeness: "complete",
-            dayState: { date: new Date().toISOString().slice(0, 10), runs: [] },
+            dayState: { date: localDay(), runs: [] },
             runValues: {},
             runValuesUpdatedAt: {},
           };

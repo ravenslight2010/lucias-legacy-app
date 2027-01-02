@@ -1,3 +1,4 @@
+import { facilityDate } from "../lib/facilityTime";
 import { Router, type IRouter, type Request, type RequestHandler, type Response } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -625,7 +626,7 @@ router.post("/inventory/restock", requireCapability("receive-inventory"), async 
       lotNumber: lotNumber ?? "",
       qtyReceived: qty,
       qtyRemaining: qty,
-      receivedDate: receivedDate ?? todayStr(),
+      receivedDate: receivedDate ?? facilityDate(),
       expirationDate: expirationDate ?? null,
     })
     .returning();
@@ -793,7 +794,7 @@ router.post("/inventory/count-observations/:id/apply", requireCapability("manage
     const onsite = await ensureOnsiteLocation();
     const [lot] = await tx.insert(inventoryLotsTable).values({
       itemId: item.id, scope: currentScope(), locationId: onsite.id, lotNumber: "",
-      qtyReceived: d.quantity, qtyRemaining: d.quantity, receivedDate: todayStr(), expirationDate: null,
+      qtyReceived: d.quantity, qtyRemaining: d.quantity, receivedDate: facilityDate(), expirationDate: null,
     }).returning();
     await tx.insert(inventoryLedgerTable).values({
       itemId: item.id, scope: currentScope(), lotId: lot.id, type: "restock",
@@ -1153,7 +1154,7 @@ export async function adjustInventory(
           lotNumber: "",
           qtyReceived: qtyDelta,
           qtyRemaining: qtyDelta,
-          receivedDate: todayStr(),
+          receivedDate: facilityDate(),
           expirationDate: null,
         })
         .returning();
@@ -1575,7 +1576,7 @@ export async function reconcileRunConsumptionInTransaction(
         lotNumber: "",
         qtyReceived: remainingStockDelta,
         qtyRemaining: remainingStockDelta,
-        receivedDate: todayStr(),
+        receivedDate: facilityDate(),
         expirationDate: null,
       }).returning({ id: inventoryLotsTable.id });
       lotId = lot.id;
@@ -2470,11 +2471,6 @@ function isUniqueViolation(err: unknown): boolean {
   return typeof err === "object" && err !== null && (err as { code?: string }).code === "23505";
 }
 
-function todayStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 type PreparedMixStock = {
   itemId: number;
   key: string;
@@ -2622,7 +2618,7 @@ export async function consumeDayStart(
     const requestedDate = req.body && typeof req.body === "object"
       ? (req.body as { date?: string }).date
       : undefined;
-    const dateStr = requestedDate === undefined ? todayStr() : requestedDate;
+    const dateStr = requestedDate === undefined ? facilityDate() : requestedDate;
     if (typeof dateStr !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
       res.status(400).json({ error: "date must be YYYY-MM-DD" });
       return;

@@ -11,6 +11,11 @@ concurrency:
   group: mobile-browser-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Test on the facility's clock. On UTC runners "today" becomes tomorrow every
+# evening, which made date-dependent tests fail and then pass on rerun.
+env:
+  TZ: America/Chicago
+
 jobs:
   macos-native-safari:
     name: Native Safari on macOS

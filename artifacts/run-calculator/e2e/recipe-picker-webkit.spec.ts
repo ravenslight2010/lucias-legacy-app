@@ -1,3 +1,4 @@
+import { localDay } from "./localDay";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   AuthorizedBrowserFixtures,
@@ -227,7 +228,7 @@ test("shared recipe pickers select, add, clear, and restore focus in setup and l
       values,
       updatedAt: Date.now(),
     });
-    const syncDate = new Date().toISOString().slice(0, 10);
+    const syncDate = localDay();
     await fixtures.removeTodaySync([syncDate]);
     await fixtures.seedTodaySync({
       token: account.token,

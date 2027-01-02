@@ -7,6 +7,7 @@
  * a morning login bounce is visible in release evidence.
  */
 
+import { localDay } from "./localDay";
 import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
 import {
@@ -63,7 +64,7 @@ test.beforeEach(async () => {
   try {
     await db.connect();
     await db.query("DELETE FROM daily_sync WHERE date = $1", [
-      new Date().toISOString().slice(0, 10),
+      localDay(),
     ]);
   } finally {
     await db.end().catch(() => {});

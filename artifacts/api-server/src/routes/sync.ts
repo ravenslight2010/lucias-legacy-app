@@ -316,11 +316,6 @@ function queueAgeMs(payload: unknown): number | undefined {
   return age >= 0 && age <= 7 * 24 * 60 * 60 * 1000 ? Math.round(age) : undefined;
 }
 
-function todayStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 const SERVER_DEFAULT_PEP_TYPES = ["Pepperoni Stick", "Pepperoni Stick - NATURAL"] as const;
 
 function isValidDate(s: string): boolean {
@@ -4234,7 +4229,7 @@ router.delete("/sync/:date", requireCapability("manage-factory-settings"), async
   const { date } = req.params;
   if (!isValidDate(date)) { res.status(400).json({ error: "Invalid date format" }); return; }
   // Use server date (not client-supplied ?today=) so the past-date guard cannot be bypassed
-  if (date <= todayStr()) { res.status(400).json({ error: "Cannot delete today or past days" }); return; }
+  if (date <= facilityDate()) { res.status(400).json({ error: "Cannot delete today or past days" }); return; }
   const scope = currentScope();
   const senderId = req.header("x-client-id") ?? "";
   const revision = await db.transaction(async (tx) => {

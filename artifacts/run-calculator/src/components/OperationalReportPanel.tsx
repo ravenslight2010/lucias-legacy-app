@@ -1,3 +1,4 @@
+import { localDateStr, todayStr } from "../utils";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Archive, BarChart2, CheckCircle2, Download, FileSpreadsheet, Lock, Loader2, Printer, RefreshCw, Share2, ShieldAlert } from "lucide-react";
 import { aggregateDaySummary, type OperationalReport } from "@workspace/day-summary";
@@ -155,7 +156,7 @@ export default function OperationalReportPanel({
   const { hasCapability } = useMe();
   const allowed = hasCapability("review-incidents");
   const [scope, setScope] = useState<"day" | "week">("day");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => todayStr());
   const [report, setReport] = useState<OperationalReport | null>(null);
   const [reportSource, setReportSource] = useState<"authoritative" | "local-offline">("authoritative");
   // Only a finalized archive record is an immutable canonical export snapshot.
@@ -169,9 +170,9 @@ export default function OperationalReportPanel({
   const [historyStart, setHistoryStart] = useState(() => {
     const start = new Date();
     start.setDate(start.getDate() - 30);
-    return start.toISOString().slice(0, 10);
+    return localDateStr(start);
   });
-  const [historyEnd, setHistoryEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [historyEnd, setHistoryEnd] = useState(() => todayStr());
   const [historyScope, setHistoryScope] = useState<"all" | "day" | "week">("all");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");

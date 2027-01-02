@@ -1,3 +1,4 @@
+import { localDay } from "./localDay";
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { mkdir } from "node:fs/promises";
@@ -99,7 +100,7 @@ async function getBrands(page: Page): Promise<string[]> {
 }
 
 function utcToday(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localDay();
 }
 
 const guardedLiveSeedState = new Map<string, {

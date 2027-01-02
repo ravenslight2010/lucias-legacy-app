@@ -20,6 +20,11 @@ concurrency:
   group: playwright-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Test on the facility's clock. On UTC runners "today" becomes tomorrow every
+# evening, which made date-dependent tests fail and then pass on rerun.
+env:
+  TZ: America/Chicago
+
 jobs:
   browser-matrix:
     name: Select browser lanes
@@ -439,6 +444,9 @@ jobs:
       RAYON_NUM_THREADS: "1"
       CI_WEBKIT_SHARD_STRATEGY: ${{ matrix.shard_strategy || 'measured' }}
     steps:
+      - name: Use the facility time zone
+        shell: pwsh
+        run: tzutil /s "Central Standard Time"
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up pnpm

@@ -1,3 +1,4 @@
+import { localDay } from "./localDay";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { testForRoutedTransport } from "./routed-transport-fixture";
 
@@ -339,7 +340,7 @@ test("manager can keyboard-open each Manager attention workflow and retain usefu
     const description = `Keyboard queue exit ${uniqueTestId("incident").slice(-8)}`;
     const scheduledBrand = uniqueTestId("AttentionBrand");
     const scheduledFlavor = uniqueTestId("AttentionFlavor");
-    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const tomorrow = localDay(new Date(Date.now() + 86_400_000));
 
     await page.route("**/api/password-reset-requests", async (route) => {
       if (route.request().method() !== "GET") return route.continue();
@@ -651,7 +652,7 @@ test("manager setup stays usable when recipe names are incomplete", async ({
     const description = `Keyboard queue exit ${uniqueTestId("incident").slice(-8)}`;
     const scheduledBrand = uniqueTestId("AttentionBrand");
     const scheduledFlavor = uniqueTestId("AttentionFlavor");
-    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const tomorrow = localDay(new Date(Date.now() + 86_400_000));
 
     await page.route("**/api/password-reset-requests", async (route) => {
       if (route.request().method() !== "GET") return route.continue();
@@ -887,7 +888,7 @@ test("live and setup profile recipe pickers keep the shared selector contract", 
       senderId: uniqueTestId("picker-contract-sender"),
       payload: {
         dayState: {
-          date: new Date().toISOString().slice(0, 10),
+          date: localDay(),
           runs: [{ id: runId, brand, flavor, casesNeeded: 1, seeded: false }],
           currentIndex: 0,
           resetAt: 0,
@@ -1072,7 +1073,7 @@ test("manager attention remains stable across dialog and destination transitions
     }
     const scheduledBrand = uniqueTestId("AttentionBrand");
     const scheduledFlavor = uniqueTestId("AttentionFlavor");
-    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const tomorrow = localDay(new Date(Date.now() + 86_400_000));
 
     await page.route("**/api/password-reset-requests", async (route) => {
       if (route.request().method() !== "GET") return route.continue();

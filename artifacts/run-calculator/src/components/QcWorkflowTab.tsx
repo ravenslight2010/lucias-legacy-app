@@ -1,3 +1,4 @@
+import { localDateStr, todayStr } from "../utils";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -381,9 +382,9 @@ export default function QcWorkflowTab({
   const [historyFrom, setHistoryFrom] = useState(() => {
     const from = new Date();
     from.setDate(from.getDate() - 30);
-    return from.toISOString().slice(0, 10);
+    return localDateStr(from);
   });
-  const [historyTo, setHistoryTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [historyTo, setHistoryTo] = useState(() => todayStr());
   const [expandedEventId, setExpandedEventId] = useState<number | null>(null);
   const [correctionReason, setCorrectionReason] = useState("");
   const [replacementJson, setReplacementJson] = useState("");
@@ -424,7 +425,7 @@ export default function QcWorkflowTab({
     : undefined;
   const historyParams: GetQcHistoryParams = {
     ...(historyFrom ? { from: historyFrom } : {}),
-    ...(historyTo ? { to: `${historyTo}T23:59:59.999Z` } : {}),
+    ...(historyTo ? { to: historyTo } : {}),
     ...(historyRunId ? { runId: historyRunId.trim() } : {}),
     ...(historyIngredient ? { ingredientId: historyIngredient } : {}),
     ...(historyStation ? { station: historyStation as GetQcHistoryParams["station"] } : {}),
