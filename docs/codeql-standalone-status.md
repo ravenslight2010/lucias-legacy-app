@@ -223,12 +223,16 @@ The check reports:
 - categories still stored on the default branch but no longer configured; and
 - configured categories that have not yet appeared in a default-branch analysis.
 
-It fails when a stored category is no longer configured. Before merging that
-change, confirm the category is obsolete, preserve the intended current
-category, and follow the approved manual cleanup steps above. The check only
-reads analyses; it never deletes or edits them. If GitHub does not return the
-analysis data or the workflow uses a dynamic/implicit category, the check fails
-instead of treating incomplete data as a clean result.
+When a stored category is no longer configured, the report also lists every
+stored analysis in that category with its analysis ID, commit SHA, and creation
+date. This makes it possible to identify the exact records before any
+owner-approved cleanup. It fails when a stored category is no longer
+configured. Before merging that change, confirm the category is obsolete,
+preserve the intended current category, and follow the approved manual cleanup
+steps above. The check only reads analyses; it never deletes or edits them. If
+GitHub does not return complete analysis metadata or the workflow uses a
+dynamic/implicit category, the check fails instead of treating incomplete data
+as a clean result.
 
 An added category is reported as not stored yet, which is expected before the
 new workflow has uploaded an analysis on the default branch. After merging,
@@ -245,7 +249,8 @@ categories in stored CodeQL analyses for that branch. This catches stored
 category drift even when no pull request is open.
 
 The audit job has read-only repository and code-scanning permissions. It reports
-stored categories that are no longer configured as an error and configured
+stored categories that are no longer configured as an error, including each
+analysis ID, commit SHA, and creation date for those categories, and configured
 categories without a stored analysis as a warning. It does not create, edit, or
 delete analyses. Pull requests continue to use **Check CodeQL analysis
 categories** to report category changes between the base and proposed workflow

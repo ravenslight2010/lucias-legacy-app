@@ -172,6 +172,7 @@ export async function fetchStoredCodeqlCategories({
   analysesUrl.searchParams.set("per_page", "100");
 
   const categories = new Set();
+  const storedAnalyses = [];
   const visitedPages = new Set();
   let pageUrl = analysesUrl.toString();
 
@@ -211,19 +212,81 @@ export async function fetchStoredCodeqlCategories({
         );
       }
       categories.add(analysis.category);
+      const analysisId =
+        typeof analysis.id === "number" && Number.isSafeInteger(analysis.id)
+          ? String(analysis.id)
+          : typeof analysis.id === "string" && analysis.id
+            ? analysis.id
+            : null;
+      if (
+        !analysisId ||
+        typeof analysis.commit_sha !== "string" ||
+        !analysis.commit_sha ||
+        typeof analysis.created_at !== "string" ||
+        !Number.isFinite(Date.parse(analysis.created_at))
+      ) {
+        throw new Error(
+          "GitHub returned a CodeQL analysis without a valid ID, commit SHA, or creation date.",
+        );
+      }
+      storedAnalyses.push({
+        id: analysisId,
+        category: analysis.category,
+        commitSha: analysis.commit_sha,
+        createdAt: analysis.created_at,
+      });
     }
 
     pageUrl = nextPageFromLink(response.headers.get("Link"));
   }
 
-  return { defaultBranch: repo.default_branch, categories };
+  return {
+    defaultBranch: repo.default_branch,
+    categories,
+    analyses: storedAnalyses,
+  };
 }
 
 function list(categories) {
   return categories.length ? categories.map((category) => `- \`${category}\``).join("\n") : "- None";
 }
 
-function reportCategoryStatus({ baseCategories, currentCategories, storedCategories, diff, defaultBranch }) {
+function listStaleAnalyses(staleCategories, analyses) {
+  if (!staleCategories.length) return "- None";
+
+  const staleCategorySet = new Set(staleCategories);
+  const groupedAnalyses = new Map();
+  for (const analysis of analyses) {
+    if (!staleCategorySet.has(analysis.category)) continue;
+    const categoryAnalyses = groupedAnalyses.get(analysis.category) ?? [];
+    categoryAnalyses.push(analysis);
+    groupedAnalyses.set(analysis.category, categoryAnalyses);
+  }
+
+  return staleCategories
+    .map((category) => {
+      const categoryAnalyses = (groupedAnalyses.get(category) ?? []).sort(
+        (left, right) =>
+          left.createdAt.localeCompare(right.createdAt) ||
+          left.id.localeCompare(right.id),
+      );
+      const details = categoryAnalyses.map(
+        (analysis) =>
+          `  - Analysis ID: \`${analysis.id}\`; commit: \`${analysis.commitSha}\`; created: \`${analysis.createdAt}\``,
+      );
+      return [`- \`${category}\``, ...details].join("\n");
+    })
+    .join("\n");
+}
+
+function reportCategoryStatus({
+  baseCategories,
+  currentCategories,
+  storedCategories,
+  analyses,
+  diff,
+  defaultBranch,
+}) {
   const text = [
     "## CodeQL category comparison",
     "",
@@ -246,6 +309,9 @@ function reportCategoryStatus({ baseCategories, currentCategories, storedCategor
     "",
     "Stored categories no longer configured:",
     list(diff.storedButNotConfigured),
+    "",
+    "Stored analyses in stale categories (ID, commit, creation date):",
+    listStaleAnalyses(diff.storedButNotConfigured, analyses),
     "",
     "Configured categories not stored on the default branch yet:",
     list(diff.configuredButNotStored),
@@ -282,7 +348,7 @@ export async function checkCodeqlCategories({
 
   const baseCategories = extractCodeqlCategories(workflowFilesAt(baseSha));
   const currentCategories = extractCodeqlCategories(workflowFilesAt(headSha));
-  const { defaultBranch, categories: storedCategories } =
+  const { defaultBranch, categories: storedCategories, analyses } =
     await fetchStoredCodeqlCategories({
       apiBaseUrl,
       repository,
@@ -299,6 +365,7 @@ export async function checkCodeqlCategories({
     baseCategories,
     currentCategories,
     storedCategories,
+    analyses,
     diff,
     defaultBranch,
   });
@@ -307,6 +374,7 @@ export async function checkCodeqlCategories({
 function reportDefaultBranchCategoryStatus({
   configuredCategories,
   storedCategories,
+  analyses,
   diff,
   defaultBranch,
 }) {
@@ -323,6 +391,9 @@ function reportDefaultBranchCategoryStatus({
     "",
     "Stored categories no longer configured:",
     list(diff.storedButNotConfigured),
+    "",
+    "Stored analyses in stale categories (ID, commit, creation date):",
+    listStaleAnalyses(diff.storedButNotConfigured, analyses),
     "",
     "Configured categories not stored on the default branch yet:",
     list(diff.configuredButNotStored),
@@ -352,7 +423,7 @@ export async function auditDefaultBranchCodeqlCategories({
   fetchImpl = fetch,
   workflowFilesAtRef = workflowFilesAt,
 }) {
-  const { defaultBranch, categories: storedCategories } =
+  const { defaultBranch, categories: storedCategories, analyses } =
     await fetchStoredCodeqlCategories({
       apiBaseUrl,
       repository,
@@ -371,6 +442,7 @@ export async function auditDefaultBranchCodeqlCategories({
   return reportDefaultBranchCategoryStatus({
     configuredCategories,
     storedCategories,
+    analyses,
     diff,
     defaultBranch,
   });

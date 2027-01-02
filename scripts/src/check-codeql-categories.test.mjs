@@ -105,7 +105,13 @@ test("loads paginated stored CodeQL categories for the default branch only", asy
           get: () => '<https://api.example.test/page/2>; rel="next"',
         },
         json: async () => [
-          { ref: "refs/heads/main", category: "current" },
+          {
+            id: 41,
+            ref: "refs/heads/main",
+            category: "current",
+            commit_sha: "a".repeat(40),
+            created_at: "2027-01-01T12:00:00Z",
+          },
           { ref: "refs/heads/feature", category: "feature-only" },
         ],
       };
@@ -113,7 +119,15 @@ test("loads paginated stored CodeQL categories for the default branch only", asy
     return {
       ok: true,
       headers: { get: () => null },
-      json: async () => [{ ref: "refs/heads/main", category: "historical" }],
+      json: async () => [
+        {
+          id: 42,
+          ref: "refs/heads/main",
+          category: "historical",
+          commit_sha: "b".repeat(40),
+          created_at: "2027-01-02T12:00:00Z",
+        },
+      ],
     };
   };
 
@@ -126,6 +140,20 @@ test("loads paginated stored CodeQL categories for the default branch only", asy
 
   assert.equal(result.defaultBranch, "main");
   assert.deepEqual([...result.categories].sort(), ["current", "historical"]);
+  assert.deepEqual(result.analyses, [
+    {
+      id: "41",
+      category: "current",
+      commitSha: "a".repeat(40),
+      createdAt: "2027-01-01T12:00:00Z",
+    },
+    {
+      id: "42",
+      category: "historical",
+      commitSha: "b".repeat(40),
+      createdAt: "2027-01-02T12:00:00Z",
+    },
+  ]);
   assert.equal(requests.length, 3);
   assert.equal(requests[0].options.headers.Authorization, "Bearer test-token");
 });
@@ -169,7 +197,20 @@ test("audits the configured categories from GitHub's default branch without writ
           ok: true,
           headers: { get: () => null },
           json: async () => [
-            { ref: "refs/heads/main", category: "retired" },
+            {
+              id: 2527150497,
+              ref: "refs/heads/main",
+              category: "retired",
+              commit_sha: "c".repeat(40),
+              created_at: "2026-12-20T09:30:00Z",
+            },
+            {
+              id: 2523861340,
+              ref: "refs/heads/main",
+              category: "retired",
+              commit_sha: "d".repeat(40),
+              created_at: "2026-12-19T09:30:00Z",
+            },
           ],
         };
       },
@@ -178,6 +219,10 @@ test("audits the configured categories from GitHub's default branch without writ
     assert.equal(passed, false);
     assert.deepEqual(refs, ["refs/remotes/origin/main"]);
     assert.match(logs.join("\n"), /Stored categories no longer configured:[\s\S]*`retired`/);
+    assert.match(
+      logs.join("\n"),
+      /Stored analyses in stale categories[\s\S]*Analysis ID: `2523861340`; commit: `d{40}`; created: `2026-12-19T09:30:00Z`[\s\S]*Analysis ID: `2527150497`; commit: `c{40}`; created: `2026-12-20T09:30:00Z`/,
+    );
     assert.match(errors.join("\n"), /This check never deletes analyses/);
   } finally {
     console.log = originalLog;
@@ -205,5 +250,35 @@ test("fails instead of guessing when GitHub omits an analysis category", async (
       fetchImpl,
     }),
     /without a category; refusing to guess/,
+  );
+});
+
+test("fails instead of reporting incomplete stored analysis details", async () => {
+  const fetchImpl = async (url) => {
+    if (String(url).endsWith("/repos/acme/project")) {
+      return { ok: true, json: async () => ({ default_branch: "main" }) };
+    }
+    return {
+      ok: true,
+      headers: { get: () => null },
+      json: async () => [
+        {
+          id: 51,
+          ref: "refs/heads/main",
+          category: "retired",
+          commit_sha: "a".repeat(40),
+        },
+      ],
+    };
+  };
+
+  await assert.rejects(
+    fetchStoredCodeqlCategories({
+      apiBaseUrl: "https://api.example.test",
+      repository: "acme/project",
+      token: "test-token",
+      fetchImpl,
+    }),
+    /without a valid ID, commit SHA, or creation date/,
   );
 });
