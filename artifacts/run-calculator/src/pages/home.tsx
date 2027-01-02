@@ -1,4 +1,4 @@
-import { createContext, lazy, memo, Profiler, useCallback, useEffect, useId, useMemo, useRef, useState, useContext, useReducer, useSyncExternalStore } from "react";
+import { Profiler, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_RUN_TO_TIME } from "../runToTime";
 import { canonicalOperationalRun, canonicalOperationalValues, canonicalOperationalSnapshotForPublish } from "../domain/canonicalOperationalState";
 import { browserStorage as localStorage } from "../adapters/browserRecordStore";
@@ -6,10 +6,9 @@ import { subscribeFactoryDirectory, factoryDirectoryState } from "../factoryDire
 import { FactoryDirectoryStatus } from "../components/FactoryDirectoryStatus";
 import { SharedRecordsStatus } from "../components/SharedRecordsStatus";
 import { readLegacyMasterDataHistory, resolveLegacyMasterDataHistory } from "../legacyMasterDataHistory";
-import { SharedMasterDataHistory } from "../components/SharedMasterDataHistory";
 import { useGuardedChangeConfirmation } from "../hooks/useGuardedChangeConfirmation";
 import { adoptGuardedPendingReferences } from "../guardedMasterDataAdoption";
-import { prepareSharedMasterDataChange, commitSharedMasterDataChange, fetchSharedMasterDataHistory, type SharedMasterDataCommand, type SharedMasterDataCategory, type SharedMasterDataOperation } from "../sharedMasterDataUndo";
+import { prepareSharedMasterDataChange, commitSharedMasterDataChange, fetchSharedMasterDataHistory, type SharedMasterDataCommand, type SharedMasterDataOperation } from "../sharedMasterDataUndo";
 import { pendingProfileWriteCount } from "../profileServerSync";
 import { pendingRunTemplateCount } from "../runTemplatesRepository";
 import { pendingFactoryDataWriteCount } from "../factoryDataSync";
@@ -21,7 +20,6 @@ import { purgeLegacyPinCopies } from "../purgeLegacyPinCopies";
 import { reviewScheduleImport } from "../importScheduleReview";
 import { fetchSchedulePayloadForDate, loadScheduleEditorRunBaseline } from "../scheduleEditorReconciliation";
 import { useEvent } from "../hooks/useEvent";
-import { createFrameRepeater } from "../frameRepeater";
 import {
   flushPendingHomeFormWrites,
   HOME_RECIPE_ROW_FIELDS,
@@ -58,10 +56,6 @@ import { shouldSendDistinctQueuedSyncWork } from "../syncPushQueue";
 import { closeTopmostImportDialog, useHomeImportDialogs } from "../hooks/useHomeImportDialogs";
 import {
   applyTemporaryOverrides,
-  computeAutomaticFrontlineSupply,
-  computeAutomaticSauceSupply,
-  computeFrontlineRunRequirement,
-  computeSauceRunRequirement,
   type AutoTrackSchedule,
   type Calc,
   type OperationalProjection,
@@ -72,7 +66,6 @@ import { WarehouseTabCtx, type WarehouseTabContextValue } from "../contexts/Ware
 import { InventoryTabCtx, type InventoryTabContextValue } from "../contexts/InventoryTabCtx";
 import { MixesTabCtx, type MixesTabContextValue } from "../contexts/MixesTabCtx";
 import { SetupTabCtx, type SetupTabContextValue } from "../contexts/SetupTabCtx";
-import { FreezerSurplusPanel } from "../components/FreezerSurplusPanel";
 import InventoryTabContent from "../components/InventoryTabContent";
 import { ForegroundRecoveryStatus } from "../components/ForegroundRecoveryStatus";
 import { VisibleTabScheduler } from "../visibleTabScheduler";
@@ -85,24 +78,18 @@ import {
   hasAutomaticUpdateReloadBlockingSurface,
   isAutomaticUpdateReloadSafe,
   reportAutomaticUpdateReloadSafety,
-  useAutomaticUpdateReloadBlocker,
 } from "../updateReloadSafety";
 import {
   browserIsOnline,
   resolveForegroundRunControlIntent,
   resolveForegroundStopIntent,
-  type ForegroundRunControlIntent,
-  type ForegroundStopIntent,
 } from "../foregroundLifecycleIntent";
 import { hasUnsavedFormValueChanges } from "../domain/runSyncPolicy";
 import { useAccessibleDialogStack } from "../components/useAccessibleDialog";
 import CompactRunStrip from "../components/CompactRunStrip";
-import { ManualOverrideBanner, manualOverrideBannerShow } from "../components/ManualOverrideBanner";
 import { BatchDueNoticeDock } from "../components/BatchDueNoticeDock";
 import { LiveRunTabContent } from "../components/live-stations/LiveRunTabContent";
-import { AUTO_SUPPRESS_MS, fmtMS } from "../components/live-stations/stationShared";
-import { MixAlreadyMadeInput } from "../components/MixAlreadyMadeInput";
-import { PrepMixMissingAmountsWarning } from "../components/PrepMixMissingAmountsWarning";
+import { AUTO_SUPPRESS_MS } from "../components/live-stations/stationShared";
 import { useForm, useFieldArray } from "react-hook-form";
 import type { Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -116,14 +103,11 @@ import {
   type SyncPayload,
   type HistoryDay,
   DEFAULT_VALUES,
-  PACKAGING_FIELDS,
   STOP_REASONS_KEY,
-  SUPERVISOR_PIN_KEY,
   DEFAULT_STOP_REASONS,
   DEFAULT_PEP_TYPES,
   PEP_TYPE_RENAMES,
   RETIRED_PEP_TYPES,
-  INGREDIENT_RENAMES,
   DEFAULT_DIE_TYPES,
   CIRCLES_KEY,
   DEFAULT_CIRCLES,
@@ -136,9 +120,6 @@ import {
   SHIFT_START_TIME_KEY,
   PRODUCTION_START_TIME_KEY,
   isCartonedValue,
-  labelPositionLabel,
-  LABEL_POSITION_OPTIONS,
-  PACKAGING_TYPE_OPTIONS,
   DEFAULT_INGREDIENT_TYPES,
   DEFAULT_CHEESE_INGREDIENTS,
   DEFAULT_MIX_INGREDIENTS,
@@ -159,19 +140,13 @@ import {
   MIX_RECIPE_NAMES_KEY,
   MAX_RUNS,
   BRANDS_KEY,
-  HISTORY_KEY,
-  MAX_HISTORY_DAYS,
   type MasterDataChange,
   type MasterDataChangeType,
   type IngredientSubstitution,
   type SubstitutionLogEntry,
   type PrepPhase,
   type DayBreaks,
-  withTempOverrides,
   PRE_POST_TUNNEL_DEFAULT_MIN,
-  DOUGH_TRAY_SECTION_CAPACITY,
-  DOUGH_TRAY_SECTION_COUNT,
-  DOUGH_TRAY_ADVISORY_TOTAL,
 } from "../types";
 import {
   calculateDayTimeline,
@@ -180,30 +155,25 @@ import {
   normalizeDayBreaks,
 } from "../dayTimeline";
 import { buildProgressAwareTimelineRuns } from "../timelineProgress";
-import { fmtElapsed, fmtTime, fmtNum, fmtComma, fmtClock, fmtMins, fmtCountdownParts, computeSummaryStats, computeCheesePull, computeCheesePerPizzaOz, applyResumeToRun, sauceBarrelBreakdown, genId, todayStr, runLabel } from "../utils";
-import { normalizeScheduledDays, type ScheduledDay } from "../scheduledDays";
+import { fmtElapsed, fmtTime, fmtNum, fmtComma, fmtClock, fmtCountdownParts, computeSummaryStats, computeCheesePull, applyResumeToRun, sauceBarrelBreakdown, genId, todayStr, runLabel } from "../utils";
+import { type ScheduledDay } from "../scheduledDays";
 import { deleteScheduledDayAfterConfirmation, fetchScheduledDays } from "../scheduleRequests";
 import { getWarehouseSauceNeed } from "../warehouseSauceNeed";
 import { runSharedCatalogWrite } from "../catalogWriteFeedback";
 import { getRoleBadgeLabel } from "../roleLabels";
 import { FOREGROUND_RECOVERY_TIMEOUT_MS, fetchAndConsumeDocumentReadWithTimeout, fetchAndConsumeWithTimeout, fetchWithTimeout } from "../fetchWithTimeout";
 import { createDocumentReadScope } from "../lib/documentReadScope";
-import { deriveFrontlineNeedRows } from "../frontlineRows";
 import { buildMixRunSnapshotUpdates, isSharedRecipeRefreshEligible, mergePendingRunSnapshotUpdates, orchestrateSharedRecipeRefresh, runSharedRecipeRefresh, shouldPropagateNamedRecipeRows } from "../profileRecipeRefresh";
-import { clearActiveSubstitutions, setActiveSubstitutions, withTodaySubstitutions } from "../substitutionState";
+import { clearActiveSubstitutions, setActiveSubstitutions } from "../substitutionState";
 import { brandTagLabels } from "@workspace/name-match";
 import { normalizeSelectableName, selectableNames } from "../setupRecipeNames";
-import { computeLinePhases, pickMostActivePhase, computeEndedRunElapsedSec, type PhaseInfo } from "../linePhases";
 import {
   pauseDecisionRemainingMs,
   canChoosePauseTunnelPolicy,
   shouldClosePauseDecision,
 } from "../pausePolicy";
-import {
-  PackagingSpeedNudgeFeedback,
-} from "../components/PackagingSpeedNudgeFeedback";
-import { loadDayState, saveDayState, loadHistory, filterMeaningfulHistory, overlayRunMetaStamps, removeRunByIdFromDayState, dropTombstonedPresetKeys, dropTombstonesForAliveNames, clearRecipeNameSelections, loadProfile, loadRawProfile, profileHasRealData, saveProfile, saveProfileAndWaitForServer, mergeProfileIntoOpenForm, markProfileRemotelyDeleted, recipeRowsEqual, normalizeRecipeRowsForCompare, refreshCheeseOrMixProfileRows, resolvePep1Combined, loadBrandFlavors, saveBrandFlavors, loadList, saveList, loadDoughRecipePresets, saveDoughRecipePresets, loadFrontlineRecipePresets, saveFrontlineRecipePresets, loadCheeseRecipePresets, saveCheeseRecipePresets, applyPepTaxonomyMigrationIfNeeded, applyIngredientDedupeMigrationIfNeeded, applyMachineTimeDefaultsHealIfNeeded, applyStrayMixRecategorizeIfNeeded, applyMixSlotRecategorizeIfNeeded, setProfileWritesAllowed, applyPoolAwareSlotHealIfNeeded, loadPendingServerMixPushes, clearPendingServerMixPushes, applyMixCheeseOverlapDedupeIfNeeded, purgeOrphanedProfilesIfNeeded, applyProfileCleanupIfNeeded, deleteProfilesForBrand, deleteProfileEntry, moveProfileEntry, moveProfilesForBrandRename, applyRecipeNameMerge, loadMergedAway, saveMergedAway, dropMergedAway, clearMergedAway, loadDeletedItems, saveDeletedItems, tombstoneDeleted, clearDeleted, unionDeletedItems, dropDeleted, loadDeletedStamps, loadUndeletedStamps, saveDeletedStamps, saveUndeletedStamps, mergeStampMaps, flavorNamespace, setKvMutationHook, captureMasterDataSnapshot, recordMasterDataChange, loadChangeHistory, STALE_BRANDS, SEED_MIX_RECIPE_NAMES, migrateIngredientListsToCatalogIfNeeded, hydrateRecipeRowsWithCatalog, existingRecipeNamesForImport, specImportCheeseRecipeIsMix, healDieTypesFromProfiles, setServerDieTypePool, scanProfileDieTypes, normalizePackagingFields, rewriteDieTypeInProfiles, rewritePepTypeInProfiles, rewriteAppTypeInProfiles, rewriteRecipeNameInProfiles, saveProfileSubTab, loadProfileSubTab, type SpecImportDisplayKind } from "../storage";
-import { COMPLETED_HISTORY_OUTBOX_EVENT, flushCompletedHistoryOutbox, hydrateCompletedHistory, loadCompletedHistoryForActiveScope, pendingCompletedHistoryCount, queueCompletedRun, setCompletedHistoryScope, startRunAndQueueCompetingCompletions } from "../completedHistorySync";
+import { loadDayState, saveDayState, loadHistory, overlayRunMetaStamps, removeRunByIdFromDayState, loadProfile, loadRawProfile, profileHasRealData, saveProfile, saveProfileAndWaitForServer, mergeProfileIntoOpenForm, markProfileRemotelyDeleted, recipeRowsEqual, normalizeRecipeRowsForCompare, refreshCheeseOrMixProfileRows, resolvePep1Combined, loadBrandFlavors, saveBrandFlavors, loadList, saveList, loadDoughRecipePresets, saveDoughRecipePresets, loadFrontlineRecipePresets, saveFrontlineRecipePresets, loadCheeseRecipePresets, saveCheeseRecipePresets, applyPepTaxonomyMigrationIfNeeded, applyIngredientDedupeMigrationIfNeeded, applyMachineTimeDefaultsHealIfNeeded, applyStrayMixRecategorizeIfNeeded, applyMixSlotRecategorizeIfNeeded, setProfileWritesAllowed, applyPoolAwareSlotHealIfNeeded, loadPendingServerMixPushes, clearPendingServerMixPushes, applyMixCheeseOverlapDedupeIfNeeded, purgeOrphanedProfilesIfNeeded, applyProfileCleanupIfNeeded, deleteProfilesForBrand, deleteProfileEntry, moveProfileEntry, moveProfilesForBrandRename, applyRecipeNameMerge, loadMergedAway, saveMergedAway, dropMergedAway, clearMergedAway, loadDeletedItems, saveDeletedItems, tombstoneDeleted, clearDeleted, unionDeletedItems, dropDeleted, loadDeletedStamps, loadUndeletedStamps, saveDeletedStamps, saveUndeletedStamps, mergeStampMaps, flavorNamespace, setKvMutationHook, captureMasterDataSnapshot, recordMasterDataChange, loadChangeHistory, STALE_BRANDS, SEED_MIX_RECIPE_NAMES, migrateIngredientListsToCatalogIfNeeded, hydrateRecipeRowsWithCatalog, existingRecipeNamesForImport, specImportCheeseRecipeIsMix, healDieTypesFromProfiles, setServerDieTypePool, scanProfileDieTypes, normalizePackagingFields, rewriteDieTypeInProfiles, rewriteAppTypeInProfiles, rewriteRecipeNameInProfiles, loadProfileSubTab, type SpecImportDisplayKind } from "../storage";
+import { COMPLETED_HISTORY_OUTBOX_EVENT, flushCompletedHistoryOutbox, hydrateCompletedHistory, loadCompletedHistoryForActiveScope, startRunAndQueueCompetingCompletions } from "../completedHistorySync";
 import { historyPollJitterMs, nextHistoryPollDelayMs } from "../historyPollCadence";
 import { applyResetWipe, applyRolloverEpoch, getStoredResetEpoch } from "../adapters/browserResetPersistence";
 import {
@@ -247,9 +217,7 @@ import {
   shouldAcceptSyncDaySnapshot,
   shouldAtomicallyAdoptFirstSnapshot,
   shouldKeepLocalSeedPlaceholder,
-  shouldHealFormFromStored,
   shouldKeepLocalRunLifecycle,
-  shouldResetFormOnRunSwitch,
 } from "../domain/runSyncPolicy";
 import { getStockClaimScheduleAfterRebase } from "../domain/autoTrackClaimSchedule";
 import {
@@ -296,7 +264,6 @@ import {
   getPackagingSettings,
   getShiftStartTime,
   getProductionStartTime,
-  stampLocalWrite,
   flushFactoryQueue,
   FACTORY_KV_CACHED_KEYS,
   runFactoryKvMigration,
@@ -308,7 +275,7 @@ import {
   runTemplatesQueryKey,
   RUN_TEMPLATES_QUERY_KEY,
 } from "../hooks/useRunTemplates";
-import { resolveDieLineDefaultsOnSwitch, dieDefaultsKey, dieLineDefaultsFor } from "../dieDefaults";
+import { dieDefaultsKey, dieLineDefaultsFor } from "../dieDefaults";
 import { saveDieLineDefaults } from "../dieLineDefaultsServer";
 import { DIE_LINE_DEFAULTS_QUERY_KEY } from "../hooks/useDieLineDefaults";
 import { buildTunnelDieDefaultEntry, reportRunInsightsAfterFinalize, type RunSuggestion } from "../runInsights";
@@ -324,7 +291,7 @@ import {
 } from "../dieTypesServer";
 import { findMixPresets, type MixPreset } from "../mixPresets";
 import { MIX_SEED } from "../mixSeed";
-import { groupWarehouseNeedRows, type WarehouseArea } from "../warehouseGrouping";
+import type { WarehouseArea } from "../warehouseGrouping";
 import SyncStatusPopover, { type SyncStatus } from "../components/SyncStatusPopover";
 import {
   buildSyncDiagnosticReport,
@@ -340,18 +307,9 @@ import {
 } from "../syncDiagnostics";
 import ManageRunsPanel from "../components/ManageRunsPanel";
 import IngredientAllergenMappingManager from "../components/IngredientAllergenMappingManager";
-import ReorderCard from "../components/ReorderCard";
-import UseFirstCard from "../components/UseFirstCard";
 import ScheduledRecipeWarningCard from "../components/ScheduledRecipeWarningCard";
-import ApplicatorEvidenceReview from "../components/ApplicatorEvidenceReview";
-import { RecipeShareButtons } from "../components/RecipeShareButtons";
 import AlertSettingsDialog from "../components/AlertSettingsDialog";
-import { SetupRecipesRoleGate } from "../components/SetupRecipesRoleGate";
 import { cancelPendingRestores, flushMergedAwayRestores, restoreMergedAwayName, withoutPendingRestores } from "../mergedAwayRestore";
-import { TickBar } from "../components/TickBar";
-import { LineSetupRoleGate } from "../components/LineSetupRoleGate";
-import { DoughRoleGate } from "../components/DoughRoleGate";
-import { IngredientSelect, TypeDropdown } from "../components/SetupPickerControls";
 import { useFreezerPullItems } from "../hooks/useFreezerPullItems";
 import { useDropdownScrollKeeper } from "../hooks/useDropdownScrollKeeper";
 import { useSupervisorPin } from "../hooks/useSupervisorPin";
@@ -359,7 +317,6 @@ import { updateSupervisorPin, verifySupervisorPin } from "../supervisorPinApi";
 import { endSupervisorUnlock, startSupervisorUnlock, useSupervisorUnlock } from "../supervisorUnlock";
 import {
   buildFreezerPullPlan,
-  isMatchingSurplusProduct,
   summarizeSurplusForRun,
   type FreezerSurplusLedger,
 } from "@workspace/freezer-pull";
@@ -367,7 +324,6 @@ import {
   confirmFreezerSurplusOutcome,
   fetchFreezerSurplusConfirmations,
   fetchFreezerSurplus,
-  getFreezerSurplusRemainingMs,
   recordFreezerSurplusAdjustment,
   replaceFreezerSurplusAllocation,
   type FreezerSurplusAdjustment,
@@ -386,19 +342,17 @@ import {
 import {
   saveIngredients as saveIngredientsRemote,
   deleteIngredients as deleteIngredientsRemote,
-  mergeIngredientsRemote,
   mergeCatalogEntriesByName,
   findOrBuildIngredient,
 } from "../ingredients";
 import { buildIngredientUniverse, type IngredientCategory } from "@workspace/ingredient-catalog";
-import { buildMixPlan, OZ_PER_LB, repointMixesForBrandMerge, repointMixesForFlavorMerge, addSpecMixesIfAbsent, type Mix } from "@workspace/mixes";
+import { repointMixesForBrandMerge, repointMixesForFlavorMerge, addSpecMixesIfAbsent, type Mix } from "@workspace/mixes";
 import { specMixDraftToMix } from "@workspace/premix-import";
 import { fetchMixes, saveMixes } from "@/mixes";
 import { createSwipeState, updateSwipeAxis, resolveSwipe, isSwipeExcludedTarget, type SwipeState as SwipeGestureState } from "@/swipeGesture";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cachedProfileKeys, getProfileCacheGeneration, subscribeProfileCache } from "../profileCache";
 import ChangePasswordCard from "../components/ChangePasswordCard";
-import RecipeSubstitutionBadge from "../components/RecipeSubstitutionBadge";
 import { describeSubstitution } from "../components/SubstitutionsManager";
 import { recordImportHistory, setImportHistoryIdentity, type ImportHistoryImportType, type ImportHistoryItem, type ImportHistoryReopenRequest } from "../importHistory";
 import { clearPendingImportOperation, ImportOperationError, readPendingImportOperations, retryPendingImportOperation } from "../importOperations";
@@ -408,13 +362,16 @@ import {
   PRODUCTION_RUN_SAVE_FAILURE_CODES,
 } from "../fieldChecks";
 import { resetSandboxRequest, reportUnauthorized } from "../inventoryShared";
+import {
+  computeRunConsumptionLines,
+  deriveCandidateItems,
+  scoreNameMatch,
+  type ConsumeLine,
+  type RunConsumptionSource,
+} from "../inventoryShared";
 import { resetSandboxAndReload } from "../sandboxReset";
 import { fetchIngredientBatchWeights, saveIngredientBatchWeights, normalizeBatchWeightChanges, buildBatchWeightMap, lookupBatchWeight, collectAcknowledgedBatchWeightSnapshotUpdates, filterStillCurrentBatchWeightEntries, enqueueBatchWeightPropagation, executeBatchWeightPropagation, type BatchWeightCandidate, type IngredientBatchWeightRow, type BatchWeightPropagationProfile } from "../ingredientBatchWeights";
-import FillMissingPanel from "../components/FillMissingPanel";
-import OperationalReportPanel, { type OperationalReportDetailRange } from "../components/OperationalReportPanel";
-import ManagerActionQueue from "../components/ManagerActionQueue";
 import ImportTemplateDownloads from "../components/ImportTemplateDownloads";
-import ShiftHandoffDigest from "../components/ShiftHandoffDigest";
 import ManagerAttentionDialog, {
   buildManagerAttentionItems,
   managerAttentionCount,
@@ -433,34 +390,8 @@ import {
   type SauceAutoTrackFailure,
 } from "../sauceAutoTrackFailure";
 import {
-  applyRecipeSuggestion as applyRecipeSuggestionShared,
-  type RecipeFieldId,
-  type RecipeSuggestionLike,
-} from "@workspace/recipe-apply";
-import { BehindPaceAlertBanner } from "../components/BehindPaceAlertBanner";
-import {
-  findFirstUnreadyScheduledRun,
-  getStartRunReadiness,
-} from "../startRunReadiness";
-import { computeCasesInFreezer } from "@workspace/inventory-math";
-import {
-  computeRunConsumptionLines,
-  consumeRun,
-  consumeSauceBarrel,
-  deriveCandidateItems,
-  scoreNameMatch,
-  type ConsumeLine,
-  type RunConsumptionSource,
-} from "../inventoryShared";
-import {
-  applyRecipeSubstitutions,
-  applySubstitutions,
-  computeSummaryStats as computeSummaryStatsShared,
-} from "@workspace/inventory-math";
-import {
   buildMergeMap,
   countMergeReferences,
-  mapName,
   type MergeMap,
 } from "../mergeIngredients";
 import {
@@ -473,10 +404,7 @@ import {
 } from "../mergeRecipeNames";
 import type { MergeSuggestion } from "@workspace/merge-suggest";
 import {
-  allergenMeta,
-  allergenOptions,
   allergenSequenceWarnings,
-  isAllergen,
   normalizeAllergen,
   type Allergen,
   type AllergenSequenceItem,
@@ -489,14 +417,11 @@ import { recordMemorySample, recordPerformance } from "../performanceDiagnostics
 import {
   buildActiveRunIds,
   buildPersistedRunValues,
-  buildRunSummarySnapshot,
   overlayCurrentRunValues,
 } from "../homePerformance";
 import { syncRetryDelay } from "../syncRetry";
 
 import {
-  getAutoTrackTiming,
-  suggestedDoughStaging,
   type AutoTrackEventClaim,
   type AutoTrackEventResult,
 } from "../hooks/useAutoTrack";
@@ -522,12 +447,11 @@ import {
 import { claimManualSectionLock, getManualSectionLock, releaseManualSectionLock, useManualControlConflict, useManualControlLock } from "../manualSectionLocks";
 import { consumeOperationalMutationCursor } from "../operationalMutationCursor";
 import { useBackButtonTrap } from "../hooks/useBackButtonTrap";
-import { HOME_TABS, useHomeNavigation, type HomeTab } from "../hooks/useHomeNavigation";
+import { useHomeNavigation, type HomeTab } from "../hooks/useHomeNavigation";
 import { useHomeRunIdentity } from "../hooks/useHomeRunIdentity";
 import { useLiveRun, LiveRunProvider } from "../contexts/LiveRunContext";
 import { calcRef } from "../liveRunCalc";
-import { computeEffectiveLineSpeed } from "../lineSpeed";
-import { createPackagingControlAdapter, createPackagingManager, runUnlockedManualSectionAction } from "../packagingManager";
+import { createPackagingManager, runUnlockedManualSectionAction } from "../packagingManager";
 import {
   type OperationalDisplayState,
   type OperationalSnapshotReceipt,
@@ -539,7 +463,6 @@ import {
   DeferredCycleCountManager,
   DeferredDieLineDefaultsManager,
   DeferredFreezerPullItemsManager,
-  DeferredInventoryTab,
   DeferredMixesManager,
   DeferredNamedRecipesManager,
   DeferredProductionRulesManager,
@@ -555,25 +478,14 @@ import {
   type DepartmentAppContext,
 } from "../departments";
 // showAppNotification is imported from useNotifications to fire sauce push alerts
-import { showAppNotification } from "../hooks/useNotifications";
-import { getSauceBarrelEntry, mirrorSauceBarrelProgress } from "../sauceBarrelStore";
 import { usePendingResetSummary } from "../hooks/usePendingResetCount";
 import { useUnreviewedIncidentSummary } from "../hooks/useUnreviewedIncidentCount";
 import { useProductionRules } from "../hooks/useProductionRules";
-import { usePrepPhase, mergePrepPhaseClient, getPrepPhase, FRESH_PREP_PHASE } from "../hooks/usePrepPhase";
+import { mergePrepPhaseClient, FRESH_PREP_PHASE } from "../hooks/usePrepPhase";
 import {
   evaluateRules,
-  newRule,
-  defaultRuleName,
-  ruleFieldDef,
-  RULE_FIELDS,
-  RULE_ATTRIBUTES,
-  ruleAttributeDef,
-  type ProductionRule,
-  type RuleType,
   type RuleSequenceItem,
 } from "@workspace/production-rules";
-import { saveProductionRules, deleteProductionRules } from "../productionRules";
 import { useMe } from "../useRole";
 import { canReviewGoldRetention, hasRoleSurfaceAccess } from "../roleSurfaceAccess";
 import { fetchImportGoldRetentionReminderCounts } from "../importGold";
@@ -581,36 +493,24 @@ import { getImportAccess } from "../importAccess";
 import {
   Factory,
   Layers,
-  Clock,
   Droplets,
   ClipboardList,
   LifeBuoy,
   ChevronLeft,
-  ChevronRight,
   ChevronDown,
   Plus,
   Pencil,
   Check,
-  CheckSquare,
-  Play,
-  Pause,
   Square,
-  Timer,
   Trash2,
-  Eraser,
   X,
   BarChart2,
-  CheckCircle2,
   Lock,
   KeyRound,
   ShieldCheck,
   Settings,
-  Download,
   Upload,
   FileSpreadsheet,
-  Printer,
-  History,
-  FileText,
   AlertTriangle,
   ArrowUp,
   ArrowDown,
@@ -618,21 +518,13 @@ import {
   GripVertical,
   Maximize2,
   Minimize2,
-  TrendingUp,
-  MessageSquare,
-  Monitor,
-  ExternalLink,
   OctagonX,
   CircleDot,
-  Sparkles,
   CalendarPlus,
   RotateCcw,
   FlaskConical,
   CalendarDays,
   ListChecks,
-  PauseCircle,
-  Share2,
-  Copy,
   Activity,
   Package,
   Warehouse,
@@ -640,18 +532,11 @@ import {
   Menu,
   LogOut,
   Bell,
-  Snowflake,
-  Zap,
-  MoveDown,
   Blend,
-  ClipboardCheck,
   Users,
-  Truck,
   RefreshCw,
-  MapPin,
 } from "lucide-react";
 import { useAuth } from "@/useAuth";
-import type { ImportParseResult } from "@/utils/runExcel";
 import { createRetryableLoader, loadWorkbookWorkflow } from "@/workbookWorkflow";
 import { markHomeOpened } from "@/homeOpening";
 import { useMixedImportQueue } from "../hooks/useMixedImportQueue";
@@ -668,19 +553,14 @@ import { CameraFilePicker } from "@/components/CameraFilePicker";
 import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
 import type { ExportSelection } from "@/specExport";
 import { cleanSpecNamedRecipeName, findSpecImportNamedRecipeFamilyMatch, specImportNamedRecipeNamesEqual, type ParsedSpecImport, type SpecImportAlias } from "@workspace/spec-import";
-import type { PremixImportPrepared } from "@/premixImport";
-import type { ShippingImportPrepared } from "@/shippingImport";
-import type { SauceGuideImportPrepared, DoughGuideImportPrepared } from "@/recipeGuideImport";
 import type { ShippingPatch } from "@workspace/shipping-import";
-import { saveShippingGuide, buildShippingGuideLabel } from "@/savedShippingGuides";
 import { deriveSourceKey } from "@/savedSpecSheets";
 import type { PremixFreezerPull } from "@workspace/premix-import";
 import CheeseReconcilePanel from "@/components/CheeseReconcilePanel";
 import { useDieLineDefaults } from "../hooks/useDieLineDefaults";
-import type { CheeseImportPrepared } from "@/cheeseImport";
 import { useCheeseRecipes } from "@/hooks/useCheeseRecipes";
-import type { CheeseRecipe, CheeseComponent } from "@workspace/cheese-recipes";
-import { cheesePerFlavorComponentOz, repointCheeseRecipesForBrandMerge, repointCheeseRecipesForFlavorMerge, specCheeseDraftToRecipe, addCheeseRecipesIfAbsentByName } from "@workspace/cheese-recipes";
+import type { CheeseRecipe } from "@workspace/cheese-recipes";
+import { repointCheeseRecipesForBrandMerge, repointCheeseRecipesForFlavorMerge, specCheeseDraftToRecipe, addCheeseRecipesIfAbsentByName } from "@workspace/cheese-recipes";
 import { fetchCheeseRecipes, saveCheeseRecipes } from "@/cheeseRecipes";
 import { useNamedRecipes } from "@/hooks/useNamedRecipes";
 import { addNamedRecipesToServerIfAbsent, fetchNamedRecipes, saveNamedRecipes } from "@/namedRecipes";
@@ -697,22 +577,13 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "@/hooks/use-toast";
-import { ToastAction } from "@/components/ui/toast";
 import { subscribeToQcImportReviewOpenRequests } from "../qcImportReviewNavigation";
 import { noteBreadcrumb, getLastActionBeforeLoad } from "@/reloadBreadcrumbs";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -860,6 +731,7 @@ applyMachineTimeDefaultsHealIfNeeded();
 // inside Home instead of at module init (see the profile-heal effect there).
 
 type NeedRow = { label: string; value: string; sub?: string; area?: WarehouseArea };
+
 function recordHomeCommit(
   _id: string,
   phase: "mount" | "update" | "nested-update",
@@ -868,102 +740,6 @@ function recordHomeCommit(
   recordPerformance(`home-commit:${phase}`, actualDuration, "render");
   if (phase === "mount") recordPerformance("initial-load", actualDuration, "load");
 }
-
-function buildNeedRows(vals: FormValues): {
-  dough: NeedRow[];
-  sauce: NeedRow[];
-  applicators: NeedRow[];
-  pep: NeedRow[];
-  all: NeedRow[];
-} {
-  const s = computeSummaryStats(vals);
-  const dough: NeedRow[] = [];
-  const sauce: NeedRow[] = [];
-  const applicators: NeedRow[] = [];
-  const pep: NeedRow[] = [];
-  {
-    const dRecipeLbs = (vals.doughRecipe ?? []).reduce((acc, r) => acc + Number(r.lbs ?? 0), 0);
-    const effYield =
-      dRecipeLbs > 0 && vals.targetDoughballWeight > 0
-        ? (dRecipeLbs * 16) / vals.targetDoughballWeight
-        : vals.doughBatchYield;
-    if (effYield > 0 && vals.targetDoughballWeight > 0) {
-      const batches = Math.ceil(s.totalPizzas / effYield);
-      if (batches > 0) dough.push({ label: "Dough", value: fmtNum(batches, 1), sub: "batches" });
-    }
-  }
-  if (s.sauceBatches > 0) {
-    const bd = sauceBarrelBreakdown(s.sauceBatches, s.sauceEffBarrel);
-    sauce.push(bd
-      ? { label: "Sauce", value: fmtNum(s.sauceBatches, 2), sub: `batches · ${bd.totalBarrels} barrels` }
-      : { label: "Sauce", value: fmtNum(s.sauceBatches, 2), sub: "barrels" });
-  }
-  const apps = [
-    { type: s.app1Type, lbs: s.app1Lbs, batches: s.app1Batches },
-    { type: s.app2Type, lbs: s.app2Lbs, batches: s.app2Batches },
-    { type: s.app3Type, lbs: s.app3Lbs, batches: s.app3Batches },
-    { type: s.app4Type, lbs: s.app4Lbs, batches: s.app4Batches },
-  ];
-  for (const a of apps) {
-    if (!a.type) continue;
-    const isMix = a.type.trim().toLowerCase().includes("mix");
-    if (isMix && a.lbs > 0) applicators.push({ label: a.type, value: fmtNum(a.lbs, 1), sub: "lbs" });
-    else if (!isMix && a.batches > 0) applicators.push({ label: a.type, value: fmtNum(a.batches, 2), sub: "batches" });
-  }
-  if (s.pep1Type && s.pep1Lbs > 0) {
-    const isPepStd = DEFAULT_PEP_TYPES.includes(s.pep1Type);
-    pep.push({ label: s.pep1Type, value: isPepStd ? fmtNum(s.pep1Lbs, 1) : fmtNum(s.pep1Batches, 2), sub: isPepStd ? "lbs" : "batches" });
-  }
-  if (s.pep1TypeB && s.pep1LbsB > 0) {
-    const isPepStd = DEFAULT_PEP_TYPES.includes(s.pep1TypeB);
-    pep.push({ label: s.pep1TypeB, value: isPepStd ? fmtNum(s.pep1LbsB, 1) : fmtNum(s.pep1BatchesB, 2), sub: isPepStd ? "lbs" : "batches" });
-  }
-  if (s.pep2Type && s.pep2Lbs > 0) {
-    const isPepStd = DEFAULT_PEP_TYPES.includes(s.pep2Type);
-    pep.push({ label: s.pep2Type, value: isPepStd ? fmtNum(s.pep2Lbs, 1) : fmtNum(s.pep2Batches, 2), sub: isPepStd ? "lbs" : "batches" });
-  }
-  if (s.pep2TypeB && s.pep2LbsB > 0) {
-    const isPepStd = DEFAULT_PEP_TYPES.includes(s.pep2TypeB);
-    pep.push({ label: s.pep2TypeB, value: isPepStd ? fmtNum(s.pep2LbsB, 1) : fmtNum(s.pep2BatchesB, 2), sub: isPepStd ? "lbs" : "batches" });
-  }
-  return { dough, sauce, applicators, pep, all: [...dough, ...sauce, ...applicators, ...pep] };
-}
-
-function NeedsList({ rows }: { rows: NeedRow[] }) {
-  if (rows.length === 0)
-    return <p className="text-xs text-muted-foreground italic">No data</p>;
-  return (
-    <div className="space-y-1.5">
-      {rows.map((row, i) => (
-        <div key={i} className="flex items-baseline justify-between gap-2 text-sm">
-          <span className="text-muted-foreground truncate">{row.label}</span>
-          <span className="font-bold tabular-nums text-foreground whitespace-nowrap">
-            {row.value} <span className="font-normal text-muted-foreground">{row.sub}</span>
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-const WarehouseNeedsList = memo(function WarehouseNeedsList({ rows }: { rows: NeedRow[] }) {
-  const groups = groupWarehouseNeedRows(rows);
-  if (groups.length === 0) {
-    return <p className="text-xs text-muted-foreground italic">No data</p>;
-  }
-  return (
-    <div className="space-y-4">
-      {groups.map((group) => (
-        <section key={group.area} aria-label={`${group.area} needs`}>
-          <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {group.area}
-          </h3>
-          <NeedsList rows={group.rows} />
-        </section>
-      ))}
-    </div>
-  );
-});
 
 // opts.warehouse tailors the rows for warehouse staff: sauce rows are omitted
 // (pulling sauce is the sauce maker's job, not warehouse) and Cheese/Mix
@@ -1199,14 +975,6 @@ export {
   FrontlineRecipeCard,
 } from "../components/RecipeCards";
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-3 mt-5 first:mt-0">
-      {children}
-    </p>
-  );
-}
-
 export function NumField({
   control,
   name,
@@ -1256,25 +1024,6 @@ export function NumField({
           <FormMessage />
         </FormItem>
       )}
-    />
-  );
-}
-
-// How long a manual stepper edit holds off auto-track writes. 1 minute is the
-// user's explicit preference on web (a manual entry is the new baseline and
-// tracking should pick right back up from it, not go quiet for 10 minutes).
-function NotesTextarea({ initialValue, onCommit, className }: { initialValue: string; onCommit: (v: string) => void; className?: string }) {
-  const [local, setLocal] = useState(initialValue);
-  const committed = useRef(initialValue);
-  useEffect(() => { setLocal(initialValue); committed.current = initialValue; }, [initialValue]);
-  return (
-    <textarea
-      rows={2}
-      value={local}
-      placeholder="Shift notes, line issues, observations…"
-      className={className}
-      onChange={e => setLocal(e.target.value)}
-      onBlur={() => { if (local !== committed.current) { committed.current = local; onCommit(local); } }}
     />
   );
 }
@@ -1595,31 +1344,6 @@ const IngredientWeightsPanel = ({
     </div>
   );
 };
-
-// Grouped panel: recipe names (left) + ingredients (right)
-const GroupedPanel = ({
-  namesLabel, names, onAddName, onRemoveName, onRenameName, onEditName, selectedName,
-  ingLabel, ingredients, onAddIng, onRemoveIng, onRenameIng,
-  ingProtected, onMoveName, nameMoveTargets,
-  namesInput, setNamesInput, ingInput, setIngInput,
-}: {
-  namesLabel: string; names: string[]; onAddName: (v: string) => void; onRemoveName: (v: string) => void; onRenameName?: (o: string, n: string) => void; onEditName?: (n: string) => void; selectedName?: string | null;
-  ingLabel: string; ingredients: string[]; onAddIng: (v: string) => void; onRemoveIng: (v: string) => void; onRenameIng?: (o: string, n: string) => void;
-  ingProtected?: string[];
-  onMoveName?: (name: string, targetKey: string) => void; nameMoveTargets?: { key: string; label: string }[];
-  namesInput: string; setNamesInput: (v: string) => void; ingInput: string; setIngInput: (v: string) => void;
-}) => (
-  <div className="grid grid-cols-2 gap-4">
-    <div>
-      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">{namesLabel}</p>
-      <ListPanel items={names} onAdd={onAddName} onRemove={onRemoveName} onRename={onRenameName} onEdit={onEditName} selectedItem={selectedName} placeholder="Add name…" inputVal={namesInput} setInputVal={setNamesInput} onMove={onMoveName} moveTargets={nameMoveTargets} />
-    </div>
-    <div>
-      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">{ingLabel}</p>
-      <ListPanel items={ingredients} onAdd={onAddIng} onRemove={onRemoveIng} onRename={onRenameIng} placeholder="Add ingredient…" protected={ingProtected} inputVal={ingInput} setInputVal={setIngInput} />
-    </div>
-  </div>
-);
 
 // ─── HomeCtx: stable (non-clock) data shared to extracted sub-components ───
 // Extracted to src/contexts/HomeCtx.ts so integration tests can import the
@@ -1948,7 +1672,6 @@ export default function Home() {
   }, undefined);
 
   const [history, setHistory] = useState<HistoryDay[]>(() => loadHistory());
-  const [pendingHistoryUploads, setPendingHistoryUploads] = useState(() => pendingCompletedHistoryCount());
   const [expandedHistoryDay, setExpandedHistoryDay] = useState<string | null>(null);
   useEffect(() => {
     if (!me) return;
@@ -1958,7 +1681,6 @@ export default function Home() {
     let rerunRequested = false;
     let activeReconcile: Promise<void> | null = null;
     const updatePending = () => {
-      setPendingHistoryUploads(pendingCompletedHistoryCount());
       setHistory(loadCompletedHistoryForActiveScope());
     };
     const reconcile = (): Promise<void> => {
@@ -2193,43 +1915,6 @@ export default function Home() {
     // so a spec-sheet re-import maps the old applicator type onto the new name
     // instead of resurrecting it. Best-effort, fire-and-forget.
     maybeLearnTypeRename("appType", oldName, trimmed);
-  }
-
-  function mergeIngredientType(from: string, into: string) {
-    const trimmed = into.trim();
-    if (!trimmed || trimmed === from) return;
-    // Remove source, ensure target is present, re-sort.
-    const updated = Array.from(
-      new Set(ingredientTypes.map(n => (n === from ? trimmed : n))),
-    ).sort((a, b) => a.localeCompare(b));
-    setIngredientTypes(updated);
-    saveList(INGREDIENT_TYPES_KEY, updated);
-    tombstoneDeleted("ingredientTypes", from);
-    clearDeleted("ingredientTypes", trimmed);
-    // Rewrite all run values referencing the merged-away type.
-    const now = Date.now();
-    const ds = dayStateRef.current;
-    for (const run of ds.runs) {
-      const vals = run.id === currentRunId ? form.getValues() : loadRunValues(run.id);
-      const appFields = ["app1Type", "app2Type", "app3Type", "app4Type"] as const;
-      const needsUpdate = appFields.some(f => vals[f] === from);
-      if (needsUpdate) {
-        const newVals = { ...vals };
-        for (const f of appFields) { if (newVals[f] === from) newVals[f] = trimmed; }
-        saveJournaledRunValues(run.id, vals, newVals);
-        markRunValuesUpdated(run.id, now);
-        if (run.id === currentRunId) {
-          for (const f of appFields) { if (vals[f] === from) form.setValue(f, trimmed); }
-        }
-      }
-    }
-    // Rewrite saved profiles so they don't re-introduce the merged-away type.
-    rewriteAppTypeInProfiles(from, trimmed);
-    schedulePush(dayStateRef.current);
-    // Merge catalog entries so recipe rows referencing the old ingredient id
-    // get redirected to the surviving name's catalog entry.
-    void mergeCatalogEntries([from], trimmed);
-    maybeLearnTypeRename("appType", from, trimmed);
   }
 
   // ── Ingredient catalog dual-write (Task #102) ──────────────────────────────
@@ -2701,75 +2386,6 @@ export default function Home() {
   function moveRecipeName(name: string, from: RecipeNameCategory, to: RecipeNameCategory) {
     if (from !== to) void runGuardedMasterDataCommand({ action: "move", category: from, sources: [name], destination: to });
   }
-  /** Retained only as a reference while canonical command coverage is verified; not a UI callback. */
-  function deprecatedLocalMoveRecipeName(name: string, from: RecipeNameCategory, to: RecipeNameCategory) {
-    if (from === to) return;
-    const before = captureMasterDataSnapshot();
-    // Which physical preset map a category stores its rows in.
-    const mapOf = (c: RecipeNameCategory) => (c === "dough" ? "dough" : c === "sauce" ? "sauce" : "cheese");
-    if (mapOf(from) !== mapOf(to)) {
-      // Carry the saved rows into the target category's preset map. If the
-      // target already has rows under this name, keep the target's (don't
-      // clobber) — the source entry is removed either way since the name is
-      // leaving that category.
-      let rows: RecipeRow[] = [];
-      if (mapOf(from) === "dough") {
-        const p = loadDoughRecipePresets();
-        rows = p[name]?.rows ?? [];
-        if (p[name]) { delete p[name]; saveDoughRecipePresets(p); }
-      } else if (mapOf(from) === "sauce") {
-        const p = loadFrontlineRecipePresets();
-        rows = p[name] ?? [];
-        if (p[name]) { delete p[name]; saveFrontlineRecipePresets(p); }
-      } else {
-        const p = loadCheeseRecipePresets();
-        rows = p[name] ?? [];
-        if (p[name]) { delete p[name]; saveCheeseRecipePresets(p); }
-      }
-      if (rows.length > 0) {
-        if (mapOf(to) === "dough") {
-          const p = loadDoughRecipePresets();
-          if (!p[name]) { p[name] = { rows }; saveDoughRecipePresets(p); }
-        } else if (mapOf(to) === "sauce") {
-          const p = loadFrontlineRecipePresets();
-          if (!p[name]) { p[name] = rows; saveFrontlineRecipePresets(p); }
-        } else {
-          const p = loadCheeseRecipePresets();
-          if (!p[name]) { p[name] = rows; saveCheeseRecipePresets(p); }
-        }
-      }
-    }
-    const removers: Record<RecipeNameCategory, (n: string) => void> = {
-      dough: removeDoughRecipeName, sauce: removeFrontlineRecipeName,
-      cheese: removeCheeseRecipeName, mix: removeMixRecipeName,
-    };
-    const adders: Record<RecipeNameCategory, (n: string) => void> = {
-      dough: addDoughRecipeName, sauce: addFrontlineRecipeName,
-      cheese: addCheeseRecipeName, mix: addMixRecipeName,
-    };
-    removers[from](name);
-    adders[to](name);
-    // The name is leaving its source category, so any run/template/history/
-    // profile selection field still pointing at it (e.g. doughRecipeName) would
-    // dangle — blank those references and bump the changed runs' edit stamps so
-    // the sync push wins over stale peers still carrying the old selection.
-    const mergeCategory: RecipeNameMergeCategory = from === "mix" ? "mixes" : from;
-    const affectedRunIds = clearRecipeNameSelections(mergeCategory, name);
-    if (affectedRunIds.length > 0) {
-      const stamp = Date.now();
-      const upd = loadRunValuesUpdated();
-      for (const id of affectedRunIds) upd[id] = stamp;
-      saveRunValuesUpdated(upd);
-      refreshAfterMerge();
-      schedulePush(dayStateRef.current);
-    }
-    noteChange("move", `Moved "${name}" from ${RECIPE_CATEGORY_LABELS[from]} to ${RECIPE_CATEGORY_LABELS[to]}`, before);
-    toast({
-      title: "Recipe moved",
-      description: `"${name}" is now under ${RECIPE_CATEGORY_LABELS[to]}. Device-only change notices cannot undo this move.`,
-    });
-  }
-
   // Finished-case surplus is authoritative server data, not a day-state
   // overlay. Load it for every signed-in web session so Packaging can record a
   // new dated lot and Warehouse can explicitly allocate one before a run.
@@ -3568,7 +3184,6 @@ export default function Home() {
   }, [enabledCheeseRecipes, serverCheeseNames]);
   // The make-day chosen on the Mix Plan tab (defaults to today).
   const [mixMakeDay, setMixMakeDay] = useState<string>(() => todayStr());
-  const [prepMixExpanded, setPrepMixExpanded] = useState<Set<string>>(new Set());
   const cycleCountQc = useQueryClient();
   const {
     schedules: cycleCountSchedules,
@@ -5800,12 +5415,6 @@ export default function Home() {
       return accepted;
     } finally { setMergeBusy(false); }
   }
-  /** Not a maintained UI callback. No new browser rollback evidence is captured. */
-  async function deprecatedLocalIngredientMerge(sourcesArg?: string[], targetArg?: string): Promise<boolean> {
-    const { deprecatedLocalIngredientMerge: run } = await loadHomeDeferredActions();
-    return run({ buildSyncPayload, cycleCountQc, mergeCatalogEntries, mergeSources, mergeTarget, noteChange, pushTodayCanonical, refreshAfterMerge, resetMergeForm, setMergeBusy, setMergeError }, sourcesArg, targetArg);
-  }
-
   // Fold one or more source brands into a target brand: union their flavors into
   // the target, drop the source brands (tombstoned so the additive sync union
   // can't resurrect them), and re-point today's runs from a merged-away brand to
@@ -5895,14 +5504,6 @@ export default function Home() {
       return accepted;
     } finally { setMergeBusy(false); }
   }
-  async function deprecatedLocalBrandFlavorMerge(
-    sourcesArg?: string[],
-    targetArg?: string,
-  ): Promise<boolean> {
-    const { deprecatedLocalBrandFlavorMerge: run } = await loadHomeDeferredActions();
-    return run({ buildSyncPayload, cycleCountQc, mergeBfBrand, mergeBfMode, mergeBrands, mergeFlavors, mergeSources, mergeTarget, noteChange, pushTodayCanonical, resetMergeForm, setMergeBusy, setMergeError }, sourcesArg, targetArg);
-  }
-
   // Merge one or more source RECIPE NAMES into a target within a single category
   // (dough/sauce/cheese/mixes). Unlike an ingredient merge this touches no
   // inventory — it only re-points recipe-name selection fields, folds the name
@@ -5919,15 +5520,6 @@ export default function Home() {
       return accepted;
     } finally { setMergeBusy(false); }
   }
-  async function deprecatedLocalRecipeNameMerge(
-    category: RecipeNameMergeCategory,
-    sourcesArg?: string[],
-    targetArg?: string,
-  ): Promise<boolean> {
-    const { deprecatedLocalRecipeNameMerge: run } = await loadHomeDeferredActions();
-    return run({ buildSyncPayload, cycleCountQc, mergeSources, mergeTarget, noteChange, pushTodayCanonical, refreshAfterMerge, resetMergeForm, serverMixNames, setMergeBusy, setMergeError }, category, sourcesArg, targetArg);
-  }
-
   // Remove a stale ("old reference") recipe name outright — for names with no
   // real pool recipe behind them and no good merge target. Clears the name from
   // every surface that still references it (run link fields, profiles,
@@ -5949,11 +5541,6 @@ export default function Home() {
     const category = mergeCategory as RecipeNameMergeCategory;
     await runGuardedMasterDataCommand({ action: "remove", category: category === "mixes" ? "mix" : category, sources: [name] });
   }
-  async function deprecatedLocalRemoveStaleReference(name: string): Promise<void> {
-    const { deprecatedLocalRemoveStaleReference: run } = await loadHomeDeferredActions();
-    return run({ buildSyncPayload, isRecipeNameCategory, mergeCategory, mergePoolLabel, mergeTarget, noteChange, pushTodayCanonical, refreshAfterMerge, serverCheeseNames, serverDoughNames, serverMixNames, serverSauceNames, setMergeBusy, setMergeError, setMergeSources, setMergeTarget }, name);
-  }
-
   // Route the confirm button to the right merge path for the active category.
   function handleConfirmMerge(): Promise<boolean> {
     if (mergeCategory === "brandflavor") return handleApplyBrandFlavorMerge();
@@ -7597,11 +7184,6 @@ export default function Home() {
       saveDeletedItems(deletedMap);
       // Effective view: a brand whose un-delete stamp beats its delete stamp is
       // NOT treated as deleted (dropDeleted applies the same rule internally).
-      const deletedBrandSet = new Set(
-        (deletedMap["brands"] ?? [])
-          .filter(b => dropDeleted([b], deletedMap, "brands").length === 0)
-          .map(b => b.trim().toLowerCase()),
-      );
       const deletedRunSet = new Set((deletedMap["runs"] ?? []).map(id => id.trim().toLowerCase()));
 
       // ── Day state (runs + shiftNotes + runToTime) ──
@@ -12310,42 +11892,6 @@ export default function Home() {
     maybeLearnTypeRename("pepType", oldName, trimmed);
   }
 
-  function mergePepType(from: string, into: string) {
-    if (DEFAULT_PEP_TYPES.includes(from)) return;
-    const trimmed = into.trim();
-    if (!trimmed || trimmed === from) return;
-    // Remove source, ensure target is present, re-sort.
-    const updated = Array.from(
-      new Set(pepTypes.map(n => (n === from ? trimmed : n))),
-    ).sort((a, b) => a.localeCompare(b));
-    setPepTypes(updated);
-    saveList(PEP_TYPES_KEY, updated);
-    tombstoneDeleted("pepTypes", from);
-    clearDeleted("pepTypes", trimmed);
-    // Rewrite all run values referencing the merged-away pep type.
-    const now = Date.now();
-    const ds = dayStateRef.current;
-    const pepFields = ["pep1Type", "pep1TypeB", "pep2Type", "pep2TypeB"] as const;
-    for (const run of ds.runs) {
-      const vals = run.id === currentRunId ? form.getValues() : loadRunValues(run.id);
-      const needsUpdate = pepFields.some(f => vals[f] === from);
-      if (needsUpdate) {
-        const newVals = { ...vals };
-        for (const f of pepFields) { if (newVals[f] === from) newVals[f] = trimmed; }
-        saveJournaledRunValues(run.id, vals, newVals);
-        markRunValuesUpdated(run.id, now);
-        if (run.id === currentRunId) {
-          for (const f of pepFields) { if (vals[f] === from) form.setValue(f, trimmed); }
-        }
-      }
-    }
-    // Rewrite saved profiles so they don't re-introduce the merged-away type.
-    rewritePepTypeInProfiles(from, trimmed);
-    schedulePush(dayStateRef.current);
-    void mergeCatalogEntries([from], trimmed);
-    maybeLearnTypeRename("pepType", from, trimmed);
-  }
-
   function renameDieType(oldName: string, newName: string) {
     if (DEFAULT_DIE_TYPES.includes(oldName)) return;
     const trimmed = newName.trim();
@@ -12653,81 +12199,6 @@ export default function Home() {
       };
     },
   );
-
-  // Apply a confirm-first recipe suggestion (a scaled recipe or substitution) to
-  // a CHOSEN run's matching recipe rows. The target defaults to the current run
-  // but the worker may pick any of the day's runs from the SuggestionCard. The
-  // suggestion only names a recipe field (recipeId); the run is passed here.
-  // The current run writes through the live form + field-array path (so the open
-  // form reflects it); other runs write through saveRunValues — both are EXISTING
-  // per-run write paths, no new write surface. Undo restores the chosen run's
-  // previous rows. Mirrored verbatim on mobile (replit.md parity).
-  function applyRecipeSuggestion(
-    s: RecipeSuggestionLike,
-    runId?: string,
-  ): { ok: boolean; message: string; undo?: () => void } {
-    // Field-array writers for the current run's live form.
-    const formWriters: Record<RecipeFieldId, (rows: { ingredient: string; lbs: number }[]) => void> = {
-      doughRecipe: (next) => {
-        form.setValue("doughRecipe", next, { shouldDirty: true });
-        replaceDough(next);
-      },
-      frontlineRecipe: (next) => {
-        form.setValue("frontlineRecipe", next, { shouldDirty: true });
-        replaceFrontline(next);
-      },
-      app1CheeseRecipe: (next) => {
-        form.setValue("app1CheeseRecipe", next, { shouldDirty: true });
-        replaceCheese1(next);
-      },
-      app2CheeseRecipe: (next) => {
-        form.setValue("app2CheeseRecipe", next, { shouldDirty: true });
-        replaceCheese2(next);
-      },
-      app3CheeseRecipe: (next) => {
-        form.setValue("app3CheeseRecipe", next, { shouldDirty: true });
-        replaceCheese3(next);
-      },
-      app4CheeseRecipe: (next) => {
-        form.setValue("app4CheeseRecipe", next, { shouldDirty: true });
-        replaceCheese4(next);
-      },
-    };
-
-    return applyRecipeSuggestionShared(s, runId, {
-      // Default to the current run, validate it still exists.
-      resolveTargetId: (id) => {
-        const targetId = id ?? currentRunId;
-        return targetId && dayState.runs.some((r) => r.id === targetId) ? targetId : null;
-      },
-      // Read prior rows defensively from the correct source (live form for the
-      // current run, persisted values for any other run).
-      readPrevRows: (targetId, recipeId) =>
-        (targetId === currentRunId
-          ? (form.getValues() as Record<string, unknown>)
-          : (loadRunValues(targetId) as unknown as Record<string, unknown>))[recipeId],
-      // The current run writes through the live form + field-array path (so the
-      // open form reflects it); other runs write through saveRunValues — both are
-      // EXISTING per-run write paths, no new write surface.
-      write: (targetId, recipeId, next) => {
-        if (targetId === currentRunId) {
-          const before = form.getValues();
-          formWriters[recipeId](next);
-          saveJournaledRunValues(currentRunId, before, form.getValues());
-        } else {
-          const before = { ...DEFAULT_VALUES, ...loadRunValues(targetId) } as FormValues;
-          const vals = { ...before, [recipeId]: next };
-          saveJournaledRunValues(targetId, before, vals);
-        }
-        // Stamp: bypasses the form-watch autosave; unstamped values lose the
-        // per-run LWW merge to a peer's stale stamped copy.
-        const now = Date.now();
-        markRunValuesUpdated(targetId, now);
-        lastLocalEditRef.current = now;
-        schedulePush(dayStateRef.current, 0);
-      },
-    });
-  }
 
   const updateDrainingRunValues = packagingManager.updateDrainingRun;
 
@@ -16140,29 +15611,16 @@ function FloorModeView() {
     persistManualPackagingProgress,
     setPauseDecisionRunId, setPauseTunnelPolicy,
     setShowFloorMode, setShowStopDialog, setStopNotes, setStopReason,
-    v, ve,
+    v,
   } = useHomeCtx();
 
   const {
-    calc, nowTime, liveFreezerMin, elapsedBatchSec, currentRunDowntimeMs,
-    casesPct, casesFreezerPct, casesPctWithFreezer,
-    currentBatchNum, secUntilNextBatch, totalBatchesNeeded,
-    showBatchDue, setShowBatchDue,
-    autoTrackProgress, setAutoTrackProgress, autoTrackSuggestion, tickDueRefs,
-    stallPrompt, setStallPrompt, stallCheck,
+    calc, currentRunDowntimeMs, secUntilNextBatch,
     operationalDisplayState, operationalSnapshotReceipt,
   } = useLiveRun();
   const [confirmComplete, setConfirmComplete] = useState(false);
   const packagingLock = useManualControlLock(currentRun?.id, "floor-skid-done");
   const packagingConflict = useManualControlConflict(currentRun?.id, "floor-skid-done");
-  const doughLock = useManualControlLock(currentRun?.id, "dough-trays");
-  const sauceLock = useManualControlLock(currentRun?.id, "sauce-batches");
-  const applicatorLocks = [
-    useManualControlLock(currentRun?.id, "applicator-1-batches"),
-    useManualControlLock(currentRun?.id, "applicator-2-batches"),
-    useManualControlLock(currentRun?.id, "applicator-3-batches"),
-    useManualControlLock(currentRun?.id, "applicator-4-batches"),
-  ];
   const sectionLockedMessage = (lock: { peer?: boolean } | undefined) =>
     lock ? (lock.peer ? "This section is being updated on another device." : "Saving this section…") : undefined;
 
