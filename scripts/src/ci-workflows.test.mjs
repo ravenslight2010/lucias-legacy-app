@@ -107,6 +107,7 @@ test("low dependency risk summary reports only low advisories and affected paths
         severity: "low",
         module_name: "low-package",
         findings: [{ paths: ["app>low-package", "worker>low-package"] }],
+        fixAvailable: { name: "low-package", version: "1.2.3" },
         title: "Unrelated advisory details",
         url: "https://example.test/advisory",
       },
@@ -127,8 +128,45 @@ test("low dependency risk summary reports only low advisories and affected paths
 
   assert.match(summary, /`low-package` — `app>low-package`/);
   assert.match(summary, /`low-package` — `worker>low-package`/);
+  assert.match(summary, /`app>low-package` \(fixed in `1\.2\.3`\)/);
   assert.match(summary, /`new-format-package` — `node_modules\/workspace\/node_modules\/new-format-package`/);
   assert.doesNotMatch(summary, /moderate-package|Unrelated advisory|example\.test|private-registry|must-not-appear/);
+});
+
+test("low dependency risk summary omits missing, ranged, or conflicting fixed versions", () => {
+  const summary = renderLowDependencyRiskSummary({
+    advisories: {
+      missing: {
+        severity: "low",
+        module_name: "missing-fix",
+        paths: ["app>missing-fix"],
+      },
+      ranged: {
+        severity: "low",
+        module_name: "ranged-fix",
+        paths: ["app>ranged-fix"],
+        fixAvailable: { version: ">=2.0.0" },
+        patched_versions: ">=2.0.0",
+      },
+      first: {
+        severity: "low",
+        module_name: "conflicting-fix",
+        paths: ["app>conflicting-fix"],
+        fixAvailable: { version: "1.2.3" },
+      },
+      second: {
+        severity: "low",
+        module_name: "conflicting-fix",
+        paths: ["app>conflicting-fix"],
+        fixAvailable: { version: "2.0.0" },
+      },
+    },
+  });
+
+  assert.match(summary, /`missing-fix` — `app>missing-fix`/);
+  assert.match(summary, /`ranged-fix` — `app>ranged-fix`/);
+  assert.match(summary, /`conflicting-fix` — `app>conflicting-fix`/);
+  assert.doesNotMatch(summary, /fixed in|>=2\.0\.0|patched_versions/);
 });
 
 test("low dependency risk summary clearly reports an empty advisory list", () => {

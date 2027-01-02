@@ -9,6 +9,14 @@ const safeReportValue = (value) => {
   return /^[A-Za-z0-9@._/>+-]{1,240}$/.test(trimmed) ? trimmed : null;
 };
 
+const exactSemver =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+function fixedVersion(advisory) {
+  const version = advisory?.fixAvailable?.version;
+  return typeof version === "string" && exactSemver.test(version) ? version : null;
+}
+
 function advisoryPaths(advisory) {
   const paths = [];
   for (const finding of Array.isArray(advisory.findings) ? advisory.findings : []) {
@@ -20,15 +28,20 @@ function advisoryPaths(advisory) {
 }
 
 export function renderLowDependencyRiskSummary(report) {
-  const affected = new Set();
+  const affected = new Map();
   const addAdvisory = (key, advisory) => {
     if (!advisory || String(advisory.severity).toLowerCase() !== "low") return;
     const packageName = safeReportValue(advisory.module_name ?? advisory.name ?? key);
     if (!packageName) return;
 
+    const version = fixedVersion(advisory);
     for (const rawPath of advisoryPaths(advisory)) {
       const dependencyPath = safeReportValue(rawPath);
-      if (dependencyPath) affected.add(`${packageName}\t${dependencyPath}`);
+      if (!dependencyPath) continue;
+
+      const entry = `${packageName}\t${dependencyPath}`;
+      if (!affected.has(entry)) affected.set(entry, new Set());
+      if (version) affected.get(entry).add(version);
     }
   };
 
@@ -44,10 +57,11 @@ export function renderLowDependencyRiskSummary(report) {
   }
 
   const entries = [...affected]
-    .sort((left, right) => left.localeCompare(right))
-    .map((entry) => {
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([entry, versions]) => {
       const [packageName, dependencyPath] = entry.split("\t");
-      return `- \`${packageName}\` — \`${dependencyPath}\``;
+      const fixed = versions.size === 1 ? ` (fixed in \`${[...versions][0]}\`)` : "";
+      return `- \`${packageName}\` — \`${dependencyPath}\`${fixed}`;
     });
 
   return [
