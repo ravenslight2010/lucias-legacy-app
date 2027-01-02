@@ -655,8 +655,9 @@ test("pull requests automatically review dependencies and run Windows installer 
   );
 
   assert.match(dependencyReview, /pull_request:\s*\n\s+branches: \["main"\]/);
+  assert.match(dependencyReview, /permissions:\s*\n\s+contents: read\s*\n\s+pull-requests: read/);
   assert.match(dependencyReview, /actions\/dependency-review-action@[a-f0-9]{40}/);
-  assert.match(dependencyReview, /fail-on-severity: high/);
+  assert.match(dependencyReview, /fail-on-severity: moderate/);
   assert.match(dependencyReview, /cancel-in-progress: true/);
 
   assert.match(installerAcceptance, /pull_request:\s*\n\s+branches: \["main"\]/);
