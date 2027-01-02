@@ -1,59 +1,7 @@
-import { createContext, lazy, memo, Profiler, useCallback, useEffect, useId, useMemo, useRef, useState, useContext } from "react";
-import { useEvent } from "../hooks/useEvent";
-import { createFrameRepeater } from "../frameRepeater";
-import {
-  flushPendingHomeFormWrites,
-  useHomeFormIdentityFences,
-  useHomeFormLifecycle,
-} from "../hooks/useHomeFormLifecycle";
-import { useRunLifecycleManager } from "../hooks/useRunLifecycleManager";
-import {
-  coordinateForegroundAdoption,
-  createForegroundSyncTodayRequest,
-  initialResetRequiresReload,
-  releaseCancelledForegroundRecovery,
-  releaseForegroundRecovery,
-  useHomeSyncCoordination,
-} from "../hooks/useHomeSyncCoordination";
-import { consumeForegroundRecoveryResponse } from "../foregroundRecoveryResponse";
-import { closeTopmostImportDialog, useHomeImportDialogs } from "../hooks/useHomeImportDialogs";
-import {
-  applyTemporaryOverrides,
-  computeAutomaticFrontlineSupply,
-  computeAutomaticSauceSupply,
-  computeFrontlineRunRequirement,
-  computeSauceRunRequirement,
-  type AutoTrackSchedule,
-  type Calc,
-  type OperationalProjection,
-} from "@workspace/live-calc";
-import { HomeCtx, useHomeCtx } from "../contexts/HomeCtx";
-import { HomeTabCtx, useHomeTabCtx } from "../contexts/HomeTabCtx";
-import { WarehouseTabCtx, type WarehouseTabContextValue } from "../contexts/WarehouseTabCtx";
-import { InventoryTabCtx, type InventoryTabContextValue } from "../contexts/InventoryTabCtx";
-import { MixesTabCtx, type MixesTabContextValue } from "../contexts/MixesTabCtx";
-import { SetupTabCtx, type SetupTabContextValue } from "../contexts/SetupTabCtx";
-import { FreezerSurplusPanel } from "../components/FreezerSurplusPanel";
-import InventoryTabContent from "../components/InventoryTabContent";
-import { ForegroundRecoveryStatus } from "../components/ForegroundRecoveryStatus";
-import { VisibleTabScheduler } from "../visibleTabScheduler";
+import { useEffect, useId, useRef, useState } from "react";
+import { useHomeCtx } from "../contexts/HomeCtx";
 import { incrementFloorCaseCount } from "../floorPackagingCorrection";
-import {
-  hasAutomaticUpdateReloadBlockingSurface,
-  isAutomaticUpdateReloadSafe,
-  reportAutomaticUpdateReloadSafety,
-  useAutomaticUpdateReloadBlocker,
-} from "../updateReloadSafety";
-import {
-  browserIsOnline,
-  resolveForegroundStopIntent,
-  type ForegroundStopIntent,
-} from "../foregroundLifecycleIntent";
-import { useAccessibleDialogStack } from "../components/useAccessibleDialog";
-import CompactRunStrip from "../components/CompactRunStrip";
-import { ManualOverrideBanner, manualOverrideBannerShow } from "../components/ManualOverrideBanner";
-import { AUTO_SUPPRESS_MS, fmtMS } from "../components/live-stations/stationShared";
-import { MixAlreadyMadeInput } from "../components/MixAlreadyMadeInput";
+import { useAutomaticUpdateReloadBlocker } from "../updateReloadSafety";
 import { TouchSelect } from "../components/TouchOptionPicker";
 import {
   IngredientSelect,
@@ -61,10 +9,6 @@ import {
   type TypeDropdownProps,
 } from "../components/SetupPickerControls";
 export { IngredientSelect };
-import { PrepMixMissingAmountsWarning } from "../components/PrepMixMissingAmountsWarning";
-import { useForm, useFieldArray } from "react-hook-form";
-import type { Resolver } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import {
   formSchema,
   type FormValues,
