@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  auditDefaultBranchCodeqlCategories,
   compareCodeqlCategories,
   extractCodeqlCategories,
   fetchStoredCodeqlCategories,
@@ -127,6 +128,61 @@ test("loads paginated stored CodeQL categories for the default branch only", asy
   assert.deepEqual([...result.categories].sort(), ["current", "historical"]);
   assert.equal(requests.length, 3);
   assert.equal(requests[0].options.headers.Authorization, "Bearer test-token");
+});
+
+test("audits the configured categories from GitHub's default branch without writes", async () => {
+  const refs = [];
+  const logs = [];
+  const errors = [];
+  const originalLog = console.log;
+  const originalError = console.error;
+  console.log = (message) => logs.push(String(message));
+  console.error = (message) => errors.push(String(message));
+
+  try {
+    const passed = await auditDefaultBranchCodeqlCategories({
+      apiBaseUrl: "https://api.example.test",
+      repository: "acme/project",
+      token: "test-token",
+      workflowFilesAtRef: (ref) => {
+        refs.push(ref);
+        return [{
+          path: ".github/workflows/codeql.yml",
+          source: [
+            "jobs:",
+            "  scan:",
+            "    steps:",
+            "      - uses: github/codeql-action/analyze@v4",
+            "        with:",
+            "          category: current",
+          ].join("\n"),
+        }];
+      },
+      fetchImpl: async (url) => {
+        if (String(url) === "https://api.example.test/repos/acme/project") {
+          return {
+            ok: true,
+            json: async () => ({ default_branch: "main" }),
+          };
+        }
+        return {
+          ok: true,
+          headers: { get: () => null },
+          json: async () => [
+            { ref: "refs/heads/main", category: "retired" },
+          ],
+        };
+      },
+    });
+
+    assert.equal(passed, false);
+    assert.deepEqual(refs, ["refs/remotes/origin/main"]);
+    assert.match(logs.join("\n"), /Stored categories no longer configured:[\s\S]*`retired`/);
+    assert.match(errors.join("\n"), /This check never deletes analyses/);
+  } finally {
+    console.log = originalLog;
+    console.error = originalError;
+  }
 });
 
 test("fails instead of guessing when GitHub omits an analysis category", async () => {

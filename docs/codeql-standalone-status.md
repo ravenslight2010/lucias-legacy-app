@@ -235,3 +235,18 @@ new workflow has uploaded an analysis on the default branch. After merging,
 run **Legacy automated readiness** on the default branch and confirm the new
 category appears in the stored analysis list. That post-merge scan also verifies
 that a removed category did not return.
+
+## Scheduled default-branch audit
+
+The **Legacy automated readiness** workflow also audits CodeQL categories on
+weekdays and when manually dispatched. It reads the configured upload
+categories from the repository's default branch and compares them with the
+categories in stored CodeQL analyses for that branch. This catches stored
+category drift even when no pull request is open.
+
+The audit job has read-only repository and code-scanning permissions. It reports
+stored categories that are no longer configured as an error and configured
+categories without a stored analysis as a warning. It does not create, edit, or
+delete analyses. Pull requests continue to use **Check CodeQL analysis
+categories** to report category changes between the base and proposed workflow
+configuration.

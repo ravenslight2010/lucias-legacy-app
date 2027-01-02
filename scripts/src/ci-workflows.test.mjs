@@ -873,7 +873,8 @@ test("one automatic orchestrator runs all gates on pull requests and main pushes
   assert.doesNotMatch(autoMerge, /--auto\s*\|\|/);
   assert.match(source, /uses: \.\/\.github\/workflows\/api-load-workload\.yml/);
   assert.match(read("api-load-workload.yml"), /workflow_call:/);
-  const needs = /needs: \[([^\]]+)\]/.exec(source)?.[1].split(",").map(name => name.trim());
+  const summaryJob = source.slice(source.indexOf("  summary:"));
+  const needs = /needs: \[([^\]]+)\]/.exec(summaryJob)?.[1].split(",").map(name => name.trim());
   assert.deepEqual(needs?.sort(), [...REQUIRED_GATES].sort(),
     "The summary evaluator must require every workflow dependency");
   assert.match(source, /  security:\n    uses: \.\/\.github\/workflows\/security\.yml\n    permissions:\n      contents: read/);
@@ -890,6 +891,17 @@ test("one automatic orchestrator runs all gates on pull requests and main pushes
   assert.match(categoryCheck, /GITHUB_HEAD_SHA:/);
   assert.match(categoryCheck, /run: node scripts\/src\/check-codeql-categories\.mjs/);
   assert.doesNotMatch(categoryCheck, /security-events: write/);
+  const categoryAudit = source.slice(
+    source.indexOf("  codeql-category-audit:"),
+    source.indexOf("  installer:"),
+  );
+  assert.match(categoryAudit, /needs: \[codeql\]/);
+  assert.match(categoryAudit, /if: always\(\) && \(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\)/);
+  assert.match(categoryAudit, /security-events: read/);
+  assert.match(categoryAudit, /fetch-depth: 0/);
+  assert.match(categoryAudit, /GITHUB_CODEQL_CATEGORY_MODE: default-branch/);
+  assert.match(categoryAudit, /run: node scripts\/src\/check-codeql-categories\.mjs/);
+  assert.doesNotMatch(categoryAudit, /security-events: write/);
   assert.match(source, /if: always\(\)/);
   assert.match(source, /READINESS_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
   assert.match(source, /run: node scripts\/src\/automated-readiness\.mjs/);

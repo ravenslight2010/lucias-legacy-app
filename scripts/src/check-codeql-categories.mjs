@@ -304,14 +304,97 @@ export async function checkCodeqlCategories({
   });
 }
 
+function reportDefaultBranchCategoryStatus({
+  configuredCategories,
+  storedCategories,
+  diff,
+  defaultBranch,
+}) {
+  const text = [
+    "## CodeQL default-branch category audit",
+    "",
+    `Default branch audited: \`refs/heads/${defaultBranch}\``,
+    "",
+    "Categories configured on the default branch:",
+    list([...configuredCategories.keys()].sort()),
+    "",
+    "Categories found in stored default-branch CodeQL analyses:",
+    list([...storedCategories].sort()),
+    "",
+    "Stored categories no longer configured:",
+    list(diff.storedButNotConfigured),
+    "",
+    "Configured categories not stored on the default branch yet:",
+    list(diff.configuredButNotStored),
+    "",
+  ].join("\n");
+
+  console.log(text);
+  if (diff.storedButNotConfigured.length) {
+    console.error(
+      "::error title=Stale CodeQL analysis categories::Stored categories are no longer configured. Review and clean up obsolete analyses manually, then rerun this check. This check never deletes analyses.",
+    );
+    return false;
+  }
+
+  if (diff.configuredButNotStored.length) {
+    console.log(
+      "::warning title=Verify new CodeQL categories after merge::Run the CodeQL workflow on the default branch and confirm these categories appear in stored analyses.",
+    );
+  }
+  return true;
+}
+
+export async function auditDefaultBranchCodeqlCategories({
+  apiBaseUrl,
+  repository,
+  token,
+  fetchImpl = fetch,
+  workflowFilesAtRef = workflowFilesAt,
+}) {
+  const { defaultBranch, categories: storedCategories } =
+    await fetchStoredCodeqlCategories({
+      apiBaseUrl,
+      repository,
+      token,
+      fetchImpl,
+    });
+  const configuredCategories = extractCodeqlCategories(
+    workflowFilesAtRef(`refs/remotes/origin/${defaultBranch}`),
+  );
+  const diff = compareCodeqlCategories({
+    baseCategories: configuredCategories,
+    currentCategories: configuredCategories,
+    storedCategories,
+  });
+
+  return reportDefaultBranchCategoryStatus({
+    configuredCategories,
+    storedCategories,
+    diff,
+    defaultBranch,
+  });
+}
+
 async function main() {
-  const passed = await checkCodeqlCategories({
-    baseSha: process.env.GITHUB_BASE_SHA,
-    headSha: process.env.GITHUB_HEAD_SHA,
+  const mode = process.env.GITHUB_CODEQL_CATEGORY_MODE ?? "pull-request";
+  const common = {
     apiBaseUrl: process.env.GITHUB_API_URL,
     repository: process.env.GITHUB_REPOSITORY,
     token: process.env.GITHUB_TOKEN,
-  });
+  };
+  let passed;
+  if (mode === "default-branch") {
+    passed = await auditDefaultBranchCodeqlCategories(common);
+  } else if (mode === "pull-request") {
+    passed = await checkCodeqlCategories({
+      ...common,
+      baseSha: process.env.GITHUB_BASE_SHA,
+      headSha: process.env.GITHUB_HEAD_SHA,
+    });
+  } else {
+    throw new Error(`Unsupported CodeQL category check mode: ${mode}`);
+  }
   if (!passed) process.exitCode = 1;
 }
 
