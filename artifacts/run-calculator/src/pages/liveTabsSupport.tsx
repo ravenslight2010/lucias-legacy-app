@@ -105,64 +105,10 @@ import {
   PackagingSpeedNudgeFeedback,
 } from "../components/PackagingSpeedNudgeFeedback";
 import { isolatePendingRunPackagingProgress } from "../runProgressIsolation";
-import {
-  canonicalProfileKey,
-  flushProfileQueueStrict,
-  markProfileForceEdited,
-  reconcileProfilesFromServer,
-  reconcileProfilesFromServerDetailed,
-  seedProfilesFromServer,
-  type ProfileReconcileResult,
-} from "../profileServerSync";
-import {
-  fetchFactoryData,
-  hydrateFromServer,
-  putFactoryKey,
-  getStopReasons,
-  getPackagingSettings,
-  getShiftStartTime,
-  getProductionStartTime,
-  stampLocalWrite,
-  flushFactoryQueue,
-  FACTORY_KV_CACHED_KEYS,
-  runFactoryKvMigration,
-} from "../factoryDataSync";
-import {
-  useRunTemplates,
-  saveRunTemplateApi,
-  deleteRunTemplatesApi,
-  runTemplatesQueryKey,
-  RUN_TEMPLATES_QUERY_KEY,
-} from "../hooks/useRunTemplates";
-import {
-  resolveDieLineDefaultsOnSwitch,
-  resolveCrustLineDefaults,
-  dieDefaultsKey,
-  dieLineDefaultsFor,
-} from "../dieDefaults";
 import { saveDieLineDefaults } from "../dieLineDefaultsServer";
 import { DIE_LINE_DEFAULTS_QUERY_KEY } from "../hooks/useDieLineDefaults";
-import {
-  fetchServerDieTypes,
-  pushDieTypesToServer,
-  deleteDieTypesOnServer,
-  reconcileDieTypes,
-  DIE_TYPES_SERVER_MIGRATED_KEY,
-} from "../dieTypesServer";
-import { findMixPresets, type MixPreset } from "../mixPresets";
 import { MIX_SEED } from "../mixSeed";
 import { groupWarehouseNeedRows, type WarehouseArea } from "../warehouseGrouping";
-import SyncStatusPopover, { type SyncStatus } from "../components/SyncStatusPopover";
-import {
-  buildSyncDiagnosticReport,
-  loadSyncDiagnostics,
-  loadSyncMeasurements,
-  recordSyncDiagnostic,
-  recordSyncMeasurement,
-  type SyncDiagnostic,
-  type SyncDiagnosticKind,
-  type SyncMeasurementTrigger,
-} from "../syncDiagnostics";
 import ManageRunsPanel from "../components/ManageRunsPanel";
 import ReorderCard from "../components/ReorderCard";
 import UseFirstCard from "../components/UseFirstCard";
