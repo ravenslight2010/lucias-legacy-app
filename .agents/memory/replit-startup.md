@@ -75,14 +75,13 @@ native engine verification is intended to run on the configured GitHub runner.
 application regression; use the pinned CI runner for WebKit verification unless
 the local runtime dependencies are explicitly provisioned.
 
-The pnpm executable can report Node 24 from its own runtime while a shell
-`node --version` reports Node 26.
+The Replit-provided pnpm can report Node 24 while `node --version` reports 26:
+its Nix launcher has a Node 24 shebang. It also stays on the Nix patch release
+because `.npmrc` disables version switching (pnpm switches to the exact
+`packageManager` pin when enabled; it never floats within a major).
 
-**Why:** The package manager emitted an engine warning even though direct Node
-commands in the same checkout used the required runtime, making the warning
-look like a project runtime failure.
+**Why:** The engine warning looks like a project runtime failure or a stale
+project pin, but neither project file selects these local binaries.
 
-**How to apply:** Check the shell's `node --version` separately from pnpm's
-engine warning before diagnosing a package-script failure; confirm the actual
-failed command and missing prerequisites rather than treating the warning as
-the cause.
+**How to apply:** Check `node --version` separately. For exact pin parity, opt in
+per command as described in `replit.md`; keep the committed default disabled.
