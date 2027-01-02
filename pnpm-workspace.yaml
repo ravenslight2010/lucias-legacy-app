@@ -73,8 +73,8 @@ onlyBuiltDependencies:
   - unrs-resolver
 
 overrides:
-  # Security overrides formerly stored in package.json. Keep them here because
-  # pnpm reads workspace overrides and ignores package.json.pnpm.
+  # Keep overrides here: pnpm 10.34.10 ignores this list if package.json also
+  # defines pnpm.overrides, so the package-level copy must stay removed.
   adm-zip: "0.6.1"
   browserslist: "4.28.7"
   image-size: ">=2.0.2"
