@@ -1307,7 +1307,6 @@ export function DoughRecipeCard({
   recipePickerTestId?: string;
 }) {
   const totalLbsPerBatch = recipe.reduce((s, r) => s + Number(r.lbs ?? 0), 0);
-  const totalBatchWeight = totalLbsPerBatch * Math.max(1, batchesNeeded);
   const [confirmIdx, setConfirmIdx] = useState<number | null>(null);
   // Recipe yield: how many doughballs does the batch make at the target weight?
   const recipeYield = targetWeight > 0 ? (totalLbsPerBatch * 16) / targetWeight : 0;
@@ -1571,14 +1570,6 @@ export function FrontlineRecipeCard({
   );
 }
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-3 mt-5 first:mt-0">
-      {children}
-    </p>
-  );
-}
-
 export function TypeDropdown(props: Omit<TypeDropdownProps, "showLabelOnTouch">) {
   return <SharedTypeDropdown {...props} showLabelOnTouch={false} />;
 }
@@ -1736,29 +1727,16 @@ function FloorModeView() {
     persistManualPackagingProgress,
     setPauseDecisionRunId, setPauseTunnelPolicy,
     setShowFloorMode, setShowStopDialog, setStopNotes, setStopReason,
-    v, ve,
+    v,
   } = useHomeCtx();
 
   const {
-    calc, nowTime, liveFreezerMin, elapsedBatchSec, currentRunDowntimeMs,
-    casesPct, casesFreezerPct, casesPctWithFreezer,
-    currentBatchNum, secUntilNextBatch, totalBatchesNeeded,
-    showBatchDue, setShowBatchDue,
-    autoTrackProgress, setAutoTrackProgress, autoTrackSuggestion, tickDueRefs,
-    stallPrompt, setStallPrompt, stallCheck,
+    calc, currentRunDowntimeMs, secUntilNextBatch,
     operationalDisplayState, operationalSnapshotReceipt,
   } = useLiveRun();
   const [confirmComplete, setConfirmComplete] = useState(false);
   const packagingLock = useManualControlLock(currentRun?.id, "floor-skid-done");
   const packagingConflict = useManualControlConflict(currentRun?.id, "floor-skid-done");
-  const doughLock = useManualControlLock(currentRun?.id, "dough-trays");
-  const sauceLock = useManualControlLock(currentRun?.id, "sauce-batches");
-  const applicatorLocks = [
-    useManualControlLock(currentRun?.id, "applicator-1-batches"),
-    useManualControlLock(currentRun?.id, "applicator-2-batches"),
-    useManualControlLock(currentRun?.id, "applicator-3-batches"),
-    useManualControlLock(currentRun?.id, "applicator-4-batches"),
-  ];
   const sectionLockedMessage = (lock: { peer?: boolean } | undefined) =>
     lock ? (lock.peer ? "This section is being updated on another device." : "Saving this section…") : undefined;
 

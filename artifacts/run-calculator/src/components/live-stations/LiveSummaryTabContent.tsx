@@ -599,7 +599,6 @@ import {
   type RuleSequenceItem,
 } from "@workspace/production-rules";
 import { saveProductionRules, deleteProductionRules } from "../../productionRules";
-import { useMe } from "../../useRole";
 import { getImportAccess } from "../../importAccess";
 import {
   Factory,
@@ -776,7 +775,6 @@ export const LiveSummaryTabContent = memo(function LiveSummaryTabContent() {
     switchToRun, updateRunMeta, v,
   } = hx;
 
-  const { isManager } = useMe();
   const { calc, liveFreezerMin, nowTime } = useLiveRun();
   const dayTimeline = useMemo(() => calculateDayTimeline({
     date: dayState.date ?? todayStr(),
@@ -953,9 +951,6 @@ export const LiveSummaryTabContent = memo(function LiveSummaryTabContent() {
 
 
                 {(() => {
-                  const finishedRuns = dayState.runs.filter((r: any) => !!r.endedAt);
-                  const upcomingRuns = dayState.runs.filter((r: any, i: any) => !r.endedAt && i !== dayState.currentIndex);
-
                   function SummaryCard({ run, isCurrent, readOnly, runVals, onShowDetail }: { run: RunMeta; isCurrent?: boolean; readOnly?: boolean; runVals?: FormValues; onShowDetail: () => void }) {
                     const vals = runVals ?? runValuesById.get(run.id) ?? DEFAULT_VALUES;
                     const s = runSummaryStatsById.get(run.id) ?? computeSummaryStats(vals);
