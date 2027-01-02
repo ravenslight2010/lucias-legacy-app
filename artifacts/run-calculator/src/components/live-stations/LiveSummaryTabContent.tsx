@@ -20,172 +20,33 @@ import { RunEstimateBasis } from "../RunEstimateBasis";
 import { deriveFrontlineNeedRows } from "../../frontlineRows";
 import { withTodaySubstitutions } from "../../substitutionState";
 import { filterMeaningfulHistory, saveDayState } from "../../storage";
-import { COMPLETED_HISTORY_OUTBOX_EVENT, flushCompletedHistoryOutbox, hydrateCompletedHistory, loadCompletedHistoryForActiveScope, pendingCompletedHistoryCount, queueCompletedRun, setCompletedHistoryScope, startRunAndQueueCompetingCompletions } from "../../completedHistorySync";
+import { pendingCompletedHistoryCount } from "../../completedHistorySync";
 import {
   loadRunValues,
   subscribeRunValuesWrites,
 } from "../../adapters/browserRunPersistence";
-import ManageRunsPanel from "../../components/ManageRunsPanel";
-import ReorderCard from "../../components/ReorderCard";
-import UseFirstCard from "../../components/UseFirstCard";
-import ScheduledRecipeWarningCard from "../../components/ScheduledRecipeWarningCard";
 import ApplicatorEvidenceReview from "../../components/ApplicatorEvidenceReview";
-import { RecipeShareButtons } from "../../components/RecipeShareButtons";
-import AlertSettingsDialog from "../../components/AlertSettingsDialog";
-import { SetupRecipesRoleGate } from "../../components/SetupRecipesRoleGate";
-import { TickBar } from "../../components/TickBar";
-import { LineSetupRoleGate } from "../../components/LineSetupRoleGate";
-import { DoughRoleGate } from "../../components/DoughRoleGate";
-import { useFreezerPullItems } from "../../hooks/useFreezerPullItems";
-import { useDropdownScrollKeeper } from "../../hooks/useDropdownScrollKeeper";
-import { useSupervisorPin } from "../../hooks/useSupervisorPin";
-import { updateSupervisorPin } from "../../supervisorPinApi";
-import { useMixes } from "../../hooks/useMixes";
-import { useOptimisticMixUpdates } from "../../hooks/useOptimisticMixUpdates";
-import { useIngredients } from "../../hooks/useIngredients";
-import { specMixDraftToMix } from "@workspace/premix-import";
-import { cachedProfileKeys } from "../../profileCache";
-import ChangePasswordCard from "../../components/ChangePasswordCard";
-import RecipeSubstitutionBadge from "../../components/RecipeSubstitutionBadge";
-import { describeSubstitution } from "../../components/SubstitutionsManager";
-import MixReconcilePanel from "../../components/MixReconcilePanel";
-import ImportHistoryPanel from "../../components/ImportHistoryPanel";
-import FillMissingPanel from "../../components/FillMissingPanel";
-import ManagerActionQueue from "../../components/ManagerActionQueue";
-import ShiftHandoffDigest from "../../components/ShiftHandoffDigest";
-import ReportIssueDialog from "../../components/ReportIssueDialog";
-import { findScheduledRecipeIssues } from "@workspace/scheduled-recipe-check";
-import { BehindPaceAlertBanner } from "../../components/BehindPaceAlertBanner";
-import { computeCasesInFreezer } from "@workspace/inventory-math";
 import {
-  applyRecipeSubstitutions,
-  applySubstitutions,
   computeSummaryStats as computeSummaryStatsShared,
 } from "@workspace/inventory-math";
-import { saveAiCorrections } from "../../aiCorrections";
-import { AppSlotMathBadge } from "../../components/AppSlotMathBadge";
-import { detectAppSlotConflicts } from "@workspace/setup-math-check";
-import { syncRetryDelay } from "../../syncRetry";
 
-import { consumeOperationalMutationCursor } from "../../operationalMutationCursor";
-import { useBackButtonTrap } from "../../hooks/useBackButtonTrap";
-import { useHomeRunIdentity } from "../../hooks/useHomeRunIdentity";
-import { useLiveRun, LiveRunProvider } from "../../contexts/LiveRunContext";
-import { calcRef } from "../../liveRunCalc";
+import { useLiveRun } from "../../contexts/LiveRunContext";
 import { computeEffectiveLineSpeed } from "../../lineSpeed";
 import {
-  type OperationalSnapshotReceipt,
-} from "../../operationalState";
-import { HomeStationTabs } from "../../components/HomeStationTabs";
-// showAppNotification is imported from useNotifications to fire sauce push alerts
-import { showAppNotification } from "../../hooks/useNotifications";
-import { usePendingResetSummary } from "../../hooks/usePendingResetCount";
-import { useUnreviewedIncidentSummary } from "../../hooks/useUnreviewedIncidentCount";
-import { useProductionRules } from "../../hooks/useProductionRules";
-import { getImportAccess } from "../../importAccess";
-import {
-  Factory,
-  Layers,
-  Clock,
-  Droplets,
-  ClipboardList,
-  LifeBuoy,
-  ChevronLeft,
   ChevronRight,
   ChevronDown,
-  Plus,
-  Pencil,
   Check,
-  CheckSquare,
-  Play,
-  Pause,
-  Square,
-  Timer,
-  Trash2,
-  Eraser,
-  X,
-  BarChart2,
-  CheckCircle2,
-  Lock,
-  KeyRound,
-  ShieldCheck,
-  Settings,
   Download,
-  Upload,
   FileSpreadsheet,
   Printer,
   History,
   FileText,
   AlertTriangle,
-  ArrowUp,
-  ArrowDown,
-  ArrowRight,
-  GripVertical,
-  Maximize2,
-  Minimize2,
   TrendingUp,
   MessageSquare,
-  Monitor,
-  ExternalLink,
-  OctagonX,
-  TrendingDown,
-  CircleDot,
-  Sparkles,
-  CalendarPlus,
-  Compass,
-  RotateCcw,
-  FlaskConical,
-  CalendarDays,
-  ListChecks,
-  PauseCircle,
   Share2,
-  Copy,
-  Activity,
-  Package,
-  Warehouse,
-  Boxes,
-  Menu,
-  LogOut,
-  Bell,
-  Snowflake,
-  Zap,
-  MoveDown,
-  Blend,
-  ClipboardCheck,
-  Users,
-  Truck,
-  RefreshCw,
-  MapPin,
 } from "lucide-react";
-import { useAuth } from "@/useAuth";
-import type { ImportParseResult } from "@/utils/runExcel";
-import { loadWorkbookWorkflow } from "@/workbookWorkflow";
-import type { ImportCommit } from "@/components/ExcelImportDialog";
-import { CameraFilePicker } from "@/components/CameraFilePicker";
-import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
-import type { SpecImportPrepared } from "@/specImport";
-import { requestParseSpecImages } from "@/parseSpecSheet";
-import type { ExportSelection } from "@/specExport";
-import type { PremixImportPrepared } from "@/premixImport";
-import type { ShippingImportPrepared } from "@/shippingImport";
-import type { ShippingPatch } from "@workspace/shipping-import";
-import type { PremixFreezerPull } from "@workspace/premix-import";
-import CheeseReconcilePanel from "@/components/CheeseReconcilePanel";
-import { useDieLineDefaults } from "../../hooks/useDieLineDefaults";
-import type { CheeseImportPrepared } from "@/cheeseImport";
-import { useCheeseRecipes } from "@/hooks/useCheeseRecipes";
-import { useNamedRecipes } from "@/hooks/useNamedRecipes";
-import { refreshPhotoAliasesCache } from "@/photoAliasesStore";
-
-import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
-import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
-import { toast } from "@/hooks/use-toast";
-import { ToastAction } from "@/components/ui/toast";
-import SetupProfileEditor from "@/components/SetupProfileEditor";
-import LineMapDashboard from "@/components/LineMapDashboard";
 import {
   Dialog,
   DialogContent,
