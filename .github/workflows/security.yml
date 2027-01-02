@@ -54,5 +54,5 @@ jobs:
         run: pnpm install --frozen-lockfile
         shell: bash
       - name: Audit all dependencies
-        run: pnpm audit --audit-level=high
+        run: pnpm audit --audit-level=moderate
         shell: bash

@@ -2,7 +2,7 @@
 
 This refresh starts from the current workspace lockfile and updates supported
 in-range packages without adding dependencies. The lockfile installs with the
-workspace-pinned pnpm version, and `pnpm audit --audit-level=high` reports no
+workspace-pinned pnpm version, and `pnpm audit --audit-level=moderate` reports no
 known vulnerabilities.
 
 ## TypeScript API boundary

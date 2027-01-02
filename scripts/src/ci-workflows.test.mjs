@@ -596,6 +596,15 @@ test("pull requests automatically review dependencies and run Windows installer 
   assert.doesNotMatch(reusableSecurity, /Review pull request dependencies/);
 });
 
+test("security dependency audit blocks moderate advisories with readable output", () => {
+  const source = read("security.yml");
+  const auditJob = source.slice(source.indexOf("  dependency-audit:"));
+
+  assert.match(auditJob, /run: pnpm audit --audit-level=moderate/);
+  assert.doesNotMatch(auditJob, /pnpm audit[^\n]*--json/,
+    "keep pnpm's readable audit output instead of emitting raw JSON");
+});
+
 test("workflow tool version guard rejects Node.js and pnpm drift", () => {
   assert.throws(
     () =>
