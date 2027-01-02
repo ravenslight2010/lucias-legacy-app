@@ -79,3 +79,23 @@ At the time of investigation there were two, both for commit `24de3315`:
 This removes cause 1 only. A pull request that introduces findings above the
 threshold will still fail `CodeQL`, which is correct. Fix or individually review
 those findings.
+
+## Remediation result
+
+The repository owner approved the cleanup. SARIF copies of analyses `2527150497`
+and `2523861340` were saved before deletion. Both analyses were then deleted;
+the current `main` analysis list contains `.github/workflows/readiness.yml:analyze`
+and no `.github/workflows/readiness.yml:codeql` category. No `main` scan was
+running during deletion, and the required branch-protection contexts were
+unchanged.
+
+A new attempt of the `pull_request` workflow for PR #95 uploaded analysis
+`2529330557` on `refs/pull/95/merge`. It contains only the `:analyze` category,
+and `codeql / CodeQL analyze` succeeded. PR #95 was already merged and closed,
+so GitHub did not publish a fresh standalone `CodeQL` evaluation for an open
+pull request.
+
+The post-cleanup API recount returned 1,152 open alert records on `main`, all
+under `:analyze`: 2 errors, 32 warnings, and 1,118 notes. This is the current
+API count, distinct from the 128 records attributed to the retired category in
+the earlier investigation snapshot.

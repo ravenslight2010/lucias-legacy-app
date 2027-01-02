@@ -56,3 +56,17 @@ mtime_ms = 1798725833610
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:1a1a8163-2b25-49f9-b10d-69dff48c5f35/93c921ea-a7a4-4fb6-86dd-970b596523d4/d2687263-626f-42df-bb73-d8e24dd81cb9"
 storage_version_token = "1798725867238877"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "4BM1IoITHaqHhR4_-Kam2"
+uri = "file://security-evidence/codeql-analysis-backup.zip"
+type = "unspecified"
+title = "Saved CodeQL analysis backups"
+description = "SARIF copies of both approved main-branch analyses, saved before deletion."
+logical_id = "01e140ba-f12d-482e-9a98-b03b4cf673a7"
+content_hash = "sha256:cd2759230c6d17aaec739bf7d223fe26cc455ae3a7f5cacdda7c8371b7b564ca"
+size = 633353
+mtime_ms = 1798862782147
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:1a1a8163-2b25-49f9-b10d-69dff48c5f35/01e140ba-f12d-482e-9a98-b03b4cf673a7/9e42a74f-af6d-4f50-a87a-98740d29a33d"
+storage_version_token = "1798862785480737"
+content_type = "application/octet-stream"
