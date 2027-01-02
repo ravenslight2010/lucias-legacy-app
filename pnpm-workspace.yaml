@@ -165,14 +165,14 @@ overrides:
   postcss: "8.5.32"
   # source-map-js <1.2.2 is vulnerable to event-loop denial of service.
   source-map-js: "1.2.2"
-  # Tailwind Typography pins a vulnerable parser; confine the patched major to that plugin.
-  "@tailwindcss/typography>postcss-selector-parser": "7.1.6"
+  # Tailwind Typography pins an affected parser; keep it on a release with the DoS fix.
+  "@tailwindcss/typography>postcss-selector-parser": "7.2.1"
   # @babel/core allows arbitrary file read via sourceMappingURL comments
   "@babel/core": "^7.29.6"
-  # Workbox and TypeDoc have no patched parent release yet. Restrict these
-  # major-version security replacements to the advisory's affected ranges.
-  "glob@>=9.0.0 <14.0.6": "14.0.6"
-  "minimatch@>=7.0.0 <11.0.7": "11.0.10"
+  # Workbox's glob range includes releases affected by ignore-rule and DoS advisories.
+  "glob@>=9.0.0 <15.0.14": "15.0.17"
+  # Keep transitive minimatch requests below the patched range on a fixed release.
+  "minimatch@>=7.0.0 <11.0.7": "11.0.28"
 
 allowBuilds:
   '@google/genai': true
