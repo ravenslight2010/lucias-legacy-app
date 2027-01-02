@@ -235,14 +235,12 @@ test("marked profile selects Crust for a new run, not an already-started run", a
     if (!allowBootstrap) {
       blockedBootstrapRequests += 1;
       await bootstrapGate;
-      if (!allowBootstrap) {
-        await route.fulfill({
-          status: 503,
-          contentType: "application/json",
-          body: JSON.stringify({ error: "synthetic_master_data_unavailable" }),
-        });
-        return;
-      }
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "synthetic_master_data_unavailable" }),
+      });
+      return;
     }
     await route.continue();
   });

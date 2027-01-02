@@ -70,7 +70,7 @@ export function fingerprintAiOperation(input: {
     .digest("hex");
 }
 
-type InFlightValue = Promise<AiCacheResult<unknown>>;
+type InFlightValue = { promise: Promise<AiCacheResult<unknown>> };
 const inFlight = new Map<string, InFlightValue>();
 
 export type AiResultCacheStore = {
@@ -321,17 +321,18 @@ export async function getOrCreateAiResult<T>(opts: {
 }): Promise<AiCacheResult<T>> {
   const lockKey = `${currentScope()}:${AI_RESULT_CACHE_NAMESPACE}:${opts.key}`;
   const existing = inFlight.get(lockKey);
-  if (existing) return (await existing) as AiCacheResult<T>;
+  if (existing) return (await existing.promise) as AiCacheResult<T>;
 
   const promise = executeCache({
     ...opts,
     store: opts.store ?? databaseCacheStore,
   }) as Promise<AiCacheResult<unknown>>;
-  inFlight.set(lockKey, promise);
+  const pending = { promise };
+  inFlight.set(lockKey, pending);
   try {
     return await promise as AiCacheResult<T>;
   } finally {
-    if (inFlight.get(lockKey) === promise) inFlight.delete(lockKey);
+    if (inFlight.get(lockKey) === pending) inFlight.delete(lockKey);
   }
 }
 

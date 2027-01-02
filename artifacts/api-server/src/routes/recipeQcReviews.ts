@@ -341,7 +341,7 @@ router.get("/qc/recipe-reviews/:captureId", requireCapability("manage-qc"), asyn
   const summary = captureRedactions.has("payload.summary")
     ? { redacted: true }
     : { ...capture.payload };
-  if (summary !== null && !("redacted" in summary)) {
+  if (!("redacted" in summary)) {
     if (captureRedactions.has("payload.before")) delete summary.before;
     if (captureRedactions.has("payload.after")) delete summary.after;
     if (captureRedactions.has("payload.changedFields")) delete summary.changedFields;

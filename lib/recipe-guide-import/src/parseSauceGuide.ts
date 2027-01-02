@@ -39,7 +39,7 @@ function normaliseRecipeName(raw: string, brand: string): string {
 function parseFlavors(raw: string): string[] | null {
   const t = norm(raw);
   // "all varieties", "all other varieties", "all other 12" varieties", etc.
-  if (/^all(\s+(other\s+)?(\d+["'"]?\s*)?(varieties|sizes?|flavors?|9"|12"))?$/i.test(t)) return null;
+  if (/^all(\s+(other\s+)?(\d+["']?\s*)?(varieties|sizes?|flavors?|9"|12"))?$/i.test(t)) return null;
   if (/^all\s+other/i.test(t)) return null;
   // Split by commas and & that are NOT inside balanced parentheses, then trim.
   // A flavor like "Classic (9in, 12in)" must stay as one token.

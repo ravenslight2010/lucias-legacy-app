@@ -1434,7 +1434,12 @@ async function markSessionDocumentBuild(page: Page) {
   await page.addInitScript(() => {
     const original = window.fetch.bind(window);
     window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      const inputUrl = typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+      const url = new URL(inputUrl, location.href);
       if (url.origin === location.origin && url.pathname === "/api/me") {
         url.searchParams.set("__pwa_test_build", document.body?.dataset.pwaSmokeBuild ?? "unknown");
         return original(url.toString(), init);
@@ -5080,7 +5085,11 @@ test.describe("PWA update handoff", () => {
       };
       const originalFetch = window.fetch.bind(window);
       window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-        const inputUrl = input instanceof Request ? input.url : String(input);
+        const inputUrl = typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
         const requestUrl = new URL(inputUrl, location.href);
         if (requestUrl.pathname === "/api/me") {
           requestUrl.searchParams.set("__pwa_test_tab", testTab);

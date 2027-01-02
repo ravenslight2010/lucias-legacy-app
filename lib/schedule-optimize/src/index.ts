@@ -221,8 +221,8 @@ function improveOrder(start: number[], cost: StepCost): number[] {
         // `slot` is the position the stretch would be inserted in front of.
         for (let slot = 0; slot <= order.length; slot++) {
           if (slot >= i && slot <= i + length) continue;
-          const left = order[slot - 1];
-          const right = order[slot];
+          const left = slot > 0 ? order[slot - 1] : undefined;
+          const right = slot < order.length ? order[slot] : undefined;
           const gain = saved - (step(left, head) + step(tail, right) - step(left, right));
           if (gain > bestGain) { bestGain = gain; bestSlot = slot; }
         }

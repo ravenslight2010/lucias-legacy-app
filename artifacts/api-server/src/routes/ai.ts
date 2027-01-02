@@ -213,7 +213,7 @@ router.post(
     // Load the saved spec sheet in the caller's scope.
     let dataRecipesRaw: unknown;
     let dataProfilesRaw: unknown;
-    let label = "Spec sheet";
+    let label: string;
     try {
       const rows = await db
         .select()

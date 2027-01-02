@@ -4,7 +4,7 @@ import { webkitLaunchOptions } from "./webkit-runtime.ts";
 
 const engines = [
   ["chromium", chromium, () => ({ executablePath: resolveChromiumExecutable() })],
-  ["webkit", webkit, () => webkitLaunchOptions() ?? {}],
+  ["webkit", webkit, () => webkitLaunchOptions()],
 ];
 
 const available = [];

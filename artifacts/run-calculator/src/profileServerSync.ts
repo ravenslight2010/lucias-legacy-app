@@ -378,11 +378,12 @@ async function apiList(): Promise<ApiProfile[]> {
     profileReadEpochs.set(data.items, { generation: cacheGeneration, epoch: res.headers.get("x-master-data-epoch") ?? "unbound" });
     return data.items;
   })();
-  apiListInFlight = { generation: cacheGeneration, promise };
+  const pendingRead = { generation: cacheGeneration, promise };
+  apiListInFlight = pendingRead;
   try {
     return await promise;
   } finally {
-    if (apiListInFlight?.promise === promise) apiListInFlight = null;
+    if (apiListInFlight === pendingRead) apiListInFlight = null;
   }
 }
 

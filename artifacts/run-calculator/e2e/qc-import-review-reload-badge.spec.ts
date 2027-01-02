@@ -78,7 +78,7 @@ test("retained import QC reload and badge deltas", async ({ browser, playwright,
   let reloadVerified = false;
   let screenshotsCaptured = 0;
   let apiSetupDecisions = 0;
-  let fixtureCleanup = "not started";
+  let fixtureCleanup: string;
   let fixtureContextCleanupInProgress = false;
   let browserPhase = "fixture setup";
 

@@ -113,7 +113,7 @@ try {
     });
   }
 
-  async function checkRoute(label, url, expectedText, screenshot = false) {
+  async function checkRoute(label, url, screenshot = false) {
     const page = await context.newPage();
     observe(page, label);
     try {
@@ -126,13 +126,12 @@ try {
       const status = response?.status() ?? 0;
       const passed =
         status === 200 &&
-        /<(?:!doctype|html)\b/i.test(html) &&
-        (!expectedText || html.includes(expectedText));
+        /<(?:!doctype|html)\b/i.test(html);
       evidence.routes.push({
         label,
         url,
         status,
-        expectedText: expectedText ?? null,
+        expectedText: null,
         passed,
       });
       if (screenshot) {
@@ -147,7 +146,6 @@ try {
   await checkRoute(
     "calculator-root",
     `http://127.0.0.1:${webPort}/`,
-    null,
     true,
   );
 

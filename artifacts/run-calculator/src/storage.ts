@@ -4238,16 +4238,13 @@ export function applySpecImport(
         // fallback)? A customers match is authoritative and may correct a
         // previously-set wrong value — e.g. a prior import assigned the wrong
         // variant before customer assignments were populated in the pool.
-        const wMatchedViaCustomers =
-          !!brand && poolMatched
-            ? (poolMatched.customers ?? []).some(
-                (c) =>
-                  c.brand.trim().toLowerCase() === brand.trim().toLowerCase() &&
-                  (c.flavor.trim() === "" ||
-                    c.flavor.trim().toLowerCase() ===
-                      (flavor ?? "").trim().toLowerCase()),
-              )
-            : false;
+        const wMatchedViaCustomers = (poolMatched?.customers ?? []).some(
+          (c) =>
+            c.brand.trim().toLowerCase() === brand.trim().toLowerCase() &&
+            (c.flavor.trim() === "" ||
+              c.flavor.trim().toLowerCase() ===
+                (flavor ?? "").trim().toLowerCase()),
+        );
         const existingWeightOz = Number(values.targetDoughballWeight ?? 0);
         const existingMatchesVariant =
           !wMatchedViaCustomers || !poolMatched
