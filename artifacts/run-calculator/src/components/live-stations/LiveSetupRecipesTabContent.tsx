@@ -2,29 +2,6 @@ import { memo } from "react";
 import { useHomeTabCtx } from "../../contexts/HomeTabCtx";
 import { DEFAULT_PEP_TYPES } from "../../types";
 import {
-  fmtElapsed,
-  fmtTime,
-  fmtNum,
-  fmtComma,
-  fmtClock,
-  fmtMins,
-  fmtCountdownParts,
-  computeSummaryStats,
-  computeCheesePull,
-  computeCheesePerPizzaOz,
-  applyResumeToRun,
-  sauceBarrelBreakdown,
-  genId,
-  todayStr,
-  writeDayResetAt,
-  runLabel,
-} from "../../utils";
-import {
-  pauseDecisionRemainingMs,
-  canChoosePauseTunnelPolicy,
-  shouldClosePauseDecision,
-} from "../../pausePolicy";
-import {
   loadDayState,
   saveDayState,
   loadHistory,
