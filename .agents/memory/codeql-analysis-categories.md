@@ -7,4 +7,6 @@ When consolidating CodeQL workflows, removing a duplicate job from the PR branch
 
 **Why:** Workflow edits alone did not clear the stale base-branch category; the CodeQL check stayed neutral until the old analysis records were removed.
 
+A missing category alone gives `neutral`; a `failure` titled "configuration not found" also has new alerts. A leftover category also keeps already-fixed alerts open on the default branch. See `docs/codeql-standalone-status.md`.
+
 **How to apply:** Compare categories on the base and PR refs. Remove only categories no longer published by the intended workflow, ensure no default-branch scan is active, preserve the canonical category, then rerun the PR CodeQL analysis after cleanup.
