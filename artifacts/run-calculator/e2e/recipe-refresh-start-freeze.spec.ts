@@ -1577,7 +1577,6 @@ for (const scenario of sharedRecipeFreezeScenarios) {
     const brand = `Weight Sync ${uniqueTestId("brand")}`;
     const flavor = "Manager Journey";
 
-    const otherBrand = `Other Weight ${uniqueTestId("brand")}`;
     const recipeId = uniqueTestId(`${scenario.label}-recipe`);
     const recipeName = `Shared ${scenario.label} ${uniqueTestId("recipe")}`;
     const currentRunId = uniqueTestId("current-run");
@@ -2641,11 +2640,6 @@ test("remembered non-default pepperoni batch weights rehydrate in a peer without
   ]);
   const peer = await peerContext.newPage();
 
-  const sourceEventsReady = page.waitForRequest(
-    (request) => request.url().includes("/api/sync/events"),
-    { timeout: 25_000 },
-  );
-
   const activeFreezeSignature = (raw: string) => {
     // Canonical server snapshots may expand omitted fields with the normal
     // form defaults. Compare the same effective values on both sides rather
@@ -3132,14 +3126,12 @@ test("manager weight edits acknowledge, propagate, clear, and remain retryable a
   const brand = `Weight Sync ${uniqueTestId("brand")}`;
   const flavor = "Manager Journey";
 
-  const otherBrand = `Other Weight ${uniqueTestId("brand")}`;
   const activeRunId = uniqueTestId("started-run");
   const pendingRunId = uniqueTestId("pending-run");
   const futurePendingRunId = uniqueTestId("future-pending-run");
   const secondFuturePendingRunId = uniqueTestId("second-future-pending-run");
   const futureStartedRunId = uniqueTestId("future-started-run");
 
-  const futurePausedRunId = uniqueTestId("future-paused-run");
   const futureEndedRunId = uniqueTestId("future-ended-run");
   const scheduledPendingRuns = [
     {

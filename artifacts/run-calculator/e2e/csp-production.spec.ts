@@ -8,7 +8,7 @@ import {
   requireIsolatedTestDatabase,
   uniqueTestId,
 } from "./isolation";
-import { dismissOnboardingIfPresent, signUpAndHandleOnboarding } from "./onboarding";
+import { signUpAndHandleOnboarding } from "./onboarding";
 
 const PASSWORD = "TestPass123!";
 const SIGNUP_CODE = process.env.STAFF_SIGNUP_CODE ?? "";

@@ -27,7 +27,6 @@ import {
   uniqueTestId,
 } from "./isolation";
 import {
-  dismissOnboardingIfPresent,
   signUpAndHandleOnboarding,
 } from "./onboarding";
 
@@ -66,16 +65,6 @@ let largeHistoryPrefix = "";
 // Queue tests install response routes to exercise stale writes. Do not let a
 // service worker satisfy those API requests outside Playwright's route handler.
 test.use({ serviceWorkers: "block" });
-
-async function dismissWelcomeIfPresent(
-  page: Page,
-  timeout = 1_500,
-): Promise<void> {
-  // The shell mounts before the onboarding query resolves. Checking
-  // isVisible() immediately after tab-run is therefore racy: the dialog can
-  // appear after the check and intercept the next header-menu interaction.
-  await dismissOnboardingIfPresent(page, { visibilityTimeout: timeout });
-}
 
 async function signUp(page: Page, username: string): Promise<void> {
   await signUpAndHandleOnboarding(page, username, PASSWORD, {

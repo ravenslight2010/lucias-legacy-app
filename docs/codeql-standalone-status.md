@@ -108,8 +108,8 @@ alerts: 1,118 notes, 32 warnings, and 2 errors. The warnings and errors are not
 classified here; they remain separate from this note-level triage.
 
 All 1,118 notes are `js/unused-local-variable` ("Unused variable, import,
-function or class"). They form 70 rule-and-path groups: 1,068 notes in 52
-actionable groups and 50 notes in 18 informational groups.
+function or class"). They form 70 rule-and-path groups: 1,068 notes in 54
+actionable groups and 50 notes in 16 informational groups.
 
 ### Classification method and stale check
 

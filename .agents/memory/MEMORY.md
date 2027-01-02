@@ -43,3 +43,4 @@
 - [Completed-history polling events](completed-history-polling.md) — hydration emits the outbox event; keep it local-only or reconciliation can recurse.
 - [Restoring work from old branches](restoring-from-old-branches.md) — selective ports can undo deliberate retirements; main tests are the current decision.
 - [Dependency lock versus installed tree](dependency-lock-versus-installed-tree.md) — pnpm's existing installed tree can reflect a different snapshot than the workspace lockfile.
+- [Local CodeQL queries](local-codeql-queries.md) — pair the Replit CLI with a compatible query pack; use focused local scans to validate changed paths.

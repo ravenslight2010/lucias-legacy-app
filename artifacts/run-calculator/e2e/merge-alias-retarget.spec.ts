@@ -156,21 +156,6 @@ async function signInExistingManager(page: Page, username: string): Promise<void
   expect((await me.json() as { role?: string }).role).toBe("manager");
 }
 
-async function seedLocalMergeUniverse(
-  page: Page,
-  input: {
-    ingredientNames: string[];
-    brands: string[];
-    flavorsByBrand: Record<string, string[]>;
-  },
-): Promise<void> {
-  await page.evaluate(({ ingredientNames, brands, flavorsByBrand }) => {
-    localStorage.setItem("run-calc-ingredient-types", JSON.stringify(ingredientNames));
-    localStorage.setItem("run-calc-brands", JSON.stringify(brands));
-    localStorage.setItem("run-calc-brand-flavors", JSON.stringify(flavorsByBrand));
-  }, input);
-}
-
 async function seedServerMergeUniverse(
   page: Page,
   input: {
@@ -679,7 +664,6 @@ test("confirmed flavor merge retargets scoped aliases and a later scan suggests 
   const previousName = uniqueTestId("PriorBrand");
   const sourceName = uniqueTestId("SourceBrand");
 
-  const otherBrandOnlyNames = [uniqueTestId("OtherBrandIgnoreA"), uniqueTestId("OtherBrandIgnoreB")];
   const survivorName = uniqueTestId("SurvivorFlavor");
   testUsernames.add(username);
   testBrands.add(brand);
@@ -844,7 +828,6 @@ test("ingredient confirmation stores ingredient aliases and keeps later scans in
   const previousName = uniqueTestId("PriorBrand");
   const sourceName = uniqueTestId("SourceBrand");
 
-  const otherBrandOnlyNames = [uniqueTestId("OtherBrandIgnoreA"), uniqueTestId("OtherBrandIgnoreB")];
   const targetName = uniqueTestId("TargetBrand");
   testUsernames.add(username);
   trackAliasNames(previousName, sourceName);
@@ -994,7 +977,6 @@ test("brand confirmation saves brand aliases without leaking them into ingredien
   const previousName = uniqueTestId("PriorBrand");
   const sourceName = uniqueTestId("SourceBrand");
 
-  const otherBrandOnlyNames = [uniqueTestId("OtherBrandIgnoreA"), uniqueTestId("OtherBrandIgnoreB")];
   const targetName = uniqueTestId("TargetBrand");
   testUsernames.add(username);
   testBrands.add(previousName);

@@ -280,7 +280,6 @@ async function stampLocalFixtureForReload(page: Page): Promise<void> {
       key === "run-calc-runvalues-updated" ||
       key.startsWith("run-calc-run-"),
     );
-    const saved = Object.fromEntries(keys.map((key) => [key, localStorage.getItem(key)]));
     const now = Date.now() + 60_000;
     try {
       const rawDay = localStorage.getItem("run-calc-day");
@@ -3106,8 +3105,6 @@ test.describe.parallel("Mix Plan — prep card suppression and ended-run removal
     const brand = `RegRetryBrand_${suffix}`;
     const today = todayStr();
     const alreadyMade = 50;
-    const totalLbs = (2 * 100 * 8 / 16) * 1.15 + 20;
-    const remainingLbs = totalLbs - alreadyMade;
     let postAttempts = 0;
 
     try {

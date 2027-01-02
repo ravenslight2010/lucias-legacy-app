@@ -272,8 +272,6 @@ test("manager can open and close Manager attention using only the keyboard", asy
   test.setTimeout(60_000);
   const fixtures = await AuthorizedBrowserFixtures.create(playwright, API_BASE, SIGNUP_CODE);
 
-  const incidentIds: string[] = [];
-
   try {
     const account = await fixtures.createAccount({
       username: uniqueTestId("e2e_manager_attention"),
@@ -282,7 +280,6 @@ test("manager can open and close Manager attention using only the keyboard", asy
       onboardingSeen: true,
     });
 
-    const description = `Keyboard queue exit ${uniqueTestId("incident").slice(-8)}`;
     await page.route("**/api/incidents/actionable-count", (route) =>
       route.fulfill({
         status: 200,
@@ -326,8 +323,6 @@ test("manager can keyboard-open each Manager attention workflow and retain usefu
   test.setTimeout(90_000);
   const fixtures = await AuthorizedBrowserFixtures.create(playwright, API_BASE, SIGNUP_CODE);
 
-  const incidentIds: string[] = [];
-
   try {
     const account = await fixtures.createAccount({
       username: uniqueTestId("e2e_manager_attention"),
@@ -336,7 +331,6 @@ test("manager can keyboard-open each Manager attention workflow and retain usefu
       onboardingSeen: true,
     });
 
-    const description = `Keyboard queue exit ${uniqueTestId("incident").slice(-8)}`;
     const scheduledBrand = uniqueTestId("AttentionBrand");
     const scheduledFlavor = uniqueTestId("AttentionFlavor");
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
@@ -455,7 +449,6 @@ test("manager can approve and decline password resets by keyboard and retain use
   test.setTimeout(150_000);
   const fixtures = await AuthorizedBrowserFixtures.create(playwright, API_BASE, SIGNUP_CODE);
 
-  const incidentIds: string[] = [];
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.stack ?? error.message));
   page.on("response", (response) => {
@@ -631,7 +624,6 @@ test("manager setup stays usable when recipe names are incomplete", async ({
   test.setTimeout(120_000);
   const fixtures = await AuthorizedBrowserFixtures.create(playwright, API_BASE, SIGNUP_CODE);
 
-  const incidentIds: string[] = [];
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.stack ?? error.message));
   page.on("response", (response) => {
@@ -648,7 +640,6 @@ test("manager setup stays usable when recipe names are incomplete", async ({
       onboardingSeen: true,
     });
 
-    const description = `Keyboard queue exit ${uniqueTestId("incident").slice(-8)}`;
     const scheduledBrand = uniqueTestId("AttentionBrand");
     const scheduledFlavor = uniqueTestId("AttentionFlavor");
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
@@ -787,8 +778,6 @@ test("live and setup profile recipe pickers keep the shared selector contract", 
   test.setTimeout(120_000);
   const fixtures = await AuthorizedBrowserFixtures.create(playwright, API_BASE, SIGNUP_CODE);
 
-  const incidentIds: string[] = [];
-
   try {
     const account = await fixtures.createAccount({
       username: uniqueTestId("e2e_manager_attention"),
@@ -797,7 +786,6 @@ test("live and setup profile recipe pickers keep the shared selector contract", 
       onboardingSeen: true,
     });
 
-    const description = `Keyboard queue exit ${uniqueTestId("incident").slice(-8)}`;
     const brand = uniqueTestId("RecipeRoundTripBrand");
     const flavor = uniqueTestId("RecipeRoundTripFlavor");
 
@@ -1032,7 +1020,6 @@ test("manager attention remains stable across dialog and destination transitions
   test.setTimeout(120_000);
   const fixtures = await AuthorizedBrowserFixtures.create(playwright, API_BASE, SIGNUP_CODE);
 
-  const incidentIds: string[] = [];
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.stack ?? error.message));
   page.on("response", (response) => {
@@ -1050,7 +1037,6 @@ test("manager attention remains stable across dialog and destination transitions
       onboardingSeen: true,
     });
 
-    const description = `Keyboard queue exit ${uniqueTestId("incident").slice(-8)}`;
     const malformedAliasExternalName = uniqueTestId("MalformedFlavorAlias");
     const malformedAliasCanonicalName = uniqueTestId("CanonicalFlavor");
     const seedDb = new Client({

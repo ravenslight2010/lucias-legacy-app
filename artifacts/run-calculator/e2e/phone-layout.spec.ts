@@ -1,6 +1,5 @@
 import { test, expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
-import * as XLSX from "xlsx";
 import {
   cleanupTestUsers,
   AuthorizedBrowserFixtures,
@@ -588,22 +587,6 @@ async function assertKeyboardReachable(
     expect(focusGeometry?.top, `${area} focus should remain on-screen after Tab ${i + 1}; active: ${focusSummary}`).toBeGreaterThanOrEqual(-1);
     expect(focusGeometry?.bottom, `${area} focus should remain on-screen after Tab ${i + 1}; active: ${focusSummary}`).toBeLessThanOrEqual((page.viewportSize()?.height ?? 0) + 1);
   }
-}
-
-async function closeImportReview(page: Page): Promise<void> {
-  const title = page.locator("span").filter({ hasText: /^Import Excel$/ });
-  await expect(title).toBeVisible();
-  // This legacy invalid-file smoke path is dismissed only for cleanup. Escape
-  // avoids the preview banner intercepting the header button; the dedicated
-  // import test performs real footer hit-testing for the user-facing actions.
-  await page.keyboard.press("Escape");
-  await expect(title).toBeHidden();
-}
-
-function workbookFixture(sheetName: string, rows: unknown[][]): Buffer {
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), sheetName);
-  return Buffer.from(XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }));
 }
 
 test.describe("phone layout smoke", () => {
@@ -1939,8 +1922,6 @@ test.describe("phone layout smoke", () => {
       // Start a disposable run through the real Run workflow so Log Line Stop
       // opens from the same action an operator uses on the station screen.
       await page.getByTestId("tab-run").click();
-        const casesNeeded = page.getByTestId("input-casesNeeded");
-
       const pizzasPerCase = page.getByTestId("input-pizzasPerCase");
       if (await pizzasPerCase.count()) {
         const lineSetup = page.locator("details").filter({
@@ -2845,163 +2826,3 @@ test.describe("phone layout smoke", () => {
     });
   }
 });
-
-async function prepareGuideReviewForCommit(
-  dialog: Locator,
-  brandSelectTestId: string,
-): Promise<void> {
-  await selectFirstValueIfNeeded(dialog.getByTestId(brandSelectTestId));
-  const acknowledgement = dialog
-    .locator("label")
-    .filter({ hasText: /I reviewed the changes/i })
-    .locator("input");
-  if (await visible(acknowledgement) && !(await acknowledgement.isChecked())) {
-    await acknowledgement.check();
-  }
-}
-
-function crc32(bytes: Buffer): number {
-  let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit += 1) {
-      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-async function dailySyncRowCount(): Promise<number> {
-  const db = new Client({ connectionString: process.env.DATABASE_URL });
-  try {
-    await db.connect();
-    const result = await db.query(
-      "SELECT count(*)::int AS count FROM daily_sync WHERE date = $1",
-      [new Date().toLocaleDateString("en-CA")],
-    );
-    return result.rows[0]?.count ?? 0;
-  } finally {
-    await db.end().catch(() => {});
-  }
-}
-
-async function openManagerTools(page: Page): Promise<void> {
-  await page.getByTestId("tab-warehouse").click();
-  await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Settings" }).click();
-  await expect(page.getByRole("heading", { name: "Manage Lists & Settings" })).toBeVisible();
-  await page.getByRole("button", { name: "Tools", exact: true }).click();
-}
-
-async function assertImportActionHitTarget(
-  control: Locator,
-  name: string,
-): Promise<void> {
-  await expect(control, `${name} should be visible`).toBeVisible();
-  const geometry = await control.evaluate((element) => {
-    const rect = element.getBoundingClientRect();
-    const hit = document.elementFromPoint(
-      Math.min(window.innerWidth - 1, Math.max(0, rect.left + rect.width / 2)),
-      Math.min(window.innerHeight - 1, Math.max(0, rect.bottom - 2)),
-    );
-    return {
-      rect: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
-      viewport: { width: window.innerWidth, height: window.innerHeight },
-      hit: hit instanceof HTMLElement ? hit : null,
-      containsHit: hit ? element.contains(hit) : false,
-    };
-  });
-  expect(geometry.rect.left, `${name} should fit inside the viewport`).toBeGreaterThanOrEqual(-1);
-  expect(geometry.rect.right, `${name} should fit inside the viewport`).toBeLessThanOrEqual(geometry.viewport.width + 1);
-  expect(geometry.rect.top, `${name} should fit inside the viewport`).toBeGreaterThanOrEqual(-1);
-  expect(geometry.rect.bottom, `${name} should fit inside the viewport`).toBeLessThanOrEqual(geometry.viewport.height + 1);
-  expect(geometry.containsHit, `${name} lower edge should receive the hit`).toBe(true);
-}
-
-function doughGuideFixture(): Buffer {
-  return workbookFixture("Pizza to Dough List", [
-    ["Pizza to Dough List"],
-    ["Aldo's (all) = Disposable Dough Recipe"],
-  ]);
-}
-
-async function openFileImport(
-  page: Page,
-  button: Locator,
-  file: { name: string; mimeType: string; buffer: Buffer },
-): Promise<void> {
-  const chooser = page.waitForEvent("filechooser");
-  await button.click();
-  await (await chooser).setFiles(file);
-}
-
-function sauceGuideFixture(): Buffer {
-  const xml =
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-    "<w:body><w:p><w:r><w:t>Aldo&apos;s uses their recipe on all varieties at 3.5oz</w:t></w:r></w:p></w:body>" +
-    "</w:document>";
-  return singleFileZip("word/document.xml", xml);
-}
-
-function singleFileZip(fileName: string, contents: string): Buffer {
-  // A minimal uncompressed ZIP is enough for the importer's DOCX reader and
-  // keeps this disposable fixture independent of another archive package.
-  const name = Buffer.from(fileName);
-  const data = Buffer.from(contents);
-  const checksum = crc32(data);
-  const local = Buffer.alloc(30 + name.length);
-  local.writeUInt32LE(0x04034b50, 0);
-  local.writeUInt16LE(20, 4);
-  local.writeUInt16LE(0, 6);
-  local.writeUInt16LE(0, 8);
-  local.writeUInt32LE(checksum, 14);
-  local.writeUInt32LE(data.length, 18);
-  local.writeUInt32LE(data.length, 22);
-  local.writeUInt16LE(name.length, 26);
-  name.copy(local, 30);
-
-  const central = Buffer.alloc(46 + name.length);
-  central.writeUInt32LE(0x02014b50, 0);
-  central.writeUInt16LE(20, 4);
-  central.writeUInt16LE(20, 6);
-  central.writeUInt16LE(0, 8);
-  central.writeUInt16LE(0, 10);
-  central.writeUInt32LE(checksum, 16);
-  central.writeUInt32LE(data.length, 20);
-  central.writeUInt32LE(data.length, 24);
-  central.writeUInt16LE(name.length, 28);
-  name.copy(central, 46);
-
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(1, 8);
-  end.writeUInt16LE(1, 10);
-  end.writeUInt32LE(central.length, 12);
-  end.writeUInt32LE(local.length + data.length, 16);
-  return Buffer.concat([local, data, central, end]);
-}
-
-function scheduleFixture(): Buffer {
-  return workbookFixture("Production Runs", [
-    ["Brand", "Flavor", "Cases Planned", "Notes"],
-    ["Aldo's", "", 1, "Disposable phone layout review"],
-  ]);
-}
-
-async function selectFirstValueIfNeeded(select: Locator): Promise<void> {
-  if (!(await visible(select))) return;
-  if ((await select.inputValue()) !== "") return;
-  const value = await select.locator("option").evaluateAll((options) => {
-    const option = options.find((candidate) => (candidate as HTMLOptionElement).value);
-    return option ? (option as HTMLOptionElement).value : "";
-  });
-  if (value) await select.selectOption(value);
-}
-
-function shippingGuideFixture(): Buffer {
-  return workbookFixture("Shipping Guide", [
-    ["PIZZA", "BOX", "CIRCLE", "PIZZAS/CS", "CASES", "GRIPSHEETS", "STACKING"],
-    ["Aldo's", '12" shipper', "12 inch", 16, 40, "N/A", "Column"],
-  ]);
-}

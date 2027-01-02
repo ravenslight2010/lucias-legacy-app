@@ -311,8 +311,6 @@ test("QC operator and manager complete scoped evidence workflows in authenticate
   const fixtures = await AuthorizedBrowserFixtures.create(playwright, apiBase, SIGNUP_CODE);
   const operatorUsername = uniqueTestId("qc-operator");
   const managerUsername = uniqueTestId("qc-manager");
-  const operatorRole = uniqueTestId("qc-operator-role");
-  const managerRole = uniqueTestId("qc-manager-role");
   const ingredientId = uniqueTestId("qc-ingredient");
   const ingredientName = uniqueTestId("QC Flour");
   const longIngredientId = uniqueTestId("qc-long-ingredient");
