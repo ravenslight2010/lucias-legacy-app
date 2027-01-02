@@ -704,6 +704,26 @@ test("security dependency audit blocks moderate advisories and summarizes low ri
   assert.doesNotMatch(reporter, /write\(result\.stdout/);
 });
 
+test("security dependency audit includes development and transitive packages", () => {
+  const source = read("security.yml");
+  const auditJob = source.slice(source.indexOf("  dependency-audit:"));
+  const auditRunner = readFileSync(
+    new URL("./report-low-dependency-risks.mjs", import.meta.url),
+    "utf8",
+  );
+  const installCommand = auditJob.match(/^\s+run: pnpm install[^\n]*$/m)?.[0].trim();
+
+  assert.equal(installCommand, "run: pnpm install --frozen-lockfile",
+    "install the complete locked dependency tree, including development dependencies");
+  assert.match(auditJob, /run: node scripts\/src\/report-low-dependency-risks\.mjs/,
+    "run the full dependency audit through its summary reporter");
+  assert.match(
+    auditRunner,
+    /spawn\("pnpm", \["audit", "--json", "--audit-level=moderate"\]/,
+    "audit the complete dependency tree without production-only or development-only filtering",
+  );
+});
+
 test("workflow tool version guard rejects Node.js and pnpm drift", () => {
   assert.throws(
     () =>
