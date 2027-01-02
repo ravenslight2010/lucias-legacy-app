@@ -30,6 +30,10 @@ import {
   parseRevListCounts,
 } from "./check-branch-drift.mjs";
 import { renderBrandedChromeSummary } from "./report-branded-chrome.mjs";
+import {
+  renderLowDependencyRiskSummary,
+  runDependencyAudit,
+} from "./report-low-dependency-risks.mjs";
 import { renderPlaywrightMobileSummary } from "./report-playwright-mobile.mjs";
 import { startWindowsBrowserPostgresCluster } from "./start-windows-browser-postgres.mjs";
 import "./sync-main-to-replit.test.mjs";
@@ -94,6 +98,95 @@ test("branch drift formatting reports local ahead and behind counts", () => {
     }),
     "local main ahead: 3; behind: 7 (origin/main)",
   );
+});
+
+test("low dependency risk summary reports only low advisories and affected paths", () => {
+  const summary = renderLowDependencyRiskSummary({
+    advisories: {
+      "101": {
+        severity: "low",
+        module_name: "low-package",
+        findings: [{ paths: ["app>low-package", "worker>low-package"] }],
+        title: "Unrelated advisory details",
+        url: "https://example.test/advisory",
+      },
+      "202": {
+        severity: "moderate",
+        module_name: "moderate-package",
+        findings: [{ paths: ["app>moderate-package"] }],
+      },
+    },
+    vulnerabilities: {
+      "new-format-package": {
+        severity: "low",
+        nodes: ["node_modules/workspace/node_modules/new-format-package"],
+      },
+    },
+    metadata: { registry: "private-registry.example", token: "must-not-appear" },
+  });
+
+  assert.match(summary, /`low-package` — `app>low-package`/);
+  assert.match(summary, /`low-package` — `worker>low-package`/);
+  assert.match(summary, /`new-format-package` — `node_modules\/workspace\/node_modules\/new-format-package`/);
+  assert.doesNotMatch(summary, /moderate-package|Unrelated advisory|example\.test|private-registry|must-not-appear/);
+});
+
+test("low dependency risk summary clearly reports an empty advisory list", () => {
+  assert.equal(
+    renderLowDependencyRiskSummary({ advisories: {}, vulnerabilities: {} }),
+    "## Low-severity dependency advisories\n\nNo low-severity dependency advisories found.\n",
+  );
+});
+
+test("dependency audit appends its filtered summary and preserves the audit exit status", () => {
+  const temporaryDirectory = mkdtempSync(join(tmpdir(), "low-dependency-risk-summary-"));
+  const summaryPath = join(temporaryDirectory, "summary.md");
+  const output = [];
+  const calls = [];
+
+  try {
+    const exitCode = runDependencyAudit({
+      env: { GITHUB_STEP_SUMMARY: summaryPath },
+      spawn(command, args, options) {
+        calls.push({ command, args, options });
+        return {
+          status: 1,
+          stdout: JSON.stringify({
+            advisories: {
+              "303": {
+                severity: "low",
+                module_name: "sample-package",
+                findings: [{ paths: ["app>sample-package"] }],
+              },
+            },
+          }),
+        };
+      },
+      write: (text) => output.push(text),
+    });
+
+    assert.equal(exitCode, 1);
+    assert.deepEqual(calls[0].args, ["audit", "--json", "--audit-level=moderate"]);
+    assert.equal(calls[0].options.encoding, "utf8");
+    assert.match(output.join(""), /`sample-package` — `app>sample-package`/);
+    assert.equal(
+      readFileSync(summaryPath, "utf8"),
+      "## Low-severity dependency advisories\n\n- `sample-package` — `app>sample-package`\n\n",
+    );
+  } finally {
+    rmSync(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test("security workflow writes the low dependency summary while retaining its moderate threshold", () => {
+  const source = read("security.yml");
+  const reporter = readFileSync(
+    new URL("./report-low-dependency-risks.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /node scripts\/src\/report-low-dependency-risks\.mjs/);
+  assert.match(reporter, /audit", "--json", "--audit-level=moderate/);
+  assert.match(reporter, /GITHUB_STEP_SUMMARY/);
 });
 
 test("branch drift check fails clearly when a required ref is missing", () => {
@@ -596,13 +689,18 @@ test("pull requests automatically review dependencies and run Windows installer 
   assert.doesNotMatch(reusableSecurity, /Review pull request dependencies/);
 });
 
-test("security dependency audit blocks moderate advisories with readable output", () => {
+test("security dependency audit blocks moderate advisories and summarizes low risks", () => {
   const source = read("security.yml");
   const auditJob = source.slice(source.indexOf("  dependency-audit:"));
+  const reporter = readFileSync(
+    new URL("./report-low-dependency-risks.mjs", import.meta.url),
+    "utf8",
+  );
 
-  assert.match(auditJob, /run: pnpm audit --audit-level=moderate/);
-  assert.doesNotMatch(auditJob, /pnpm audit[^\n]*--json/,
-    "keep pnpm's readable audit output instead of emitting raw JSON");
+  assert.match(auditJob, /run: node scripts\/src\/report-low-dependency-risks\.mjs/);
+  assert.match(reporter, /audit", "--json", "--audit-level=moderate/);
+  assert.match(reporter, /GITHUB_STEP_SUMMARY/);
+  assert.doesNotMatch(reporter, /write\(result\.stdout/);
 });
 
 test("workflow tool version guard rejects Node.js and pnpm drift", () => {
