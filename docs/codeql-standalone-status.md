@@ -99,3 +99,30 @@ The post-cleanup API recount returned 1,152 open alert records on `main`, all
 under `:analyze`: 2 errors, 32 warnings, and 1,118 notes. This is the current
 API count, distinct from the 128 records attributed to the retired category in
 the earlier investigation snapshot.
+
+## Ongoing category-change check
+
+Pull requests run **Check CodeQL analysis categories**. It reads the CodeQL
+upload categories declared in the base and proposed workflow files, then
+compares them with categories in stored CodeQL analyses on the repository's
+default branch. CodeQL `analyze` and `upload-sarif` steps must use one explicit
+literal `category:` so the check can compare them without guessing.
+
+The check reports:
+
+- categories added to or removed from the proposed workflow configuration;
+- categories still stored on the default branch but no longer configured; and
+- configured categories that have not yet appeared in a default-branch analysis.
+
+It fails when a stored category is no longer configured. Before merging that
+change, confirm the category is obsolete, preserve the intended current
+category, and follow the approved manual cleanup steps above. The check only
+reads analyses; it never deletes or edits them. If GitHub does not return the
+analysis data or the workflow uses a dynamic/implicit category, the check fails
+instead of treating incomplete data as a clean result.
+
+An added category is reported as not stored yet, which is expected before the
+new workflow has uploaded an analysis on the default branch. After merging,
+run **Legacy automated readiness** on the default branch and confirm the new
+category appears in the stored analysis list. That post-merge scan also verifies
+that a removed category did not return.

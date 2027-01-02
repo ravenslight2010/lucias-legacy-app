@@ -43,6 +43,25 @@ jobs:
       packages: read
       actions: read
       contents: read
+  codeql-category-drift:
+    name: Check CodeQL analysis categories
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - name: Check out the pull request revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check configured and stored CodeQL categories
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/src/check-codeql-categories.mjs
   installer:
     uses: ./.github/workflows/installer-check.yml
   actionlint:
