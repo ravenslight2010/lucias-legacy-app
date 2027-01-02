@@ -762,6 +762,37 @@ test("security dependency audit includes development and transitive packages", (
   );
 });
 
+test("security workflow reports vulnerable pinned actions by workflow", () => {
+  const source = read("security.yml");
+  const auditJob = source.slice(
+    source.indexOf("  action-vulnerability-audit:"),
+    source.indexOf("  dependency-audit:"),
+  );
+  const config = readFileSync(new URL("../zizmor.yml", workflowDirectory), "utf8");
+
+  assert.match(auditJob, /name: GitHub Actions vulnerability audit/);
+  assert.match(
+    auditJob,
+    /uses: zizmorcore\/zizmor-action@[a-f0-9]{40} # v0\.10\.0/,
+    "the vulnerability scanner itself must remain SHA-pinned",
+  );
+  assert.match(auditJob, /inputs: \.github\/workflows/);
+  assert.match(auditJob, /collect: workflows/);
+  assert.match(auditJob, /strict-collection: true/);
+  assert.match(auditJob, /online-audits: true/);
+  assert.match(auditJob, /version: 1\.34\.0/);
+  assert.match(auditJob, /advanced-security: false/);
+  assert.match(auditJob, /annotations: true/,
+    "findings must identify their workflow and pinned action in CI");
+  assert.match(auditJob, /config: \.github\/zizmor\.yml/);
+  assert.match(config, /known-vulnerable-actions/);
+  assert.doesNotMatch(
+    config,
+    /^\s+known-vulnerable-actions:\s*\n\s+disable:\s*true/m,
+    "the advisory audit must remain enabled",
+  );
+});
+
 test("workflow tool version guard rejects Node.js and pnpm drift", () => {
   assert.throws(
     () =>
