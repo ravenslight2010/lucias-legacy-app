@@ -240,6 +240,16 @@ run **Legacy automated readiness** on the default branch and confirm the new
 category appears in the stored analysis list. That post-merge scan also verifies
 that a removed category did not return.
 
+### Local resolution of the CI shard checker note
+
+The `js/unused-local-variable` note reported at line 101 of
+`artifacts/run-calculator/scripts/check-ci-shards.mjs` was caused by an unused
+`count` binding while iterating expected identities. The checker now iterates
+the map's keys directly; inventory comparison and shard selection behavior are
+unchanged. This corrects the checked-out source but does not alter the
+historical GitHub alert snapshot above; a subsequent CodeQL analysis must report
+the alert as fixed.
+
 ## Scheduled default-branch audit
 
 The **Legacy automated readiness** workflow also audits CodeQL categories on
